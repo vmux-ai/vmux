@@ -96,6 +96,30 @@ impl<T: Send + Sync + 'static> DeadlineMut<'_, T> {
     }
 }
 
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct DeadlineSync<'w, 's, T: Send + Sync + 'static> {
+    clock: Option<Res<'w, Clock>>,
+    deadlines: Query<'w, 's, &'static Deadline<T>>,
+    commands: Commands<'w, 's>,
+}
+
+impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
+    pub fn now(&self) -> Instant {
+        self.clock.as_deref().map_or_else(Instant::now, Clock::now)
+    }
+
+    pub fn sync(&mut self, entity: Entity, due: Option<Instant>) {
+        let current = self.deadlines.get(entity).ok();
+        if let Some(due) = due {
+            if self.clock.is_some() && current.is_none_or(|deadline| deadline.at != due) {
+                self.commands.entity(entity).insert(Deadline::<T>::at(due));
+            }
+        } else if current.is_some() {
+            self.commands.entity(entity).remove::<Deadline<T>>();
+        }
+    }
+}
+
 #[derive(Component, Debug)]
 #[component(on_insert = register_debounce::<T>, on_discard = unregister_debounce::<T>)]
 pub struct Debounce<T: Send + Sync + 'static> {
@@ -413,6 +437,8 @@ mod tests {
     use std::sync::mpsc;
     use std::task::{Wake, Waker};
 
+    use bevy_ecs::system::RunSystemOnce;
+
     use crate::TimeWake;
 
     use super::*;
@@ -672,5 +698,44 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(count.load(Ordering::SeqCst), 1);
         drop(app);
+    }
+
+    #[test]
+    fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
+        let clock = Clock::fake(1_000);
+        let mut app = App::new();
+        app.insert_resource(clock.clone())
+            .add_plugins(DeadlinePlugin::<Alpha>::default());
+        let entity = app.world_mut().spawn_empty().id();
+        let first = clock.deadline(Duration::from_millis(100));
+        let shifted = clock.deadline(Duration::from_millis(250));
+
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                assert_eq!(sync.now(), first - Duration::from_millis(100));
+                sync.sync(entity, Some(first));
+            })
+            .unwrap();
+        assert_eq!(
+            app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
+            Some(first)
+        );
+
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                sync.sync(entity, Some(shifted));
+            })
+            .unwrap();
+        assert_eq!(
+            app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
+            Some(shifted)
+        );
+
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                sync.sync(entity, None);
+            })
+            .unwrap();
+        assert!(app.world().get::<Deadline<Alpha>>(entity).is_none());
     }
 }
