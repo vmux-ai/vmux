@@ -1,4 +1,5 @@
 use crate::edit::buffer::TextBuffer;
+use crate::host::edit::buffer::TextBufferOps;
 use crate::host::editor::EditReadOnly;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -147,7 +148,7 @@ impl Buffers<'_, '_> {
             self.commands
                 .entity(incoming)
                 .insert(vmux_git::GitDiffSource {
-                    content: crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text(),
+                    content: TextBufferOps(edit.core.buffer).text(),
                     dirty,
                 });
         }

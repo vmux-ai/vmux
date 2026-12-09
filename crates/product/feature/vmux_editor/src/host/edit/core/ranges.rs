@@ -1,9 +1,10 @@
 use super::*;
+use crate::host::edit::buffer::TextBufferOps;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn line_indent(&self, line: usize) -> String {
-        let base = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
-        let llen = crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
+        let base = TextBufferOps(self.buffer).line_to_char(line);
+        let llen = TextBufferOps(self.buffer).line_len_chars(line);
         let mut out = String::new();
         for i in 0..llen {
             let ch = self.buffer.rope.char(base + i);
@@ -17,8 +18,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub(super) fn outdent_width(&self, line: usize) -> usize {
-        let base = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
-        let llen = crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
+        let base = TextBufferOps(self.buffer).line_to_char(line);
+        let llen = TextBufferOps(self.buffer).line_len_chars(line);
         if llen == 0 {
             return 0;
         }
@@ -33,47 +34,41 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub(super) fn expand_linewise(&self, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
-        let (l0, _) = crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(r.start);
-        let (l1, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-            .char_to_coords(r.end.max(r.start));
-        let start = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(l0);
-        let end = if l1 + 1 < crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() {
-            crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(l1 + 1)
+        let (l0, _) = TextBufferOps(self.buffer).char_to_coords(r.start);
+        let (l1, _) = TextBufferOps(self.buffer).char_to_coords(r.end.max(r.start));
+        let start = TextBufferOps(self.buffer).line_to_char(l0);
+        let end = if l1 + 1 < TextBufferOps(self.buffer).len_lines() {
+            TextBufferOps(self.buffer).line_to_char(l1 + 1)
         } else {
-            crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars()
+            TextBufferOps(self.buffer).len_chars()
         };
         start..end
     }
 
     pub(super) fn line_span(&self, from: usize, count: usize) -> std::ops::Range<usize> {
-        let (l0, _) = crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(from);
-        let last = l0.saturating_add(count.max(1).saturating_sub(1)).min(
-            crate::host::edit::buffer::TextBufferOps(self.buffer)
-                .len_lines()
-                .saturating_sub(1),
-        );
-        let start = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(l0);
-        let end = if last + 1 < crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines() {
-            crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(last + 1)
+        let (l0, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let last = l0
+            .saturating_add(count.max(1).saturating_sub(1))
+            .min(TextBufferOps(self.buffer).len_lines().saturating_sub(1));
+        let start = TextBufferOps(self.buffer).line_to_char(l0);
+        let end = if last + 1 < TextBufferOps(self.buffer).len_lines() {
+            TextBufferOps(self.buffer).line_to_char(last + 1)
         } else {
-            crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars()
+            TextBufferOps(self.buffer).len_chars()
         };
         start..end
     }
 
     pub fn block_rows(&self) -> Vec<std::ops::Range<usize>> {
         let sel = self.primary();
-        let (l0, c0) =
-            crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(sel.anchor);
-        let (l1, c1) =
-            crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(sel.head);
+        let (l0, c0) = TextBufferOps(self.buffer).char_to_coords(sel.anchor);
+        let (l1, c1) = TextBufferOps(self.buffer).char_to_coords(sel.head);
         let (first, last) = (l0.min(l1), l0.max(l1));
         let (left, right) = (c0.min(c1), c0.max(c1) + 1);
         (first..=last)
             .map(|line| {
-                let base = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
-                let len =
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
+                let base = TextBufferOps(self.buffer).line_to_char(line);
+                let len = TextBufferOps(self.buffer).line_len_chars(line);
                 let start = base + left.min(len);
                 let end = base + right.min(len);
                 start..end.max(start)
@@ -84,24 +79,17 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn ex_range(&self, range: ExRange) -> std::ops::Range<usize> {
         match range {
             ExRange::CurrentLine => self.line_span(self.primary().head, 1),
-            ExRange::WholeFile => {
-                0..crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars()
-            }
+            ExRange::WholeFile => 0..TextBufferOps(self.buffer).len_chars(),
             ExRange::Selection => self.expand_linewise(self.primary().range()),
             ExRange::Lines(first, last) => {
-                let total = crate::host::edit::buffer::TextBufferOps(self.buffer)
-                    .len_lines()
-                    .saturating_sub(1);
+                let total = TextBufferOps(self.buffer).len_lines().saturating_sub(1);
                 let (first, last) = (first.min(total), last.min(total));
                 let (first, last) = (first.min(last), first.max(last));
-                let start =
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(first);
-                let end = if last + 1
-                    < crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines()
-                {
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(last + 1)
+                let start = TextBufferOps(self.buffer).line_to_char(first);
+                let end = if last + 1 < TextBufferOps(self.buffer).len_lines() {
+                    TextBufferOps(self.buffer).line_to_char(last + 1)
                 } else {
-                    crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars()
+                    TextBufferOps(self.buffer).len_chars()
                 };
                 start..end
             }
@@ -119,9 +107,7 @@ impl EditCoreItem<'_, '_> {
                 .write_delete(None, RegisterValue::linewise(text));
             self.checkpoint(Group::Other);
             self.buf_remove(span.clone());
-            let at = span
-                .start
-                .min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+            let at = span.start.min(TextBufferOps(&self.buffer).len_chars());
             self.set_caret(self.first_non_blank(at));
             text_changed = true;
         }
@@ -157,14 +143,10 @@ impl EditCoreItem<'_, '_> {
         }
         let line = self.cursor_pos().line as usize;
         self.checkpoint(Group::Other);
-        self.buf_remove(0..crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+        self.buf_remove(0..TextBufferOps(&self.buffer).len_chars());
         self.buf_insert(0, &out);
-        let line = line.min(
-            crate::host::edit::buffer::TextBufferOps(&self.buffer)
-                .len_lines()
-                .saturating_sub(1),
-        );
-        let at = crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(line);
+        let line = line.min(TextBufferOps(&self.buffer).len_lines().saturating_sub(1));
+        let at = TextBufferOps(&self.buffer).line_to_char(line);
         self.set_caret(self.first_non_blank(at));
         true
     }
@@ -175,16 +157,14 @@ impl EditCoreItem<'_, '_> {
         range: std::ops::Range<usize>,
     ) -> (bool, Option<RegisterValue>) {
         let range = self.expand_linewise(range);
-        let (l0, _) =
-            crate::host::edit::buffer::TextBufferOps(&self.buffer).char_to_coords(range.start);
-        let (l1, _) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
+        let (l0, _) = TextBufferOps(&self.buffer).char_to_coords(range.start);
+        let (l1, _) = TextBufferOps(&self.buffer)
             .char_to_coords(range.end.saturating_sub(1).max(range.start));
         self.checkpoint(Group::Other);
         for line in (l0..=l1).rev() {
-            let base = crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(line);
+            let base = TextBufferOps(&self.buffer).line_to_char(line);
             if operator == Operator::Indent {
-                if crate::host::edit::buffer::TextBufferOps(&self.buffer).line_len_chars(line) == 0
-                {
+                if TextBufferOps(&self.buffer).line_len_chars(line) == 0 {
                     continue;
                 }
                 self.buf_insert(base, "\t");
@@ -195,9 +175,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
         }
-        let caret = self.first_non_blank(
-            crate::host::edit::buffer::TextBufferOps(&self.buffer).line_to_char(l0),
-        );
+        let caret = self.first_non_blank(TextBufferOps(&self.buffer).line_to_char(l0));
         self.set_caret(caret);
         (true, None)
     }

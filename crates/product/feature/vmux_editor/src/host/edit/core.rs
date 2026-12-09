@@ -1,5 +1,6 @@
 use super::document::{Carets, Mode, Navigation, Revision, SearchState, Transaction, Viewport};
 use super::undo::History;
+use crate::host::edit::buffer::{BufferOps, TextBufferMut, TextBufferOps};
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 
@@ -97,10 +98,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
     pub fn selected_lines(&self) -> (u32, u32) {
         let sel = self.primary();
-        let (from, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-            .char_to_coords(sel.anchor.min(sel.head));
-        let (to, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-            .char_to_coords(sel.anchor.max(sel.head));
+        let (from, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.min(sel.head));
+        let (to, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.max(sel.head));
         (from as u32, to as u32)
     }
 
@@ -119,11 +118,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        let line = line.min(
-            crate::host::edit::buffer::TextBufferOps(self.buffer)
-                .len_lines()
-                .saturating_sub(1),
-        );
+        let line = line.min(TextBufferOps(self.buffer).len_lines().saturating_sub(1));
         let text: String = self
             .buffer
             .rope
@@ -145,9 +140,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     fn cursor_pos_of(&self, sel: Selection) -> CursorPos {
-        let (line, col) =
-            crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(sel.head);
-        let line_start = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
+        let (line, col) = TextBufferOps(self.buffer).char_to_coords(sel.head);
+        let line_start = TextBufferOps(self.buffer).line_to_char(line);
         CursorPos {
             line: line as u32,
             row: line as u32,
@@ -165,9 +159,9 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         match self.mode.value {
             EditMode::Visual => {
                 r.start
-                    ..crate::host::edit::buffer::BufferOps(self.buffer)
+                    ..BufferOps(self.buffer)
                         .next_grapheme(r.end)
-                        .min(crate::host::edit::buffer::TextBufferOps(self.buffer).len_chars())
+                        .min(TextBufferOps(self.buffer).len_chars())
             }
             EditMode::VisualLine => self.expand_linewise(r),
             _ => r,
@@ -197,13 +191,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 .block_rows()
                 .into_iter()
                 .filter_map(|row| {
-                    let (line, _) = crate::host::edit::buffer::TextBufferOps(self.buffer)
-                        .char_to_coords(row.start);
+                    let (line, _) = TextBufferOps(self.buffer).char_to_coords(row.start);
                     if line < first as usize || line >= first as usize + rows as usize {
                         return None;
                     }
-                    let ls =
-                        crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
+                    let ls = TextBufferOps(self.buffer).line_to_char(line);
                     Some(SelSpan {
                         line: line as u32,
                         row: line as u32,
@@ -218,14 +210,13 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if r.start >= r.end {
             return Vec::new();
         }
-        let (l0, _) = crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(r.start);
-        let (l1, _) = crate::host::edit::buffer::TextBufferOps(self.buffer).char_to_coords(r.end);
+        let (l0, _) = TextBufferOps(self.buffer).char_to_coords(r.start);
+        let (l1, _) = TextBufferOps(self.buffer).char_to_coords(r.end);
         let mut out = Vec::new();
-        let end_line = (first as usize + rows as usize)
-            .min(crate::host::edit::buffer::TextBufferOps(self.buffer).len_lines());
+        let end_line = (first as usize + rows as usize).min(TextBufferOps(self.buffer).len_lines());
         for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
-            let ls = crate::host::edit::buffer::TextBufferOps(self.buffer).line_to_char(line);
-            let llen = crate::host::edit::buffer::TextBufferOps(self.buffer).line_len_chars(line);
+            let ls = TextBufferOps(self.buffer).line_to_char(line);
+            let llen = TextBufferOps(self.buffer).line_len_chars(line);
             let sc = if line == l0 { r.start - ls } else { 0 };
             let ec = if line == l1 { r.end - ls } else { llen };
             let end = if line < l1 {
@@ -385,7 +376,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
-        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).insert(at, text);
+        TextBufferMut(&mut self.buffer).insert(at, text);
         let n = text.chars().count();
         for mark in self.navigation.marks.values_mut() {
             if *mark > at {
@@ -396,7 +387,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_remove(&mut self, range: std::ops::Range<usize>) {
-        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).remove(range.clone());
+        TextBufferMut(&mut self.buffer).remove(range.clone());
         let n = range.end - range.start;
         for mark in self.navigation.marks.values_mut() {
             if *mark >= range.end {
@@ -461,7 +452,7 @@ impl EditCoreItem<'_, '_> {
         let at = if self.mode.value == EditMode::Normal {
             self.normal_cursor_target(at)
         } else {
-            at.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars())
+            at.min(TextBufferOps(&self.buffer).len_chars())
         };
         self.set_active(Selection::caret(at));
     }
