@@ -96,22 +96,26 @@ impl<T: Send + Sync + 'static> DeadlineMut<'_, T> {
     }
 }
 
-pub struct DeadlineSync<'a, T: Send + Sync + 'static>(pub Option<&'a Deadline<T>>);
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct DeadlineSync<'w, 's, T: Send + Sync + 'static> {
+    clock: Option<Res<'w, Clock>>,
+    deadlines: Query<'w, 's, &'static Deadline<T>>,
+    commands: Commands<'w, 's>,
+}
 
-impl<T: Send + Sync + 'static> DeadlineSync<'_, T> {
-    pub fn apply(
-        &self,
-        commands: &mut Commands,
-        entity: Entity,
-        clock: Option<&Clock>,
-        due: Option<Instant>,
-    ) {
+impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
+    pub fn now(&self) -> Instant {
+        self.clock.as_deref().map_or_else(Instant::now, Clock::now)
+    }
+
+    pub fn sync(&mut self, entity: Entity, due: Option<Instant>) {
+        let current = self.deadlines.get(entity).ok();
         if let Some(due) = due {
-            if clock.is_some() && self.0.is_none_or(|current| current.at != due) {
-                commands.entity(entity).insert(Deadline::<T>::at(due));
+            if self.clock.is_some() && current.is_none_or(|deadline| deadline.at != due) {
+                self.commands.entity(entity).insert(Deadline::<T>::at(due));
             }
-        } else if self.0.is_some() {
-            commands.entity(entity).remove::<Deadline<T>>();
+        } else if current.is_some() {
+            self.commands.entity(entity).remove::<Deadline<T>>();
         }
     }
 }
@@ -696,6 +700,8 @@ mod tests {
 
     #[test]
     fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
+        use bevy_ecs::system::RunSystemOnce;
+
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
@@ -704,33 +710,32 @@ mod tests {
         let first = clock.deadline(Duration::from_millis(100));
         let shifted = clock.deadline(Duration::from_millis(250));
 
-        {
-            let mut commands = app.world_mut().commands();
-            DeadlineSync::<Alpha>(None).apply(&mut commands, entity, Some(&clock), Some(first));
-        }
-        app.world_mut().flush();
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                assert_eq!(sync.now(), first - Duration::from_millis(100));
+                sync.sync(entity, Some(first));
+            })
+            .unwrap();
         assert_eq!(
             app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
             Some(first)
         );
 
-        let current = *app.world().get::<Deadline<Alpha>>(entity).unwrap();
-        {
-            let mut commands = app.world_mut().commands();
-            DeadlineSync(Some(&current)).apply(&mut commands, entity, Some(&clock), Some(shifted));
-        }
-        app.world_mut().flush();
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                sync.sync(entity, Some(shifted));
+            })
+            .unwrap();
         assert_eq!(
             app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
             Some(shifted)
         );
 
-        let current = *app.world().get::<Deadline<Alpha>>(entity).unwrap();
-        {
-            let mut commands = app.world_mut().commands();
-            DeadlineSync(Some(&current)).apply(&mut commands, entity, Some(&clock), None);
-        }
-        app.world_mut().flush();
+        app.world_mut()
+            .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
+                sync.sync(entity, None);
+            })
+            .unwrap();
         assert!(app.world().get::<Deadline<Alpha>>(entity).is_none());
     }
 }
