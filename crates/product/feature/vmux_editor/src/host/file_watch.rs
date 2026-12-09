@@ -220,8 +220,7 @@ mod tests {
             fixture.app.update();
             if crate::host::editor::EditorOps::read(fixture.app.world(), view).is_some_and(
                 |editor| {
-                    crate::host::edit::buffer::TextBufferOps(&editor.core.buffer).text()
-                        == "later\n"
+                    crate::host::edit::buffer::TextBufferOps(editor.core.buffer).text() == "later\n"
                 },
             ) {
                 break;
