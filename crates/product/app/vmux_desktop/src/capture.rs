@@ -306,6 +306,7 @@ fn forward_recording_start_requests(
             temporary_root: paths.recording(),
             gif: request.gif,
             max_secs: request.max_secs,
+            show_cursor: request.show_cursor,
         });
     }
 }
