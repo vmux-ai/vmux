@@ -4,7 +4,7 @@ use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
 use vmux_history::LastActivatedAt;
@@ -66,7 +66,12 @@ impl Plugin for CommitPlugin {
                     .chain(),
             )
             .add_observer(wake)
-            .add_systems(First, (expire, ApplyDeferred, retire).chain())
+            .add_systems(
+                First,
+                (expire, ApplyDeferred, retire)
+                    .chain()
+                    .after(DeadlineSet::Fire),
+            )
             .add_systems(Update, schedule_deadline_wake)
             .add_systems(
                 PostUpdate,
@@ -107,12 +112,16 @@ fn wake(_: On<Add<Transition>>, wake: Option<Res<TimeWake>>) {
 
 fn expire(
     pending: Query<(Entity, &Transition)>,
+    clock: Option<Res<Clock>>,
     mut activated: Query<&mut LastActivatedAt>,
     mut commit: TransitionCommit,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, Clock::now);
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
-        if !transition.timed_out() {
+        if !transition.timed_out_at(now) {
             continue;
         }
         commit.commands.entity(incoming).try_remove::<Transition>();
@@ -142,17 +151,31 @@ fn expire(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn schedule_deadline_wake(
-    changed: Query<(Entity, &Transition), Changed<Transition>>,
+    changed: Query<
+        (Entity, &Transition),
+        Or<(Changed<Transition>, Without<Deadline<PresentationTimeout>>)>,
+    >,
+    clock: Option<Res<Clock>>,
     mut removed: RemovedComponents<Transition>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, Clock::now);
     for entity in removed.read() {
         commands
             .entity(entity)
             .try_remove::<Deadline<PresentationTimeout>>();
     }
     for (entity, transition) in &changed {
+        if transition.timed_out_at(now) {
+            commands
+                .entity(entity)
+                .try_remove::<Deadline<PresentationTimeout>>();
+            continue;
+        }
         commands
             .entity(entity)
             .try_insert(Deadline::<PresentationTimeout>::at(transition.deadline));

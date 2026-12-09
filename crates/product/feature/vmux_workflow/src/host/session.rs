@@ -288,14 +288,22 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
 fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
     for mut session in &mut sessions {
         let mut drained = Vec::new();
+        let mut disconnected = false;
         if let Some(rx) = &session.rx
             && let Ok(guard) = rx.lock()
         {
-            while let Ok(signal) = guard.try_recv() {
-                drained.push(signal);
+            loop {
+                match guard.try_recv() {
+                    Ok(signal) => drained.push(signal),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
             }
         }
-        if drained.is_empty() {
+        if drained.is_empty() && !disconnected {
             continue;
         }
         let applies_to_selected = session.active_run_workflow.is_some()
@@ -336,14 +344,8 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     }
                 }
                 RunSignal::Log(line) => {
-                    if session.active_run_logs.len() >= MAX_LOG_LINES {
-                        session.active_run_logs.remove(0);
-                    }
                     session.active_run_logs.push(line.clone());
                     if applies_to_selected {
-                        if session.logs.len() >= MAX_LOG_LINES {
-                            session.logs.remove(0);
-                        }
                         session.logs.push(line);
                         changed = true;
                     }
@@ -357,6 +359,23 @@ fn drain_runs(mut sessions: Query<&mut WorkflowSession>) {
                     finished = true;
                 }
             }
+        }
+        if session.active_run_logs.len() > MAX_LOG_LINES {
+            let excess = session.active_run_logs.len() - MAX_LOG_LINES;
+            session.active_run_logs.drain(..excess);
+        }
+        if session.logs.len() > MAX_LOG_LINES {
+            let excess = session.logs.len() - MAX_LOG_LINES;
+            session.logs.drain(..excess);
+        }
+        if disconnected && !finished {
+            session.active_run_live_status = WorkflowStatus::Failed;
+            if applies_to_selected {
+                session.active_run_status = WorkflowStatus::Failed;
+            }
+            session.status_error = Some("Workflow runner terminated unexpectedly".into());
+            finished = true;
+            changed = true;
         }
         if finished {
             session.rx = None;

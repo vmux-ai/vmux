@@ -186,26 +186,36 @@ impl WorkflowIo {
                 let mut handles = Vec::with_capacity(runnable.len());
                 for job in runnable {
                     let job_id = job.0.clone();
+                    let tracked_id = job_id.clone();
                     let steps = &job.3;
                     let cancel_ref = Arc::clone(cancel);
                     let tx_clone = tx.clone();
                     let waker_clone = waker.cloned();
-                    handles.push(scope.spawn(move || {
-                        let st = self.execute_job(
-                            &job_id,
-                            steps,
-                            &cancel_ref,
-                            &tx_clone,
-                            waker_clone.as_ref(),
-                        );
-                        (job_id, st)
-                    }));
+                    handles.push((
+                        tracked_id,
+                        scope.spawn(move || {
+                            let st = self.execute_job(
+                                &job_id,
+                                steps,
+                                &cancel_ref,
+                                &tx_clone,
+                                waker_clone.as_ref(),
+                            );
+                            (job_id, st)
+                        }),
+                    ));
                 }
                 handles
                     .into_iter()
-                    .map(|h| {
-                        h.join()
-                            .unwrap_or_else(|_| (String::new(), WorkflowStatus::Failed))
+                    .map(|(job_id, h)| {
+                        h.join().unwrap_or_else(|_| {
+                            self.send_signal(
+                                tx,
+                                waker,
+                                RunSignal::JobStatus(job_id.clone(), WorkflowStatus::Failed),
+                            );
+                            (job_id, WorkflowStatus::Failed)
+                        })
                     })
                     .collect()
             });

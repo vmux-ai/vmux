@@ -107,7 +107,11 @@ impl Transition {
     }
 
     pub(super) fn timed_out(&self) -> bool {
-        Instant::now() >= self.deadline
+        self.timed_out_at(Instant::now())
+    }
+
+    pub(super) fn timed_out_at(&self, now: Instant) -> bool {
+        now >= self.deadline
     }
 }
 

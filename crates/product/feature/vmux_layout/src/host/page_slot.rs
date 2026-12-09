@@ -247,9 +247,15 @@ fn refresh_pending(
     }
 }
 
-fn expire(mut transitions: Query<(&Current, &mut Transition)>) {
+fn expire(
+    mut transitions: Query<(&Current, &mut Transition)>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
+) {
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, vmux_ecs::time::Clock::now);
     for (current, mut transition) in &mut transitions {
-        if !transition.timed_out() {
+        if !transition.timed_out_at(now) {
             continue;
         }
         if current.surface().is_none() {
@@ -287,18 +293,26 @@ fn apply(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn schedule_deadline_wake(
-    changed: Query<(Entity, &Transition), Changed<Transition>>,
+    changed: Query<
+        (Entity, &Transition),
+        Or<(Changed<Transition>, Without<Deadline<PageSlotTimeout>>)>,
+    >,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut removed: RemovedComponents<Transition>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, vmux_ecs::time::Clock::now);
     for entity in removed.read() {
         commands
             .entity(entity)
             .try_remove::<Deadline<PageSlotTimeout>>();
     }
     for (entity, transition) in &changed {
-        if transition.phase.is_terminal() {
+        if transition.phase.is_terminal() || transition.timed_out_at(now) {
             commands
                 .entity(entity)
                 .try_remove::<Deadline<PageSlotTimeout>>();
