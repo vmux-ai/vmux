@@ -32,6 +32,5 @@ pub mod sm_app_service;
 pub mod supervisor;
 
 mod daemon;
-mod lifetime;
 mod peer;
 mod retry;

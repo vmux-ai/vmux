@@ -17,7 +17,6 @@ use vmux_ecs::service::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
-use super::lifetime::{Lifetime, LifetimeShutdown};
 use super::retry::{RetryBackoff, ServiceConnectRetry};
 
 #[derive(Component)]
@@ -43,6 +42,111 @@ struct DetachedServiceLaunch;
 struct ServiceLaunchCompleted;
 
 pub struct ServicePlugin;
+
+#[derive(Resource)]
+struct Lifetime {
+    socket: std::path::PathBuf,
+    lock: std::path::PathBuf,
+    child: Option<std::process::Child>,
+    launched: bool,
+    #[cfg(target_os = "macos")]
+    managed: Option<crate::LaunchAgent>,
+}
+
+impl Default for Lifetime {
+    fn default() -> Self {
+        let paths = crate::ServicePaths::current();
+        Self {
+            socket: paths.socket(),
+            lock: paths.daemon_lock(),
+            child: None,
+            launched: false,
+            #[cfg(target_os = "macos")]
+            managed: if crate::ServicePaths::build_profile() == "release"
+                && !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
+            {
+                Some(crate::LaunchAgent::for_profile("release"))
+            } else {
+                None
+            },
+        }
+    }
+}
+
+struct LifetimeShutdown<'a>(&'a mut Lifetime);
+
+impl LifetimeShutdown<'_> {
+    fn stop(&mut self) -> std::io::Result<()> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while self.0.launched && (!self.0.socket.exists() || !self.0.lock.exists()) {
+            if let Some(child) = &mut self.0.child
+                && matches!(child.try_wait(), Ok(Some(_)))
+            {
+                self.0.child = None;
+                return Ok(());
+            }
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let ready = self.0.socket.exists() && self.0.lock.exists();
+        let result = if self.0.launched && !ready {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "Vmux service did not finish startup before shutdown",
+            ))
+        } else {
+            crate::RuntimeHandoff::shutdown_runtime(
+                &self.0.socket,
+                &self.0.lock,
+                deadline.saturating_duration_since(std::time::Instant::now()),
+            )
+        };
+        #[cfg(target_os = "macos")]
+        let result = if self.0.child.is_none()
+            && let Some(agent) = &self.0.managed
+            && let Err(error) = &result
+            && matches!(
+                error.kind(),
+                std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::WouldBlock
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::BrokenPipe
+            ) {
+            agent.bootout()?;
+            crate::RuntimeHandoff::shutdown_runtime(
+                &self.0.socket,
+                &self.0.lock,
+                std::time::Duration::from_secs(3),
+            )
+        } else {
+            result
+        };
+        if let Some(mut child) = self.0.child.take() {
+            while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.kill();
+            }
+            if let Err(error) = child.wait()
+                && result.is_ok()
+            {
+                return Err(error);
+            }
+        }
+        result
+    }
+}
+
+impl Drop for Lifetime {
+    fn drop(&mut self) {
+        if let Some(child) = self.child.take() {
+            let _ = vmux_spawn::Reaper::start(child);
+        }
+    }
+}
 
 impl Plugin for ServicePlugin {
     fn build(&self, app: &mut App) {
@@ -147,32 +251,25 @@ fn register(
                             .and_then(crate::cleanup::LegacyRegistrations::cleanup)
                         {
                             Ok(0) => {}
-                            Ok(count) => {
-                                tracing::info!(removed = count, "removed legacy launchd plists")
+                            Ok(n) => tracing::info!(removed = n, "removed legacy launchd plists"),
+                            Err(e) => {
+                                tracing::warn!(%e, "legacy plist cleanup failed (continuing)")
                             }
-                            Err(error) => tracing::warn!(
-                                %error,
-                                "legacy plist cleanup failed (continuing)"
-                            ),
                         }
                         Ok(())
                     }
                     RegistrationStep::UnregisterMainApp => {
-                        if let Err(error) = crate::sm_app_service::MainAppService::unregister() {
-                            tracing::debug!(
-                                %error,
-                                "unregister main app login item (ignored)"
-                            );
+                        if let Err(e) = crate::sm_app_service::MainAppService::unregister() {
+                            tracing::debug!(%e, "unregister main app login item (ignored)");
                         }
                         Ok(())
                     }
                     RegistrationStep::UnregisterEmbeddedAgent => {
-                        if let Err(error) = crate::sm_app_service::AgentService::new(
+                        let agent = crate::sm_app_service::AgentService::new(
                             crate::bundle::EMBEDDED_AGENT_PLIST,
-                        )
-                        .unregister()
-                        {
-                            tracing::debug!(%error, "unregister embedded agent (ignored)");
+                        );
+                        if let Err(e) = agent.unregister() {
+                            tracing::debug!(%e, "unregister embedded agent (ignored)");
                         }
                         Ok(())
                     }
@@ -272,8 +369,8 @@ fn start_connection(
     mut commands: Commands,
 ) {
     let delta = real_time.map_or_else(
-        || virtual_time.map_or(std::time::Duration::ZERO, |t| t.delta()),
-        |t| t.delta(),
+        || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
+        |time| time.delta(),
     );
     for (entity, mut retry, wake, binary) in &mut runtimes {
         retry.timer.tick(delta);
@@ -301,15 +398,14 @@ fn start_connection(
             && lifetime
                 .child
                 .as_mut()
-                .is_none_or(|child| child.try_wait().ok().flatten().is_some())
+                .is_none_or(|c| c.try_wait().ok().flatten().is_some())
             && !ServiceHandle::service_running()
         {
-            let needs_reg =
-                Backend::requires_registration(binary, crate::ServicePaths::build_profile());
-            if !(needs_reg && lifetime.launched) {
+            let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
+            if !(reg && lifetime.launched) {
                 lifetime.child = None;
                 let mut svc = commands.entity(entity);
-                if needs_reg {
+                if reg {
                     svc.insert(ServiceRegistration(Backend::for_binary(binary)));
                 } else {
                     svc.insert(DetachedServiceLaunch);
@@ -417,12 +513,10 @@ fn reconnect_disconnected(
         }
         commands
             .entity(entity)
-            .remove::<(
-                ServiceClient,
-                ServiceConnected,
-                ServiceUnavailable,
-                ServiceDisconnected,
-            )>()
+            .remove::<ServiceClient>()
+            .remove::<ServiceConnected>()
+            .remove::<ServiceUnavailable>()
+            .remove::<ServiceDisconnected>()
             .insert(ServiceConnectRetry::default());
         vmux_ecs::JobWakeOps::wake_if(job_wake.as_deref());
     }
