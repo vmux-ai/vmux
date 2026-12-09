@@ -222,3 +222,119 @@ test("httpTransport round-trips ready, poll, and event against a live HTTP bridg
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("httpTransport hydrates late subscribers, recovers from server restart, and coalesces in-flight polls", async () => {
+  const AlphaState = defineUiState({
+    id: "alpha@1",
+    initial: { text: "" },
+    apply: (s, u) => ({ ...s, ...u }),
+  });
+  const BetaState = defineUiState({
+    id: "beta@1",
+    initial: { text: "" },
+    apply: (s, u) => ({ ...s, ...u }),
+  });
+
+  let epoch = "epoch-1";
+  let cursor = 0;
+  let frames = [];
+  let readyCalls = 0;
+  let releaseFirstPoll = null;
+  let firstPollHeld = false;
+
+  const pushBoth = (tag) => {
+    cursor += 1;
+    frames.push({
+      cursor,
+      envelope: { id: "alpha@1", version: 1, kind: "snapshot", payload: { text: `alpha-${tag}` } },
+    });
+    cursor += 1;
+    frames.push({
+      cursor,
+      envelope: { id: "beta@1", version: 1, kind: "snapshot", payload: { text: `beta-${tag}` } },
+    });
+  };
+
+  const mockFetch = async (url, init) => {
+    const parsed = new URL(url, "http://127.0.0.1:3030");
+    if (init.method === "POST" && parsed.pathname === "/__vmux/ui/ready") {
+      readyCalls += 1;
+      pushBoth(readyCalls === 1 ? "v1" : "v2");
+      return { ok: true, status: 200, async json() { return { ok: true }; } };
+    }
+    if (init.method === "POST" && parsed.pathname === "/__vmux/ui/event") {
+      cursor += 1;
+      frames.push({
+        cursor,
+        envelope: { id: "alpha@1", version: 1, kind: "snapshot", payload: { text: "alpha-after-send" } },
+      });
+      return { ok: true, status: 200, async json() { return { ok: true }; } };
+    }
+    if (init.method === "GET" && parsed.pathname === "/__vmux/ui/poll") {
+      if (firstPollHeld) {
+        firstPollHeld = false;
+        await new Promise((resolve) => {
+          releaseFirstPoll = resolve;
+        });
+      }
+      const since = Number(parsed.searchParams.get("since") ?? 0);
+      const snapshotCursor = cursor;
+      const snapshotEpoch = epoch;
+      const reset = since > snapshotCursor;
+      const pending = frames
+        .filter((f) => f.cursor > since)
+        .map((f) => f.envelope);
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            cursor: snapshotCursor,
+            epoch: snapshotEpoch,
+            reset,
+            frames: pending,
+          };
+        },
+      };
+    }
+    return { ok: false, status: 404, async json() { return {}; } };
+  };
+
+  const transport = httpTransport({
+    baseUrl: "http://127.0.0.1:3030",
+    token: "tok",
+    pollIntervalMs: 60000,
+    fetch: mockFetch,
+  });
+  const client = createVmuxClient({ transport });
+  try {
+    const unsubA = client.subscribe(AlphaState, () => {});
+    await client.ready();
+    assert.equal(client.getSnapshot(AlphaState).text, "alpha-v1");
+
+    const lateSeen = [];
+    const unsubB = client.subscribe(BetaState, (s) => lateSeen.push(s.text));
+    assert.equal(client.getSnapshot(BetaState).text, "beta-v1");
+    assert.deepEqual(lateSeen, ["beta-v1"]);
+
+    firstPollHeld = true;
+    const bgPoll = transport.pollNow();
+    const sendPromise = client.send("bump@1", {});
+    releaseFirstPoll();
+    await Promise.all([bgPoll, sendPromise]);
+    assert.equal(client.getSnapshot(AlphaState).text, "alpha-after-send");
+
+    epoch = "epoch-2";
+    cursor = 0;
+    frames = [];
+    await transport.pollNow();
+    assert.equal(readyCalls, 2);
+    assert.equal(client.getSnapshot(AlphaState).text, "alpha-v2");
+    assert.equal(client.getSnapshot(BetaState).text, "beta-v2");
+
+    unsubA();
+    unsubB();
+  } finally {
+    client.dispose();
+  }
+});

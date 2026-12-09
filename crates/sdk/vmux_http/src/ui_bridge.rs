@@ -137,10 +137,21 @@ impl UiHttpBridgeOps<'_> {
     }
 }
 
-#[derive(Component, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug)]
 pub struct UiHttpOutbox {
+    epoch: String,
     next_cursor: u64,
     frames: Vec<(u64, String)>,
+}
+
+impl Default for UiHttpOutbox {
+    fn default() -> Self {
+        Self {
+            epoch: uuid::Uuid::new_v4().simple().to_string(),
+            next_cursor: 0,
+            frames: Vec::new(),
+        }
+    }
 }
 
 pub struct UiHttpBridgePlugin;
@@ -150,8 +161,12 @@ impl Plugin for UiHttpBridgePlugin {
         if !app.is_plugin_added::<HttpServerPlugin>() {
             app.add_plugins(HttpServerPlugin);
         }
-        app.add_observer(capture_emit)
-            .add_systems(Update, serve.in_set(HttpServerSet::Serve));
+        app.add_observer(capture_emit).add_systems(
+            Update,
+            serve
+                .in_set(HttpServerSet::Serve)
+                .before(vmux_ecs::UiIpcSet::Dispatch),
+        );
     }
 }
 
@@ -168,6 +183,12 @@ struct BridgeResponder<'w, 's> {
 }
 
 impl BridgeResponder<'_, '_> {
+    fn is_pending(&self, entity: Entity) -> bool {
+        self.responders
+            .get(entity)
+            .is_ok_and(|responder| responder.tx.is_some())
+    }
+
     fn reply(&mut self, entity: Entity, origin: Option<&str>, response: HttpResponse) {
         let mut response = response
             .with_header(
@@ -253,13 +274,24 @@ impl BridgeResponder<'_, '_> {
             .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("since=")))
             .and_then(|raw| raw.parse::<u64>().ok())
             .unwrap_or(0);
+        let reset = since > outbox.next_cursor
+            || (since > 0
+                && outbox
+                    .frames
+                    .first()
+                    .is_some_and(|(oldest, _)| *oldest > since.saturating_add(1)));
         let values: Vec<serde_json::Value> = outbox
             .frames
             .iter()
             .filter(|(cursor, _)| *cursor > since)
             .filter_map(|(_, json)| serde_json::from_str::<serde_json::Value>(json).ok())
             .collect();
-        let payload = serde_json::json!({ "cursor": outbox.next_cursor, "frames": values });
+        let payload = serde_json::json!({
+            "cursor": outbox.next_cursor,
+            "epoch": outbox.epoch,
+            "reset": reset,
+            "frames": values,
+        });
         let body = HttpResponse::json(StatusCode::OK, &payload)
             .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
         self.reply(entity, origin, body);
@@ -307,12 +339,13 @@ fn serve(
 ) {
     for (entity, parent, request) in &requests {
         let path = request.uri.path();
-        if !path.starts_with("/__vmux/ui/") {
+        if !path.starts_with("/__vmux/ui/") || !responder.is_pending(entity) {
             continue;
         }
-        let target_bridge = parent
-            .and_then(|child_of| bridges.get(child_of.parent()).ok())
-            .or_else(|| bridges.single().ok());
+        let target_bridge = match parent {
+            Some(child_of) => bridges.get(child_of.parent()).ok(),
+            None => bridges.single().ok(),
+        };
         let Some((bridge, outbox)) = target_bridge else {
             continue;
         };
@@ -570,7 +603,6 @@ mod tests {
             ev_body,
         );
         assert_eq!(post.status(), StatusCode::OK);
-        app.update();
         assert_eq!(app.world().resource::<Total>().0, 4);
 
         let poll2 = send_http(
@@ -588,7 +620,40 @@ mod tests {
         );
         let parsed2: serde_json::Value = serde_json::from_slice(poll2.body()).unwrap();
         assert_eq!(parsed2["cursor"], 2);
+        assert_eq!(parsed2["reset"], false);
+        assert!(parsed2["epoch"].as_str().is_some_and(|e| !e.is_empty()));
         assert_eq!(parsed2["frames"][0]["kind"], "updates");
         assert_eq!(parsed2["frames"][0]["payload"][0]["value"], 4);
+
+        let reset_poll = send_http(
+            &mut app,
+            Method::GET,
+            "/__vmux/ui/poll?since=99",
+            authed_headers(&token, None),
+            Vec::new(),
+        );
+        let reset_parsed: serde_json::Value = serde_json::from_slice(reset_poll.body()).unwrap();
+        assert_eq!(reset_parsed["reset"], true);
+
+        let other_server = app.world_mut().spawn_empty().id();
+        let (other_tx, mut other_rx) = oneshot::channel();
+        app.world_mut().spawn((
+            ChildOf(other_server),
+            HttpRequest {
+                method: Method::POST,
+                uri: "/__vmux/ui/event".parse().unwrap(),
+                headers: authed_headers(&token, None),
+                body: serde_json::to_vec(&serde_json::json!({
+                    "id": BridgeBumpEvent::id(),
+                    "payload": { "delta": 100 }
+                }))
+                .unwrap(),
+                remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
+            },
+            HttpResponder { tx: Some(other_tx) },
+        ));
+        app.update();
+        assert!(other_rx.try_recv().is_err());
+        assert_eq!(app.world().resource::<Total>().0, 4);
     }
 }

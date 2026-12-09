@@ -274,13 +274,21 @@ fn serve_assets(
     bridges: Query<&UiHttpBridge>,
     mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
-    let token = bridges
-        .iter()
-        .next()
+    let bridge = bridges.iter().next();
+    let token = bridge
         .map(|bridge| bridge.token.as_str())
         .unwrap_or_default();
     for (request, mut responder) in &mut requests {
         if request.uri.path().starts_with("/__vmux/ui/") {
+            continue;
+        }
+        if bridge.is_some_and(|bridge| !UiHttpBridgeOps(bridge).is_allowed_host(request)) {
+            HttpReply(&mut responder).respond(
+                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
+                    HeaderName::from_static("x-content-type-options"),
+                    HeaderValue::from_static("nosniff"),
+                ),
+            );
             continue;
         }
         let response = match (request.method.clone(), request.uri.path()) {
