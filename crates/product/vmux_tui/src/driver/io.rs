@@ -125,10 +125,7 @@ impl TuiFs {
             let plist = Self::home_dir().join("Library/Preferences/.GlobalPreferences.plist");
             let mut options = fs::OpenOptions::new();
             options.read(true);
-            std::os::unix::fs::OpenOptionsExt::custom_flags(
-                &mut options,
-                libc::O_NONBLOCK | libc::O_CLOEXEC,
-            );
+            options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
             let Ok(file) = options.open(plist) else {
                 return true;
             };
@@ -139,11 +136,8 @@ impl TuiFs {
                 return true;
             }
             let mut bytes = Vec::new();
-            if std::io::Read::read_to_end(
-                &mut std::io::Read::take(file, MAX_PLIST_BYTES + 1),
-                &mut bytes,
-            )
-            .is_err()
+            if io::Read::read_to_end(&mut io::Read::take(file, MAX_PLIST_BYTES + 1), &mut bytes)
+                .is_err()
                 || bytes.len() as u64 > MAX_PLIST_BYTES
             {
                 return true;
