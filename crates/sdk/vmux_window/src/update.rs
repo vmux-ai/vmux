@@ -8,9 +8,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
-use driver::UpdateDriver;
-
-mod driver;
+use crate::driver::update::UpdateDriver;
 
 #[derive(Clone, Debug, Default)]
 pub struct UpdatePlugin {
@@ -235,7 +233,7 @@ struct UpdateChecker {
 }
 
 #[derive(SystemParam)]
-struct UpdateSchedule<'w> {
+pub(crate) struct UpdateSchedule<'w> {
     config: Res<'w, UpdateConfig>,
     policy: Res<'w, UpdatePolicy>,
     clock: Res<'w, Clock>,

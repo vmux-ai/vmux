@@ -6,7 +6,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use vmux_menu::{EventDispatch, EventSender};
 
-use crate::{TrayConfig, TrayIconData, TrayItem};
+use crate::tray::{TrayConfig, TrayIconData, TrayItem};
 
 const TRAY_ICON_SIZE: u32 = 16;
 
@@ -78,7 +78,7 @@ impl TrayDriver {
             .iter()
             .map(|spec| TrayRuntime::native_id(&spec.id))
             .collect::<Vec<_>>();
-        if !TrayRuntime::available() {
+        if !runtime.available() {
             return Ok(bindings);
         }
         if !runtime.handler_installed {
@@ -118,7 +118,7 @@ impl TrayDriver {
 }
 
 impl TrayRuntime {
-    fn available() -> bool {
+    fn available(&self) -> bool {
         #[cfg(target_os = "macos")]
         {
             MainThreadMarker::new().is_some()

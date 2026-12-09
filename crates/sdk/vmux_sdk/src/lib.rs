@@ -35,8 +35,6 @@ pub use vmux_job as job;
 pub use vmux_lsp as lsp;
 #[cfg(feature = "markdown")]
 pub use vmux_markdown as markdown;
-#[cfg(feature = "nav")]
-pub use vmux_nav as nav;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
 #[cfg(feature = "path")]
@@ -45,8 +43,6 @@ pub use vmux_path as path;
 pub use vmux_profile as host;
 #[cfg(feature = "project")]
 pub use vmux_project as project;
-#[cfg(feature = "qr")]
-pub use vmux_qr as qr;
 #[cfg(feature = "quic-server")]
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
@@ -55,8 +51,6 @@ pub use vmux_runner as runner;
 pub use vmux_spawn as spawn;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
-#[cfg(feature = "syntax")]
-pub use vmux_syntax as syntax;
 #[cfg(feature = "ecs")]
 pub use vmux_task as task;
 #[cfg(feature = "test-harness")]
@@ -65,18 +59,22 @@ pub use vmux_test as testing;
 pub use vmux_time as time;
 #[cfg(feature = "transport")]
 pub use vmux_transport as transport;
-#[cfg(feature = "tray")]
-pub use vmux_tray as tray;
 #[cfg(feature = "tui")]
 pub use vmux_tui_dom as tui_dom;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
-#[cfg(feature = "update")]
-pub use vmux_update as update;
+#[cfg(feature = "nav")]
+pub use vmux_ui::nav;
+#[cfg(feature = "syntax")]
+pub use vmux_ui::syntax;
 #[cfg(feature = "watch")]
 pub use vmux_watch as watch;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(feature = "tray")]
+pub use vmux_window::tray;
+#[cfg(feature = "update")]
+pub use vmux_window::update;
 
 pub mod bevy {
     pub use bevy_app as app;
