@@ -8,6 +8,7 @@ use crate::Result;
 use crate::driver::demo::process::ProcessDriver;
 
 use super::DemoOptions;
+use super::browser_actions::DemoBrowserActions;
 use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
@@ -336,6 +337,10 @@ impl DemoStepExecutor<'_> {
                 .run(step, hold)?;
                 Ok(SegmentKind::Action)
             }
+            "browser_fill" | "browser_click" | "browser_scroll" => DemoBrowserActions {
+                session: self.session,
+            }
+            .run(step, hold),
             other => Err(format!("unknown demo step action '{other}'").into()),
         }
     }
