@@ -1,3 +1,4 @@
+use crate::host::edit::buffer::TextBufferOps;
 use std::ops::Range;
 
 use crate::edit::buffer::TextBuffer;
@@ -90,20 +91,16 @@ impl TextObject {
     }
 
     fn word(buf: &TextBuffer, head: usize, big: bool, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
         let head = head.min(len - 1);
         let class_at = |i: usize| -> u8 {
-            let c = buf.rope.char(i);
-            if c == '\n' {
-                return 0;
-            }
-            if big {
-                if c.is_whitespace() { 0 } else { 1 }
-            } else {
-                TextObjectKind::char_class(c)
+            match buf.rope.char(i) {
+                '\n' => 0,
+                c if big => u8::from(!c.is_whitespace()),
+                c => TextObjectKind::char_class(c),
             }
         };
         let base = class_at(head);
@@ -133,7 +130,7 @@ impl TextObject {
     }
 
     fn sentence(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
@@ -173,12 +170,12 @@ impl TextObject {
     }
 
     fn paragraph(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let total = buf.len_lines();
+        let total = TextBufferOps(buf).len_lines();
         if total == 0 {
             return None;
         }
-        let (line, _) = buf.char_to_coords(head);
-        let blank = |l: usize| buf.line_len_chars(l) == 0;
+        let (line, _) = TextBufferOps(buf).char_to_coords(head);
+        let blank = |l: usize| TextBufferOps(buf).line_len_chars(l) == 0;
         let base = blank(line);
         let mut first = line;
         while first > 0 && blank(first - 1) == base {
@@ -193,11 +190,11 @@ impl TextObject {
                 last += 1;
             }
         }
-        let start = buf.line_to_char(first);
+        let start = TextBufferOps(buf).line_to_char(first);
         let end = if last + 1 < total {
-            buf.line_to_char(last + 1)
+            TextBufferOps(buf).line_to_char(last + 1)
         } else {
-            buf.len_chars()
+            TextBufferOps(buf).len_chars()
         };
         (start < end).then_some(start..end)
     }
@@ -225,7 +222,7 @@ impl TextObject {
         open: char,
         close: char,
     ) -> Option<(usize, usize)> {
-        let len = buf.len_chars();
+        let len = TextBufferOps(buf).len_chars();
         if len == 0 {
             return None;
         }
@@ -269,9 +266,9 @@ impl TextObject {
     }
 
     fn quoted(buf: &TextBuffer, head: usize, q: char) -> Option<(usize, usize)> {
-        let (line, _) = buf.char_to_coords(head);
-        let base = buf.line_to_char(line);
-        let len = buf.line_len_chars(line);
+        let (line, _) = TextBufferOps(buf).char_to_coords(head);
+        let base = TextBufferOps(buf).line_to_char(line);
+        let len = TextBufferOps(buf).line_len_chars(line);
         let mut marks = Vec::new();
         let mut i = 0;
         while i < len {
@@ -292,7 +289,7 @@ impl TextObject {
     }
 
     fn tag(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
-        let len = buf.len_chars();
+        let len = TextBufferOps(buf).len_chars();
         let mut stack: Vec<(String, usize, usize)> = Vec::new();
         let mut spans: Vec<(Range<usize>, Range<usize>)> = Vec::new();
         let mut i = 0;

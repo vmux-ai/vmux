@@ -2,6 +2,7 @@ use crate::edit::buffer::TextBuffer;
 use crate::edit::command::Motion;
 use crate::edit::text_object::TextObjectKind;
 use crate::fold::FoldView;
+use crate::host::edit::buffer::{BufferOps, TextBufferOps};
 
 struct CharFinder<'a>(&'a TextBuffer);
 
@@ -14,9 +15,9 @@ impl CharFinder<'_> {
         till: bool,
         count: usize,
     ) -> Option<usize> {
-        let (line, _) = self.0.char_to_coords(from);
-        let base = self.0.line_to_char(line);
-        let len = self.0.line_len_chars(line);
+        let (line, _) = TextBufferOps(self.0).char_to_coords(from);
+        let base = TextBufferOps(self.0).line_to_char(line);
+        let len = TextBufferOps(self.0).line_len_chars(line);
         let column = from - base;
         let mut remaining = count.max(1);
         if forward {
@@ -65,10 +66,11 @@ impl<'a> MotionResolver<'a> {
     }
 
     pub(super) fn resolve(&self, from: usize, motion: Motion) -> Option<usize> {
-        let len = self.buffer.len_chars();
+        let ops = TextBufferOps(self.buffer);
+        let len = ops.len_chars();
         Some(match motion {
-            Motion::Left => self.buffer.prev_grapheme(from),
-            Motion::Right => self.buffer.next_grapheme(from).min(len),
+            Motion::Left => BufferOps(self.buffer).prev_grapheme(from),
+            Motion::Right => BufferOps(self.buffer).next_grapheme(from).min(len),
             Motion::LeftBounded => self.line_left(from),
             Motion::RightBounded => self.line_right(from),
             Motion::Up => self.vertical(from, -1),
@@ -77,18 +79,15 @@ impl<'a> MotionResolver<'a> {
             Motion::PageDown => self.vertical(from, self.rows.max(1) as i64),
             Motion::ParagraphPrev => self.paragraph_prev(from),
             Motion::ParagraphNext => self.paragraph_next(from),
-            Motion::LineStart => {
-                let (line, _) = self.buffer.char_to_coords(from);
-                self.buffer.line_to_char(line)
-            }
+            Motion::LineStart => ops.line_to_char(ops.char_to_coords(from).0),
             Motion::FirstNonBlank => self.first_non_blank(from),
             Motion::LineEnd => {
-                let (line, _) = self.buffer.char_to_coords(from);
-                self.buffer.line_to_char(line) + self.buffer.line_len_chars(line)
+                let line = ops.char_to_coords(from).0;
+                ops.line_to_char(line) + ops.line_len_chars(line)
             }
             Motion::DocStart => 0,
             Motion::DocEnd => len,
-            Motion::GotoLine(line) => self.buffer.line_to_char(line as usize),
+            Motion::GotoLine(line) => ops.line_to_char(line as usize),
             Motion::WordNext => self.word_next(from, false),
             Motion::WordPrev => self.word_prev(from, false),
             Motion::WordEnd => self.word_end(from, false),
@@ -99,9 +98,10 @@ impl<'a> MotionResolver<'a> {
             Motion::BigWordEndPrev => self.word_end_prev(from, true),
             Motion::LastNonBlank => self.last_non_blank(from),
             Motion::Column(column) => {
-                let (line, _) = self.buffer.char_to_coords(from);
-                let start = self.buffer.line_to_char(line);
-                (start + column.saturating_sub(1)).min(start + self.buffer.line_len_chars(line))
+                let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
+                let start = TextBufferOps(self.buffer).line_to_char(line);
+                (start + column.saturating_sub(1))
+                    .min(start + TextBufferOps(self.buffer).line_len_chars(line))
             }
             Motion::HalfPageUp => self.vertical(from, -((self.rows.max(2) / 2) as i64)),
             Motion::HalfPageDown => self.vertical(from, (self.rows.max(2) / 2) as i64),
@@ -117,21 +117,21 @@ impl<'a> MotionResolver<'a> {
     }
 
     pub(super) fn normal_cursor_target(&self, at: usize) -> usize {
-        let at = at.min(self.buffer.len_chars());
-        let (line, _) = self.buffer.char_to_coords(at);
-        let start = self.buffer.line_to_char(line);
-        let end = start + self.buffer.line_len_chars(line);
+        let at = at.min(TextBufferOps(self.buffer).len_chars());
+        let (line, _) = TextBufferOps(self.buffer).char_to_coords(at);
+        let start = TextBufferOps(self.buffer).line_to_char(line);
+        let end = start + TextBufferOps(self.buffer).line_len_chars(line);
         if start == end {
             start
         } else {
-            at.clamp(start, self.buffer.prev_grapheme(end))
+            at.clamp(start, BufferOps(self.buffer).prev_grapheme(end))
         }
     }
 
     pub(super) fn first_non_blank(&self, from: usize) -> usize {
-        let (line, _) = self.buffer.char_to_coords(from);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
+        let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let base = TextBufferOps(self.buffer).line_to_char(line);
+        let len = TextBufferOps(self.buffer).line_len_chars(line);
         for index in 0..len {
             let ch = self.buffer.rope.char(base + index);
             if ch != ' ' && ch != '\t' {
@@ -159,13 +159,13 @@ impl<'a> MotionResolver<'a> {
     fn screen_line(&self, offset: u16) -> usize {
         let top = self.fold_view.row_to_buffer(self.top_row);
         let line = self.fold_view.step_rows(top, offset as i64);
-        self.first_non_blank(self.buffer.line_to_char(line as usize))
+        self.first_non_blank(TextBufferOps(self.buffer).line_to_char(line as usize))
     }
 
     fn last_non_blank(&self, from: usize) -> usize {
-        let (line, _) = self.buffer.char_to_coords(from);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
+        let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let base = TextBufferOps(self.buffer).line_to_char(line);
+        let len = TextBufferOps(self.buffer).line_len_chars(line);
         let mut index = len;
         while index > 0 {
             let ch = self.buffer.rope.char(base + index - 1);
@@ -179,9 +179,9 @@ impl<'a> MotionResolver<'a> {
 
     fn match_pair(&self, from: usize) -> Option<usize> {
         const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
-        let (line, _) = self.buffer.char_to_coords(from);
-        let base = self.buffer.line_to_char(line);
-        let len = self.buffer.line_len_chars(line);
+        let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let base = TextBufferOps(self.buffer).line_to_char(line);
+        let len = TextBufferOps(self.buffer).line_len_chars(line);
         let column = from - base;
         for index in column..len {
             let at = base + index;
@@ -197,7 +197,7 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn scan_pair(&self, at: usize, open: char, close: char, forward: bool) -> Option<usize> {
-        let len = self.buffer.len_chars();
+        let len = TextBufferOps(self.buffer).len_chars();
         let mut depth = 0i32;
         let mut index = at as i64;
         loop {
@@ -225,63 +225,63 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn vertical(&self, from: usize, delta: i64) -> usize {
-        let (line, column) = self.buffer.char_to_coords(from);
+        let (line, column) = TextBufferOps(self.buffer).char_to_coords(from);
         let target = self.fold_view.step_rows(line as u32, delta) as usize;
-        self.buffer.coords_to_char(target, column)
+        TextBufferOps(self.buffer).coords_to_char(target, column)
     }
 
     fn line_left(&self, from: usize) -> usize {
-        let (line, column) = self.buffer.char_to_coords(from);
-        let start = self.buffer.line_to_char(line);
+        let (line, column) = TextBufferOps(self.buffer).char_to_coords(from);
+        let start = TextBufferOps(self.buffer).line_to_char(line);
         if column == 0 {
             start
         } else {
-            self.buffer.prev_grapheme(from).max(start)
+            BufferOps(self.buffer).prev_grapheme(from).max(start)
         }
     }
 
     fn line_right(&self, from: usize) -> usize {
-        let (line, _) = self.buffer.char_to_coords(from);
-        let start = self.buffer.line_to_char(line);
-        let end = start + self.buffer.line_len_chars(line);
+        let (line, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let start = TextBufferOps(self.buffer).line_to_char(line);
+        let end = start + TextBufferOps(self.buffer).line_len_chars(line);
         if end == start {
             return start;
         }
-        let last = self.buffer.prev_grapheme(end);
+        let last = BufferOps(self.buffer).prev_grapheme(end);
         if from >= last {
             last
         } else {
-            self.buffer.next_grapheme(from).min(last)
+            BufferOps(self.buffer).next_grapheme(from).min(last)
         }
     }
 
     fn paragraph_prev(&self, from: usize) -> usize {
-        let (current, _) = self.buffer.char_to_coords(from);
+        let (current, _) = TextBufferOps(self.buffer).char_to_coords(from);
         if current == 0 {
             return 0;
         }
         let mut line = current - 1;
-        while line > 0 && self.buffer.line_len_chars(line) == 0 {
+        while line > 0 && TextBufferOps(self.buffer).line_len_chars(line) == 0 {
             line -= 1;
         }
-        while line > 0 && self.buffer.line_len_chars(line - 1) > 0 {
+        while line > 0 && TextBufferOps(self.buffer).line_len_chars(line - 1) > 0 {
             line -= 1;
         }
-        self.buffer.line_to_char(line)
+        TextBufferOps(self.buffer).line_to_char(line)
     }
 
     fn paragraph_next(&self, from: usize) -> usize {
-        let (current, _) = self.buffer.char_to_coords(from);
-        let total = self.buffer.len_lines();
+        let (current, _) = TextBufferOps(self.buffer).char_to_coords(from);
+        let total = TextBufferOps(self.buffer).len_lines();
         let mut line = current.saturating_add(1);
-        while line < total && self.buffer.line_len_chars(line) > 0 {
+        while line < total && TextBufferOps(self.buffer).line_len_chars(line) > 0 {
             line += 1;
         }
-        while line < total && self.buffer.line_len_chars(line) == 0 {
+        while line < total && TextBufferOps(self.buffer).line_len_chars(line) == 0 {
             line += 1;
         }
         if line < total {
-            return self.buffer.line_to_char(line);
+            return TextBufferOps(self.buffer).line_to_char(line);
         }
         from
     }
@@ -296,7 +296,7 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn word_next(&self, from: usize, big: bool) -> usize {
-        let len = self.buffer.len_chars();
+        let len = TextBufferOps(self.buffer).len_chars();
         let mut index = from;
         if index >= len {
             return len;
@@ -312,7 +312,7 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn word_end(&self, from: usize, big: bool) -> usize {
-        let len = self.buffer.len_chars();
+        let len = TextBufferOps(self.buffer).len_chars();
         let mut index = (from + 1).min(len);
         while index < len && self.char_class(index, big) == 0 {
             index += 1;
@@ -328,7 +328,7 @@ impl<'a> MotionResolver<'a> {
     }
 
     fn word_end_prev(&self, from: usize, big: bool) -> usize {
-        let len = self.buffer.len_chars();
+        let len = TextBufferOps(self.buffer).len_chars();
         if from == 0 || len == 0 {
             return 0;
         }

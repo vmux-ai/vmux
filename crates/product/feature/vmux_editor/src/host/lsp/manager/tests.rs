@@ -12,7 +12,7 @@ use vmux_setting::AppSettings;
 
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
-use crate::host::editor::{Editor, FileView};
+use crate::host::editor::FileView;
 use crate::host::keymap::EditorKeymap;
 use crate::lsp::registry;
 use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender};
@@ -43,7 +43,10 @@ impl DocumentFixture {
                 version: protocol_version,
             },
         ));
-        let version = Editor::read(world, owner).unwrap().core.content_version();
+        let version = crate::host::editor::EditorOps::read(world, owner)
+            .unwrap()
+            .core
+            .content_version();
         world.entity_mut(owner).insert((
             ServerBinding::new(source.server),
             LspSynced(version, protocol_version),
@@ -466,7 +469,7 @@ impl RequestFixture {
     }
 
     fn pending(&mut self) -> (Entity, crossbeam_channel::Sender<serde_json::Value>) {
-        let buffer = Editor::read(self.app.world(), self.view)
+        let buffer = crate::host::editor::EditorOps::read(self.app.world(), self.view)
             .unwrap()
             .core
             .content_version();

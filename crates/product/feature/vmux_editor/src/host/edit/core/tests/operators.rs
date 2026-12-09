@@ -44,7 +44,12 @@ fn plain_motions_do_not_record_jumps() {
         back: true,
         count: 1,
     });
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 1);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        1
+    );
 }
 
 #[test]
@@ -54,14 +59,19 @@ fn the_change_list_revisits_edit_positions() {
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(EditCommand::ReplaceChar { ch: 'X', count: 1 });
-    c.set_caret(c.buffer.coords_to_char(2, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(2, 0));
     c.apply(EditCommand::ReplaceChar { ch: 'Y', count: 1 });
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(EditCommand::ChangeList {
         back: true,
         count: 1,
     });
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 0);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        0
+    );
 }
 
 #[test]
@@ -92,7 +102,7 @@ fn inclusive_motion_covers_its_last_character() {
 fn linewise_motion_deletes_whole_lines() {
     let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.coords_to_char(0, 1));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 1));
     c.apply(Fixture::op(
         Operator::Delete,
         Target::Motion(Motion::Down, 1),
@@ -117,7 +127,7 @@ fn delete_line_yanks_linewise_and_put_opens_a_new_line() {
     let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(Fixture::op(Operator::Delete, Target::Line(1)));
     assert_eq!(Fixture::text_of(&c), "one\nthree\n");
     assert_eq!(
@@ -143,7 +153,7 @@ fn change_line_keeps_indentation() {
     let mut c_fixture = Fixture::new("    foo\nbar\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(0, 4));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 4));
     c.apply(Fixture::op(Operator::Change, Target::Line(1)));
     assert_eq!(Fixture::text_of(&c), "    \nbar\n");
     assert_eq!(c.primary().head, 4);
@@ -248,7 +258,7 @@ fn line_span_saturates_huge_counts_without_overflow() {
     let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.line_to_char(1));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).line_to_char(1));
     c.apply(Fixture::op(Operator::Delete, Target::Line(usize::MAX)));
     assert_eq!(Fixture::text_of(&c), "one\n");
 }
@@ -304,7 +314,7 @@ fn linewise_put_before_inserts_above_the_current_line() {
     c.mode.value = EditMode::Normal;
     crate::edit::register::RegistersMut(&mut c.registers)
         .set_unnamed(RegisterValue::linewise("new\n"));
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "one\nnew\ntwo\n");
 }
@@ -335,7 +345,7 @@ fn named_register_round_trips_through_an_operator() {
         target: Target::Line(1),
         register: Some('a'),
     });
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(EditCommand::Put {
         before: false,
         count: 1,
@@ -471,7 +481,7 @@ fn undo_back_to_saved_is_clean() {
 fn delete_back_is_grapheme_aware() {
     let mut c_fixture = Fixture::new("ae\u{0301}");
     let mut c = c_fixture.core();
-    c.set_caret(c.buffer.len_chars());
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_chars());
     c.apply(EditCommand::DeleteBack);
     assert_eq!(Fixture::text_of(&c), "a");
 }
@@ -516,7 +526,7 @@ fn autoscroll_follows_caret_down() {
     let mut c_fixture = Fixture::new("a\nb\nc\nd\ne\nf\n");
     let mut c = c_fixture.core();
     c.viewport.rows = 3;
-    c.set_caret(c.buffer.coords_to_char(5, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(5, 0));
     assert_eq!(c.autoscroll(0, 3), Some(3));
 }
 
@@ -525,12 +535,15 @@ fn down_skips_collapsed_body() {
     let mut c_fixture = Fixture::new("a\nb\nc\nd\ne\n");
     let mut c = c_fixture.core();
     let mut fs = crate::fold::FoldState::default();
-    fs.set_regions(vec![crate::fold::FoldRegion { start: 0, end: 2 }]);
-    fs.close(0);
-    c.viewport.fold_view = fs.view(c.buffer.len_lines() as u32);
+    crate::host::fold::FoldStateMut(&mut fs)
+        .set_regions(vec![crate::fold::FoldRegion { start: 0, end: 2 }]);
+    crate::host::fold::FoldStateMut(&mut fs).close(0);
+    c.viewport.fold_view = crate::host::fold::FoldStateOps(&fs)
+        .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
     c.set_caret(0);
     c.apply(EditCommand::Move(Motion::Down));
-    let (line, _) = c.buffer.char_to_coords(c.primary().head);
+    let (line, _) =
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head);
     assert_eq!(line, 3);
 }
 
@@ -538,8 +551,8 @@ fn down_skips_collapsed_body() {
 fn vertical_motion_collapses_selection_before_moving() {
     let mut c_fixture = Fixture::new("first\nsecond\nthird\n");
     let mut c = c_fixture.core();
-    let start = c.buffer.coords_to_char(1, 1);
-    let end = c.buffer.coords_to_char(2, 3);
+    let start = crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 1);
+    let end = crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(2, 3);
     c.carets.selections = vec![Selection {
         anchor: start,
         head: end,
@@ -555,14 +568,21 @@ fn vertical_motion_preserves_column_across_empty_lines() {
     for mode in [EditMode::Insert, EditMode::Normal] {
         let mut c_fixture = Fixture::new("abcdefghij\n\nabcdefghij\n");
         let mut c = c_fixture.core();
-        c.viewport.fold_view = crate::fold::FoldState::default().view(c.buffer.len_lines() as u32);
+        c.viewport.fold_view = crate::host::fold::FoldStateOps(&crate::fold::FoldState::default())
+            .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
         c.mode.value = mode;
-        c.set_caret(c.buffer.coords_to_char(0, 5));
+        c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 5));
 
         c.apply(EditCommand::Move(Motion::Down));
-        assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 0));
+        assert_eq!(
+            crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+            (1, 0)
+        );
 
         c.apply(EditCommand::Move(Motion::Down));
-        assert_eq!(c.buffer.char_to_coords(c.primary().head), (2, 5));
+        assert_eq!(
+            crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+            (2, 5)
+        );
     }
 }

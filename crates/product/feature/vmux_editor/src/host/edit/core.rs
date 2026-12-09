@@ -1,5 +1,8 @@
 use super::document::{Carets, Mode, Navigation, Revision, SearchState, Transaction, Viewport};
 use super::undo::History;
+use std::ops::Range;
+
+use crate::host::edit::buffer::{BufferOps, TextBufferMut, TextBufferOps};
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 
@@ -97,8 +100,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
     pub fn selected_lines(&self) -> (u32, u32) {
         let sel = self.primary();
-        let (from, _) = self.buffer.char_to_coords(sel.anchor.min(sel.head));
-        let (to, _) = self.buffer.char_to_coords(sel.anchor.max(sel.head));
+        let (from, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.min(sel.head));
+        let (to, _) = TextBufferOps(self.buffer).char_to_coords(sel.anchor.max(sel.head));
         (from as u32, to as u32)
     }
 
@@ -117,7 +120,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub fn char_at_cell(&self, line: usize, cell: u32) -> usize {
-        let line = line.min(self.buffer.len_lines().saturating_sub(1));
+        let line = line.min(TextBufferOps(self.buffer).len_lines().saturating_sub(1));
         let text: String = self
             .buffer
             .rope
@@ -139,8 +142,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     fn cursor_pos_of(&self, sel: Selection) -> CursorPos {
-        let (line, col) = self.buffer.char_to_coords(sel.head);
-        let line_start = self.buffer.line_to_char(line);
+        let (line, col) = TextBufferOps(self.buffer).char_to_coords(sel.head);
+        let line_start = TextBufferOps(self.buffer).line_to_char(line);
         CursorPos {
             line: line as u32,
             row: line as u32,
@@ -149,19 +152,18 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         }
     }
 
-    pub fn visual_range(&self) -> std::ops::Range<usize> {
+    pub fn visual_range(&self) -> Range<usize> {
         self.visual_range_of(self.primary())
     }
 
-    fn visual_range_of(&self, sel: Selection) -> std::ops::Range<usize> {
+    fn visual_range_of(&self, sel: Selection) -> Range<usize> {
         let r = sel.range();
         match self.mode.value {
             EditMode::Visual => {
                 r.start
-                    ..self
-                        .buffer
+                    ..BufferOps(self.buffer)
                         .next_grapheme(r.end)
-                        .min(self.buffer.len_chars())
+                        .min(TextBufferOps(self.buffer).len_chars())
             }
             EditMode::VisualLine => self.expand_linewise(r),
             _ => r,
@@ -191,11 +193,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 .block_rows()
                 .into_iter()
                 .filter_map(|row| {
-                    let (line, _) = self.buffer.char_to_coords(row.start);
+                    let (line, _) = TextBufferOps(self.buffer).char_to_coords(row.start);
                     if line < first as usize || line >= first as usize + rows as usize {
                         return None;
                     }
-                    let ls = self.buffer.line_to_char(line);
+                    let ls = TextBufferOps(self.buffer).line_to_char(line);
                     Some(SelSpan {
                         line: line as u32,
                         row: line as u32,
@@ -210,13 +212,13 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         if r.start >= r.end {
             return Vec::new();
         }
-        let (l0, _) = self.buffer.char_to_coords(r.start);
-        let (l1, _) = self.buffer.char_to_coords(r.end);
+        let (l0, _) = TextBufferOps(self.buffer).char_to_coords(r.start);
+        let (l1, _) = TextBufferOps(self.buffer).char_to_coords(r.end);
         let mut out = Vec::new();
-        let end_line = (first as usize + rows as usize).min(self.buffer.len_lines());
+        let end_line = (first as usize + rows as usize).min(TextBufferOps(self.buffer).len_lines());
         for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
-            let ls = self.buffer.line_to_char(line);
-            let llen = self.buffer.line_len_chars(line);
+            let ls = TextBufferOps(self.buffer).line_to_char(line);
+            let llen = TextBufferOps(self.buffer).line_len_chars(line);
             let sc = if line == l0 { r.start - ls } else { 0 };
             let ec = if line == l1 { r.end - ls } else { llen };
             let end = if line < l1 {
@@ -259,9 +261,7 @@ impl EditCoreItem<'_, '_> {
         self.view().selected_lines()
     }
 
-    pub fn word_occurrences(
-        &self,
-    ) -> Option<(std::ops::Range<usize>, Vec<std::ops::Range<usize>>)> {
+    pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
         self.view().word_occurrences()
     }
 
@@ -281,7 +281,7 @@ impl EditCoreItem<'_, '_> {
         self.view().cursor_positions()
     }
 
-    pub fn visual_range(&self) -> std::ops::Range<usize> {
+    pub fn visual_range(&self) -> Range<usize> {
         self.view().visual_range()
     }
 
@@ -293,11 +293,11 @@ impl EditCoreItem<'_, '_> {
         self.view().resolve_motion(from, motion)
     }
 
-    pub fn search_matches(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn search_matches(&self) -> Vec<Range<usize>> {
         self.view().search_matches()
     }
 
-    pub fn cached_search_matches(&self) -> &[std::ops::Range<usize>] {
+    pub fn cached_search_matches(&self) -> &[Range<usize>] {
         self.view().cached_search_matches()
     }
 
@@ -309,16 +309,11 @@ impl EditCoreItem<'_, '_> {
         self.view().word_highlight_spans(first, rows)
     }
 
-    pub fn search_spans(
-        &self,
-        matches: &[std::ops::Range<usize>],
-        first: u32,
-        rows: u16,
-    ) -> Vec<SelSpan> {
+    pub fn search_spans(&self, matches: &[Range<usize>], first: u32, rows: u16) -> Vec<SelSpan> {
         self.view().search_spans(matches, first, rows)
     }
 
-    fn number_at_caret(&self) -> Option<(std::ops::Range<usize>, i64)> {
+    fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
         self.view().number_at_caret()
     }
 
@@ -346,19 +341,19 @@ impl EditCoreItem<'_, '_> {
         self.view().outdent_width(line)
     }
 
-    fn expand_linewise(&self, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    fn expand_linewise(&self, r: Range<usize>) -> Range<usize> {
         self.view().expand_linewise(r)
     }
 
-    pub fn block_rows(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn block_rows(&self) -> Vec<Range<usize>> {
         self.view().block_rows()
     }
 
-    fn operator_span(&self, target: Target) -> Option<(Vec<std::ops::Range<usize>>, RegisterKind)> {
+    fn operator_span(&self, target: Target) -> Option<(Vec<Range<usize>>, RegisterKind)> {
         self.view().operator_span(target)
     }
 
-    fn ex_range(&self, range: ExRange) -> std::ops::Range<usize> {
+    fn ex_range(&self, range: ExRange) -> Range<usize> {
         self.view().ex_range(range)
     }
 
@@ -376,7 +371,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
-        self.buffer.insert(at, text);
+        TextBufferMut(&mut self.buffer).insert(at, text);
         let n = text.chars().count();
         for mark in self.navigation.marks.values_mut() {
             if *mark > at {
@@ -386,8 +381,8 @@ impl EditCoreItem<'_, '_> {
         self.slide_inactive(|pos| if pos > at { pos + n } else { pos });
     }
 
-    fn buf_remove(&mut self, range: std::ops::Range<usize>) {
-        self.buffer.remove(range.clone());
+    fn buf_remove(&mut self, range: Range<usize>) {
+        TextBufferMut(&mut self.buffer).remove(range.clone());
         let n = range.end - range.start;
         for mark in self.navigation.marks.values_mut() {
             if *mark >= range.end {
@@ -452,7 +447,7 @@ impl EditCoreItem<'_, '_> {
         let at = if self.mode.value == EditMode::Normal {
             self.normal_cursor_target(at)
         } else {
-            at.min(self.buffer.len_chars())
+            at.min(TextBufferOps(&self.buffer).len_chars())
         };
         self.set_active(Selection::caret(at));
     }

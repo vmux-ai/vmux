@@ -166,11 +166,13 @@ mod tests {
         }
 
         fn text(&self) -> String {
-            self.app
-                .world()
-                .get::<crate::edit::buffer::TextBuffer>(self.entity)
-                .unwrap()
-                .text()
+            crate::host::edit::buffer::TextBufferOps(
+                self.app
+                    .world()
+                    .get::<crate::edit::buffer::TextBuffer>(self.entity)
+                    .unwrap(),
+            )
+            .text()
         }
 
         fn edit(&mut self, next: &str) {

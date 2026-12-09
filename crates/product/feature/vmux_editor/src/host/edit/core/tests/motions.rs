@@ -64,11 +64,26 @@ fn screen_motions_use_the_viewport_top() {
     c.viewport.rows = 4;
     c.viewport.top_row = 2;
     c.apply(EditCommand::Move(Motion::ScreenTop));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 2);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        2
+    );
     c.apply(EditCommand::Move(Motion::ScreenBottom));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 5);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        5
+    );
     c.apply(EditCommand::Move(Motion::ScreenMiddle));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 3);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        3
+    );
 }
 
 #[test]
@@ -77,22 +92,38 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
     let mut folds = crate::fold::FoldState::default();
-    folds.set_regions(vec![
+    crate::host::fold::FoldStateMut(&mut folds).set_regions(vec![
         crate::fold::FoldRegion { start: 1, end: 4 },
         crate::fold::FoldRegion { start: 6, end: 8 },
     ]);
-    folds.close(1);
-    folds.close(6);
-    c.viewport.fold_view = folds.view(c.buffer.len_lines() as u32);
+    crate::host::fold::FoldStateMut(&mut folds).close(1);
+    crate::host::fold::FoldStateMut(&mut folds).close(6);
+    c.viewport.fold_view = crate::host::fold::FoldStateOps(&folds)
+        .view(crate::host::edit::buffer::TextBufferOps(&c.buffer).len_lines() as u32);
     c.viewport.rows = 4;
     c.viewport.top_row = 2;
 
     c.apply(EditCommand::Move(Motion::ScreenTop));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 5);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        5
+    );
     c.apply(EditCommand::Move(Motion::ScreenMiddle));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 6);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        6
+    );
     c.apply(EditCommand::Move(Motion::ScreenBottom));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head).0, 10);
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer)
+            .char_to_coords(c.primary().head)
+            .0,
+        10
+    );
 }
 
 #[test]
@@ -136,12 +167,18 @@ fn bounded_horizontal_motion_stops_at_a_hard_wrap() {
     let mut c_fixture = Fixture::new("alpha\nbeta\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(0, 4));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 4));
     c.apply(EditCommand::Move(Motion::RightBounded));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (0, 4));
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (0, 4)
+    );
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(EditCommand::Move(Motion::LeftBounded));
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 0)
+    );
 }
 
 #[test]
@@ -239,7 +276,7 @@ fn block_put_pads_short_lines_out_to_the_column() {
         text: "1\n2".into(),
         kind: RegisterKind::Blockwise,
     });
-    c.set_caret(c.buffer.coords_to_char(0, 3));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(0, 3));
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "abc1d\nx  2\n");
 }
@@ -506,14 +543,17 @@ fn marks_return_to_a_saved_position() {
     let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(1, 1));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 1));
     c.apply(EditCommand::SetMark('a'));
     c.set_caret(0);
     c.apply(EditCommand::GotoMark {
         name: 'a',
         linewise: false,
     });
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 1));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 1)
+    );
 }
 
 #[test]
@@ -521,14 +561,17 @@ fn a_linewise_mark_lands_on_the_first_non_blank() {
     let mut c_fixture = Fixture::new("one\n    two\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(1, 7));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 7));
     c.apply(EditCommand::SetMark('b'));
     c.set_caret(0);
     c.apply(EditCommand::GotoMark {
         name: 'b',
         linewise: true,
     });
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (1, 4));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (1, 4)
+    );
 }
 
 #[test]
@@ -536,7 +579,7 @@ fn marks_slide_when_text_is_inserted_before_them() {
     let mut c_fixture = Fixture::new("one\ntwo\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(c.buffer.coords_to_char(1, 0));
+    c.set_caret(crate::host::edit::buffer::TextBufferOps(&c.buffer).coords_to_char(1, 0));
     c.apply(EditCommand::SetMark('a'));
     c.set_caret(0);
     c.apply(EditCommand::OpenLine { above: true });
@@ -546,5 +589,8 @@ fn marks_slide_when_text_is_inserted_before_them() {
         name: 'a',
         linewise: false,
     });
-    assert_eq!(c.buffer.char_to_coords(c.primary().head), (2, 0));
+    assert_eq!(
+        crate::host::edit::buffer::TextBufferOps(&c.buffer).char_to_coords(c.primary().head),
+        (2, 0)
+    );
 }

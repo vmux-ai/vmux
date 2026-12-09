@@ -63,7 +63,7 @@ pub(crate) struct FileDirectoryNavigationOps<'a>(pub(crate) &'a FileDirectoryNav
 impl FileDirectoryNavigationOps<'_> {
     pub(crate) fn state(&self, file: &FileView, directory: &FileDir) -> FileDirectoryState {
         FileDirectoryState {
-            path: file.directory_title(),
+            path: crate::host::editor::FileViewOps(file).directory_title(),
             abs_path: file.path.to_string_lossy().into_owned(),
             entries: Self::visible(&directory.entries, self.0.show_hidden),
             parent_entries: Self::visible(&self.0.parent_entries, self.0.show_hidden),

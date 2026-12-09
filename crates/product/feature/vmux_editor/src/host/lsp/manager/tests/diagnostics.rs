@@ -27,11 +27,13 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .unwrap()
         .path
         .clone();
-    let text = Editor::read(fixture.app.world(), owner)
-        .unwrap()
-        .core
-        .buffer
-        .text();
+    let text = crate::host::edit::buffer::TextBufferOps(
+        crate::host::editor::EditorOps::read(fixture.app.world(), owner)
+            .unwrap()
+            .core
+            .buffer,
+    )
+    .text();
     vmux_lsp::TransportClient(
         fixture
             .app
@@ -314,7 +316,7 @@ fn request_results_only_reach_the_current_document_server_and_view_binding() {
                 fixture.app.world_mut().spawn((Server, fixture.key.clone()));
             }
             5 => {
-                Editor::get_mut(fixture.app.world_mut(), fixture.view)
+                crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("unsent".into()));

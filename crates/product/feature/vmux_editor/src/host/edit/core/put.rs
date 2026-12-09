@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::edit::buffer::{BufferOps, TextBufferOps};
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
@@ -27,7 +28,7 @@ impl EditCoreItem<'_, '_> {
                 self.buf_remove(range.clone());
             }
             self.mode.value = EditMode::Normal;
-            self.set_caret(range.start.min(self.buffer.len_chars()));
+            self.set_caret(range.start.min(TextBufferOps(&self.buffer).len_chars()));
         }
         let count = count.max(1);
         match value.kind {
@@ -37,7 +38,7 @@ impl EditCoreItem<'_, '_> {
                 let at = if before || was_visual {
                     head
                 } else {
-                    self.buffer.next_grapheme(head).min(line_end)
+                    BufferOps(&self.buffer).next_grapheme(head).min(line_end)
                 };
                 let text = value.text.repeat(count);
                 self.checkpoint(Group::Other);
@@ -47,42 +48,43 @@ impl EditCoreItem<'_, '_> {
             }
             RegisterKind::Blockwise => {
                 let head = self.primary().head;
-                let (line, col) = self.buffer.char_to_coords(head);
+                let (line, col) = TextBufferOps(&self.buffer).char_to_coords(head);
                 let col = if before { col } else { col + 1 };
                 self.checkpoint(Group::Other);
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
-                    if target >= self.buffer.len_lines() {
-                        let end = self.buffer.len_chars();
+                    if target >= TextBufferOps(&self.buffer).len_lines() {
+                        let end = TextBufferOps(&self.buffer).len_chars();
                         self.buf_insert(end, "\n");
                     }
-                    let base = self.buffer.line_to_char(target);
-                    let len = self.buffer.line_len_chars(target);
+                    let base = TextBufferOps(&self.buffer).line_to_char(target);
+                    let len = TextBufferOps(&self.buffer).line_len_chars(target);
                     let pad = col.saturating_sub(len);
                     if pad > 0 {
                         self.buf_insert(base + len, &" ".repeat(pad));
                     }
-                    let at = base + col.min(len + pad);
-                    self.buf_insert(at, &row.repeat(count));
+                    self.buf_insert(base + col.min(len + pad), &row.repeat(count));
                 }
-                self.set_caret(self.buffer.coords_to_char(line, col));
+                self.set_caret(TextBufferOps(&self.buffer).coords_to_char(line, col));
             }
             RegisterKind::Linewise => {
                 let head = self.primary().head;
-                let (line, _) = self.buffer.char_to_coords(head);
+                let (line, _) = TextBufferOps(&self.buffer).char_to_coords(head);
                 let mut text = value.text.repeat(count);
                 if !text.ends_with('\n') {
                     text.push('\n');
                 }
                 let mut at = if before {
-                    self.buffer.line_to_char(line)
-                } else if line + 1 < self.buffer.len_lines() {
-                    self.buffer.line_to_char(line + 1)
+                    TextBufferOps(&self.buffer).line_to_char(line)
+                } else if line + 1 < TextBufferOps(&self.buffer).len_lines() {
+                    TextBufferOps(&self.buffer).line_to_char(line + 1)
                 } else {
-                    self.buffer.len_chars()
+                    TextBufferOps(&self.buffer).len_chars()
                 };
                 self.checkpoint(Group::Other);
-                if at == self.buffer.len_chars() && at > 0 && self.buffer.rope.char(at - 1) != '\n'
+                if at == TextBufferOps(&self.buffer).len_chars()
+                    && at > 0
+                    && self.buffer.rope.char(at - 1) != '\n'
                 {
                     self.buf_insert(at, "\n");
                     at += 1;

@@ -200,19 +200,28 @@ impl EditReadOnlyItem<'_, '_> {
 
     fn caret_lsp_position(&self) -> (u32, u32, usize, String) {
         let head = self.core.primary().head;
-        let (line, char_col) = self.core.buffer.char_to_coords(head);
+        let (line, char_col) =
+            crate::host::edit::buffer::TextBufferOps(self.core.buffer).char_to_coords(head);
         self.lsp_position_at_char(line as u32, char_col)
     }
 
     fn lsp_position_at_cell(&self, line: u32, cell: u32) -> (u32, u32, usize, String) {
-        let line = line.min(self.core.buffer.len_lines().saturating_sub(1) as u32);
+        let line = line.min(
+            crate::host::edit::buffer::TextBufferOps(self.core.buffer)
+                .len_lines()
+                .saturating_sub(1) as u32,
+        );
         let line_text = self.line_text(line);
         let char_col = DisplayCells::from(line_text.as_str()).char_at(cell);
         Self::from_char_col(line, line_text, char_col)
     }
 
     fn lsp_position_at_char(&self, line: u32, char_col: usize) -> (u32, u32, usize, String) {
-        let line = line.min(self.core.buffer.len_lines().saturating_sub(1) as u32);
+        let line = line.min(
+            crate::host::edit::buffer::TextBufferOps(self.core.buffer)
+                .len_lines()
+                .saturating_sub(1) as u32,
+        );
         Self::from_char_col(line, self.line_text(line), char_col)
     }
 

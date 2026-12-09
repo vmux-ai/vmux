@@ -13,7 +13,6 @@ use vmux_ecs::scroll::{
 use crate::host::edit::Selection;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
-use crate::host::fold::FoldState;
 use crate::host::highlight::HighlightScheme;
 use crate::host::keymap::EditorKeymap;
 
@@ -116,7 +115,8 @@ impl FileViewportScroll<'_> {
             return false;
         }
         let col = edit.core.char_at_cell(line as usize, cursor.col);
-        let at = edit.core.buffer.coords_to_char(line as usize, col);
+        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+            .coords_to_char(line as usize, col);
         if edit.core.mode.value.is_visual() {
             let anchor = edit.core.primary().anchor;
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
@@ -155,7 +155,7 @@ impl FileViewportPatcher<'_> {
     }
 
     pub(crate) fn patch(&self, edit: &mut EditItem<'_, '_>) -> FileViewportPatch {
-        let total = edit.core.buffer.len_lines() as u32;
+        let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
         let wrap = edit.wrapped_view(self.0);
         let (visible, wrap_columns) = (wrap.total_rows(), wrap.columns());
         let (visible_first, visible_end) =
@@ -185,19 +185,18 @@ impl FileViewportPatcher<'_> {
                     continue;
                 };
                 let mut line = std::mem::take(line);
-                line.fold = edit.folds.gutter(layout.line_no);
-                line.indent_levels = FoldState::indent_levels(
-                    &edit.core.buffer.rope,
-                    indent_width,
-                    layout.line_no as usize,
-                );
+                line.fold = crate::host::fold::FoldStateOps(&edit.folds).gutter(layout.line_no);
+                line.indent_levels = crate::host::fold::FoldIndent(&edit.core.buffer.rope)
+                    .levels(indent_width, layout.line_no as usize);
                 lines.push(line);
             }
         }
         let mut sticky = Vec::new();
         if let Some(top) = visible_top {
             let indent_width = edit.indent_width();
-            for header in edit.folds.sticky(top, Self::STICKY_SCROLL_DEPTH) {
+            for header in
+                crate::host::fold::FoldStateOps(&edit.folds).sticky(top, Self::STICKY_SCROLL_DEPTH)
+            {
                 let at = header as usize;
                 let mut window =
                     crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
@@ -206,9 +205,9 @@ impl FileViewportPatcher<'_> {
                     continue;
                 }
                 let mut line = window.remove(0);
-                line.fold = edit.folds.gutter(header);
+                line.fold = crate::host::fold::FoldStateOps(&edit.folds).gutter(header);
                 line.indent_levels =
-                    FoldState::indent_levels(&edit.core.buffer.rope, indent_width, at);
+                    crate::host::fold::FoldIndent(&edit.core.buffer.rope).levels(indent_width, at);
                 sticky.push(line);
             }
         }
@@ -288,8 +287,8 @@ fn render_cursor(
     let Ok((mut edit, keymap, parser, viewport)) = views.get_mut(entity) else {
         return;
     };
-    let total = edit.core.buffer.len_lines() as u32;
-    let view = edit.folds.view(total);
+    let total = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).len_lines() as u32;
+    let view = crate::host::fold::FoldStateOps(&edit.folds).view(total);
     let source_primary = edit.core.cursor_pos();
     let mut primary = source_primary;
     let (span_first, span_rows) = FileViewportPatcher(viewport).highlight_window(&mut edit);
@@ -475,10 +474,11 @@ fn file_fold_toggle(
         return;
     };
     let caret_line = edit.core.cursor_pos().line;
-    edit.folds.toggle_header(line);
+    crate::host::fold::FoldStateMut(&mut edit.folds).toggle_header(line);
     edit.sync_fold_view();
-    if let Some(header) = edit.folds.hiding_header(caret_line) {
-        let at = edit.core.buffer.line_to_char(header as usize);
+    if let Some(header) = crate::host::fold::FoldStateOps(&edit.folds).hiding_header(caret_line) {
+        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+            .line_to_char(header as usize);
         edit.core.set_caret(at);
     }
     commands.trigger(ViewportRenderRequest::new(entity));
@@ -511,10 +511,10 @@ fn apply_lsp_folds(
             continue;
         }
         if fold.regions.is_empty() {
-            let regions = FoldState::indent_regions(&edit.core.buffer.rope);
-            edit.folds.set_regions(regions);
+            let regions = crate::host::fold::FoldIndent(&edit.core.buffer.rope).regions();
+            crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(regions);
         } else {
-            edit.folds.set_regions(fold.regions.clone());
+            crate::host::fold::FoldStateMut(&mut edit.folds).set_regions(fold.regions.clone());
         }
         edit.sync_fold_view();
         commands.trigger(ViewportRenderRequest::new(fold.entity));
@@ -531,7 +531,6 @@ mod tests {
     use super::*;
     use crate::host::edit::EditCommand;
     use crate::host::edit::highlight_cache::HighlightCache;
-    use crate::host::editor::Editor;
 
     struct Fixture {
         world: World,
@@ -554,8 +553,10 @@ mod tests {
                 &text,
                 crate::host::edit::EditMode::Normal,
             );
-            crate::host::edit::document::CaretsMut(&mut core.carets)
-                .place(core.buffer.coords_to_char(cursor_line, 3));
+            crate::host::edit::document::CaretsMut(&mut core.carets).place(
+                crate::host::edit::buffer::TextBufferOps(&core.buffer)
+                    .coords_to_char(cursor_line, 3),
+            );
             Self::new(
                 crate::host::editor::EditorBundle::new(
                     core,
@@ -590,7 +591,7 @@ mod tests {
                 crate::host::edit::EditMode::Normal,
             );
             let mut folds = crate::host::fold::FoldState::default();
-            folds.set_indented(&core.buffer.rope);
+            crate::host::fold::FoldStateMut(&mut folds).set_indented(&core.buffer.rope);
             let mut fixture = Self::new(
                 crate::host::editor::EditorBundle::new(core, HighlightCache::new(&path), folds),
                 FileViewport {
@@ -642,7 +643,7 @@ mod tests {
         }
 
         fn edit(&mut self) -> EditItem<'_, 'static> {
-            Editor::get_mut(&mut self.world, self.entity).unwrap()
+            crate::host::editor::EditorOps::get_mut(&mut self.world, self.entity).unwrap()
         }
 
         fn viewport(&self) -> FileViewport {
@@ -682,9 +683,9 @@ mod tests {
     fn collapsed_region_is_hidden_from_the_window() {
         let rope = Rope::from_str("fn a() {\n    x;\n    y;\n}\nz;\n");
         let mut folds = crate::host::fold::FoldState::default();
-        folds.set_indented(&rope);
-        folds.close(0);
-        let view = folds.view(rope.len_lines() as u32);
+        crate::host::fold::FoldStateMut(&mut folds).set_indented(&rope);
+        crate::host::fold::FoldStateMut(&mut folds).close(0);
+        let view = crate::host::fold::FoldStateOps(&folds).view(rope.len_lines() as u32);
         let visible = view.lines_for_window(0, view.visible_count());
 
         assert!(visible.contains(&0));
@@ -736,7 +737,7 @@ mod tests {
             120
         );
         assert_eq!(
-            Editor::read(app.world(), entity)
+            crate::host::editor::EditorOps::read(app.world(), entity)
                 .unwrap()
                 .core
                 .viewport
@@ -771,7 +772,7 @@ mod tests {
                 if collapsed {
                     let mut edit = fixture.edit();
                     for header in (0..400).step_by(8) {
-                        edit.folds.close(header as u32);
+                        crate::host::fold::FoldStateMut(&mut edit.folds).close(header as u32);
                     }
                     edit.sync_fold_view();
                 }
@@ -796,7 +797,7 @@ mod tests {
         let mut fixture = Fixture::nested_file(400);
         fixture.scrolled(300, 100);
         let mut edit = fixture.edit();
-        let at = edit.core.buffer.coords_to_char(316, 0);
+        let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer).coords_to_char(316, 0);
         edit.core.set_caret(at);
 
         for command in [
@@ -805,10 +806,11 @@ mod tests {
         ] {
             let mut edit = fixture.edit();
             edit.core.apply(command);
-            let (line, _) = edit.core.buffer.char_to_coords(edit.core.primary().head);
+            let (line, _) = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+                .char_to_coords(edit.core.primary().head);
             crate::host::edit::highlight_cache::HighlightCacheMut(&mut edit.hl)
                 .invalidate_from(line.saturating_sub(1));
-            edit.folds.set_indented(&edit.core.buffer.rope);
+            crate::host::fold::FoldStateMut(&mut edit.folds).set_indented(&edit.core.buffer.rope);
             edit.sync_fold_view();
             assert!(Fixture::paired(&fixture.patch()));
         }

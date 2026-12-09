@@ -120,7 +120,7 @@ fn send_initial(
             &FileMediaEvent {
                 kind: media.kind,
                 mime: media.mime.clone(),
-                url: file.raw_media_url(),
+                url: crate::host::editor::FileViewOps(file).raw_media_url(),
                 abs_path: file.path.to_string_lossy().into_owned(),
             },
         ));

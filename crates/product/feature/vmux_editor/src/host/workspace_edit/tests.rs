@@ -1,5 +1,4 @@
 use crate::edit::EditCommand;
-use crate::host::editor::Editor;
 use bevy_cef::prelude::Browsers;
 use std::path::Path;
 
@@ -139,15 +138,17 @@ impl ApplyEdit {
     }
 
     fn text(&self, entity: Entity) -> String {
-        Editor::read(self.app.world(), entity)
-            .unwrap()
-            .core
-            .buffer
-            .text()
+        crate::host::edit::buffer::TextBufferOps(
+            crate::host::editor::EditorOps::read(self.app.world(), entity)
+                .unwrap()
+                .core
+                .buffer,
+        )
+        .text()
     }
 
     fn undo(&mut self, entity: Entity) {
-        Editor::get_mut(self.app.world_mut(), entity)
+        crate::host::editor::EditorOps::get_mut(self.app.world_mut(), entity)
             .unwrap()
             .core
             .apply(EditCommand::Undo);
@@ -268,7 +269,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
             1,
         );
         if mode >= 2 {
-            Editor::get_mut(fixture.app.world_mut(), affected)
+            crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .apply(EditCommand::InsertText("X".into()));
@@ -278,7 +279,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         }
         let origin = first.origin(fixture.app.world_mut(), owner, &source);
         if mode == 1 {
-            Editor::get_mut(fixture.app.world_mut(), affected)
+            crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .apply(EditCommand::InsertText("X".into()));
@@ -291,7 +292,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         }
         if mode == 3 {
             std::fs::write(&target, "Xabc\n").unwrap();
-            Editor::get_mut(fixture.app.world_mut(), affected)
+            crate::host::editor::EditorOps::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .mark_saved();
@@ -423,7 +424,7 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
         match change {
             0 => {}
             1 | 2 => {
-                Editor::get_mut(edit.app.world_mut(), view)
+                crate::host::editor::EditorOps::get_mut(edit.app.world_mut(), view)
                     .unwrap()
                     .core
                     .apply(EditCommand::InsertText("MINE ".into()));
@@ -495,7 +496,7 @@ fn apply_edit_reaches_every_pane_showing_the_file() {
     for view in edit.views.clone() {
         assert_eq!(edit.text(view), "1 two 3\n");
         assert!(
-            Editor::read(edit.app.world(), view)
+            crate::host::editor::EditorOps::read(edit.app.world(), view)
                 .unwrap()
                 .core
                 .revision
@@ -533,7 +534,7 @@ fn panes_that_have_drifted_apart_are_refused_rather_than_corrupted() {
 
     let mut edit = ApplyEdit::with_edit(&path, 2);
     let second = edit.views[1];
-    Editor::get_mut(edit.app.world_mut(), second)
+    crate::host::editor::EditorOps::get_mut(edit.app.world_mut(), second)
         .unwrap()
         .core
         .apply(EditCommand::InsertText("MINE ".to_string()));

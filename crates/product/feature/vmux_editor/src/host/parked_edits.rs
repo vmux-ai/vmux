@@ -1,4 +1,5 @@
 use crate::edit::buffer::TextBuffer;
+use crate::host::edit::buffer::TextBufferOps;
 use crate::host::editor::EditReadOnly;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -144,15 +145,12 @@ impl Buffers<'_, '_> {
             Parked,
         ));
         if diff.is_none() {
+            let content = TextBufferOps(edit.core.buffer).text();
             self.commands
                 .entity(incoming)
-                .insert(vmux_git::GitDiffSource {
-                    content: edit.core.buffer.text(),
-                    dirty,
-                });
+                .insert(vmux_git::GitDiffSource { content, dirty });
         }
-        let entity = incoming;
-        entries.push((entity, entries.len() as u32, dirty));
+        entries.push((incoming, entries.len() as u32, dirty));
         for (order, (entity, _, _)) in entries.iter().enumerate() {
             self.commands.entity(*entity).insert(Order(order as u32));
         }

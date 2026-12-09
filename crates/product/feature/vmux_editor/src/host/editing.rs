@@ -22,7 +22,6 @@ use vmux_setting::AppSettings;
 use crate::edit::{EditCommand, Motion, Selection};
 use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
 use crate::host::file_lifecycle::SelfWrites;
-use crate::host::fold::FoldState;
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::{LspEditDirty, WikiCompletionRequest};
 use crate::host::markdown::ParsedNote;
@@ -406,7 +405,7 @@ fn file_property_edit(
     if !ParsedNote::supports(&edit.core.buffer.path) {
         return;
     }
-    let text = edit.core.buffer.text();
+    let text = crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text();
     let updated = match vmux_knowledge::Frontmatter::from(text.as_str())
         .apply(&trigger.event().payload.edit)
     {
@@ -532,7 +531,8 @@ fn file_pointer(
         return;
     }
     let col = edit.core.char_at_cell(p.line as usize, p.col);
-    let at = edit.core.buffer.coords_to_char(p.line as usize, col);
+    let at = crate::host::edit::buffer::TextBufferOps(&edit.core.buffer)
+        .coords_to_char(p.line as usize, col);
     if p.add {
         edit.core.toggle_caret(at);
     } else if p.extend {

@@ -65,11 +65,15 @@ impl EditCoreItem<'_, '_> {
 
     pub(crate) fn replace(&mut self, t: String) -> (bool, Option<RegisterValue>) {
         let caret = self.primary().head;
-        let next_caret = Self::translated_caret_after_replace(&self.buffer.text(), &t, caret);
+        let next_caret = Self::translated_caret_after_replace(
+            &crate::host::edit::buffer::TextBufferOps(&self.buffer).text(),
+            &t,
+            caret,
+        );
         self.checkpoint(Group::Other);
-        let len = self.buffer.len_chars();
-        self.buffer.remove(0..len);
-        self.buffer.insert(0, &t);
+        let len = crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars();
+        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).remove(0..len);
+        crate::host::edit::buffer::TextBufferMut(&mut self.buffer).insert(0, &t);
         self.navigation.marks.clear();
         self.carets.selections.truncate(1);
         self.carets.active = 0;

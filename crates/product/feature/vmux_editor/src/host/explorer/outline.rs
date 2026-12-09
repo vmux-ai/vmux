@@ -127,7 +127,10 @@ fn emit_markdown(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let items = OutlineRows::from_markdown(&edit.core.buffer.text()).into_vec();
+        let items = OutlineRows::from_markdown(
+            &crate::host::edit::buffer::TextBufferOps(edit.core.buffer).text(),
+        )
+        .into_vec();
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
             entity,
             &OutlineEvent { items },
