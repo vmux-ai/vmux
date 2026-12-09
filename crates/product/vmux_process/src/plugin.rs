@@ -139,12 +139,12 @@ struct ProcessCommandStatus {
 #[derive(Component, Default, Clone)]
 struct ProcessRunCompletion(Option<RunMarker>);
 
-#[derive(Component, Default, Clone, Copy)]
+#[derive(Component, Default, Clone)]
 struct ProcessExit {
     code: Option<i32>,
     reported: bool,
     drain_quiet_since: Option<Instant>,
-    wake_scheduled_until: Option<Instant>,
+    wake_scheduled: Option<(Instant, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
 }
 
 #[derive(Component)]
@@ -334,15 +334,23 @@ fn poll(
                 let now = Instant::now();
                 if delay.is_zero() {
                     let _ = tx.send(());
-                } else if exit.wake_scheduled_until.is_none_or(|until| now >= until)
-                    && let Ok(handle) = tokio::runtime::Handle::try_current()
-                {
-                    exit.wake_scheduled_until = Some(now + delay);
-                    let tx = tx.clone();
-                    handle.spawn(async move {
-                        tokio::time::sleep(delay).await;
-                        let _ = tx.send(());
-                    });
+                } else {
+                    let target = now + delay;
+                    let needs_schedule =
+                        exit.wake_scheduled.as_ref().is_none_or(|(until, busy)| {
+                            !busy.load(std::sync::atomic::Ordering::Acquire)
+                                || now >= *until
+                                || target < *until
+                        });
+                    if needs_schedule {
+                        let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                        exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
+                        crate::driver::pty_reader::PtyReader::schedule_wake(
+                            delay,
+                            tx.clone(),
+                            busy,
+                        );
+                    }
                 }
             }
             continue;

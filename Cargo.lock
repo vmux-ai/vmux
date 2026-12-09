@@ -11938,6 +11938,7 @@ dependencies = [
  "bevy_ecs",
  "dioxus",
  "dioxus-ssr",
+ "libc",
  "rkyv",
  "ron",
  "serde",

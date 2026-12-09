@@ -4,6 +4,7 @@ use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
 use super::persistence::{
     LastSelfWriteHash, SelfWriteDigest, SettingsPath, SettingsPersistenceSet, SettingsSaveDebounce,
@@ -20,7 +21,7 @@ pub(super) struct SettingsSavePlugin;
 
 impl Plugin for SettingsSavePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::time::DeadlinePlugin::<SettingsSaveWake>::default())
+        app.add_plugins(DeadlinePlugin::<SettingsSaveWake>::default())
             .add_message::<AppExit>()
             .add_systems(
                 Update,
@@ -36,24 +37,30 @@ impl Plugin for SettingsSavePlugin {
 fn request(
     mut reader: MessageReader<SettingsSaveRequest>,
     mut debounce: Single<(Entity, &mut SettingsSaveDebounce)>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     if reader.read().count() > 0 {
-        debounce.1.due = Some(Instant::now() + SettingsSaveDebounce::DEBOUNCE);
-        if let Some(clock) = clock {
-            commands.entity(debounce.0).insert(
-                vmux_ecs::time::Deadline::<SettingsSaveWake>::after(
-                    &clock,
-                    SettingsSaveDebounce::DEBOUNCE,
-                ),
-            );
+        let due = clock.as_deref().map_or_else(
+            || Instant::now() + SettingsSaveDebounce::DEBOUNCE,
+            |clock| clock.deadline(SettingsSaveDebounce::DEBOUNCE),
+        );
+        debounce.1.due = Some(due);
+        if clock.is_some() {
+            commands
+                .entity(debounce.0)
+                .insert(Deadline::<SettingsSaveWake>::at(due));
         }
     }
 }
 
 fn flush(
-    mut debounce: Single<(Entity, &mut SettingsSaveDebounce)>,
+    mut debounce: Single<(
+        Entity,
+        &mut SettingsSaveDebounce,
+        Has<Deadline<SettingsSaveWake>>,
+    )>,
+    clock: Option<Res<Clock>>,
     settings: Res<AppSettings>,
     defaults: Res<SettingsDefaults>,
     mut writes: MessageWriter<SettingsWriteRequest>,
@@ -62,13 +69,19 @@ fn flush(
     let Some(due) = debounce.1.due else {
         return;
     };
-    if Instant::now() < due {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    if now < due {
+        if !debounce.2 && clock.is_some() {
+            commands
+                .entity(debounce.0)
+                .insert(Deadline::<SettingsSaveWake>::at(due));
+        }
         return;
     }
     debounce.1.due = None;
     commands
         .entity(debounce.0)
-        .remove::<vmux_ecs::time::Deadline<SettingsSaveWake>>();
+        .remove::<Deadline<SettingsSaveWake>>();
     match super::AppSettingsSparse(&settings).sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             writes.write(SettingsWriteRequest { ron_bytes });
@@ -115,7 +128,7 @@ fn flush_on_exit(
     debounce.1.due = None;
     commands
         .entity(debounce.0)
-        .remove::<vmux_ecs::time::Deadline<SettingsSaveWake>>();
+        .remove::<Deadline<SettingsSaveWake>>();
     match super::AppSettingsSparse(&settings).sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             if let Some(last_hash) = last_hash.as_deref_mut() {

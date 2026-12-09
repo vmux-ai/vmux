@@ -3,10 +3,8 @@ use std::io;
 use std::io::Read;
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::OnceLock;
-#[cfg(unix)]
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
@@ -35,6 +33,18 @@ impl PtyReader {
         }
         static FALLBACK: OnceLock<TokioRuntime> = OnceLock::new();
         FALLBACK.get_or_init(TokioRuntime::new).handle().clone()
+    }
+
+    pub(crate) fn schedule_wake(
+        delay: Duration,
+        tx: mpsc::UnboundedSender<()>,
+        pending: Arc<AtomicBool>,
+    ) {
+        Self::blocking_handle().spawn(async move {
+            tokio::time::sleep(delay).await;
+            pending.store(false, Ordering::Release);
+            let _ = tx.send(());
+        });
     }
 
     #[cfg(unix)]
