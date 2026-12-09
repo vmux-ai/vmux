@@ -129,6 +129,22 @@ pub(crate) struct ScreenshotSpec {
     pub output: String,
     #[serde(default)]
     pub wait_sec: f64,
+    #[serde(default)]
+    pub pre_urls: Vec<String>,
+    #[serde(default)]
+    pub bookmark_folders: Vec<String>,
+    #[serde(default)]
+    pub bookmarks: Vec<BookmarkSeed>,
+    #[serde(default)]
+    pub seed_notes: Vec<SeedNote>,
+    #[serde(default)]
+    pub command_bar_mode: Option<String>,
+    #[serde(default)]
+    pub settings: Vec<(String, String)>,
+    #[serde(default)]
+    pub split_url: Option<String>,
+    #[serde(default)]
+    pub split_kind: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

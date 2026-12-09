@@ -189,6 +189,7 @@ impl SinglePaneNav<'_> {
             let _ = self.0.call("browser_navigate", json!({ "url": url }))?;
             return Ok(());
         }
+        thread::sleep(Duration::from_millis(500));
         let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
             return Ok(());
         };
@@ -204,6 +205,7 @@ impl SinglePaneNav<'_> {
             .iter()
             .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
             .unwrap_or(0);
+        let mut focused = snap["focused"].clone();
         if let Some(stacks) = tabs
             .get_mut(target_idx)
             .and_then(|tab| tab.pointer_mut("/root/stacks"))
@@ -216,14 +218,89 @@ impl SinglePaneNav<'_> {
                 .or_else(|| stacks.last())
                 .cloned();
             if let Some(active_stack) = keep {
+                if let Some(sid) = active_stack.get("id").and_then(Value::as_str) {
+                    focused["stack"] = json!(sid);
+                }
                 *stacks = vec![active_stack];
-                let _ = self.0.call(
-                    "update_layout",
-                    json!({ "tabs": tabs, "focused": snap["focused"] }),
-                );
+                let _ = self
+                    .0
+                    .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
             }
         }
         Ok(())
+    }
+}
+
+pub(crate) struct ScreenshotStager<'a>(pub &'a mut DemoSession);
+
+impl ScreenshotStager<'_> {
+    pub(crate) fn apply_settings(&mut self, pairs: &[(String, String)]) {
+        for (path, value) in pairs {
+            let _ = self
+                .0
+                .call("update_settings", json!({ "path": path, "value": value }));
+        }
+    }
+
+    pub(crate) fn seed_bookmark_folders(&mut self, folders: &[String], items: &[BookmarkSeed]) {
+        let mut folder_id = None;
+        for name in folders {
+            if let Ok((false, txt)) = self
+                .0
+                .call("bookmark_folder_create", json!({ "name": name }))
+                && let Ok(val) = serde_json::from_str::<Value>(&txt)
+                && folder_id.is_none()
+            {
+                folder_id = val.get("uuid").and_then(Value::as_str).map(str::to_owned);
+            }
+        }
+        for bm in items {
+            if bm.pinned {
+                let _ = self
+                    .0
+                    .call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
+            } else {
+                let mut args = json!({ "url": bm.url, "title": bm.title });
+                if let Some(fid) = folder_id.as_deref() {
+                    args["folder"] = json!(fid);
+                }
+                let _ = self.0.call("bookmark_add", args);
+            }
+        }
+    }
+
+    pub(crate) fn split_beside_url(&mut self, url: &str, kind: &str) {
+        let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
+            return;
+        };
+        let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
+            return;
+        };
+        let Some(pane_id) = snap.pointer("/focused/pane").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(mut tabs) = snap.get("tabs").and_then(Value::as_array).cloned() else {
+            return;
+        };
+        let idx = tabs
+            .iter()
+            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+            .unwrap_or(0);
+        let Some(mut anchor) = tabs
+            .get(idx)
+            .and_then(|tab| tab.get("root"))
+            .and_then(|root| StageLayout(root).find_pane(pane_id))
+        else {
+            return;
+        };
+        anchor["is_zoomed"] = json!(false);
+        let rhs =
+            json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
+        tabs[idx]["root"] = json!({ "kind": "split", "direction": "row", "flex_weights": [1.0, 1.0], "children": [anchor, rhs] });
+        let _ = self.0.call(
+            "update_layout",
+            json!({ "tabs": tabs, "focused": snap["focused"] }),
+        );
     }
 }
 

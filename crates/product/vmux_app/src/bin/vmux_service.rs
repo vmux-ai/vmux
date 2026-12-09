@@ -32,7 +32,7 @@ fn main() {
     let (wake_tx, wake_rx) = mpsc::unbounded_channel();
     let (signal_tx, signal_rx) = mpsc::channel(1);
     let listener = runtime.block_on(start_daemon(signal_tx.clone()));
-    let handle = vmux_app::ecs::TokioRuntimeOps(&runtime).handle().clone();
+    let handle = runtime.handle().clone();
     let mut app = App::new();
     app.add_plugins(vmux_app::VmuxPlugin::builder().daemon().build())
         .set_runner(
@@ -45,7 +45,7 @@ fn main() {
         Daemon,
         SocketListener(Some(listener)),
         Wake(wake_tx),
-        Executor(vmux_app::ecs::TokioRuntimeOps(&runtime).handle().clone()),
+        Executor(runtime.handle().clone()),
         ExitSignal(signal_tx),
     ));
     app.run();

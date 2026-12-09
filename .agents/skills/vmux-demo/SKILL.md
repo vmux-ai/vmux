@@ -98,7 +98,19 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
   - **Bookmarks & Host Uniqueness**: Declare domain-relevant `bookmarks: [...]` per demo in `website/demo-scenarios.ron` (never reuse one hardcoded bookmark across unrelated demos). Each demo must target unique external web hosts (no repeating the same showcase site across multiple demos) and never use synthetic meta-prompts (`concise English`, `no tools`, `3 bullets`).
   - **Piecewise Pacing & Visual Blank-Pane Gate**: `vmux dx demo` compresses agent `Thinking` segments (up to 6x / 3.5s cap) while keeping `Action` and `Hold` chapters readable, isolates `LANG`/`LC_ALL`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME`, and automatically fails Gate 2 if any chapter contact-sheet frame has a blank/unpainted pane.
   - **Framework (`/framework`)**: Must include a live chaptered `framework` demo showcasing Pure-Data ECS (`vmux://debug/`), Declarative Dioxus UI (`vmux://ui/`), real Host ↔ UI `UiState` / `UiEvent` code (`examples/apps/desktop/counter.rs`), and declarative `feature.ron` workflows (`vmux://workflows/`).
-  - **Feature pages (`/features`)**: Capture the exact live `vmux://` view (`vmux://start/`, `vmux://shortcuts/`, `vmux://history/`, `vmux://settings/`, `vmux://workflows/`, `vmux://simulator/` with a **booted live iPhone screen**, `vmux://vault/`, `vmux://debug/`, `vmux://ui/`).
+  - **Feature pages (`/features`)**: Capture the exact live surface for EVERY feature and step — NEVER recycle generic screenshots (`workspace-overview`, `agents-approval`, `projects-sessions`, `feature-themes-profiles`) across unrelated `/features` pages:
+    - Use `website/demo-scenarios.ron` `screenshots:` staging hooks (`seed_notes`, `bookmark_folders` + `bookmarks`, `pre_urls`, `command_bar_mode`, `settings`, `split_url`) so every surface is captured in a rich, realistic, populated state:
+      - Command Bar → capture real overlays with `command_bar_mode: Some("commands" | "default" | "path")` alongside `vmux://shortcuts/`
+      - Knowledge → capture `vmux://knowledge/` with `seed_notes` (frontmatter, tags, tables)
+      - Bookmarks → seed real `bookmark_folders` + pinned/nested `bookmarks` (never an empty Bookmarks panel)
+      - History → visit real external + `vmux://` `pre_urls` before capturing `vmux://history/` (never internal-only 4-row history)
+      - Extensions → capture `vmux://tools/extensions` (never `Settings / General`)
+      - Onboarding → capture `vmux://start/onboarding/agent`
+      - Connectors → capture `vmux://tools/connectors` and `vmux://tools/mcp`
+      - Projects → capture `vmux://projects/`
+      - Themes & 15 Languages / UI Gallery → use `settings` overrides to actually capture Dark presets (`studio-dusk` / `ocean`) and non-English locales (`ja` + `sakura`)
+      - Simulator → capture both booted standalone `vmux://simulator/` and `split_url` beside code
+    - Match every `<Step>` 1:1 to what is visible on frame 0 (never attach a 22s chat-first video to a step claiming "Inline Git diffs" or "Shared live page context", and never repeat an identical ordered screenshot list across different `/features` sections).
 - **Fix real product bugs first**: When a desktop bug breaks a clean capture (e.g. spurious error toasts, blocked MCP tools), file a Linear issue (`VMX-*`) and fix the product instead of hiding it.
 
 ## 5. Multi-Agent Balance Rule
