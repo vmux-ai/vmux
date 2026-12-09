@@ -53,10 +53,30 @@ impl WorkspaceProbe {
     }
 
     pub(crate) fn load_agents() -> Vec<ConfiguredAgent> {
+        const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
         let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
         let defaults = AppSettings::default();
-        let settings = fs::read_to_string(&settings_path)
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        let settings = options
+            .open(&settings_path)
             .ok()
+            .filter(|file| {
+                file.metadata().is_ok_and(|meta| {
+                    meta.file_type().is_file() && meta.len() <= MAX_SETTINGS_BYTES
+                })
+            })
+            .and_then(|file| {
+                let mut bytes = Vec::new();
+                file.take(MAX_SETTINGS_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .ok()?;
+                (bytes.len() as u64 <= MAX_SETTINGS_BYTES)
+                    .then(|| String::from_utf8(bytes).ok())
+                    .flatten()
+            })
             .and_then(|raw| AppSettings::parse_with_defaults(&raw, &defaults).ok())
             .unwrap_or(defaults);
         let configs: Vec<AcpAgentConfig> = if settings.agent.acp.is_empty() {

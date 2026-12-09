@@ -51,10 +51,11 @@ pub struct MediaPermissionStore {
 struct MediaPermissionDirty;
 
 fn spawn_media_store(mut commands: Commands) {
-    let store: MediaPermissionStore = std::fs::read_to_string(MediaPermissionPolicy::path())
-        .ok()
-        .and_then(|text| ron::from_str(&text).ok())
-        .unwrap_or_default();
+    let store: MediaPermissionStore =
+        crate::driver::MediaPermissionIo::read(&MediaPermissionPolicy::path())
+            .ok()
+            .and_then(|text| ron::from_str(&text).ok())
+            .unwrap_or_default();
     commands.spawn((Name::new("Media permissions"), store));
 }
 
@@ -239,31 +240,13 @@ fn persist_media_permissions(
     stores: Query<(Entity, &MediaPermissionStore), With<MediaPermissionDirty>>,
     mut commands: Commands,
 ) {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     for (entity, store) in &stores {
         commands.entity(entity).remove::<MediaPermissionDirty>();
         let path = MediaPermissionPolicy::path();
-        let Some(parent) = path.parent() else {
-            continue;
-        };
         let Ok(text) = ron::ser::to_string_pretty(store, ron::ser::PrettyConfig::default()) else {
             continue;
         };
-        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = parent.join(format!(
-            ".media_permissions.{}.{}.tmp",
-            std::process::id(),
-            seq
-        ));
-        let persisted = std::fs::create_dir_all(parent)
-            .and_then(|()| std::fs::File::create(&tmp))
-            .and_then(|mut file| {
-                std::io::Write::write_all(&mut file, text.as_bytes())?;
-                file.sync_all()
-            })
-            .and_then(|()| std::fs::rename(&tmp, &path));
-        if let Err(error) = persisted {
-            let _ = std::fs::remove_file(&tmp);
+        if let Err(error) = crate::driver::MediaPermissionIo::write(&path, text.as_bytes()) {
             warn!(
                 "failed to persist media permissions to {}: {error}",
                 path.display()

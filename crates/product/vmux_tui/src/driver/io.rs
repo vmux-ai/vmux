@@ -121,13 +121,30 @@ impl TuiFs {
     pub(crate) fn is_macos_dark_mode() -> bool {
         #[cfg(target_os = "macos")]
         {
+            const MAX_PLIST_BYTES: u64 = 1024 * 1024;
             let plist = Self::home_dir().join("Library/Preferences/.GlobalPreferences.plist");
-            match fs::read(plist) {
-                Ok(bytes) => bytes
-                    .windows(b"AppleInterfaceStyle".len())
-                    .any(|window| window == b"AppleInterfaceStyle"),
-                Err(_) => true,
+            let mut options = fs::OpenOptions::new();
+            options.read(true);
+            options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+            let Ok(file) = options.open(plist) else {
+                return true;
+            };
+            if !file
+                .metadata()
+                .is_ok_and(|meta| meta.file_type().is_file() && meta.len() <= MAX_PLIST_BYTES)
+            {
+                return true;
             }
+            let mut bytes = Vec::new();
+            if io::Read::read_to_end(&mut io::Read::take(file, MAX_PLIST_BYTES + 1), &mut bytes)
+                .is_err()
+                || bytes.len() as u64 > MAX_PLIST_BYTES
+            {
+                return true;
+            }
+            bytes
+                .windows(b"AppleInterfaceStyle".len())
+                .any(|window| window == b"AppleInterfaceStyle")
         }
         #[cfg(not(target_os = "macos"))]
         {
