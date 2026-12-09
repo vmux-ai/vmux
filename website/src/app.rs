@@ -321,6 +321,10 @@ mod tests {
             framework_html.find("id=\"plugins\"").unwrap()
                 < framework_html.find("id=\"host\"").unwrap()
         );
+        assert!(framework_html.contains("Host ECS"));
+        assert!(framework_html.contains("Declarative UI"));
+        assert!(framework_html.contains("External Drivers"));
+        assert!(framework_html.contains("Host ↔ UI"));
         assert!(framework_html.contains("tests/headless_todo.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("vmux new todo_app"));

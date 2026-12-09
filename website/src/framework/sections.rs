@@ -59,7 +59,7 @@ pub fn ArchitectureDiagram() -> Element {
             view_box: "0 0 800 248",
             fill: "none",
             role: "img",
-            "aria-label": "Vmux Framework architecture: Bevy ECS exchanges UiState and UiEvent with Dioxus UI, delegates IO to stateless Drivers, and runs headlessly for CLI, Daemons, and Tests",
+            "aria-label": "Vmux Framework architecture: Host ECS (Bevy) exchanges UiState and UiEvent with Declarative UI (Dioxus), plugs in External Drivers for wake I/O and 3rd-party/FFI adapters, and runs headlessly for CLI, Daemons, and Tests",
             defs {
                 marker {
                     id: "fw-arrow",
@@ -73,14 +73,14 @@ pub fn ArchitectureDiagram() -> Element {
                 }
             }
             rect { x: "24", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Bevy ECS" }
-            text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "App State & Systems" }
+            text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Host ECS" }
+            text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "State & Systems (Bevy)" }
             rect { x: "516", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Dioxus UI" }
-            text { x: "646", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "Desktop · Web · TUI · Mobile" }
+            text { x: "646", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Declarative UI" }
+            text { x: "646", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "Desktop · Web · TUI · Mobile (Dioxus)" }
             rect { x: "24", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "IO Drivers" }
-            text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Files · Network · OS" }
+            text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "External Drivers" }
+            text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Wake I/O · 3rd-Party & FFI Adapters" }
             rect { x: "516", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "646", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "Headless" }
             text { x: "646", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "CLI · Daemon · Tests" }
