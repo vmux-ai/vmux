@@ -41,6 +41,16 @@ impl UpdateDriver {
         }
     }
 
+    fn parse_https_endpoint(endpoint: &str) -> Result<url::Url, String> {
+        let url: url::Url = endpoint
+            .parse()
+            .map_err(|error| format!("bad endpoint URL: {error}"))?;
+        if url.scheme() != "https" {
+            return Err("update endpoint URL must use https".to_string());
+        }
+        Ok(url)
+    }
+
     fn run(
         current_version: &str,
         endpoint: &str,
@@ -58,10 +68,10 @@ impl UpdateDriver {
                 return;
             }
         };
-        let url = match endpoint.parse() {
+        let url: url::Url = match Self::parse_https_endpoint(endpoint) {
             Ok(url) => url,
             Err(error) => {
-                let _ = sender.send(UpdateEvent::Done(Err(format!("bad endpoint URL: {error}"))));
+                let _ = sender.send(UpdateEvent::Done(Err(error)));
                 Self::wake(waker);
                 return;
             }
@@ -155,5 +165,12 @@ mod tests {
         assert_eq!(UpdateSchedule::progress_step(0, 0, 0), None);
         assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 0), Some(1));
         assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 1), None);
+    }
+
+    #[test]
+    fn parse_https_endpoint_rejects_cleartext_http() {
+        assert!(UpdateDriver::parse_https_endpoint("https://releases.vmux.ai/latest.json").is_ok());
+        assert!(UpdateDriver::parse_https_endpoint("http://releases.vmux.ai/latest.json").is_err());
+        assert!(UpdateDriver::parse_https_endpoint("file:///tmp/latest.json").is_err());
     }
 }

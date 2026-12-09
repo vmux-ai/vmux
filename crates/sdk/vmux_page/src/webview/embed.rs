@@ -81,6 +81,7 @@ impl AssetReply {
         let built = wry::http::Response::builder()
             .status(status)
             .header(wry::http::header::CONTENT_TYPE, mime)
+            .header("x-content-type-options", "nosniff")
             .body(body);
         match built {
             Ok(response) => self.0.respond(response),

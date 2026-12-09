@@ -11626,6 +11626,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
  "vmux_api",
  "vmux_clipboard",
  "vmux_ecs",
@@ -12431,6 +12432,7 @@ dependencies = [
  "cargo-packager-updater",
  "semver",
  "tracing",
+ "url",
  "vmux_ecs",
 ]
 

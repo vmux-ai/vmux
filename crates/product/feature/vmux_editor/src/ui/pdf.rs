@@ -108,6 +108,7 @@ pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Elem
                 key: "{iframe_src}",
                 src: "{iframe_src}",
                 title: "{filename}",
+                referrerpolicy: "no-referrer",
                 class: "min-h-0 w-full flex-1 border-0 bg-background",
             }
         }

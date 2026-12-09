@@ -234,6 +234,7 @@ fn dispatch_clients(
             shutdown.0.clone(),
             started_at.0,
         )
+        .admitted(admitted)
         .observations(
             observations
                 .get(parent.parent())

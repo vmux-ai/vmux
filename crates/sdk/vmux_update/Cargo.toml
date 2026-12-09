@@ -17,6 +17,7 @@ bevy_tasks = { workspace = true }
 cargo-packager-updater = "0.2"
 semver = "1"
 tracing = "0.1"
+url = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [lints]

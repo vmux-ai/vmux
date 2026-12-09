@@ -116,15 +116,23 @@ fn receive_bridge(
     let Ok(page) = pages.get(trigger.event().webview) else {
         return;
     };
-    let Some(authority) = page
-        .url
-        .strip_prefix("https://")
-        .and_then(|rest| rest.split(['/', '?', '#']).next())
-        .filter(|authority| !authority.is_empty())
-    else {
+    let Ok(parsed) = url::Url::parse(&page.url) else {
         return;
     };
-    if !origins.iter().any(|origin| origin.0 == authority) {
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return;
+    }
+    let Some(host) = parsed.host_str() else {
+        return;
+    };
+    let authority = match parsed.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_string(),
+    };
+    if !origins
+        .iter()
+        .any(|origin| origin.0.eq_ignore_ascii_case(&authority))
+    {
         return;
     }
     opened.write(ExternalUrlOpened(request.url.clone()));
@@ -386,6 +394,13 @@ mod tests {
                 ..default()
             })
             .id();
+        let spoofed_userinfo = app
+            .world_mut()
+            .spawn(PageMetadata {
+                url: "https://evil@vmux.ai/use-cases".to_string(),
+                ..default()
+            })
+            .id();
         let trusted = app
             .world_mut()
             .spawn(PageMetadata {
@@ -394,7 +409,7 @@ mod tests {
             })
             .id();
 
-        for webview in [untrusted, spoofed_http, spoofed_suffix] {
+        for webview in [untrusted, spoofed_http, spoofed_suffix, spoofed_userinfo] {
             app.world_mut().trigger(Receive {
                 webview,
                 payload: BridgeDeepLinkRequest {

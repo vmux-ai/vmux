@@ -104,9 +104,18 @@ impl Route {
     }
 
     fn belongs_to(request: &str, document: &str) -> bool {
-        request.split_once(':').map(|(scheme, _)| scheme)
-            == document.split_once(':').map(|(scheme, _)| scheme)
-            && Self::host_of(request) == Self::host_of(document)
+        let (Some((req_scheme, _)), Some((doc_scheme, _))) =
+            (request.split_once("://"), document.split_once("://"))
+        else {
+            return false;
+        };
+        let req_host = Self::host_of(request);
+        let doc_host = Self::host_of(document);
+        !req_host.is_empty()
+            && !req_host.contains('@')
+            && !doc_host.contains('@')
+            && req_scheme.eq_ignore_ascii_case(doc_scheme)
+            && req_host.eq_ignore_ascii_case(doc_host)
     }
 
     fn host_of(url: &str) -> &str {
@@ -305,5 +314,6 @@ mod tests {
         assert_eq!(Route::host_of("vmux://layout#active"), "layout");
         assert!(PageRoutes::serves_document("vmux://layout?tab=1", &page));
         assert!(PageRoutes::serves_document("vmux://layout#active", &page));
+        assert!(!PageRoutes::serves_document("vmux://evil@layout/", &page));
     }
 }
