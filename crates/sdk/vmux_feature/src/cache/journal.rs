@@ -9,7 +9,7 @@ use vmux_ecs::OperationBundle;
 use vmux_job::{Job, JobOwner, JobOwnerOps, JobRequest, JobResult};
 
 #[cfg(feature = "http")]
-use super::reclaim::Clear;
+use super::reclaim::{Clear, ClearCommitted};
 use super::{
     Abandoned, ApplyPhase, Handle, Phase, Plan, RetryAt, StagePhase, Waiting, WriteFailure, Writing,
 };
@@ -183,7 +183,7 @@ fn send(
     operations: PendingWrites,
     stores: Query<&Handle>,
     now: Res<Now>,
-    #[cfg(feature = "http")] clears: Query<&Clear>,
+    #[cfg(feature = "http")] clears: Query<&Clear, Without<ClearCommitted>>,
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, temporary, retry, abandoned) in &operations {

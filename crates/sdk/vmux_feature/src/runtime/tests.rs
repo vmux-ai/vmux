@@ -624,3 +624,45 @@ fn invalid_namespace_does_not_replace_accepted_content() {
     fixture.app.update();
     assert!(fixture.enabled());
 }
+
+#[test]
+fn same_frame_cache_restore_does_not_downgrade_equal_cloud_lease() {
+    let mut fixture = Fixture::new();
+    let receipt_entity = fixture.app.world_mut().spawn_empty().id();
+    let document = Document {
+        schema_version: 2,
+        environment: "production".into(),
+        revision: 3,
+        issued_at: 1000,
+        valid_until: 1200,
+        flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
+    };
+    fixture.app.world_mut().write_message(Receive {
+        receipt: Some(receipt_entity),
+        provider: fixture.provider,
+        generation: 0,
+        document: document.clone(),
+        source: Source::Cloud,
+    });
+    fixture.app.world_mut().write_message(Receive {
+        receipt: None,
+        provider: fixture.provider,
+        generation: 0,
+        document,
+        source: Source::Cache,
+    });
+    fixture.app.update();
+
+    let lease = fixture.app.world().get::<Lease>(fixture.provider).unwrap();
+    assert_eq!(lease.source, Source::Cloud);
+    assert!(lease.available);
+    let accepted = fixture
+        .app
+        .world()
+        .resource::<Messages<SnapshotAccepted>>()
+        .get_cursor()
+        .read(fixture.app.world().resource::<Messages<SnapshotAccepted>>())
+        .map(|event| (event.source, event.receipt))
+        .collect::<Vec<_>>();
+    assert_eq!(accepted, vec![(Source::Cloud, Some(receipt_entity))]);
+}
