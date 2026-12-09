@@ -56,6 +56,9 @@ vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zeroize = "1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true }
 

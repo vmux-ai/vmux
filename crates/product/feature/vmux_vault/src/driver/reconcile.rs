@@ -173,9 +173,13 @@ impl ReconcileIo {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
-                LocalPath(&path).remove()?;
                 match entry.kind {
                     EntryKind::File => {
+                        if std::fs::symlink_metadata(&path)
+                            .is_ok_and(|meta| !meta.file_type().is_file())
+                        {
+                            LocalPath(&path).remove()?;
+                        }
                         vmux_path::AtomicFile::write_with_mode(
                             &path,
                             &entry.data,
@@ -183,7 +187,10 @@ impl ReconcileIo {
                         )
                         .map_err(|error| error.to_string())?;
                     }
-                    EntryKind::Symlink => FileAttributes::create_symlink(&path, &entry.data)?,
+                    EntryKind::Symlink => {
+                        LocalPath(&path).remove()?;
+                        FileAttributes::create_symlink(&path, &entry.data)?;
+                    }
                 }
             }
             None => {

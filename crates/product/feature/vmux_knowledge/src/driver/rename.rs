@@ -84,7 +84,13 @@ impl RenameIo {
         source: &Path,
         replacements: &[(usize, usize, &str, &str)],
     ) -> io::Result<()> {
-        let mut text = std::fs::read_to_string(source)?;
+        if std::fs::symlink_metadata(source)?.file_type().is_symlink() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "knowledge note cannot be a symlink",
+            ));
+        }
+        let mut text = super::vault::VaultIo::read_regular_text(source, 16 * 1024 * 1024)?;
         let mut ordered: Vec<(usize, usize, &str, &str)> = replacements.to_vec();
         ordered.sort_by_key(|replacement| std::cmp::Reverse(replacement.0));
         for (start, end, expected, replacement) in ordered {
