@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
@@ -9,7 +9,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res, SystemParam};
 use vmux_api::session::SessionId;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
@@ -50,7 +50,6 @@ struct StartChatOperation {
     epoch: u64,
     created_session_id: Option<SessionId>,
     attempts_remaining: u8,
-    next_poll_at: Instant,
     polling: bool,
 }
 
@@ -69,6 +68,7 @@ impl StartChatCommands<'_, '_> {
         let mut entity_cmd = self.commands.entity(entity);
         entity_cmd
             .remove::<StartChatOperation>()
+            .remove::<Deadline<StartChatPoll>>()
             .remove::<OperationRetained>()
             .insert(state);
         if let Some(message) = error
@@ -110,7 +110,6 @@ fn admit_start_chat(
                 epoch: epoch.0,
                 created_session_id: None,
                 attempts_remaining: StartChatOperation::POLL_ATTEMPTS,
-                next_poll_at: Instant::now(),
                 polling: false,
             },
             CreateChatJob {
@@ -154,7 +153,6 @@ fn adopt_create_chat(
                     ops_cmd.finish(entity, OperationState::Succeeded, None);
                 } else {
                     op.created_session_id = Some(created_id.clone());
-                    op.next_poll_at = Instant::now();
                 }
             }
             Err(ApiError::Unauthorized) => {
@@ -174,16 +172,20 @@ fn adopt_create_chat(
 }
 
 fn poll_created(
-    mut ops: Query<(Entity, &mut StartChatOperation)>,
+    mut ops: Query<(
+        Entity,
+        &mut StartChatOperation,
+        Option<&Deadline<StartChatPoll>>,
+    )>,
     sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    clock: Res<Clock>,
     mut ops_cmd: StartChatCommands,
 ) {
-    let now = Instant::now();
-    for (entity, mut op) in &mut ops {
+    for (entity, mut op, deadline) in &mut ops {
         let Some(_) = op.created_session_id.as_ref() else {
             continue;
         };
-        if op.polling || now < op.next_poll_at {
+        if op.polling || deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
             continue;
         }
         let Ok((epoch, active_handle)) = sources.get(op.source) else {
@@ -255,7 +257,6 @@ fn adopt_start_chat_poll(
                     notice.0 = message.clone();
                     ops_cmd.finish(entity, OperationState::Failed, Some(message));
                 } else {
-                    op.next_poll_at = Instant::now() + StartChatOperation::POLL_INTERVAL;
                     ops_cmd
                         .commands
                         .entity(entity)
@@ -277,7 +278,6 @@ fn adopt_start_chat_poll(
                     notice.0 = message.clone();
                     ops_cmd.finish(entity, OperationState::Failed, Some(message));
                 } else {
-                    op.next_poll_at = Instant::now() + StartChatOperation::POLL_INTERVAL;
                     ops_cmd
                         .commands
                         .entity(entity)

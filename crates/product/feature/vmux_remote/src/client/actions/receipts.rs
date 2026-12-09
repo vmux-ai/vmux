@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageWriter;
@@ -7,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::{RemoteEvent, RemoteStatus};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::{Models, Reported};
 
@@ -25,7 +23,7 @@ use crate::client::session::{SelectedSession, SessionGeneration};
 use crate::client::{DecideSet, MaterializeSet};
 use crate::driver::remote::ApiError;
 
-struct ModelPoll;
+pub(super) struct ModelPoll;
 
 pub(super) struct ActionsReceiptsPlugin;
 
@@ -140,17 +138,20 @@ fn adopt_simple(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn poll_models(
     mut roots: Query<
         (
             &SessionGeneration,
             Option<&SelectedSession>,
             &mut ModelPollState,
+            Option<&Deadline<ModelPoll>>,
         ),
         With<MobileRoot>,
     >,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     interests: Query<&MountInterest>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let has_chat_interest = interests
@@ -159,7 +160,7 @@ fn poll_models(
     if !has_chat_interest {
         return;
     }
-    let Ok((generation, selected, mut poll)) = roots.single_mut() else {
+    let Ok((generation, selected, mut poll, deadline)) = roots.single_mut() else {
         return;
     };
     let Some(selected) = selected else {
@@ -168,7 +169,7 @@ fn poll_models(
     if poll.completed || poll.in_flight || poll.attempts_remaining == 0 {
         return;
     }
-    if Instant::now() < poll.next_at {
+    if deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
         return;
     }
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -240,7 +241,6 @@ fn adopt_models(
                 commands.entity(entity).insert(OperationState::Failed);
             }
             Some(ApiError::Message(_)) => {
-                poll.next_at = Instant::now() + ModelPollState::RETRY_INTERVAL;
                 commands
                     .entity(root_entity)
                     .insert(Deadline::<ModelPoll>::at(

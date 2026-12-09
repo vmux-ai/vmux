@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
@@ -9,6 +9,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::protocol::ApprovalDecision;
+use vmux_ecs::time::Deadline;
 
 use crate::client::connection::{MobileRoot, SourceInvalidated};
 use crate::client::runtime::MountId;
@@ -140,7 +141,6 @@ pub(crate) struct MediaQueryState {
 pub(crate) struct ModelPollState {
     pub(crate) session_generation: u64,
     pub(crate) attempts_remaining: u8,
-    pub(crate) next_at: Instant,
     pub(crate) in_flight: bool,
     pub(crate) completed: bool,
 }
@@ -155,32 +155,20 @@ impl Default for ModelPollState {
         Self {
             session_generation: 0,
             attempts_remaining: Self::FETCH_ATTEMPTS,
-            next_at: Instant::now(),
             in_flight: false,
             completed: false,
         }
     }
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 pub(crate) struct TeamPollState {
-    pub(crate) next_at: Instant,
     pub(crate) in_flight: bool,
     pub(crate) stopped_for_epoch: Option<u64>,
 }
 
 impl TeamPollState {
     const POLL_INTERVAL: Duration = Duration::from_secs(3);
-}
-
-impl Default for TeamPollState {
-    fn default() -> Self {
-        Self {
-            next_at: Instant::now(),
-            in_flight: false,
-            stopped_for_epoch: None,
-        }
-    }
 }
 
 #[derive(Component)]
@@ -276,6 +264,7 @@ fn reset_for_session(
     mut invalidated: MessageReader<SourceInvalidated>,
     mut roots: Query<
         (
+            Entity,
             &SessionGeneration,
             Option<&SelectedSession>,
             &mut ComposerDraft,
@@ -289,21 +278,32 @@ fn reset_for_session(
     mut commands: Commands,
 ) {
     let source_reset = invalidated.read().count() > 0;
-    let Ok((generation, selected, mut draft, mut media, mut model_poll, mut team_poll)) =
-        roots.single_mut()
+    let Ok((
+        root_entity,
+        generation,
+        selected,
+        mut draft,
+        mut media,
+        mut model_poll,
+        mut team_poll,
+    )) = roots.single_mut()
     else {
         return;
     };
     if source_reset {
         team_poll.stopped_for_epoch = None;
-        team_poll.next_at = Instant::now();
+        commands
+            .entity(root_entity)
+            .remove::<Deadline<polling::TeamPoll>>();
     }
     if model_poll.session_generation != generation.0 {
         model_poll.session_generation = generation.0;
         model_poll.attempts_remaining = ModelPollState::FETCH_ATTEMPTS;
-        model_poll.next_at = Instant::now();
         model_poll.in_flight = false;
         model_poll.completed = false;
+        commands
+            .entity(root_entity)
+            .remove::<Deadline<receipts::ModelPoll>>();
     }
     if media.session_generation != generation.0 {
         media.session_generation = generation.0;

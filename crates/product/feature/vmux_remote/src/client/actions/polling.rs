@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::hierarchy::ChildOf;
@@ -7,7 +5,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
 use vmux_team::roster::Members;
@@ -146,12 +144,13 @@ fn adopt_media(
 }
 
 fn poll_team(
-    mut roots: Query<&mut TeamPollState, With<MobileRoot>>,
+    mut roots: Query<(&mut TeamPollState, Option<&Deadline<TeamPoll>>), With<MobileRoot>>,
     sources: Query<
         (Entity, &AuthStage, &SourceEpoch, &ActiveConnectionHandle),
         With<ConnectionSource>,
     >,
     interests: Query<&MountInterest>,
+    clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let has_team_interest = interests
@@ -160,10 +159,10 @@ fn poll_team(
     if !has_team_interest {
         return;
     }
-    let Ok(mut poll) = roots.single_mut() else {
+    let Ok((mut poll, deadline)) = roots.single_mut() else {
         return;
     };
-    if poll.in_flight || Instant::now() < poll.next_at {
+    if poll.in_flight || deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(&clock)) {
         return;
     }
     let Ok((source, auth, epoch, active_handle)) = sources.single() else {
@@ -220,7 +219,6 @@ fn adopt_team(
             continue;
         }
         poll.in_flight = false;
-        poll.next_at = Instant::now() + TeamPollState::POLL_INTERVAL;
         commands
             .entity(root_entity)
             .insert(Deadline::<TeamPoll>::at(

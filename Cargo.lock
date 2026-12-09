@@ -11748,6 +11748,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "bevy_window",
+ "libc",
  "quinn",
  "rkyv",
  "serde",

@@ -208,7 +208,6 @@ fn observed_unentitled_surfaces_in_ui_and_clears_pending_pairing() {
             relay_token: String::new(),
             pairing_token: "pairing".into(),
             deadline: Instant::now() + Duration::from_secs(20),
-            next_check: Instant::now() + Duration::from_secs(20),
         });
     let epoch = uuid::Uuid::new_v4();
     fixture.app.world_mut().write_message(ServiceInbound(
