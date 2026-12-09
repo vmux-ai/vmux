@@ -523,13 +523,14 @@ mod tests {
         }
 
         fn context(&self) -> &ComposerContext {
-            let state = self
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
-                .unwrap()
-                .current()
-                .unwrap();
+            let state = vmux_ecs::UiStateOps(
+                self.app
+                    .world()
+                    .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
+                    .unwrap(),
+            )
+            .current()
+            .unwrap();
             assert!(state.composer_ready);
             &state.composer
         }

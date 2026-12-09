@@ -271,13 +271,14 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
     .unwrap();
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.wait_for_catalog();
-    let state = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .unwrap();
+    let state = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
 
     let ProjectView::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
@@ -454,13 +455,14 @@ fn catalog_opens_an_imported_repository_without_moving_it() {
     .unwrap();
     let mut page = ProjectPage::at(root.path(), id);
     page.wait_for_choices();
-    let state = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .unwrap();
+    let state = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
     let ProjectView::Detail(detail) = &state.view else {
         panic!("expected project detail");
     };
@@ -500,13 +502,14 @@ fn project_metadata_opens_even_when_its_local_directory_is_missing() {
     .unwrap();
     let mut page = ProjectPage::at(root.path(), id);
     page.wait_for_choices();
-    let state = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .unwrap();
+    let state = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
     let ProjectView::Detail(detail) = &state.view else {
         panic!("expected project metadata");
     };

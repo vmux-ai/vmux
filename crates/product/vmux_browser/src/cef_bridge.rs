@@ -278,7 +278,7 @@ mod tests {
         trigger.event().mark_delivered();
         let frame =
             rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rkyv::rancor::Error>(
-                vmux_ecs::UiEmitEventOps(trigger.event()).payload(),
+                trigger.event().payload(),
             )
             .unwrap();
         if let UiStateFrame::Snapshot(state) = frame {

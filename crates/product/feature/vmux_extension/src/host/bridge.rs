@@ -90,7 +90,7 @@ impl BridgeInboundQueue {
             .unwrap_or_else(|error| error.into_inner())
             .clone();
         if let Some(wake) = wake {
-            vmux_ecs::JobWakeOps(&wake).wake();
+            wake.wake();
         }
         Ok(())
     }
