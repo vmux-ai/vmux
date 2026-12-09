@@ -270,7 +270,7 @@ fn arm_presentation(
     let Some(clock) = clock.as_deref() else {
         return;
     };
-    let now = vmux_ecs::time::ClockOps(&clock).now();
+    let now = vmux_ecs::time::ClockOps(clock).now();
     for (entity, until) in &operations {
         commands
             .entity(entity)
