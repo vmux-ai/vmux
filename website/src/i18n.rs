@@ -83,6 +83,56 @@ impl Locale {
         matches!(self, Self::Ar)
     }
 
+    pub const fn url_prefix(self) -> Option<&'static str> {
+        match self {
+            Self::EnUs => None,
+            Self::Ja => Some("ja"),
+            Self::De => Some("de"),
+            Self::Es => Some("es"),
+            Self::Fr => Some("fr"),
+            Self::It => Some("it"),
+            Self::Ko => Some("ko"),
+            Self::Nl => Some("nl"),
+            Self::Pl => Some("pl"),
+            Self::PtBr => Some("pt-br"),
+            Self::Ru => Some("ru"),
+            Self::Uk => Some("uk"),
+            Self::Ar => Some("ar"),
+            Self::ZhHans => Some("zh-hans"),
+            Self::ZhHant => Some("zh-hant"),
+        }
+    }
+
+    pub fn from_url_prefix(seg: &str) -> Option<Self> {
+        let lower = seg.trim().to_ascii_lowercase();
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|loc| loc.url_prefix() == Some(lower.as_str()))
+    }
+
+    pub fn localized_path(self, base_path: &str) -> String {
+        let Some(prefix) = self.url_prefix() else {
+            return base_path.to_string();
+        };
+        if base_path == "/" {
+            format!("/{prefix}")
+        } else if let Some(rest) = base_path.strip_prefix('/') {
+            format!("/{prefix}/{rest}")
+        } else {
+            format!("/{prefix}/{base_path}")
+        }
+    }
+
+    pub fn canonical_url(self, base_path: &str) -> String {
+        let path = self.localized_path(base_path);
+        if path == "/" {
+            "https://vmux.ai/".to_string()
+        } else {
+            format!("https://vmux.ai{path}")
+        }
+    }
+
     pub fn from_tag(tag: &str) -> Option<Self> {
         let normalized = tag.trim().to_ascii_lowercase().replace('_', "-");
         if normalized.is_empty() {
@@ -184,9 +234,59 @@ pub fn use_locale() -> Signal<Locale> {
 }
 
 pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
-    locale.set(next);
+    if *locale.peek() != next {
+        locale.set(next);
+    }
     #[cfg(target_arch = "wasm32")]
     wasm::persist_locale(next);
+}
+
+pub fn sync_route_locale(next: Locale) {
+    if let Some(mut locale) = try_use_context::<Signal<Locale>>()
+        && *locale.peek() != next
+    {
+        locale.set(next);
+    }
+    #[cfg(target_arch = "wasm32")]
+    wasm::apply_document_attributes(next);
+}
+
+pub fn current_locale() -> Locale {
+    try_use_context::<Signal<Locale>>()
+        .map(|signal| signal())
+        .unwrap_or(Locale::EnUs)
+}
+
+pub fn localize_href(href: &str) -> String {
+    let locale = current_locale();
+    if locale == Locale::EnUs {
+        return href.to_string();
+    }
+    if href == "/"
+        || href.starts_with("/features")
+        || href.starts_with("/framework")
+        || href.starts_with("/use-cases")
+        || href.starts_with("/privacy")
+        || href.starts_with("/support")
+    {
+        locale.localized_path(href)
+    } else {
+        href.to_string()
+    }
+}
+
+pub fn current_url_hash() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|win| win.location().hash().ok())
+            .filter(|hash| !hash.is_empty())
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        String::new()
+    }
 }
 
 pub fn t(key: &str) -> &'static str {
@@ -220,21 +320,19 @@ mod wasm {
         let Some(window) = web_sys::window() else {
             return;
         };
-        let detected = window
-            .local_storage()
+        let path_locale = window
+            .location()
+            .pathname()
             .ok()
-            .flatten()
-            .and_then(|storage| storage.get_item(STORAGE_KEY).ok().flatten())
-            .and_then(|saved| Locale::from_tag(&saved))
-            .or_else(|| {
-                window
-                    .navigator()
-                    .language()
-                    .and_then(|tag| Locale::from_tag(&tag))
+            .and_then(|path| {
+                path.trim_start_matches('/')
+                    .split('/')
+                    .next()
+                    .and_then(Locale::from_url_prefix)
             })
             .unwrap_or(Locale::EnUs);
-        locale.set(detected);
-        apply_document_attributes(detected);
+        locale.set(path_locale);
+        apply_document_attributes(path_locale);
         let clear = Closure::once(move || {
             if let Some(win) = web_sys::window()
                 && let Some(doc) = win.document()
@@ -387,5 +485,22 @@ mod tests {
         assert_eq!(Locale::from_tag("ar-SA"), Some(Locale::Ar));
         assert!(Locale::Ar.is_rtl());
         assert!(!Locale::Ja.is_rtl());
+        assert_eq!(Locale::EnUs.url_prefix(), None);
+        assert_eq!(Locale::Ja.url_prefix(), Some("ja"));
+        assert_eq!(Locale::PtBr.url_prefix(), Some("pt-br"));
+        assert_eq!(Locale::ZhHans.url_prefix(), Some("zh-hans"));
+        assert_eq!(Locale::from_url_prefix("ja"), Some(Locale::Ja));
+        assert_eq!(Locale::from_url_prefix("pt-br"), Some(Locale::PtBr));
+        assert_eq!(Locale::from_url_prefix("features"), None);
+        assert_eq!(Locale::EnUs.localized_path("/framework"), "/framework");
+        assert_eq!(Locale::Ja.localized_path("/"), "/ja");
+        assert_eq!(
+            Locale::Ja.localized_path("/framework#host"),
+            "/ja/framework#host"
+        );
+        assert_eq!(
+            Locale::Ja.canonical_url("/framework"),
+            "https://vmux.ai/ja/framework"
+        );
     }
 }

@@ -462,7 +462,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 for (label, icon, href) in &item.links {
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
-                        href: "{href}",
+                        href: "{crate::i18n::localize_href(href)}",
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: icon.clone() }
                         }
@@ -492,7 +492,7 @@ fn FeaturesClosingCta() -> Element {
                     DownloadButton {}
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                        to: Route::UseCasesPage {},
+                        to: Route::use_cases(crate::i18n::current_locale()),
                         "{t(\"nav-use-cases\")} →"
                     }
                 }

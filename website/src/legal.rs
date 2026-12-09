@@ -131,7 +131,7 @@ pub fn Privacy() -> Element {
                         }
                         p { class: "mt-3",
                             "Questions about this privacy policy or data requests can be submitted via our "
-                            Link { class: "text-link no-underline hover:text-link-hover", to: Route::SupportPage {}, "Support page" }
+                            Link { class: "text-link no-underline hover:text-link-hover", to: Route::support(crate::i18n::current_locale()), "Support page" }
                             " or by opening an issue on "
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
@@ -206,7 +206,7 @@ pub fn Support() -> Element {
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                href: "/features#layout",
+                                href: "{crate::i18n::localize_href(\"/features#layout\")}",
                                 "{t(\"feat-layout-title\")} →"
                             }
                             span { class: "ml-2 text-text-muted", "{t(\"feat-layout-lead\")}" }
@@ -214,7 +214,7 @@ pub fn Support() -> Element {
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                href: "/features#remote",
+                                href: "{crate::i18n::localize_href(\"/features#remote\")}",
                                 "{t(\"feat-remote-title\")} →"
                             }
                             span { class: "ml-2 text-text-muted", "{t(\"feat-remote-lead\")}" }
@@ -222,7 +222,7 @@ pub fn Support() -> Element {
                         li {
                             a {
                                 class: "text-link no-underline hover:text-link-hover",
-                                href: "/features#agents",
+                                href: "{crate::i18n::localize_href(\"/features#agents\")}",
                                 "{t(\"feat-agents-title\")} →"
                             }
                             span { class: "ml-2 text-text-muted", "{t(\"feat-agents-lead\")}" }
@@ -230,7 +230,7 @@ pub fn Support() -> Element {
                         li {
                             Link {
                                 class: "text-link no-underline hover:text-link-hover",
-                                to: Route::PrivacyPage {},
+                                to: Route::privacy(crate::i18n::current_locale()),
                                 "{t(\"footer-privacy\")} →"
                             }
                             span { class: "ml-2 text-text-muted", "{t(\"legal-privacy-intro\")}" }
