@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
-        assert_eq!(features.len(), 27);
+        assert_eq!(features.len(), 28);
         assert_eq!(features[0].slug, "start-page");
         assert_eq!(features[1].slug, "browser");
         let mut seen_subgroups = Vec::new();
@@ -390,6 +390,7 @@ mod tests {
             InteractiveDemoKind::ToolApproval,
             InteractiveDemoKind::KnowledgeEmbeds,
             InteractiveDemoKind::KnowledgeKanban,
+            InteractiveDemoKind::StudyPdf,
             InteractiveDemoKind::TasksBoard,
             InteractiveDemoKind::HttpExplorer,
             InteractiveDemoKind::SqlExplorer,
