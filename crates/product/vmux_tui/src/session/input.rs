@@ -344,10 +344,7 @@ fn sync_events(
         display.exit = Some(Ok(()));
         return;
     }
-    let panes = projection.pane_count();
-    if panes > 0 {
+    if projection.pane_count() > 0 {
         display.seen_pane = true;
-    } else if display.seen_pane {
-        display.exit = Some(Ok(()));
     }
 }

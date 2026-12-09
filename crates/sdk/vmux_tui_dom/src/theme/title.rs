@@ -58,6 +58,12 @@ impl Theme {
 
     pub fn short_title(raw: &str, max_width: usize) -> String {
         let mut s = raw.trim();
+        if let Some(inner) = s
+            .strip_prefix("Terminal (")
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            s = inner.trim();
+        }
         if s.ends_with(')') && !s.contains('(') {
             s = s.trim_end_matches(')').trim();
         }

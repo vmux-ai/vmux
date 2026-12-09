@@ -740,4 +740,49 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         vmux_setting::StartupDir::resolve(tui.world().resource::<AppSettings>(), "mistral", None)
             .and_then(|dir| dir.path.canonicalize().ok());
     assert_eq!(resolved, proj_dir.canonicalize().ok());
+
+    let webview = {
+        let mut state: SystemState<LayoutProjection> = SystemState::new(tui.world_mut());
+        state
+            .get(tui.world())
+            .unwrap()
+            .layout_entity()
+            .expect("layout webview must exist")
+    };
+    tui.world_mut().trigger(UiInput {
+        webview,
+        payload: vmux_api::space::SpaceAttachRequest {
+            space_id: "vmux".into(),
+        },
+    });
+    for _ in 0..8 {
+        tui.update();
+    }
+    let after_switch = projection_layout_ui(&mut tui).expect("layout ui after space switch");
+    let switched = after_switch
+        .spaces
+        .spaces
+        .iter()
+        .find(|space| space.is_active)
+        .expect("switched space must be active");
+    assert_eq!(switched.id, "vmux");
+    let active_panes = projection_pane_views(
+        &mut tui,
+        Rect {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 30,
+        },
+        false,
+    );
+    assert_eq!(
+        active_panes.len(),
+        1,
+        "switching to a space with zero tabs must spawn a visible terminal pane instead of showing a blank screen"
+    );
+    assert_eq!(
+        crate::theme::Theme::short_title("Terminal (/Users/demo/vmux)", 20),
+        "vmux"
+    );
 }
