@@ -237,7 +237,7 @@ fn drive_pending_nav_snapshots(
     mut pending: Query<(
         Entity,
         &mut PendingNavigationSnapshot,
-        Has<Deadline<NavSnapshotDeadline>>,
+        Option<&Deadline<NavSnapshotDeadline>>,
     )>,
     navigations: Query<&vmux_ecs::PageNavigation>,
     loading_q: Query<(), With<Loading>>,
@@ -264,7 +264,7 @@ fn drive_pending_nav_snapshots(
         .unwrap_or_default();
     let instant_threshold = std::time::Duration::from_secs(2);
     let timeout_threshold = std::time::Duration::from_secs(10);
-    for (entity, mut nav, has_deadline) in &mut pending {
+    for (entity, mut nav, deadline) in &mut pending {
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
                 .get(stack)
@@ -283,7 +283,9 @@ fn drive_pending_nav_snapshots(
         let timed_out = elapsed_dur >= timeout_threshold;
         let alive = alive_q.contains(nav.webview);
         if alive && transitioning.contains(nav.webview) && !timed_out {
-            if !has_deadline && let Some(clock) = clock.as_deref() {
+            if deadline.is_none()
+                && let Some(clock) = clock.as_deref()
+            {
                 let remaining = timeout_threshold.saturating_sub(elapsed_dur);
                 commands
                     .entity(entity)
@@ -310,18 +312,18 @@ fn drive_pending_nav_snapshots(
                 .insert(NavigationSnapshotResponseRoute {
                     request_id: nav.request_id,
                 });
-        } else if !has_deadline && let Some(clock) = clock.as_deref() {
+        } else if let Some(clock) = clock.as_deref() {
             let target = if !nav.saw_loading && elapsed_dur < instant_threshold {
                 instant_threshold
             } else {
                 timeout_threshold
             };
-            commands
-                .entity(entity)
-                .insert(Deadline::<NavSnapshotDeadline>::after(
-                    clock,
-                    target.saturating_sub(elapsed_dur),
-                ));
+            let desired = clock.deadline(target.saturating_sub(elapsed_dur));
+            if deadline.is_none_or(|current| current.at > desired) {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<NavSnapshotDeadline>::at(desired));
+            }
         }
     }
 }
