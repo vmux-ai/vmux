@@ -59,11 +59,18 @@ impl CloseItemRequest {
             handled: Arc::new(AtomicBool::new(false)),
         }
     }
-    pub fn handle(&self) {
-        self.handled.store(true, Ordering::Release);
+}
+
+#[derive(Clone, Copy)]
+pub struct CloseItemRequestOps<'a>(pub &'a CloseItemRequest);
+
+impl CloseItemRequestOps<'_> {
+    pub fn handle(self) {
+        self.0.handled.store(true, Ordering::Release);
     }
-    pub fn handled(&self) -> bool {
-        self.handled.load(Ordering::Acquire)
+
+    pub fn handled(self) -> bool {
+        self.0.handled.load(Ordering::Acquire)
     }
 }
 
@@ -83,11 +90,18 @@ impl ReopenItemRequest {
             handled: Arc::new(AtomicBool::new(false)),
         }
     }
-    pub fn handle(&self) {
-        self.handled.store(true, Ordering::Release);
+}
+
+#[derive(Clone, Copy)]
+pub struct ReopenItemRequestOps<'a>(pub &'a ReopenItemRequest);
+
+impl ReopenItemRequestOps<'_> {
+    pub fn handle(self) {
+        self.0.handled.store(true, Ordering::Release);
     }
-    pub fn handled(&self) -> bool {
-        self.handled.load(Ordering::Acquire)
+
+    pub fn handled(self) -> bool {
+        self.0.handled.load(Ordering::Acquire)
     }
 }
 
@@ -113,7 +127,7 @@ pub struct PageItemHistory {
 #[derive(Clone, Copy, EntityEvent)]
 pub struct PageActivated {
     #[event_target]
-    webview: Entity,
+    pub webview: Entity,
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -122,10 +136,6 @@ pub struct PrewarmedPage;
 impl PageActivated {
     pub fn new(webview: Entity) -> Self {
         Self { webview }
-    }
-
-    pub fn webview(&self) -> Entity {
-        self.webview
     }
 }
 

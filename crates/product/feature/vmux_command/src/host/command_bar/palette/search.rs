@@ -144,7 +144,7 @@ fn receive_files(
     let Ok((search, mut snapshot)) = palettes.get_mut(trigger.event().webview()) else {
         return;
     };
-    if !search.matches(response.request_id) {
+    if !vmux_ecs::search::StateOps(search).matches(response.request_id) {
         return;
     }
     snapshot.completions.clone_from(&response.completions);
@@ -164,7 +164,7 @@ fn receive_history(
     let Ok((search, mut snapshot)) = palettes.get_mut(trigger.event().webview()) else {
         return;
     };
-    if !search.matches(response.request_id) {
+    if !vmux_ecs::search::StateOps(search).matches(response.request_id) {
         return;
     }
     snapshot.history.clone_from(&response.entries);

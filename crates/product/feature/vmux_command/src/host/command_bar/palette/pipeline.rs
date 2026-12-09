@@ -237,7 +237,7 @@ fn project(
             if parent.is_none_or(|parent| parent.parent() == target)
                 && opened.0.picker == contribution.picker
                 && !PaletteDraftRules::only_files(&input.result_query)
-                && contribution.matches(&input.result_query)
+                && vmux_ecs::CommandBarContributionOps(contribution).matches(&input.result_query)
             {
                 contributed.push((entity, contribution));
             }

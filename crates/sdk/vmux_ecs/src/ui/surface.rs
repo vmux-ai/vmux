@@ -269,14 +269,19 @@ impl UiReceiveRaw {
             ipc_epoch,
         }
     }
+}
 
-    pub(super) fn matches_authority(&self, generation: u64, revision: u64, epoch: u64) -> bool {
+#[derive(Clone, Copy)]
+pub(super) struct UiReceiveRawOps<'a>(pub(super) &'a UiReceiveRaw);
+
+impl UiReceiveRawOps<'_> {
+    pub(super) fn matches_authority(self, generation: u64, revision: u64, epoch: u64) -> bool {
         generation != 0
             && revision != 0
             && epoch != 0
-            && self.generation == generation
-            && self.navigation_revision == revision
-            && self.ipc_epoch == epoch
+            && self.0.generation == generation
+            && self.0.navigation_revision == revision
+            && self.0.ipc_epoch == epoch
     }
 }
 

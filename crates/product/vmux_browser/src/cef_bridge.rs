@@ -119,7 +119,7 @@ fn forward_page_ready(trigger: On<UiInput<PageReady>>, mut commands: Commands) {
 
 fn forward_page_activated(trigger: On<PageActivated>, mut commands: Commands) {
     commands.trigger(UiPageActivated {
-        page: trigger.event().webview(),
+        page: trigger.event().webview,
     });
 }
 

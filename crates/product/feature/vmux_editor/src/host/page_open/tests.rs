@@ -168,7 +168,7 @@ fn inner_editor_close_and_reopen_keep_the_page_and_page_archive_restores_all_tab
     stack.app.world_mut().trigger(close.clone());
     stack.app.world_mut().flush();
     stack.app.update();
-    assert!(close.handled());
+    assert!(vmux_ecs::page::CloseItemRequestOps(&close).handled());
     assert_eq!(stack.pages(), vec![page]);
     assert_eq!(
         stack.open_editors(page),
@@ -178,7 +178,7 @@ fn inner_editor_close_and_reopen_keep_the_page_and_page_archive_restores_all_tab
     stack.app.world_mut().trigger(reopen.clone());
     stack.app.world_mut().flush();
     stack.app.update();
-    assert!(reopen.handled());
+    assert!(vmux_ecs::page::ReopenItemRequestOps(&reopen).handled());
     assert_eq!(
         stack.open_editors(page),
         vec![

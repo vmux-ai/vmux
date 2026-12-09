@@ -59,27 +59,33 @@ impl<M> Default for State<M> {
     }
 }
 
-impl<M> State<M> {
-    pub fn query(&self) -> Option<&str> {
-        self.query.as_deref()
+pub struct StateOps<'a, M>(pub &'a State<M>);
+
+impl<'a, M> StateOps<'a, M> {
+    pub fn query(self) -> Option<&'a str> {
+        self.0.query.as_deref()
     }
 
-    pub fn matches(&self, revision: u64) -> bool {
-        revision != 0 && self.revision == revision
+    pub fn matches(self, revision: u64) -> bool {
+        revision != 0 && self.0.revision == revision
     }
+}
 
-    fn request(&mut self, query: &str, force: bool) -> Option<u64> {
-        if !force && self.query.as_deref() == Some(query) {
+struct StateMut<'a, M>(&'a mut State<M>);
+
+impl<M> StateMut<'_, M> {
+    fn request(self, query: &str, force: bool) -> Option<u64> {
+        if !force && self.0.query.as_deref() == Some(query) {
             return None;
         }
-        self.query = Some(query.to_string());
-        self.revision = self.revision.wrapping_add(1).max(1);
-        Some(self.revision)
+        self.0.query = Some(query.to_string());
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
+        Some(self.0.revision)
     }
 
-    fn cancel(&mut self) {
-        self.query = None;
-        self.revision = self.revision.wrapping_add(1).max(1);
+    fn cancel(self) {
+        self.0.query = None;
+        self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -170,7 +176,7 @@ fn request<M: Send + Sync + 'static>(
     let Ok(mut state) = states.get_mut(event.target) else {
         return;
     };
-    let Some(revision) = state.request(&event.query, event.force) else {
+    let Some(revision) = StateMut(&mut state).request(&event.query, event.force) else {
         return;
     };
     if debounce.0.is_zero() {
@@ -202,7 +208,7 @@ fn cancel<M: Send + Sync + 'static>(
 ) {
     let target = trigger.event().target;
     if let Ok(mut state) = states.get_mut(target) {
-        state.cancel();
+        StateMut(&mut state).cancel();
     }
     commands
         .entity(target)
@@ -235,8 +241,8 @@ fn publish<M: Send + Sync + 'static>(
         if deadline.is_some_and(|deadline| !vmux_time::DeadlineOps(deadline).is_due(&clock)) {
             continue;
         }
-        let ready =
-            state.matches(pending.revision) && state.query() == Some(pending.query.as_str());
+        let ready = StateOps(state).matches(pending.revision)
+            && StateOps(state).query() == Some(pending.query.as_str());
         let query = pending.query.clone();
         let revision = pending.revision;
         commands
@@ -308,7 +314,7 @@ mod tests {
         let state = app.world().get::<State<Catalog>>(target).unwrap();
         let captured = app.world().get::<Captured>(target).unwrap();
         assert_eq!(pending.query, "latest");
-        assert!(state.matches(pending.revision));
+        assert!(StateOps(state).matches(pending.revision));
         assert!(captured.0.is_empty());
     }
 

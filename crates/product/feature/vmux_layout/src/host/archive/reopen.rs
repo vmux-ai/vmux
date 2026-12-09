@@ -137,7 +137,7 @@ fn handle(world: &mut World, state: &mut SystemState<ReopenRequest>) {
         let request = vmux_ecs::page::ReopenItemRequest::new(page, latest);
         world.trigger(request.clone());
         world.flush();
-        if request.handled() {
+        if vmux_ecs::page::ReopenItemRequestOps(&request).handled() {
             return;
         }
     }

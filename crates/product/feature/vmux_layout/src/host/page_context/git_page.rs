@@ -107,7 +107,7 @@ fn on_ready(trigger: On<UiInput<PageReady>>, mut writer: GitPageContextWriter) {
 }
 
 fn on_activated(trigger: On<PageActivated>, mut writer: GitPageContextWriter) {
-    writer.publish(trigger.event().webview(), true);
+    writer.publish(trigger.event().webview, true);
 }
 
 fn sync(

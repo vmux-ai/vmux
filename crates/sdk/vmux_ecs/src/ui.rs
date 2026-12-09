@@ -62,7 +62,7 @@ fn dispatch(world: &mut World) {
                 ))
             });
             let allowed = authority.is_some_and(|(generation, revision, epoch)| {
-                event.matches_authority(generation, revision, epoch)
+                surface::UiReceiveRawOps(&event).matches_authority(generation, revision, epoch)
             }) && {
                 let mut query = world.query::<&UiEventPermissions>();
                 query.iter(world).any(|page| {
