@@ -37,6 +37,9 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }

@@ -1,5 +1,7 @@
 use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -106,8 +108,22 @@ impl ShellIntegrationIo {
     }
 
     fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-        if std::fs::read(path).is_ok_and(|existing| existing == content) {
-            return Ok(());
+        let mut read_opts = OpenOptions::new();
+        read_opts.read(true);
+        #[cfg(unix)]
+        read_opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        if let Ok(file) = read_opts.open(path)
+            && file.metadata().is_ok_and(|meta| meta.file_type().is_file())
+        {
+            let mut existing = Vec::new();
+            if file
+                .take(content.len() as u64 + 1)
+                .read_to_end(&mut existing)
+                .is_ok()
+                && existing == content
+            {
+                return Ok(());
+            }
         }
         let parent = path
             .parent()

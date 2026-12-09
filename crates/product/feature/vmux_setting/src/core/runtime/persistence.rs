@@ -225,7 +225,7 @@ fn load_settings(
     let config_path = profile.paths().map(|paths| paths.settings());
     let mut migrate_projects = false;
     if let Some(path) = config_path.as_ref()
-        && let Ok(source) = std::fs::read_to_string(path)
+        && let Ok(source) = crate::driver::SettingsFileIo::read_text(path)
     {
         runtime.1.0 = Some(SelfWriteDigest(source.as_bytes()).compute());
         if let Ok(partial) = ron::Options::default()
@@ -322,7 +322,7 @@ fn reload_settings_on_change(
         return;
     }
 
-    match std::fs::read_to_string(&path.0) {
+    match crate::driver::SettingsFileIo::read_text(&path.0) {
         Ok(text) => {
             let current_hash = SelfWriteDigest(text.as_bytes()).compute();
             if last_hash.0 == Some(current_hash) {

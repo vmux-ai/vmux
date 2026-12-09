@@ -196,24 +196,21 @@ fn sync_prefix_deadline(
             Entity,
             &Keymap,
             &PendingPrefix,
-            Has<Deadline<ChordPrefixTimeout>>,
+            Option<&Deadline<ChordPrefixTimeout>>,
         ),
         Changed<PendingPrefix>,
     >,
-    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    for (entity, keymap, state, has_deadline) in &keymaps {
-        if state.accepted.is_some() {
-            if let Some(clock) = clock.as_deref() {
+    for (entity, keymap, state, deadline) in &keymaps {
+        if let Some((_, accepted_at)) = state.accepted {
+            let at = accepted_at + Duration::from_millis(keymap.chord_timeout_ms);
+            if deadline.is_none_or(|current| current.at != at) {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<ChordPrefixTimeout>::after(
-                        clock,
-                        Duration::from_millis(keymap.chord_timeout_ms),
-                    ));
+                    .insert(Deadline::<ChordPrefixTimeout>::at(at));
             }
-        } else if has_deadline {
+        } else if deadline.is_some() {
             commands
                 .entity(entity)
                 .remove::<Deadline<ChordPrefixTimeout>>();
@@ -221,6 +218,7 @@ fn sync_prefix_deadline(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch(
     input: PressedKeys,
     bindings: Single<(Ref<Keymap>, &mut PendingPrefix)>,
@@ -231,6 +229,7 @@ fn dispatch(
         Has<vmux_ecs::TuiWindow>,
     )>,
     contexts: Query<&vmux_input::KeyboardContext>,
+    clock: Option<Res<Clock>>,
     mut invocations: MessageWriter<vmux_command::CommandInvocation>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
@@ -240,7 +239,9 @@ fn dispatch(
         .iter()
         .any(|(_, window, _, is_tui)| is_tui && window.focused)
     {
-        state.accepted = None;
+        if state.accepted.is_some() {
+            state.accepted = None;
+        }
         return;
     }
     let window = windows
@@ -249,25 +250,30 @@ fn dispatch(
     let text_entry = contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
-    if bindings.is_changed() || state.window != window || text_entry {
+    if (bindings.is_changed() || state.window != window || text_entry) && state.accepted.is_some() {
         state.accepted = None;
     }
-    state.window = window;
+    if state.window != window {
+        state.window = window;
+    }
     if !capture.is_empty() {
-        state.accepted = None;
+        if state.accepted.is_some() {
+            state.accepted = None;
+        }
         return;
     }
     let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let timeout = Duration::from_millis(bindings.chord_timeout_ms);
     if state
         .accepted
-        .is_some_and(|(_, instant)| instant.elapsed() > timeout)
+        .is_some_and(|(_, instant)| now.saturating_duration_since(instant) > timeout)
     {
         state.accepted = None;
     }
     let just_pressed = input.just_pressed();
     if let Some((prefix, instant)) = state.accepted {
-        if instant.elapsed() <= timeout
+        if now.saturating_duration_since(instant) <= timeout
             && let Some(cmd) = just_pressed
                 .iter()
                 .find_map(|pressed| KeymapOps(&bindings).chord(&KeyCombo::from(prefix), pressed))
@@ -305,7 +311,7 @@ fn dispatch(
                         super_key: pressed.modifiers.super_key,
                     },
                 },
-                Instant::now(),
+                now,
             ));
             return;
         }
