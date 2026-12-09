@@ -723,4 +723,56 @@ mod disclosure_tests {
         assert!(before_answer.contains("</details>"), "{html}");
         assert!(!after_answer.contains("12s"), "{html}");
     }
+
+    #[test]
+    fn running_turn_folds_multiple_activity_rows_into_one_animated_disclosure() {
+        let mut dom = VirtualDom::new_with_props(
+            TurnView,
+            TurnViewProps {
+                turn_index: 0,
+                turn: ChatTurn {
+                    running: true,
+                    rows: vec![
+                        ChatTurnRow::Thinking {
+                            index: 0,
+                            text: "step 1".into(),
+                            latest: false,
+                        },
+                        ChatTurnRow::FinishedTools {
+                            index: 1,
+                            calls: vec![ChatToolCall {
+                                index: 1,
+                                name: "read_file".into(),
+                                fallback_label: "read".into(),
+                                ..Default::default()
+                            }],
+                        },
+                        ChatTurnRow::Thinking {
+                            index: 2,
+                            text: "step 2".into(),
+                            latest: true,
+                        },
+                    ],
+                    ..Default::default()
+                },
+                agent_id: "gemini".into(),
+                agent_name: "Gemini CLI".into(),
+                agent_avatar: None,
+                agent_color: String::new(),
+                latest: true,
+            },
+        );
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert_eq!(html.matches("chat-log-0-").count(), 1, "{html}");
+        assert!(html.contains("chat-active-shimmer"), "{html}");
+        let outer = html
+            .split("<details")
+            .nth(1)
+            .unwrap()
+            .split('>')
+            .next()
+            .unwrap();
+        assert!(!outer.contains(" open"), "{html}");
+    }
 }

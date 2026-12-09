@@ -67,6 +67,7 @@ struct AgentFileResolve<'w, 's> {
 #[derive(Message, Clone)]
 struct PendingFilePreview {
     anchor: ProcessId,
+    profile_key: String,
     agent_pane: Entity,
     url: String,
     request_id: [u8; 16],
@@ -78,17 +79,25 @@ struct PendingFilePreview {
 struct SessionLiveView<'w, 's> {
     agent_terms: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
     session_targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    session_anchors:
-        Query<'w, 's, (&'static ProcessAnchor, &'static LiveViewPolicy), With<Session>>,
-    live_views: Query<'w, 's, &'static LiveViewPolicy>,
+    session_anchors: Query<
+        'w,
+        's,
+        (
+            &'static ProcessAnchor,
+            &'static LiveViewPolicy,
+            Option<&'static SessionId>,
+        ),
+        With<Session>,
+    >,
+    live_views: Query<'w, 's, (&'static LiveViewPolicy, Option<&'static SessionId>)>,
 }
 
 impl SessionLiveView<'_, '_> {
     fn editor(&self, anchor: ProcessId) -> Option<bool> {
-        if let Some((_, policy)) = self
+        if let Some((_, policy, _)) = self
             .session_anchors
             .iter()
-            .find(|(process_anchor, _)| process_anchor.0 == anchor)
+            .find(|(process_anchor, _, _)| process_anchor.0 == anchor)
         {
             return Some(policy.editor);
         }
@@ -97,7 +106,26 @@ impl SessionLiveView<'_, '_> {
         self.live_views
             .get(vmux_ecs::EntityTargetOps(*target).entity())
             .ok()
-            .map(|policy| policy.editor)
+            .map(|(policy, _)| policy.editor)
+    }
+
+    fn profile_key(&self, anchor: ProcessId) -> String {
+        if let Some((_, _, Some(id))) = self
+            .session_anchors
+            .iter()
+            .find(|(process_anchor, _, _)| process_anchor.0 == anchor)
+        {
+            return id.0.clone();
+        }
+        if let Some((_, term_co)) = self.agent_terms.iter().find(|(pid, _)| **pid == anchor)
+            && let Ok(target) = self.session_targets.get(term_co.parent())
+            && let Ok((_, Some(id))) = self
+                .live_views
+                .get(vmux_ecs::EntityTargetOps(*target).entity())
+        {
+            return id.0.clone();
+        }
+        format!("{anchor:?}")
     }
 }
 
@@ -153,6 +181,7 @@ fn collect_file_touch(
         }
         previews.write(PendingFilePreview {
             anchor: *anchor,
+            profile_key: live_view.profile_key(*anchor),
             agent_pane,
             url: FileUrl::from_path(Path::new(path), *line, *col, *end_col),
             request_id: request.request_id.0,
@@ -202,7 +231,8 @@ fn file_touch(
         };
         let open_as_tabs = deduped.len() > 1;
         for preview in deduped {
-            let anchor = preview.anchor;
+            let _ = preview.anchor;
+            let profile_key = preview.profile_key;
             let existing = resolve.layout.file_page_for(preview.agent_pane);
             let target = (!open_as_tabs)
                 .then(|| {
@@ -233,7 +263,7 @@ fn file_touch(
                 .or(existing.map(|(_, pane)| pane))
             {
                 resolve.activate.write(ActivatePane {
-                    profile: vmux_layout::active_pane::ProfileId::agent(format!("{anchor:?}")),
+                    profile: vmux_layout::active_pane::ProfileId::agent(profile_key),
                     active: vmux_layout::active_pane::ActiveStack {
                         tab: None,
                         pane: Some(pane),

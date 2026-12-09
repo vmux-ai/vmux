@@ -106,13 +106,27 @@ pub struct IdenticonShape {
 
 impl IdenticonSpec {
     const PALETTES: [[&'static str; 5]; 6] = [
-        ["#fff1f2", "#e11d48", "#fb7185", "#be123c", "#fecdd3"],
-        ["#fff7ed", "#ea580c", "#fb923c", "#c2410c", "#fed7aa"],
-        ["#fefce8", "#ca8a04", "#facc15", "#a16207", "#fef08a"],
-        ["#f0fdf4", "#16a34a", "#4ade80", "#15803d", "#bbf7d0"],
-        ["#ecfeff", "#0891b2", "#22d3ee", "#0e7490", "#a5f3fc"],
+        ["#fff1f2", "#e14968", "#fb7185", "#be185d", "#fecdd3"],
+        ["#fff7ed", "#d97706", "#f59e0b", "#b45309", "#fde68a"],
+        ["#f0fdfa", "#0d9488", "#2dd4bf", "#0f766e", "#99f6e4"],
+        ["#f0f9ff", "#0284c7", "#38bdf8", "#0369a1", "#bae6fd"],
+        ["#eef2ff", "#4f46e5", "#818cf8", "#4338ca", "#c7d2fe"],
         ["#f5f3ff", "#7c3aed", "#a78bfa", "#6d28d9", "#ddd6fe"],
     ];
+
+    const ACCENT_RGB: [[f32; 3]; 6] = [
+        [0.882, 0.286, 0.408],
+        [0.851, 0.467, 0.024],
+        [0.051, 0.580, 0.533],
+        [0.008, 0.518, 0.780],
+        [0.310, 0.275, 0.898],
+        [0.486, 0.227, 0.929],
+    ];
+
+    pub fn accent_rgb(seed: &str) -> [f32; 3] {
+        let hash = IdenticonHash::of(seed);
+        Self::ACCENT_RGB[hash.modulus(Self::ACCENT_RGB.len() as u32) as usize]
+    }
 
     pub fn from_seed(seed: &str) -> Self {
         let hash = IdenticonHash::of(seed);
@@ -297,5 +311,14 @@ mod tests {
             pixel,
             IdenticonSpec::favicon_with_variant(seed, IdenticonVariant::Pixel)
         );
+    }
+
+    #[test]
+    fn identicon_accent_rgb_aligns_with_palette_index() {
+        let seed = "session-ecs-layout";
+        let rgb = IdenticonSpec::accent_rgb(seed);
+        assert_eq!(rgb, IdenticonSpec::accent_rgb(seed));
+        assert!(rgb.iter().all(|c| (0.0..=1.0).contains(c)));
+        assert!(IdenticonSpec::ACCENT_RGB.contains(&rgb));
     }
 }

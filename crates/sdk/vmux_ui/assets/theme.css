@@ -4,18 +4,18 @@
   --radius: 0.625rem;
   --surface-hue: 255;
   --surface-chroma: 0;
-  --background: oklch(0.982 var(--surface-chroma) var(--surface-hue));
-  --foreground: oklch(0.175 var(--surface-chroma) var(--surface-hue));
-  --card: oklch(0.995 var(--surface-chroma) var(--surface-hue));
+  --background: oklch(0.962 var(--surface-chroma) var(--surface-hue));
+  --foreground: oklch(0.165 var(--surface-chroma) var(--surface-hue));
+  --card: oklch(0.996 var(--surface-chroma) var(--surface-hue));
   --popover: oklch(1 var(--surface-chroma) var(--surface-hue));
   --primary: oklch(0.205 var(--surface-chroma) var(--surface-hue));
   --primary-foreground: oklch(0.985 var(--surface-chroma) var(--surface-hue));
-  --secondary: oklch(0.948 var(--surface-chroma) var(--surface-hue));
-  --secondary-foreground: oklch(0.22 var(--surface-chroma) var(--surface-hue));
-  --muted: oklch(0.948 var(--surface-chroma) var(--surface-hue));
-  --muted-foreground: oklch(0.49 var(--surface-chroma) var(--surface-hue));
-  --accent: oklch(0.935 var(--surface-chroma) var(--surface-hue));
-  --accent-foreground: oklch(0.22 var(--surface-chroma) var(--surface-hue));
+  --secondary: oklch(0.922 var(--surface-chroma) var(--surface-hue));
+  --secondary-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
+  --muted: oklch(0.922 var(--surface-chroma) var(--surface-hue));
+  --muted-foreground: oklch(0.41 var(--surface-chroma) var(--surface-hue));
+  --accent: oklch(0.905 var(--surface-chroma) var(--surface-hue));
+  --accent-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
   /* Paired with the background of its own scheme, not carried across from the other one. */
@@ -25,10 +25,10 @@
   --warning-foreground: oklch(0.985 0 0);
   --info: oklch(0.51 0.145 250);
   --info-foreground: oklch(0.985 0 0);
-  --surface-subtle: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.035);
-  --surface-hover: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.06);
-  --surface-active: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.09);
-  --surface-selected: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.11);
+  --surface-subtle: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.05);
+  --surface-hover: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.085);
+  --surface-active: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.12);
+  --surface-selected: oklch(0.19 var(--surface-chroma) var(--surface-hue) / 0.15);
   --z-sticky: 20;
   --z-dropdown: 50;
   --z-panel: 60;
@@ -76,25 +76,25 @@
     var(--primary-action-middle),
     var(--primary-action-end)
   );
-  --border: oklch(0.895 var(--surface-chroma) var(--surface-hue));
-  --input: oklch(0.875 var(--surface-chroma) var(--surface-hue));
+  --border: oklch(0.84 var(--surface-chroma) var(--surface-hue));
+  --input: oklch(0.81 var(--surface-chroma) var(--surface-hue));
   --control-bg: oklch(1 var(--surface-chroma) var(--surface-hue));
   --control-bg-hover: oklch(0.99 var(--surface-chroma) var(--surface-hue));
   --control-bg-focus: oklch(1 var(--surface-chroma) var(--surface-hue));
-  --control-border: oklch(0.84 var(--surface-chroma) var(--surface-hue));
-  --control-border-hover: oklch(0.72 var(--surface-chroma) var(--surface-hue));
+  --control-border: oklch(0.79 var(--surface-chroma) var(--surface-hue));
+  --control-border-hover: oklch(0.65 var(--surface-chroma) var(--surface-hue));
   --control-border-focus: var(--ring);
-  --ring: oklch(0.62 var(--surface-chroma) var(--surface-hue));
+  --ring: oklch(0.55 var(--surface-chroma) var(--surface-hue));
   --scrim: oklch(0.145 0 0 / 0.35);
   --scrim-strong: oklch(0.145 0 0 / 0.55);
-  --glass: oklch(0.985 var(--surface-chroma) var(--surface-hue) / 0.62);
-  --glass-hover: oklch(0.94 var(--surface-chroma) var(--surface-hue) / 0.78);
-  --glass-active: oklch(0.9 var(--surface-chroma) var(--surface-hue) / 0.85);
-  --glass-border: oklch(0.32 var(--surface-chroma) var(--surface-hue) / 0.1);
-  --cef-surface: oklch(0.97 var(--surface-chroma) var(--surface-hue) / 0.9);
-  --cef-surface-hover: oklch(0.92 var(--surface-chroma) var(--surface-hue) / 0.82);
-  --cef-surface-active: oklch(0.88 var(--surface-chroma) var(--surface-hue) / 0.86);
-  --cef-surface-border: oklch(0.32 var(--surface-chroma) var(--surface-hue) / 0.12);
+  --glass: oklch(0.975 var(--surface-chroma) var(--surface-hue) / 0.78);
+  --glass-hover: oklch(0.935 var(--surface-chroma) var(--surface-hue) / 0.86);
+  --glass-active: oklch(0.895 var(--surface-chroma) var(--surface-hue) / 0.9);
+  --glass-border: oklch(0.28 var(--surface-chroma) var(--surface-hue) / 0.15);
+  --cef-surface: oklch(0.975 var(--surface-chroma) var(--surface-hue) / 0.94);
+  --cef-surface-hover: oklch(0.92 var(--surface-chroma) var(--surface-hue) / 0.88);
+  --cef-surface-active: oklch(0.88 var(--surface-chroma) var(--surface-hue) / 0.92);
+  --cef-surface-border: oklch(0.28 var(--surface-chroma) var(--surface-hue) / 0.16);
 }
 
 :root[data-theme="dark"] {

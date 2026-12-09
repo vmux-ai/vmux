@@ -7,6 +7,17 @@ use vmux_layout::pane::Pane;
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct AgentBrowserResolve<'w, 's> {
     agent_terms: Query<'w, 's, (Entity, &'static vmux_ecs::ProcessId, &'static ChildOf)>,
+    session_targets: Query<'w, 's, &'static vmux_ecs::EntityTarget<vmux_session::Session>>,
+    session_anchors: Query<
+        'w,
+        's,
+        (
+            &'static vmux_ecs::ProcessAnchor,
+            &'static vmux_session::SessionId,
+        ),
+        With<vmux_session::Session>,
+    >,
+    session_ids: Query<'w, 's, &'static vmux_session::SessionId>,
     child_of: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, (), With<Pane>>,
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
@@ -55,7 +66,8 @@ impl AgentBrowserResolve<'_, '_> {
         anchor: vmux_ecs::ProcessId,
     ) -> Option<AgentBrowserPaneClaim> {
         let pane = self.browser_pane_for(self.agent_pane(anchor)?)?;
-        let profile = vmux_layout::active_pane::ProfileId::agent(format!("{anchor:?}"));
+        let profile =
+            vmux_layout::active_pane::ProfileId::agent(BrowserPaneLookup(self).profile_key(anchor));
         let stack = self
             .active
             .get(&profile)
@@ -132,6 +144,31 @@ impl AgentBrowserResolve<'_, '_> {
 struct BrowserPaneLookup<'a, 'w, 's>(&'a AgentBrowserResolve<'w, 's>);
 
 impl BrowserPaneLookup<'_, '_, '_> {
+    fn profile_key(&self, anchor: vmux_ecs::ProcessId) -> String {
+        if let Some((_, id)) = self
+            .0
+            .session_anchors
+            .iter()
+            .find(|(process_anchor, _)| process_anchor.0 == anchor)
+        {
+            return id.0.clone();
+        }
+        if let Some((_, _, term_co)) = self
+            .0
+            .agent_terms
+            .iter()
+            .find(|(_, pid, _)| **pid == anchor)
+            && let Ok(target) = self.0.session_targets.get(term_co.parent())
+            && let Ok(id) = self
+                .0
+                .session_ids
+                .get(vmux_ecs::EntityTargetOps(*target).entity())
+        {
+            return id.0.clone();
+        }
+        format!("{anchor:?}")
+    }
+
     fn find_for(&self, agent_pane: Entity) -> Option<Entity> {
         let agent_parent = self.0.child_of.get(agent_pane).ok()?.get();
         for browser_co in self.0.browser_stacks.iter() {
