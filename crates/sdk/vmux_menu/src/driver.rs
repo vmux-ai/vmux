@@ -37,6 +37,7 @@ struct NativeMenu {
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     context_menu: Option<Menu>,
     handler_installed: bool,
+    sync_generation: u64,
 }
 
 impl NativeMenu {
@@ -248,10 +249,13 @@ impl MenuTree<'_, '_> {
             let root_children = children
                 .map(|l| l.iter().collect::<Vec<_>>())
                 .unwrap_or_default();
+            native.sync_generation = native.sync_generation.wrapping_add(1);
             if available {
                 self.rebuild_bar(native, bar_entity, window.map(|t| *t), &root_children);
             } else {
                 native.root_entity = Some(bar_entity);
+                native.submenus.clear();
+                native.items.clear();
                 self.mark_headless_tree(&root_children);
             }
             return;
@@ -392,10 +396,12 @@ fn sync_bar(
     sender: Res<EventSender>,
     bars: MenuBarQuery,
     changed_children: ChangedTreeChildren,
+    mut removed_children: RemovedComponents<Children>,
     mut tree: MenuTree,
 ) {
     NativeMenuIo::ensure_handler(&mut native, &sender);
     let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
+        removed_children.read().for_each(drop);
         if native.root_entity.is_some() {
             (native.root_entity, native.menu_bar) = (None, None);
             native.submenus.clear();
@@ -403,13 +409,16 @@ fn sync_bar(
         }
         return;
     };
+    let children_removed = removed_children.read().fold(false, |found, entity| {
+        found || entity == bar_entity || tree.submenus.contains(entity)
+    });
     tree.sync_bar(
         &mut native,
         bar_entity,
         children,
         window,
         bar.is_added(),
-        !changed_children.is_empty(),
+        !changed_children.is_empty() || children_removed,
     );
 }
 
@@ -578,5 +587,57 @@ mod tests {
         assert!(app.world().get_entity(dismissed_child).is_err());
         assert!(app.world().get_entity(replacement_root).is_ok());
         assert!(app.world().get_entity(replacement_child).is_ok());
+    }
+
+    #[test]
+    fn removing_last_child_from_submenu_or_bar_triggers_menu_resync() {
+        let mut app = App::new();
+        app.add_plugins(NativeMenuPlugin);
+
+        let bar = app.world_mut().spawn(MenuBar).id();
+        let submenu = app
+            .world_mut()
+            .spawn((Submenu::new("File"), ChildOf(bar)))
+            .id();
+        let sole_nested = app
+            .world_mut()
+            .spawn((Entry::new("Only", true), ChildOf(submenu)))
+            .id();
+        let sentinel = app
+            .world_mut()
+            .spawn((Entry::new("Sentinel", true), ChildOf(bar)))
+            .id();
+        app.update();
+        assert!(app.world().get::<Entry>(sentinel).unwrap().id.is_some());
+
+        app.world_mut().get_mut::<Entry>(sentinel).unwrap().id = None;
+        app.world_mut().entity_mut(sole_nested).despawn();
+        app.update();
+        assert!(
+            app.world().get::<Entry>(sentinel).unwrap().id.is_some(),
+            "despawning last child of a Submenu (1 -> 0) must trigger bar resync"
+        );
+
+        let solo_bar = app.world_mut().spawn(MenuBar).id();
+        let solo_child = app
+            .world_mut()
+            .spawn((Submenu::new("Solo"), ChildOf(solo_bar)))
+            .id();
+        app.world_mut().entity_mut(bar).despawn();
+        app.update();
+        let before = app
+            .world()
+            .non_send_resource::<NativeMenu>()
+            .sync_generation;
+        app.world_mut().entity_mut(solo_child).despawn();
+        app.update();
+        let after = app
+            .world()
+            .non_send_resource::<NativeMenu>()
+            .sync_generation;
+        assert!(
+            after > before,
+            "despawning last child of a MenuBar (1 -> 0) must trigger bar resync"
+        );
     }
 }
