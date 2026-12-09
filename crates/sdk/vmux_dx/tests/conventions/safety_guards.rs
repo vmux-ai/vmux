@@ -65,22 +65,15 @@ fn production_code_does_not_add_blocking_poll_once_calls() {
             return;
         };
         let current = count_blocking_poll_once(&file);
-        if current == 0 {
-            return;
-        }
-        let base = load_base_source(&root, &rel)
-            .and_then(|src| syn::parse_file(&src).ok())
-            .map(|file| count_blocking_poll_once(&file))
-            .unwrap_or(0);
-        if current > base {
+        if current > 0 {
             violations.push(format!(
-                "{rel}: blocking poll_once count increased from {base} to {current}; use vmux_ecs::JobWake::poll_once or Future::poll with Context::from_waker(JobWake)"
+                "{rel}: found {current} blocking poll_once call(s); use vmux_ecs::TaskPoll or Future::poll with Context::from_waker(JobWake)"
             ));
         }
     });
     assert!(
         violations.is_empty(),
-        "new block_on(poll_once(...)) calls drop JobWake wakers in reactive mode:\n{}",
+        "blocking poll_once calls drop JobWake wakers in reactive mode:\n{}",
         violations.join("\n")
     );
 }

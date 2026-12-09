@@ -1,0 +1,4 @@
+disallowed-methods = [
+    { path = "futures_lite::future::poll_once", reason = "overwrites Task waker with an ephemeral block_on waker and drops JobWake in reactive mode; use vmux_ecs::TaskPoll or Future::poll with Context::from_waker" },
+    { path = "bevy_tasks::poll_once", reason = "overwrites Task waker with an ephemeral block_on waker and drops JobWake in reactive mode; use vmux_ecs::TaskPoll or Future::poll with Context::from_waker" },
+]
