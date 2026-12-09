@@ -40,7 +40,10 @@ impl SessionViews<'_, '_> {
                 .map(|(entity, _)| entity);
         }
         let stack = self.child_of.get(webview).ok()?.parent();
-        self.targets.get(stack).ok().map(EntityTarget::entity)
+        self.targets
+            .get(stack)
+            .ok()
+            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
     }
 }
 

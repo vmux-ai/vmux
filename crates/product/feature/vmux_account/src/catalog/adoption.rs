@@ -94,7 +94,7 @@ fn reconcile(
         let Ok((target, scope)) = validated.get(operation) else {
             continue;
         };
-        let account = target.entity();
+        let account = vmux_ecs::EntityTargetOps(*target).entity();
         let scope = scope.0;
         let Ok(selection) = catalog.selections.get(root) else {
             continue;
@@ -166,7 +166,7 @@ fn adopt(
             continue;
         };
         let entities = restored.0.as_ref().unwrap();
-        let account = target.entity();
+        let account = vmux_ecs::EntityTargetOps(*target).entity();
         let scope = scope.0;
         let Ok(selection) = catalog.selections.get(root) else {
             continue;

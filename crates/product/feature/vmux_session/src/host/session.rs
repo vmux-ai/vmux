@@ -172,7 +172,7 @@ fn report_tab_identity(
     mut commands: Commands,
 ) {
     for (target, children) in &stacks {
-        let session_entity = target.entity();
+        let session_entity = vmux_ecs::EntityTargetOps(*target).entity();
         let Ok((_, title, id)) = sessions.get(session_entity) else {
             continue;
         };

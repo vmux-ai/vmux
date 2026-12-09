@@ -92,9 +92,11 @@ impl Context<'_, '_> {
         store: Option<&ToolStoreTarget>,
         provider: Option<&ToolProviderTarget>,
     ) -> bool {
-        if store.is_none_or(|store| store.entity() != selection.store_entity)
-            || provider.is_none_or(|provider| provider.entity() != selection.provider)
-            || self.stores.get(selection.store_entity).ok() != Some(&selection.store)
+        if store.is_none_or(|store| {
+            vmux_ecs::EntityTargetOps(*store).entity() != selection.store_entity
+        }) || provider.is_none_or(|provider| {
+            vmux_ecs::EntityTargetOps(*provider).entity() != selection.provider
+        }) || self.stores.get(selection.store_entity).ok() != Some(&selection.store)
             || !self
                 .providers
                 .get(selection.provider)

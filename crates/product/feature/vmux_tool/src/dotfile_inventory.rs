@@ -228,7 +228,7 @@ fn directories(
         let Ok((root, mut count)) = packages.get_mut(directory.package) else {
             continue;
         };
-        let Ok(paths) = paths.get(target.entity()) else {
+        let Ok(paths) = paths.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             continue;
         };
         let entries = match &result.0 {
@@ -258,7 +258,7 @@ fn directories(
                 commands.spawn((
                     Name::new("Dotfile directory"),
                     ChildOf(directory.package),
-                    EntityTarget::<Observation>::new(target.entity()),
+                    EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
                     OperationRetained,
                     Operation::bundle("tool.dotfiles.directory")
                         .unwrap()
@@ -280,7 +280,7 @@ fn directories(
                     Name::new("Dotfile link"),
                     Link,
                     ChildOf(directory.package),
-                    EntityTarget::<Observation>::new(target.entity()),
+                    EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
                     OperationRetained,
                     Operation::bundle("tool.dotfiles.link").unwrap().running(),
                     JobRequest(InspectLink {

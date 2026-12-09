@@ -110,7 +110,7 @@ impl PushWorld<'_, '_> {
     pub(super) fn find_views(&self, session: Entity) -> Vec<(Entity, Entity)> {
         let mut views = Vec::new();
         for (stack, target, children, _) in &self.stacks {
-            if target.entity() != session {
+            if vmux_ecs::EntityTargetOps(*target).entity() != session {
                 continue;
             }
             for entity in children.iter() {
@@ -127,9 +127,9 @@ impl PushWorld<'_, '_> {
     }
 
     pub(super) fn has_binding(&self, webview: Entity, session: Entity) -> bool {
-        self.bindings
-            .iter()
-            .any(|(_, parent, target)| parent.parent() == webview && target.entity() == session)
+        self.bindings.iter().any(|(_, parent, target)| {
+            parent.parent() == webview && vmux_ecs::EntityTargetOps(*target).entity() == session
+        })
     }
 
     pub(super) fn rebind(&self, webview: Entity, session: Entity, commands: &mut Commands) {

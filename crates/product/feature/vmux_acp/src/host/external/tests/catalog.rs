@@ -219,10 +219,12 @@ fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries()
     });
     app.update();
     assert_eq!(
-        app.world()
-            .get::<EntityTarget<CatalogRead>>(source)
-            .unwrap()
-            .entity(),
+        vmux_ecs::EntityTargetOps(
+            *app.world()
+                .get::<EntityTarget<CatalogRead>>(source)
+                .unwrap()
+        )
+        .entity(),
         operation
     );
     assert_eq!(
@@ -732,10 +734,12 @@ fn provider_waiting_page_retains_catalog_work_without_a_manager() {
         Some(&vmux_ecs::OperationState::Running)
     );
     assert_eq!(
-        app.world()
-            .get::<EntityTarget<CatalogRead>>(source)
-            .unwrap()
-            .entity(),
+        vmux_ecs::EntityTargetOps(
+            *app.world()
+                .get::<EntityTarget<CatalogRead>>(source)
+                .unwrap()
+        )
+        .entity(),
         operation
     );
     app.world_mut().despawn(page);

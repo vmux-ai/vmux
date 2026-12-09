@@ -32,7 +32,7 @@ impl SessionManagerFallback {
         work_dir: Option<&vmux_command::CommandBarWorkDirectory>,
     ) -> Self {
         Self {
-            session: target.entity(),
+            session: vmux_ecs::EntityTargetOps(*target).entity(),
             work_dir: work_dir.map(|work_dir| work_dir.0.clone()),
         }
     }
@@ -187,7 +187,7 @@ impl CatalogViews<'_, '_> {
             return false;
         }
         if let Ok((target, id)) = self.bindings.get(entity) {
-            if self.profile.entity() != Some(target.entity())
+            if self.profile.entity() != Some(vmux_ecs::EntityTargetOps(*target).entity())
                 || self
                     .profile
                     .profile()

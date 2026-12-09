@@ -126,7 +126,7 @@ fn list(
         };
         commands.entity(entity).insert(Listed(listed));
         if refresh && output.is_some() {
-            let Ok(provider) = providers.get(target.entity()) else {
+            let Ok(provider) = providers.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
                 continue;
             };
             let kind = if provider.0.id() == "homebrew-cask" {
@@ -186,7 +186,7 @@ fn publish(
         if *state != OperationState::Running {
             continue;
         }
-        let Ok(provider) = providers.get(target.entity()) else {
+        let Ok(provider) = providers.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             continue;
         };
         let cask = provider.0.id() == "homebrew-cask";

@@ -19,7 +19,7 @@ fn project_views(
     mut metadata: Query<&mut PageMetadata>,
 ) {
     for (view, target, children) in &views {
-        let Ok((id, name)) = sessions.get(target.entity()) else {
+        let Ok((id, name)) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             continue;
         };
         if !target.is_added() && !target.is_changed() && !name.is_changed() {

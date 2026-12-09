@@ -61,7 +61,7 @@ fn lock(
         let Ok((target, mut generation, existing_cutoff)) = owners.get_mut(*owner) else {
             continue;
         };
-        let namespace = target.entity();
+        let namespace = vmux_ecs::EntityTargetOps(*target).entity();
         let admission = if let Ok((admission, registry)) = namespaces.get_mut(namespace) {
             if let Some(mut registry) = registry {
                 crate::host::VaultRegistryState(&mut registry).invalidate();
@@ -104,14 +104,15 @@ fn retire_namespaces(
             continue;
         }
         for (entity, target, vault_id, _) in &keys {
-            if target.entity() == namespace && vault_id.0 != manifest.0 {
+            if vmux_ecs::EntityTargetOps(*target).entity() == namespace && vault_id.0 != manifest.0
+            {
                 commands.entity(entity).despawn();
             }
         }
     }
     for (entity, target, _, accepted) in &keys {
         let alive = namespaces
-            .get(target.entity())
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
             .is_ok_and(|(_, _, generation)| {
                 vmux_ecs::AtGenerationOps(*accepted).matches(*generation)
             });
@@ -198,9 +199,9 @@ fn materialize(
                 .insert(KeyResult(Err("Vault key request refused".to_string())));
             continue;
         }
-        let existing = existing_owners
-            .iter()
-            .find(|(_, id, target, _)| id.0 == vault_id.0 && target.entity() == origin.namespace);
+        let existing = existing_owners.iter().find(|(_, id, target, _)| {
+            id.0 == vault_id.0 && vmux_ecs::EntityTargetOps(**target).entity() == origin.namespace
+        });
         let (owner, cutoff) = match existing {
             Some((owner, _, _, cutoff)) => (owner, cutoff.map(|c| c.0)),
             None => {
@@ -269,7 +270,7 @@ fn reads(
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, observing) in &requests {
-        let owner = target.entity();
+        let owner = vmux_ecs::EntityTargetOps(*target).entity();
         let Ok((unlocked, locked, loading)) = owners.get(owner) else {
             continue;
         };
@@ -337,7 +338,7 @@ fn creates(
     let mut spawned_jobs: BTreeMap<Entity, Entity> = BTreeMap::new();
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target) in &requests {
-        let owner = target.entity();
+        let owner = vmux_ecs::EntityTargetOps(*target).entity();
         if let Some(&job) = spawned_jobs.get(&owner) {
             commands.entity(entity).insert(KeyWaiting(job));
             continue;
@@ -390,7 +391,7 @@ fn stores(
 ) {
     let mut claimed_paths: BTreeSet<PathBuf> = BTreeSet::new();
     for (entity, requester, target, store_key) in &requests {
-        let owner = target.entity();
+        let owner = vmux_ecs::EntityTargetOps(*target).entity();
         let Some(mut io) = authority.io_capture(requester.0, owner) else {
             continue;
         };

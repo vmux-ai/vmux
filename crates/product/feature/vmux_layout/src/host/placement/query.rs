@@ -128,7 +128,7 @@ impl PlacementQuery<'_, '_> {
 
     pub(super) fn stack_url(&self, stack: Entity) -> Option<&str> {
         for (target, intent, _) in &self.routed {
-            if target.entity() == stack {
+            if vmux_ecs::EntityTargetOps(*target).entity() == stack {
                 return Some(&intent.url);
             }
         }
@@ -141,21 +141,19 @@ impl PlacementQuery<'_, '_> {
     }
 
     pub(super) fn fresh(&self, stack: Entity) -> bool {
-        self.routed
-            .iter()
-            .any(|(target, _, created)| created && target.entity() == stack)
+        self.routed.iter().any(|(target, _, created)| {
+            created && vmux_ecs::EntityTargetOps(*target).entity() == stack
+        })
     }
 
     pub(super) fn stacks(&self, pane: Entity) -> Vec<Entity> {
-        let mut stacks = Vec::new();
-        if let Ok(children) = self.children.get(pane) {
-            for child in children {
-                if self.stacks.contains(*child) && !self.unplaced.contains(*child) {
-                    stacks.push(*child);
-                }
-            }
-        }
-        stacks
+        self.children
+            .get(pane)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|child| self.stacks.contains(*child) && !self.unplaced.contains(*child))
+            .collect()
     }
 
     pub(super) fn leaves(&self, anchor: Entity) -> Vec<Entity> {

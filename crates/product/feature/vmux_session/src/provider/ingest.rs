@@ -72,7 +72,7 @@ impl Sources<'_, '_> {
                 && self
                     .reads
                     .get(source)
-                    .is_ok_and(|target| target.entity() == operation)
+                    .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
         })
     }
 
@@ -82,7 +82,7 @@ impl Sources<'_, '_> {
                 && self
                     .archives
                     .get(source)
-                    .is_ok_and(|target| target.entity() == operation)
+                    .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == operation)
         })
     }
 
@@ -245,10 +245,9 @@ fn read(
     if !sources.current(source, receipt.operation, read.generation) {
         *state = OperationState::Canceled;
         if sources.details.contains(source)
-            && sources
-                .reads
-                .get(source)
-                .is_ok_and(|target| target.entity() == receipt.operation)
+            && sources.reads.get(source).is_ok_and(|target| {
+                vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation
+            })
         {
             commands
                 .entity(source)
@@ -356,7 +355,7 @@ fn archive(
     commands
         .entity(receipt.operation)
         .remove::<vmux_ecs::OperationRetained>();
-    let source = parent.entity();
+    let source = vmux_ecs::EntityTargetOps(*parent).entity();
     #[cfg(feature = "app")]
     if contexts
         .get(receipt.operation)
@@ -374,7 +373,7 @@ fn archive(
         if sources
             .archives
             .get(source)
-            .is_ok_and(|target| target.entity() == receipt.operation)
+            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation)
         {
             commands
                 .entity(source)
@@ -387,7 +386,7 @@ fn archive(
         if sources
             .archives
             .get(source)
-            .is_ok_and(|target| target.entity() == receipt.operation)
+            .is_ok_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == receipt.operation)
         {
             commands
                 .entity(source)
@@ -480,7 +479,7 @@ fn written(
             .remove::<vmux_ecs::OperationRetained>();
         return;
     }
-    let source = parent.entity();
+    let source = vmux_ecs::EntityTargetOps(*parent).entity();
     let family = AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0));
     let Ok((_, origin, Some(agent), _)) = sources.details.get(source) else {
         return;

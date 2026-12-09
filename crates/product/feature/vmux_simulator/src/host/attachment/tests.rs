@@ -123,10 +123,7 @@ exit 1
     }
 
     fn operation(&self, page: Entity) -> Entity {
-        self.app
-            .world()
-            .get::<EntityTarget<Attempt>>(page)
-            .unwrap()
+        vmux_ecs::EntityTargetOps(*self.app.world().get::<EntityTarget<Attempt>>(page).unwrap())
             .entity()
     }
 
@@ -134,7 +131,11 @@ exit 1
         self.wait(|world| {
             world
                 .get::<EntityTarget<Attempt>>(page)
-                .is_some_and(|target| world.get::<AttemptDevice>(target.entity()).is_some())
+                .is_some_and(|target| {
+                    world
+                        .get::<AttemptDevice>(vmux_ecs::EntityTargetOps(*target).entity())
+                        .is_some()
+                })
         });
         SimulatorDevice::from(
             self.app
@@ -353,7 +354,7 @@ fn replacing_a_route_retains_accepted_io_until_drain_and_rejects_its_result() {
     fixture.wait(|world| {
         world
             .get::<EntityTarget<Attempt>>(page)
-            .is_some_and(|target| target.entity() != old)
+            .is_some_and(|target| vmux_ecs::EntityTargetOps(*target).entity() != old)
     });
     assert!(fixture.app.world().get::<Attempt>(old).is_none());
     assert!(fixture.app.world().get::<OperationRetained>(old).is_none());

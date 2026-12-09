@@ -29,7 +29,7 @@ fn push_state_to_page(
             continue;
         };
         for (target, children) in &stacks {
-            if target.entity() != session {
+            if vmux_ecs::EntityTargetOps(*target).entity() != session {
                 continue;
             }
             for webview in children
@@ -55,7 +55,7 @@ fn remove_state(
             continue;
         };
         for (target, children) in &stacks {
-            if target.entity() != session {
+            if vmux_ecs::EntityTargetOps(*target).entity() != session {
                 continue;
             }
             for webview in children

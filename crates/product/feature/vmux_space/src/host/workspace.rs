@@ -174,13 +174,12 @@ impl AgentWorkspaceState<'_, '_> {
         })
     }
 
-    fn ancestor_session(&self, entity: Entity) -> Option<Entity> {
-        let mut current = entity;
+    fn ancestor_session(&self, mut entity: Entity) -> Option<Entity> {
         loop {
-            if let Ok(target) = self.session_targets.get(current) {
-                return Some(target.entity());
+            if let Ok(target) = self.session_targets.get(entity) {
+                return Some(vmux_ecs::EntityTargetOps(*target).entity());
             }
-            current = self.child_of.get(current).ok()?.parent();
+            entity = self.child_of.get(entity).ok()?.parent();
         }
     }
 }

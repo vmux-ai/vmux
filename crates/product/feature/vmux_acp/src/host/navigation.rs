@@ -356,7 +356,7 @@ fn swap(
             bevy::log::warn!("swap: stack has no Session target");
             continue;
         };
-        let session_entity = target.entity();
+        let session_entity = vmux_ecs::EntityTargetOps(*target).entity();
         let Ok((session_id, session_name, cwd)) = sessions.get(session_entity) else {
             bevy::log::warn!("swap: Session target is unavailable");
             continue;
@@ -499,7 +499,7 @@ fn cleanup(
     let session = trigger.event_target();
     runtime.cleanup(session);
     for (stack, target) in &stacks {
-        if target.entity() == session {
+        if vmux_ecs::EntityTargetOps(*target).entity() == session {
             opens.write(vmux_ecs::PageOpenRequest {
                 target: vmux_ecs::PageOpenTarget::Stack(stack),
                 url: Route::Manager.url(),

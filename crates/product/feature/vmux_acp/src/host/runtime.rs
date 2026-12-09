@@ -133,7 +133,7 @@ fn workspace(
             ));
             let Some(stack) = session_views
                 .iter()
-                .find(|(_, target)| target.entity() == session_entity)
+                .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == session_entity)
                 .map(|(stack, _)| stack)
             else {
                 continue;
@@ -325,7 +325,7 @@ fn session(
                 .insert(AcpSessionId(ev.acp_session_id.clone()));
             let url = Route::Session(session_id.clone()).url();
             for (target, kids) in &stacks {
-                if target.entity() != session_entity {
+                if vmux_ecs::EntityTargetOps(*target).entity() != session_entity {
                     continue;
                 }
                 for kid in kids.iter() {

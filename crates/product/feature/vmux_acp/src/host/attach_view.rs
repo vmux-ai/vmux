@@ -21,7 +21,7 @@ impl AttachWorld<'_, '_> {
         navigation: Option<&PageNavigation>,
     ) {
         let view = if let Some(webview) = webview {
-            webview.entity()
+            vmux_ecs::EntityTargetOps(*webview).entity()
         } else if let Some(navigation) = navigation {
             let previous = self
                 .children

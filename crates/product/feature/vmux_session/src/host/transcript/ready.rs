@@ -245,7 +245,8 @@ fn sync_views(
         }
         commands.entity(webview).insert(ChatSynced);
         if !bindings.iter().any(|(_, parent, target)| {
-            parent.parent() == webview && target.entity() == session_entity
+            parent.parent() == webview
+                && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
         }) {
             for (binding, parent, _) in &bindings {
                 if parent.parent() == webview {

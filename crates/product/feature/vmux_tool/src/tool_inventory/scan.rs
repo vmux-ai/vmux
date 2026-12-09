@@ -220,7 +220,7 @@ fn start(
         ));
         let Some(target) = target.filter(|target| {
             providers
-                .get(target.entity())
+                .get(vmux_ecs::EntityTargetOps(**target).entity())
                 .is_ok_and(|provider| provider.0 == accepted.id)
         }) else {
             commands.entity(child).insert(crate::observation::Finished {
@@ -229,7 +229,7 @@ fn start(
             continue;
         };
         commands.trigger(crate::observation::ObserveProviderRequest {
-            entity: target.entity(),
+            entity: vmux_ecs::EntityTargetOps(*target).entity(),
             observation: child,
             refresh_catalogs: scan.refresh_catalogs,
         });
@@ -286,7 +286,11 @@ fn commit(
             || pending.iter().any(|(_, parent, provider, target, _)| {
                 parent.parent() == entity
                     && target
-                        .and_then(|target| providers.get(target.entity()).ok())
+                        .and_then(|target| {
+                            providers
+                                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                                .ok()
+                        })
                         .is_none_or(|current| current.0 != provider.id)
             })
         {
@@ -352,7 +356,11 @@ fn finish_commits(
             || observed.iter().any(|(parent, provider, target)| {
                 parent.parent() == entity
                     && target
-                        .and_then(|target| providers.get(target.entity()).ok())
+                        .and_then(|target| {
+                            providers
+                                .get(vmux_ecs::EntityTargetOps(*target).entity())
+                                .ok()
+                        })
                         .is_none_or(|current| current.0 != provider.id)
             })
         {

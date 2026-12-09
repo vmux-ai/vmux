@@ -146,8 +146,10 @@ impl Sources<'_, '_> {
         store: Option<&ToolStoreTarget>,
         provider: Option<&ToolProviderTarget>,
     ) -> bool {
-        store.is_some_and(|store| store.entity() == change.store)
-            && provider.is_some_and(|provider| provider.entity() == change.provider)
+        store.is_some_and(|store| vmux_ecs::EntityTargetOps(*store).entity() == change.store)
+            && provider.is_some_and(|provider| {
+                vmux_ecs::EntityTargetOps(*provider).entity() == change.provider
+            })
             && self.stores.get(change.store).ok() == Some(captured)
             && self
                 .providers
@@ -182,14 +184,17 @@ fn route<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let key = ToolOperationKey::from(request.0.clone());
-        let Some(id) = sources.provider(&key, provider.entity()) else {
+        let Some(id) = sources.provider(&key, vmux_ecs::EntityTargetOps(*provider).entity()) else {
             continue;
         };
         let native = matches!(
             key.kind,
             ToolOperationKind::Install | ToolOperationKind::Update | ToolOperationKind::Uninstall
         );
-        let Ok(captured) = sources.stores.get(store.entity()) else {
+        let Ok(captured) = sources
+            .stores
+            .get(vmux_ecs::EntityTargetOps(*store).entity())
+        else {
             continue;
         };
         let item = key.item_id.trim();
@@ -234,14 +239,14 @@ fn route<R: Clone + Send + Sync + 'static>(
                 Name::new(format!("Change package {item}")),
                 Operation::bundle("tool.package.change").unwrap(),
                 OperationRetained,
-                OperationTarget::new(store.entity()),
+                OperationTarget::new(vmux_ecs::EntityTargetOps(*store).entity()),
                 captured.clone(),
                 Accepted::<R>(PhantomData),
                 Change {
                     requester: entity,
                     release_requester: !retained,
-                    store: store.entity(),
-                    provider: provider.entity(),
+                    store: vmux_ecs::EntityTargetOps(*store).entity(),
+                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
                     id: id.0.clone(),
                     item: item.into(),
                     enabled,

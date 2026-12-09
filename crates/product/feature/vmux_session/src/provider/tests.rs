@@ -651,12 +651,14 @@ fn late_archive_completion_cannot_clear_the_current_request() {
     });
     fixture.app.update();
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<EntityTarget<ArchiveRead>>(fixture.source)
-            .unwrap()
-            .entity(),
+        vmux_ecs::EntityTargetOps(
+            *fixture
+                .app
+                .world()
+                .get::<EntityTarget<ArchiveRead>>(fixture.source)
+                .unwrap()
+        )
+        .entity(),
         current
     );
     assert_eq!(

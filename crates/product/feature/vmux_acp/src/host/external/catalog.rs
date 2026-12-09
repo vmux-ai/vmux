@@ -405,7 +405,7 @@ fn cancel(
             state.refresh = true;
         }
         if let Ok((_, _, target, _, _)) = sources.get(parent.parent())
-            && target.is_some_and(|target| target.entity() == entity)
+            && target.is_some_and(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
         {
             commands
                 .entity(parent.parent())

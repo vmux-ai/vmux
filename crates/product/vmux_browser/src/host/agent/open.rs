@@ -101,7 +101,7 @@ impl OpenResolver<'_, '_> {
                 let matches = match target {
                     Some(target) => self
                         .sessions
-                        .get(target.entity())
+                        .get(vmux_ecs::EntityTargetOps(*target).entity())
                         .is_ok_and(|(id, _, _)| id.0 == source),
                     None => metadata.url == url,
                 };
@@ -153,9 +153,9 @@ impl OpenResolver<'_, '_> {
             return Ok(None);
         };
         let Some((stack, session)) = self.stacks.iter().find_map(|(stack, _, target)| {
-            let target = target?;
-            let (candidate, setup, _) = self.sessions.get(target.entity()).ok()?;
-            (setup && candidate.0 == source).then_some((stack, target.entity()))
+            let target = vmux_ecs::EntityTargetOps(*target?).entity();
+            let (candidate, setup, _) = self.sessions.get(target).ok()?;
+            (setup && candidate.0 == source).then_some((stack, target))
         }) else {
             return Ok(None);
         };

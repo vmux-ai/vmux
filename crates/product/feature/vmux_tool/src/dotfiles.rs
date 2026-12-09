@@ -83,7 +83,7 @@ fn route_import(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -110,7 +110,7 @@ fn route_adopt(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -137,7 +137,7 @@ fn route_install(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -163,7 +163,7 @@ fn route_update(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -189,7 +189,7 @@ fn route_link(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -215,7 +215,7 @@ fn route_uninstall(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;
@@ -241,7 +241,7 @@ fn route_unlink(
     mut commands: Commands,
 ) {
     for (entity, operation, provider) in &requests {
-        if !providers.contains(provider.entity()) {
+        if !providers.contains(vmux_ecs::EntityTargetOps(*provider).entity()) {
             continue;
         }
         let request = &operation.0;

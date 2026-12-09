@@ -124,7 +124,11 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, work, state, result, requested) in &work {
-        if requested || captures.iter().any(|target| target.entity() == entity) {
+        if requested
+            || captures
+                .iter()
+                .any(|target| vmux_ecs::EntityTargetOps(*target).entity() == entity)
+        {
             continue;
         }
         let valid = pages.get(work.page).is_ok_and(|(state, metadata)| {

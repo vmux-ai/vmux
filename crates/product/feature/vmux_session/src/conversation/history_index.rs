@@ -186,7 +186,7 @@ impl AcceptedReads<'_, '_> {
             || id != &read.session
             || kind != &read.source.kind
             || provider != &read.source.id
-            || pending.entity() != operation
+            || vmux_ecs::EntityTargetOps(*pending).entity() != operation
         {
             return None;
         }

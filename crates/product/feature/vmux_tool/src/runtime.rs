@@ -182,7 +182,9 @@ fn cancel(
         let active = matches!(*state, OperationState::Pending | OperationState::Running);
         if active
             && (token.is_some_and(|token| TaskTokenOps(token).is_canceled())
-                || target.is_some_and(|target| !stores.contains(target.entity())))
+                || target.is_some_and(|target| {
+                    !stores.contains(vmux_ecs::EntityTargetOps(*target).entity())
+                }))
         {
             *state = OperationState::Canceled;
         }
@@ -232,7 +234,9 @@ fn accept<R: Clone + Send + Sync + 'static>(
     let mut entity = commands.entity(entity);
     entity.insert(Operation::bundle(operation.kind.operation_kind()).unwrap());
     if let Some(target) = target {
-        entity.insert(OperationTarget::new(target.entity()));
+        entity.insert(OperationTarget::new(
+            vmux_ecs::EntityTargetOps(*target).entity(),
+        ));
     }
 }
 
@@ -315,7 +319,7 @@ fn store<T: Component>(
     {
         return;
     }
-    if target.is_some_and(|target| !stores.contains(target.entity())) {
+    if target.is_some_and(|target| !stores.contains(vmux_ecs::EntityTargetOps(*target).entity())) {
         commands
             .entity(receipt.entity)
             .insert(OperationState::Canceled);

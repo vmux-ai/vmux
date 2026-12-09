@@ -150,7 +150,7 @@ fn commit(
         let intent = world.get::<Reconcile>(entity).unwrap().clone();
         let scope = world
             .get::<OperationTarget>(entity)
-            .map(OperationTarget::entity);
+            .map(|target| target.entity());
         let revision = *world.get::<OperationTargetRevision>(entity).unwrap();
         let (validated, previous) = {
             let (layout, _, _) = params.get_mut(world).unwrap();

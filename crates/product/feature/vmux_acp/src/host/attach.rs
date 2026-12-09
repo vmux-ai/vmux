@@ -166,17 +166,13 @@ impl AttachWorld<'_, '_> {
         navigation: Option<&PageNavigation>,
         prompt: Option<&DeferredAttachmentPrompt>,
     ) {
-        if navigation.is_some_and(|navigation| {
-            !self
-                .navigations
-                .get(stack)
-                .is_ok_and(|current| current == navigation)
-        }) {
+        if navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n)) {
             self.commands.entity(operation).despawn();
             return;
         }
-        let setup = open_task
-            .and_then(|task| self.open_tasks.get(task.entity()).ok())
+        let open_id = open_task.map(|t| vmux_ecs::EntityTargetOps(*t).entity());
+        let setup = open_id
+            .and_then(|id| self.open_tasks.get(id).ok())
             .is_some_and(|task| {
                 vmux_session::Route::parse(&task.url) == Some(vmux_session::Route::Setup)
             });
@@ -207,7 +203,7 @@ impl AttachWorld<'_, '_> {
         if navigation.is_none() {
             self.commands.entity(stack).insert(page_metadata.clone());
         }
-        let transition_view = webview.map(|webview| webview.entity());
+        let transition_view = webview.map(|webview| vmux_ecs::EntityTargetOps(*webview).entity());
         if transition_view.is_some()
             && let Ok(stack_children) = self.children.get(stack)
         {
@@ -243,8 +239,8 @@ impl AttachWorld<'_, '_> {
         self.commands
             .entity(stack)
             .remove::<vmux_start::StartInlineTransition>();
-        if let Some(open_task) = open_task
-            && let Ok(mut task) = self.commands.get_entity(open_task.entity())
+        if let Some(id) = open_id
+            && let Ok(mut task) = self.commands.get_entity(id)
         {
             task.remove::<vmux_ecs::PageOpenDeferred>()
                 .insert(vmux_ecs::PageOpenHandled);
@@ -357,10 +353,12 @@ mod tests {
         assert_eq!(meta.title, "Task");
         assert_eq!(meta.icon.favicon_url(), "https://cdn.example/vibe.svg");
         assert_eq!(
-            world
-                .get::<EntityTarget<vmux_session::Session>>(stack)
-                .unwrap()
-                .entity(),
+            vmux_ecs::EntityTargetOps(
+                *world
+                    .get::<EntityTarget<vmux_session::Session>>(stack)
+                    .unwrap()
+            )
+            .entity(),
             session
         );
     }

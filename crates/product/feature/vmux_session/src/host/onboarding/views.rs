@@ -175,14 +175,14 @@ fn sync(
         let desired = desired.filter(|(session, ..)| {
             draft.is_some_and(|draft| !draft.paused)
                 || (session_view
-                    && targets
-                        .get(stack)
-                        .is_ok_and(|(target, setup)| setup && target.entity() == *session))
+                    && targets.get(stack).is_ok_and(|(target, setup)| {
+                        setup && vmux_ecs::EntityTargetOps(*target).entity() == *session
+                    }))
         });
         if let Some((session, id, _, pending, state, attached)) = desired {
-            let bound = targets
-                .get(stack)
-                .is_ok_and(|(target, setup)| setup && target.entity() == session);
+            let bound = targets.get(stack).is_ok_and(|(target, setup)| {
+                setup && vmux_ecs::EntityTargetOps(*target).entity() == session
+            });
             if bound
                 && session_view
                 && !pending
@@ -306,7 +306,9 @@ fn publish(
                 .get(parent.parent())
                 .ok()
                 .and_then(|(target, _)| {
-                    let id = sessions.get(target.entity()).ok()?;
+                    let id = sessions
+                        .get(vmux_ecs::EntityTargetOps(*target).entity())
+                        .ok()?;
                     (id.0 == draft.session_id).then(|| id.0.clone())
                 })
                 .unwrap_or_default()

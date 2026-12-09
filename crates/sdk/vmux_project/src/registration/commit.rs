@@ -193,7 +193,11 @@ fn finish(
         let mut outcome = result.result.clone().map(|_| None);
         if let Ok(hidden) = &result.result {
             let existing = target
-                .and_then(|target| projects.get(target.entity()).ok())
+                .and_then(|target| {
+                    projects
+                        .get(vmux_ecs::EntityTargetOps(*target).entity())
+                        .ok()
+                })
                 .filter(|(_, parent, current)| {
                     parent.parent() == result.ticket.owner && *current == id
                 })

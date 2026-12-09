@@ -106,7 +106,9 @@ fn begin(
             continue;
         }
         let current = credentials.single().ok();
-        let selected = servers.get(server.entity()).ok();
+        let selected = servers
+            .get(vmux_ecs::EntityTargetOps(*server).entity())
+            .ok();
         let error = if current.is_none_or(|(owner, _, _)| request.owner != owner) {
             Some("MCP source Profile changed")
         } else if selected.is_none() {

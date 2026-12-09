@@ -87,7 +87,7 @@ impl LocalAgentPolicy<'_, '_> {
         let offline = self
             .targets
             .iter()
-            .find(|(_, target)| target.entity() == session)
+            .find(|(_, target)| vmux_ecs::EntityTargetOps(**target).entity() == session)
             .map(|(stack, _)| self.spaces.offline_only(stack))
             .unwrap_or_else(|| self.focused_space.offline_only());
         if !offline {

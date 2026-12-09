@@ -86,7 +86,11 @@ fn retire(
                             })
                     }
                 }) && provider
-                    .and_then(|provider| providers.get(provider.entity()).ok())
+                    .and_then(|provider| {
+                        providers
+                            .get(vmux_ecs::EntityTargetOps(*provider).entity())
+                            .ok()
+                    })
                     .is_some_and(|provider| provider.0 == accepted.id)
             }
             _ => false,
@@ -108,7 +112,11 @@ fn cancel_io(
     >,
 ) {
     for (target, mut state) in &mut operations {
-        if observations.get(target.entity()).ok() != Some(&OperationState::Running) {
+        if observations
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
+            .ok()
+            != Some(&OperationState::Running)
+        {
             *state = OperationState::Canceled;
         }
     }
@@ -297,7 +305,11 @@ fn publish(
             continue;
         };
         let package = target
-            .and_then(|target| providers.get(target.entity()).ok())
+            .and_then(|target| {
+                providers
+                    .get(vmux_ecs::EntityTargetOps(*target).entity())
+                    .ok()
+            })
             .unwrap_or(false);
         if package {
             for id in crate::ToolsManifestOps(&manifest.desired)

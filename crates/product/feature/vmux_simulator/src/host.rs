@@ -388,7 +388,7 @@ fn announce(
                 status: if failed.is_some() {
                     "errored".to_string()
                 } else if let Some((phase, _)) = starting
-                    .and_then(|target| phases.get(target.entity()).ok())
+                    .and_then(|target| phases.get(vmux_ecs::EntityTargetOps(*target).entity()).ok())
                     .filter(|(_, state)| {
                         matches!(
                             state,

@@ -122,7 +122,7 @@ impl InFlight<'_, '_> {
                 || self
                     .owners
                     .get(owner)
-                    .is_ok_and(|owner| owner.entity() == observation)
+                    .is_ok_and(|owner| vmux_ecs::EntityTargetOps(*owner).entity() == observation)
             {
                 return true;
             }

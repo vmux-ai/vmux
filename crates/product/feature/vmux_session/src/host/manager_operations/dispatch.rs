@@ -44,7 +44,7 @@ impl Accepted<'_, '_> {
                 self.profile.profile(),
                 self.profile.paths(),
             )
-        }) && self.profile.entity() == Some(target.entity())
+        }) && self.profile.entity() == Some(vmux_ecs::EntityTargetOps(*target).entity())
             && self
                 .profile
                 .profile()
@@ -63,7 +63,9 @@ impl Accepted<'_, '_> {
         self.providers
             .record(target.entity())
             .is_some_and(|record| {
-                record.source == source.entity() && record.kind == kind && record.id == id
+                record.source == vmux_ecs::EntityTargetOps(*source).entity()
+                    && record.kind == kind
+                    && record.id == id
             })
     }
 }
@@ -339,7 +341,7 @@ fn restore(
     mut commands: Commands,
 ) {
     for (entity, target, kind, id, profile, profile_id) in &operations {
-        if tombstones.get(target.entity()) != Ok((kind, id))
+        if tombstones.get(vmux_ecs::EntityTargetOps(*target).entity()) != Ok((kind, id))
             || !accepted.profile(entity, profile, profile_id)
         {
             commands

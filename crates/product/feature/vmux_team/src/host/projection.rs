@@ -98,7 +98,7 @@ impl TeamProjector<'_, '_> {
     fn page(&self, entity: Entity) -> (String, String, String) {
         let mut candidates = vec![entity];
         for (stack, target) in &self.session_views {
-            if target.entity() != entity {
+            if vmux_ecs::EntityTargetOps(*target).entity() != entity {
                 continue;
             }
             candidates.push(stack);
@@ -140,7 +140,8 @@ impl TeamProjector<'_, '_> {
             return true;
         }
         self.session_views.iter().any(|(stack, target)| {
-            target.entity() == entity && self.space_hierarchy.get(stack) == Some(space)
+            vmux_ecs::EntityTargetOps(*target).entity() == entity
+                && self.space_hierarchy.get(stack) == Some(space)
         })
     }
 

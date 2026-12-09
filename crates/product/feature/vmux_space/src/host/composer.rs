@@ -110,7 +110,7 @@ impl ComposerProjection<'_, '_> {
                 };
                 session
             }
-            _ => self.targets.get(stack).ok()?.entity(),
+            _ => vmux_ecs::EntityTargetOps(*self.targets.get(stack).ok()?).entity(),
         };
         let (_, _, cwd, policy) = self.sessions.get(session).ok()?;
         let observer = active.then_some(webview);
@@ -383,7 +383,7 @@ fn chat_go_to_branch(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(target.entity()) else {
+    let Ok(anchor) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
         return;
     };
     let checkout = evt.checkout.trim();
@@ -428,7 +428,7 @@ fn chat_select_workspace(
     let Ok(target) = targets.get(parent.parent()) else {
         return;
     };
-    let Ok(anchor) = sessions.get(target.entity()) else {
+    let Ok(anchor) = sessions.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
         return;
     };
     let Ok(request) = AgentRequest::encode(&AgentChooseWorkspace { anchor: anchor.0 }) else {

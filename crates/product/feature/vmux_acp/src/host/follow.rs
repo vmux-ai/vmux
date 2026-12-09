@@ -95,7 +95,7 @@ impl SessionLiveView<'_, '_> {
         let (_, term_co) = self.agent_terms.iter().find(|(pid, _)| **pid == anchor)?;
         let target = self.session_targets.get(term_co.parent()).ok()?;
         self.live_views
-            .get(target.entity())
+            .get(vmux_ecs::EntityTargetOps(*target).entity())
             .ok()
             .map(|policy| policy.editor)
     }

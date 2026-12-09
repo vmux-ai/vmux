@@ -156,7 +156,7 @@ fn parse(
     mut commands: Commands,
 ) {
     for (request, name, arguments, target) in &calls {
-        let Ok(binding) = tools.get(target.entity()) else {
+        let Ok(binding) = tools.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             commands
                 .entity(request)
                 .insert(ToolDispatchError::new(format!(

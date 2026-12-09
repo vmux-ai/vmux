@@ -44,7 +44,7 @@ fn guard(
     mut commands: Commands,
 ) {
     for (entity, target, scope, phase, server, generation, remote) in &connections {
-        let Ok((id, binding)) = accounts.get(target.entity()) else {
+        let Ok((id, binding)) = accounts.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             commands.entity(entity).despawn();
             continue;
         };

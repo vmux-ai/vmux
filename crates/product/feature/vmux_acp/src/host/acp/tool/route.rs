@@ -53,7 +53,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         if !matches!(state, OperationState::Pending | OperationState::Running)
             || !context
                 .providers
-                .get(provider.entity())
+                .get(vmux_ecs::EntityTargetOps(*provider).entity())
                 .is_ok_and(|provider| provider.0.id() == "acp")
         {
             continue;
@@ -87,7 +87,10 @@ fn install<R: Clone + Send + Sync + 'static>(
             ));
             continue;
         };
-        let Ok(current) = context.stores.get(store.entity()) else {
+        let Ok(current) = context
+            .stores
+            .get(vmux_ecs::EntityTargetOps(*store).entity())
+        else {
             continue;
         };
         let native = commands
@@ -119,9 +122,9 @@ fn install<R: Clone + Send + Sync + 'static>(
                 Accepted::<R>(PhantomData),
                 Preparation(native),
                 Selection {
-                    store_entity: store.entity(),
+                    store_entity: vmux_ecs::EntityTargetOps(*store).entity(),
                     store: current.clone(),
-                    provider: provider.entity(),
+                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
                     profile,
                     agents,
                     catalog: Some((catalog_entity, catalog.revision)),
@@ -152,7 +155,7 @@ fn uninstall(
         if !matches!(state, OperationState::Pending | OperationState::Running)
             || !context
                 .providers
-                .get(provider.entity())
+                .get(vmux_ecs::EntityTargetOps(*provider).entity())
                 .is_ok_and(|provider| provider.0.id() == "acp")
         {
             continue;
@@ -186,7 +189,10 @@ fn uninstall(
             continue;
         };
         let agents = paths.agents();
-        let Ok(current) = context.stores.get(store.entity()) else {
+        let Ok(current) = context
+            .stores
+            .get(vmux_ecs::EntityTargetOps(*store).entity())
+        else {
             continue;
         };
         let native = commands
@@ -212,9 +218,9 @@ fn uninstall(
                 Accepted::<ToolUninstallRequest>(PhantomData),
                 Removal(native),
                 Selection {
-                    store_entity: store.entity(),
+                    store_entity: vmux_ecs::EntityTargetOps(*store).entity(),
                     store: current.clone(),
-                    provider: provider.entity(),
+                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
                     profile,
                     agents,
                     catalog: None,

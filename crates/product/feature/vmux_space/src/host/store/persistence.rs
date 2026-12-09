@@ -134,7 +134,9 @@ fn begin_auto(
         return;
     }
     let mut stores = state.p1();
-    let Ok((mut state, pending)) = stores.get_mut(request.target.entity()) else {
+    let Ok((mut state, pending)) =
+        stores.get_mut(vmux_ecs::EntityTargetOps(request.target).entity())
+    else {
         return;
     };
     if pending {
@@ -210,10 +212,12 @@ fn captured(
         return;
     };
     if stores
-        .get(request.target.entity())
+        .get(vmux_ecs::EntityTargetOps(request.target).entity())
         .is_ok_and(|state| vmux_ecs::store::StateOps(state).saving() == Some(pending.revision))
     {
-        commands.entity(request.target.entity()).insert(pending);
+        commands
+            .entity(vmux_ecs::EntityTargetOps(request.target).entity())
+            .insert(pending);
     } else {
         commands.trigger(Orphaned {
             target: request.target,
@@ -230,7 +234,8 @@ fn write_completed(
     if let Err(error) = &request.result {
         warn!("Workspace save failed for {:?}: {error}", request.path);
     }
-    let Ok((state, pending)) = stores.get(request.target.entity()) else {
+    let Ok((state, pending)) = stores.get(vmux_ecs::EntityTargetOps(request.target).entity())
+    else {
         return;
     };
     if pending.is_some_and(|pending| pending.capture != request.capture || pending.result.is_some())
@@ -239,7 +244,7 @@ fn write_completed(
     }
     let matches = vmux_ecs::store::StateOps(state).saving() == Some(request.revision);
     commands.trigger(StoreWriteResult::<WorkspaceStore>::new(
-        request.target.entity(),
+        vmux_ecs::EntityTargetOps(request.target).entity(),
         request.revision,
         request.result.clone(),
     ));

@@ -283,7 +283,7 @@ fn deliver_replies(
             let _ = reply.0.send(outcome);
             commands.entity(entity).despawn();
         } else if ecs_request {
-            let owner = target.map(|t| t.entity());
+            let owner = target.map(|t| vmux_ecs::EntityTargetOps(*t).entity());
             let generation =
                 owner.and_then(|o| authority.owners.get(o).ok().map(|(_, g, _)| g.value));
             commands
