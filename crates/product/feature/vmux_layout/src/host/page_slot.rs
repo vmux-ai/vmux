@@ -198,18 +198,19 @@ fn collect(
         let painted = painted.is_some_and(|painted| painted.is_added());
         let native_presented = native_presented.is_some_and(|presented| presented.is_added());
         let presented = presented.is_some_and(|presented| presented.is_added());
+        let navigation = crate::hosted_page::SurfaceHandoffOps(handoff).navigation();
         if failed {
-            acknowledgements.write(Ack::new(surface, handoff.navigation(), AckKind::Failed));
+            acknowledgements.write(Ack::new(surface, navigation, AckKind::Failed));
             continue;
         }
         if ready {
-            acknowledgements.write(Ack::new(surface, handoff.navigation(), AckKind::Loaded));
+            acknowledgements.write(Ack::new(surface, navigation, AckKind::Loaded));
         }
         if painted {
-            acknowledgements.write(Ack::new(surface, handoff.navigation(), AckKind::Painted));
+            acknowledgements.write(Ack::new(surface, navigation, AckKind::Painted));
         }
         if TransitionOps::surface_presented(hosted, native_presented, presented) {
-            acknowledgements.write(Ack::new(surface, handoff.navigation(), AckKind::Presented));
+            acknowledgements.write(Ack::new(surface, navigation, AckKind::Presented));
         }
     }
 }

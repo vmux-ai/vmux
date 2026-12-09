@@ -180,7 +180,7 @@ fn publish_masks(
         }
         for (tab, parent, layer, node, visibility) in &tabs {
             if !spaces.contains(parent.parent())
-                || !layer.visible()
+                || !crate::presentation::LayerOps(*layer).visible()
                 || node.display == Display::None
                 || *visibility == Visibility::Hidden
                 || hierarchy.get(tab) != Some(window)
@@ -222,7 +222,7 @@ fn sync_split_gaps(
     let gap = settings.pane.gap;
     for (split, mut node) in &mut splits {
         if settings_changed || split.is_changed() || node.is_added() {
-            split.apply_gaps(&mut node, gap);
+            crate::geometry::PaneSplitOps(&split).apply_gaps(&mut node, gap);
         }
     }
 }

@@ -323,9 +323,9 @@ fn discover_claims(
             let Ok(mut handoff) = handoffs.get_mut(*entity) else {
                 continue;
             };
-            if !handoff.navigation_started() && (newly_active || !active && handoff.timed_out(now))
-            {
-                handoff.defer(now);
+            let ops = vmux_layout::hosted_page::SurfaceHandoffOps(&handoff);
+            if !ops.navigation_started() && (newly_active || !active && ops.timed_out(now)) {
+                vmux_layout::hosted_page::SurfaceHandoffMut(&mut handoff).defer(now);
             }
         }
     }

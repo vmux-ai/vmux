@@ -188,10 +188,10 @@ fn prepare_keeps_a_deadline_before_navigation_starts() {
             .is_some_and(|transition| transition.deadline.is_some())
     );
 
-    app.world_mut()
-        .get_mut::<SurfaceHandoff>(incoming)
-        .unwrap()
-        .begin_navigation(1, Duration::ZERO);
+    crate::hosted_page::SurfaceHandoffMut(
+        &mut app.world_mut().get_mut::<SurfaceHandoff>(incoming).unwrap(),
+    )
+    .begin_navigation(1, Duration::ZERO);
     app.update();
 
     assert!(

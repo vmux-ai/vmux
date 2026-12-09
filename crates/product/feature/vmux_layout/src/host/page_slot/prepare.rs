@@ -45,14 +45,15 @@ impl SlotMetadataResolver<'_, '_> {
         handoff: &SurfaceHandoff,
         previous_stack: Option<Entity>,
     ) -> (Option<Entity>, PageMetadata, PageMetadata) {
+        let handoff_ops = crate::hosted_page::SurfaceHandoffOps(handoff);
         let current = self
             .currents
             .get(stack)
             .ok()
             .and_then(|current| CurrentOps(current).surface())
-            .or_else(|| handoff.retain_visible().then_some(incoming))
+            .or_else(|| handoff_ops.retain_visible().then_some(incoming))
             .or_else(|| {
-                handoff
+                handoff_ops
                     .previous()
                     .iter()
                     .copied()
@@ -77,7 +78,7 @@ impl SlotMetadataResolver<'_, '_> {
             .cloned()
             .or_else(|| self.metadata.get(stack).ok().cloned())
             .unwrap_or_default();
-        let committed = handoff
+        let committed = handoff_ops
             .fallback()
             .cloned()
             .or_else(|| {
@@ -139,9 +140,10 @@ fn prepare(
         &handoffs
     {
         let stack = parent.parent();
+        let handoff_ops = crate::hosted_page::SurfaceHandoffOps(handoff);
         if !navigations
             .get(stack)
-            .is_ok_and(|navigation| handoff.matches(navigation))
+            .is_ok_and(|navigation| handoff_ops.matches(navigation))
         {
             continue;
         }
@@ -149,8 +151,8 @@ fn prepare(
         let (current, pending, committed) =
             resolver.resolve(stack, incoming, handoff, previous_stack);
         let mut transition =
-            Transition::new(handoff.navigation(), incoming, Duration::from_secs(10));
-        transition.previous = handoff.previous().to_vec();
+            Transition::new(handoff_ops.navigation(), incoming, Duration::from_secs(10));
+        transition.previous = handoff_ops.previous().to_vec();
         if let Some(current) = current
             && current != incoming
             && !transition.previous.contains(&current)

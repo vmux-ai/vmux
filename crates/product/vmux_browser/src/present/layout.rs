@@ -188,7 +188,8 @@ fn sync_keyboard_target(
                         .child_of
                         .get(*browser)
                         .is_ok_and(|parent| parent.parent() == stack)
-                    && presentation.presentation(*browser).interactive()
+                    && vmux_layout::presentation::LayerOps(presentation.presentation(*browser))
+                        .interactive()
             })
             .map(|(browser, _, _, _)| browser)
     });

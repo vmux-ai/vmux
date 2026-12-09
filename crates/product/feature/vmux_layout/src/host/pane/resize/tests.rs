@@ -557,7 +557,7 @@ fn applying_split_gap_clears_cross_axis_gap() {
         ..default()
     };
 
-    split.apply_gaps(&mut node, 8.0);
+    crate::geometry::PaneSplitOps(&split).apply_gaps(&mut node, 8.0);
 
     assert_eq!(node.column_gap, Val::Px(8.0));
     assert_eq!(node.row_gap, Val::Px(0.0));

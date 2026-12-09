@@ -101,14 +101,16 @@ impl RollbackLookup<'_, '_> {
         handoff: &SurfaceHandoff,
         fallback: Option<&PageMetadata>,
     ) -> Option<(Entity, PageMetadata, Vec<Entity>)> {
-        if handoff.retain_visible() {
+        if super::SurfaceHandoffOps(handoff).retain_visible() {
             return fallback
                 .cloned()
                 .map(|fallback| (entity, fallback, handoff.previous.clone()));
         }
         handoff.previous.iter().find_map(|previous| {
             let (_, previous_handoff, previous_parent) = self.handoffs.get(*previous).ok()?;
-            if previous_parent.parent() != stack || !previous_handoff.retain_visible() {
+            if previous_parent.parent() != stack
+                || !super::SurfaceHandoffOps(previous_handoff).retain_visible()
+            {
                 return None;
             }
             let fallback = previous_handoff.fallback.clone()?;
@@ -454,12 +456,13 @@ fn finish(
             .get(stack)
             .ok()
             .map(|(_, transition)| transition);
+        let handoff_ops = super::SurfaceHandoffOps(handoff);
         let slot_matches = transition.is_some_and(|transition| {
-            crate::page_slot::TransitionOps(transition).matches(entity, handoff.navigation())
+            crate::page_slot::TransitionOps(transition).matches(entity, handoff_ops.navigation())
         });
         let navigation_matches = navigations
             .get(stack)
-            .is_ok_and(|navigation| handoff.matches(navigation));
+            .is_ok_and(|navigation| handoff_ops.matches(navigation));
         if slot_matches && !navigation_matches {
             continue;
         }

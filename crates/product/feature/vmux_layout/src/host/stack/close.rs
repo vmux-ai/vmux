@@ -151,7 +151,7 @@ impl StackSuccessor<'_, '_> {
         let visible = self.presentation.retained(stack).unwrap_or(stack);
         if successor == visible {
             if let Some(pending) = pending {
-                for entity in pending.retired() {
+                for entity in crate::presentation::TransitionOps(pending).retired() {
                     commands.entity(*entity).try_remove::<Retiring>();
                 }
             }
@@ -278,7 +278,7 @@ impl LastStackCloser<'_, '_> {
                         continue;
                     }
                     commands.entity(sibling).insert(Retiring);
-                    transition.retire(sibling);
+                    crate::presentation::TransitionMut(&mut transition).retire(sibling);
                 }
             }
             let replacement = commands
@@ -355,7 +355,7 @@ impl StackCloseRunner<'_, '_> {
         if let Some((incoming, mut transition)) = closer.presentation.retaining(request.stack) {
             self.commands.entity(request.stack).insert(Retiring);
             if !requested.contains(&incoming) {
-                transition.retire(request.stack);
+                crate::presentation::TransitionMut(&mut transition).retire(request.stack);
                 self.commands.entity(incoming).insert(transition);
             }
             return;
@@ -379,10 +379,10 @@ impl StackCloseRunner<'_, '_> {
             && closer
                 .transitions
                 .get(request.stack)
-                .is_ok_and(Transition::cancelable)
+                .is_ok_and(|transition| crate::presentation::TransitionOps(transition).cancelable())
         {
             if let Ok(transition) = closer.transitions.get(request.stack) {
-                for entity in transition.retired() {
+                for entity in crate::presentation::TransitionOps(transition).retired() {
                     self.commands.entity(*entity).try_remove::<Retiring>();
                 }
             }

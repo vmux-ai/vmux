@@ -121,7 +121,8 @@ fn expire(
         .map_or_else(std::time::Instant::now, Clock::now);
     let mut retired = HashSet::new();
     for (incoming, transition) in &pending {
-        if !transition.timed_out_at(now) {
+        let ops = super::TransitionOps(transition);
+        if !ops.timed_out_at(now) {
             continue;
         }
         commit.commands.entity(incoming).try_remove::<Transition>();
@@ -129,20 +130,20 @@ fn expire(
             commit.apply(transition, &mut retired);
             continue;
         }
-        if let Ok(mut outgoing) = commit.commands.get_entity(transition.outgoing()) {
+        if let Ok(mut outgoing) = commit.commands.get_entity(ops.outgoing()) {
             outgoing
                 .try_insert(TransitionRollback)
                 .try_remove::<Retiring>();
         }
-        if let Ok(mut timestamp) = activated.get_mut(transition.outgoing()) {
+        if let Ok(mut timestamp) = activated.get_mut(ops.outgoing()) {
             *timestamp = LastActivatedAt::now();
         } else {
             commit
                 .commands
-                .entity(transition.outgoing())
+                .entity(ops.outgoing())
                 .try_insert(LastActivatedAt::now());
         }
-        for entity in transition.retired() {
+        for entity in ops.retired() {
             commit.commands.entity(*entity).try_remove::<Retiring>();
         }
     }
@@ -170,7 +171,7 @@ fn schedule_deadline_wake(
             .try_remove::<Deadline<PresentationTimeout>>();
     }
     for (entity, transition) in &changed {
-        if transition.timed_out_at(now) {
+        if super::TransitionOps(transition).timed_out_at(now) {
             commands
                 .entity(entity)
                 .try_remove::<Deadline<PresentationTimeout>>();
@@ -263,13 +264,19 @@ impl PendingTransitions<'_, '_> {
         let expired = self
             .pending
             .iter()
-            .filter_map(|(incoming, transition, _)| transition.timed_out().then_some(incoming))
+            .filter_map(|(incoming, transition, _)| {
+                super::TransitionOps(transition)
+                    .timed_out()
+                    .then_some(incoming)
+            })
             .collect::<HashSet<_>>();
         let active_owners = self
             .pending
             .iter()
             .filter(|(incoming, _, active)| *active && !expired.contains(incoming))
-            .map(|(incoming, transition, _)| (transition.outgoing(), incoming))
+            .map(|(incoming, transition, _)| {
+                (super::TransitionOps(transition).outgoing(), incoming)
+            })
             .collect::<HashMap<_, _>>();
         let superseded = self
             .pending
@@ -277,7 +284,7 @@ impl PendingTransitions<'_, '_> {
             .filter(|(incoming, transition, active)| {
                 !*active
                     && !expired.contains(incoming)
-                    && active_owners.contains_key(&transition.outgoing())
+                    && active_owners.contains_key(&super::TransitionOps(transition).outgoing())
             })
             .map(|(incoming, _, _)| incoming)
             .collect::<HashSet<_>>();
@@ -289,10 +296,11 @@ impl PendingTransitions<'_, '_> {
             .collect::<HashMap<_, _>>();
         for incoming in &superseded {
             if let Some(transition) = effective.remove(incoming)
-                && let Some(owner) = active_owners.get(&transition.outgoing())
+                && let Some(owner) =
+                    active_owners.get(&super::TransitionOps(&transition).outgoing())
                 && let Some(owner_transition) = effective.get_mut(owner)
             {
-                owner_transition.absorb(&transition);
+                super::TransitionMut(owner_transition).absorb(&transition);
             }
         }
         (expired, superseded, effective)
@@ -335,7 +343,7 @@ fn settle(
                 && !superseded.contains(incoming)
                 && !ready.contains(incoming)
         })
-        .map(|(incoming, transition, _)| (incoming, transition.outgoing()))
+        .map(|(incoming, transition, _)| (incoming, super::TransitionOps(transition).outgoing()))
         .collect::<Vec<_>>();
     let mut retired = HashSet::new();
     for (incoming, original, _) in &pending.pending {
@@ -394,11 +402,12 @@ fn settle_native(
     }
     let mut changed = false;
     for (incoming, transition, active) in &pending {
+        let ops = super::TransitionOps(transition);
         if !active
-            || !transition.cancelable()
-            || transition.timed_out()
-            || retiring.contains(transition.outgoing())
-            || pending.contains(transition.outgoing())
+            || !ops.cancelable()
+            || ops.timed_out()
+            || retiring.contains(ops.outgoing())
+            || pending.contains(ops.outgoing())
             || !readiness.descendant(incoming)
             || readiness.reused_branch(incoming, &surfaces) != Some(true)
         {
@@ -421,7 +430,7 @@ fn visibility(
 ) {
     let links = transitions
         .iter()
-        .map(|(tab, transition, _)| (tab, transition.outgoing()))
+        .map(|(tab, transition, _)| (tab, super::TransitionOps(transition).outgoing()))
         .collect::<HashMap<_, _>>();
     let mut retained = HashSet::new();
     for (tab, _, active) in &transitions {
@@ -460,7 +469,7 @@ fn visibility(
     }
     let mut tabs = projection.p1();
     for (layer, mut node, mut visibility) in &mut tabs {
-        let display = if layer.visible() {
+        let display = if super::LayerOps(*layer).visible() {
             Display::Flex
         } else {
             Display::None
@@ -468,7 +477,7 @@ fn visibility(
         if node.display != display {
             node.display = display;
         }
-        let next_visibility = if layer.visible() {
+        let next_visibility = if super::LayerOps(*layer).visible() {
             Visibility::Visible
         } else {
             Visibility::Hidden
