@@ -229,15 +229,16 @@ impl BoundedProcess {
         options: &BoundedProcessOptions,
         is_canceled: &impl Fn() -> bool,
     ) -> Result<ExitStatus, ProcessError> {
-        let deadline = Instant::now() + options.timeout;
+        let deadline = Instant::now().checked_add(options.timeout);
         let (mut status, mut drain_deadline, mut total_used) = (None, None, 0usize);
+        let mut drain_armed = false;
         loop {
             if is_canceled() {
                 let _ = OwnedProcessGroupIo::terminate_then_kill(group, options.grace);
                 return Err(ProcessError::Canceled);
             }
             let now = Instant::now();
-            if now >= deadline {
+            if deadline.is_some_and(|limit| now >= limit) {
                 let _ = OwnedProcessGroupIo::terminate_then_kill(group, options.grace);
                 return Err(ProcessError::TimedOut);
             }
@@ -266,36 +267,37 @@ impl BoundedProcess {
             }
             let drained = stdout.closed && stderr.as_deref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
-                if options.kill_group_on_exit && drain_deadline.is_none() {
+                if options.kill_group_on_exit && !drain_armed {
                     group.kill_group();
-                    drain_deadline = Some(now + options.drain_timeout);
+                    drain_deadline = Instant::now().checked_add(options.drain_timeout);
+                    drain_armed = true;
+                    if !drained {
+                        continue;
+                    }
                 }
                 if drained {
                     return Ok(exit_status);
                 }
                 if options.kill_group_on_exit {
-                    let limit = drain_deadline.unwrap();
-                    if now >= limit {
-                        return Err(ProcessError::PipesRemainedOpen);
-                    }
-                    Self::wait_pipes(
-                        stdout,
-                        stderr.as_deref(),
-                        stdin.as_ref(),
-                        limit
+                    let wait = match drain_deadline {
+                        Some(limit) if now >= limit => {
+                            return Err(ProcessError::PipesRemainedOpen);
+                        }
+                        Some(limit) => limit
                             .saturating_duration_since(now)
                             .min(Duration::from_millis(5)),
-                    );
+                        None => Duration::from_millis(5),
+                    };
+                    Self::wait_pipes(stdout, stderr.as_deref(), stdin.as_ref(), wait);
                     continue;
                 }
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            Self::wait_pipes(
-                stdout,
-                stderr.as_deref(),
-                stdin.as_ref(),
-                remaining.min(Duration::from_millis(10)),
-            );
+            let wait = deadline.map_or(Duration::from_millis(10), |limit| {
+                limit
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(10))
+            });
+            Self::wait_pipes(stdout, stderr.as_deref(), stdin.as_ref(), wait);
         }
     }
 
@@ -513,5 +515,29 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn max_timeout_and_zero_drain_timeout_do_not_panic_or_skip_post_exit_drain() {
+        let mut max_cmd = Command::new("/bin/sh");
+        max_cmd.args(["-c", "printf 'ok'"]);
+        let max_out = BoundedProcess::run(
+            max_cmd,
+            BoundedProcessOptions::new(Duration::MAX, 4096).with_drain_timeout(Duration::MAX),
+            || false,
+        )
+        .unwrap();
+        assert_eq!(max_out.stdout, b"ok");
+
+        let mut zero_drain = Command::new("/bin/sh");
+        zero_drain.args(["-c", "printf 'done'"]);
+        let zero_out = BoundedProcess::run(
+            zero_drain,
+            BoundedProcessOptions::new(Duration::from_secs(5), 4096)
+                .with_drain_timeout(Duration::ZERO),
+            || false,
+        )
+        .unwrap();
+        assert_eq!(zero_out.stdout, b"done");
     }
 }

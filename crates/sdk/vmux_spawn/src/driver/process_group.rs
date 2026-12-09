@@ -99,8 +99,8 @@ impl ProcessGroup {
             if let Some(group) = &group {
                 let _ = group.terminate();
             }
-            let deadline = Instant::now() + grace;
-            while Instant::now() < deadline {
+            let deadline = Instant::now().checked_add(grace);
+            while deadline.is_none_or(|limit| Instant::now() < limit) {
                 if let Some(status) = child.try_wait()? {
                     if let Some(group) = &group {
                         let _ = group.kill();
@@ -322,5 +322,15 @@ mod tests {
             assert!(Instant::now() < reap_deadline, "group survived drop");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
+        let mut command = Command::new("/bin/sleep");
+        command.arg("10");
+        let mut group = OwnedProcessGroup::spawn(&mut command).unwrap();
+        let child = group.child.as_mut().unwrap();
+        let status = ProcessGroup::terminate_then_kill(child, Duration::MAX).unwrap();
+        assert!(!status.success());
     }
 }
