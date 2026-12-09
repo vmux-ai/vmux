@@ -25,7 +25,9 @@ impl Plugin for LoadingPlugin {
                 Update,
                 (
                     arm_shell,
+                    ApplyDeferred,
                     arm_shell_on_restart,
+                    ApplyDeferred,
                     clear_shell,
                     ApplyDeferred,
                     announce_slow_shell_boot,
