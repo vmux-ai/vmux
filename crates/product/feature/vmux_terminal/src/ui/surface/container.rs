@@ -41,10 +41,10 @@ impl ThemeStyle {
             s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
         }
         if !t.font_family.is_empty() {
-            s.push_str(&format!(
-                "font-family:\"{}\",var(--font-mono);",
-                t.font_family
-            ));
+            let escaped = Self::escape_css_string(&t.font_family);
+            if !escaped.is_empty() {
+                s.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
+            }
         }
         if t.font_size > 0.0 {
             s.push_str(&format!("font-size:{}px;", t.font_size));
@@ -53,6 +53,20 @@ impl ThemeStyle {
             s.push_str(&format!("line-height:{};", t.line_height));
         }
         s
+    }
+
+    fn escape_css_string(value: &str) -> String {
+        let mut out = String::with_capacity(value.len());
+        for ch in value.chars() {
+            if ch.is_control() {
+                continue;
+            }
+            if ch == '\\' || ch == '"' {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out
     }
 }
 
