@@ -64,9 +64,8 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
     app.update();
     app.update();
     assert!(app.world().get::<ChatSynced>(view).is_some());
-    let revision = app
-        .world()
-        .entity(view)
+    let entity = app.world().entity(view);
+    let revision = entity
         .get_ref::<ChatTranscriptProjection>()
         .unwrap()
         .last_changed();
@@ -795,27 +794,35 @@ fn transcript_history_is_validated_and_merged_by_host_state() {
     let webview = world.spawn_empty().id();
     let session = world.spawn_empty().id();
     let mut transcript = ChatTranscriptProjection::default();
-    assert!(transcript.merge_tail(TranscriptTail {
-        items: vec![ChatItem::user("two"), ChatItem::user("three")],
-        start: 2,
-        total: 4,
-    }));
-    let query = transcript
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(
+            TranscriptTail {
+                items: vec![ChatItem::user("two"), ChatItem::user("three")],
+                start: 2,
+                total: 4,
+            }
+        )
+    );
+    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("valid history request");
     let generation = query.generation;
     assert!(transcript.state.loading);
-    assert!(transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("zero"), ChatItem::user("one")],
-            start: 0,
-            end: query.before,
-            total: 4,
-        }),
-    }));
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation,
+                request_id: query.request_id,
+                page: Some(TranscriptPage {
+                    items: vec![ChatItem::user("zero"), ChatItem::user("one")],
+                    start: 0,
+                    end: query.before,
+                    total: 4,
+                }),
+            }
+        )
+    );
     assert_eq!(transcript.state.loaded_start, 0);
     assert_eq!(transcript.state.items.len(), 4);
     assert_eq!(transcript.state.prepend_revision, 1);
@@ -828,40 +835,48 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
     let webview = world.spawn_empty().id();
     let session = world.spawn_empty().id();
     let mut transcript = ChatTranscriptProjection::default();
-    transcript.merge_tail(TranscriptTail {
+    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("two"), ChatItem::user("three")],
         start: 2,
         total: 4,
     });
-    let stale = transcript
+    let stale = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("initial generation");
-    transcript.merge_tail(TranscriptTail {
+    crate::host::session::ChatTranscriptProjectionMut(&mut transcript).merge_tail(TranscriptTail {
         items: vec![ChatItem::user("replacement")],
         start: 1,
         total: 2,
     });
-    assert!(!transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation: stale.generation,
-        request_id: stale.request_id,
-        page: None,
-    }));
-    let query = transcript
+    assert!(
+        !crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation: stale.generation,
+                request_id: stale.request_id,
+                page: None,
+            }
+        )
+    );
+    let query = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
         .start_history_query(webview, session)
         .expect("current generation");
     let generation = query.generation;
-    assert!(transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("wrong")],
-            start: 0,
-            end: query.before.saturating_sub(1),
-            total: 4,
-        }),
-    }));
+    assert!(
+        crate::host::session::ChatTranscriptProjectionMut(&mut transcript).finish_history_query(
+            &ChatHistoryResult {
+                webview,
+                generation,
+                request_id: query.request_id,
+                page: Some(TranscriptPage {
+                    items: vec![ChatItem::user("wrong")],
+                    start: 0,
+                    end: query.before.saturating_sub(1),
+                    total: 4,
+                }),
+            }
+        )
+    );
     assert_eq!(transcript.state.loaded_start, 1);
     assert_eq!(transcript.state.items.len(), 1);
     assert!(!transcript.state.loading);
@@ -931,13 +946,8 @@ fn streaming_then_idle_records_one_duration() {
     app.add_plugins((MinimalPlugins, TranscriptPlugin));
     let e = app.world_mut().spawn(RunState::Streaming).id();
     app.update();
-    assert!(
-        app.world()
-            .get::<AgentTurnMeta>(e)
-            .unwrap()
-            .turn_start
-            .is_some()
-    );
+    let meta = app.world().get::<AgentTurnMeta>(e).unwrap();
+    assert!(meta.turn_start.is_some());
     *app.world_mut().get_mut::<RunState>(e).unwrap() = RunState::Idle;
     app.update();
     let meta = app.world().get::<AgentTurnMeta>(e).unwrap();
@@ -981,10 +991,8 @@ fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
     assert!(app.world().get::<PushState>(session).unwrap().pending);
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
 
-    let deadline = Deadline::<StreamFlush>::after(
-        app.world().resource::<Clock>(),
-        std::time::Duration::from_millis(25),
-    );
+    let clock = app.world().resource::<Clock>();
+    let deadline = Deadline::<StreamFlush>::after(clock, std::time::Duration::from_millis(25));
     app.world_mut().entity_mut(session).insert(deadline);
     app.update();
 

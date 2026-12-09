@@ -30,7 +30,8 @@ pub use projections::{
     ChatAttachmentProjection, ChatBranchesProjection, ChatBranchesProjectionMut,
     ChatComposerContext, ChatHistoryQuery, ChatHistoryResult, ChatMediaProjection,
     ChatResumeProjection, ChatResumeProjectionMut, ChatSnapshotProjection, ChatSynced,
-    ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage, TranscriptTail,
+    ChatTranscriptProjection, ChatTranscriptProjectionMut, ChatTranscriptProjectionOps,
+    SessionView, SessionViews, TranscriptPage, TranscriptTail,
 };
 #[cfg(host)]
 use start::StartPlugin;
@@ -71,19 +72,19 @@ impl Plugin for ChatHostPlugin {
     }
 }
 
-impl ChatTranscriptProjection {
+impl ChatTranscriptProjectionMut<'_> {
     pub fn merge_tail(&mut self, tail: TranscriptTail) -> bool {
-        if self.state.generation != 0
-            && self.tail_start == tail.start
-            && self.tail == tail.items
-            && self.state.total == tail.total
+        if self.0.state.generation != 0
+            && self.0.tail_start == tail.start
+            && self.0.tail == tail.items
+            && self.0.state.total == tail.total
         {
             return false;
         }
-        let initialized = self.state.generation != 0;
-        if initialized && tail.total > self.state.total {
+        let initialized = self.0.state.generation != 0;
+        if initialized && tail.total > self.0.state.total {
             let mut positions = std::collections::HashMap::new();
-            for (position, item) in self.state.items.iter().enumerate() {
+            for (position, item) in self.0.state.items.iter().enumerate() {
                 for id in item.identity_keys() {
                     positions.entry(id).or_insert(position as u32);
                 }
@@ -92,9 +93,9 @@ impl ChatTranscriptProjection {
             for (position, item) in tail.items.iter().enumerate() {
                 for id in item.identity_keys() {
                     if let Some(previous) = positions.get(&id) {
-                        let old = self.state.loaded_start.saturating_add(*previous);
+                        let old = self.0.state.loaded_start.saturating_add(*previous);
                         let new = tail.start.saturating_add(position as u32);
-                        if new > old && new - old <= tail.total - self.state.total {
+                        if new > old && new - old <= tail.total - self.0.state.total {
                             shift = Some(new - old);
                         }
                         break;
@@ -105,33 +106,33 @@ impl ChatTranscriptProjection {
                 }
             }
             if let Some(shift) = shift {
-                self.state.loaded_start = self.state.loaded_start.saturating_add(shift);
-                self.state.request_id = self.state.request_id.wrapping_add(1);
-                self.state.loading = false;
+                self.0.state.loaded_start = self.0.state.loaded_start.saturating_add(shift);
+                self.0.state.request_id = self.0.state.request_id.wrapping_add(1);
+                self.0.state.loading = false;
             }
         }
         let compatible = initialized
-            && tail.total >= self.state.total
-            && self.state.loaded_start <= tail.start
-            && tail.start.saturating_sub(self.state.loaded_start) as usize
-                <= self.state.items.len();
-        self.tail.clone_from(&tail.items);
-        self.tail_start = tail.start;
+            && tail.total >= self.0.state.total
+            && self.0.state.loaded_start <= tail.start
+            && tail.start.saturating_sub(self.0.state.loaded_start) as usize
+                <= self.0.state.items.len();
+        self.0.tail.clone_from(&tail.items);
+        self.0.tail_start = tail.start;
         if compatible {
-            let keep = tail.start.saturating_sub(self.state.loaded_start) as usize;
-            self.state.items.truncate(keep);
-            self.state.items.extend(tail.items);
+            let keep = tail.start.saturating_sub(self.0.state.loaded_start) as usize;
+            self.0.state.items.truncate(keep);
+            self.0.state.items.extend(tail.items);
         } else {
-            self.state.generation = self.state.generation.wrapping_add(1).max(1);
-            self.state.request_id = 0;
-            self.state.prepend_revision = 0;
-            self.state.items = tail.items;
-            self.state.loaded_start = tail.start;
-            self.state.loading = false;
+            self.0.state.generation = self.0.state.generation.wrapping_add(1).max(1);
+            self.0.state.request_id = 0;
+            self.0.state.prepend_revision = 0;
+            self.0.state.items = tail.items;
+            self.0.state.loaded_start = tail.start;
+            self.0.state.loading = false;
         }
-        self.state.total = tail.total;
-        if self.state.loaded_start == 0 {
-            self.state.loading = false;
+        self.0.state.total = tail.total;
+        if self.0.state.loaded_start == 0 {
+            self.0.state.loading = false;
         }
         self.refresh_activity();
         true

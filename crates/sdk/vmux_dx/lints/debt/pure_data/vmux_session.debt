@@ -1,14 +1,8 @@
 impl|vmux_session::event::ChatViewport
 impl|vmux_session::host::composer::ComposerState
-impl|vmux_session::host::conversation::Agents
-impl|vmux_session::host::conversation::Conversation
-impl|vmux_session::host::conversation::Log
 impl|vmux_session::host::handoff::ImportedConversation
 impl|vmux_session::host::manager::projection::Membership
 impl|vmux_session::host::media::hydration::ChatAttachmentTask
-impl|vmux_session::host::session::projections::ChatAttachmentProjection
-impl|vmux_session::host::session::projections::ChatMediaProjection
-impl|vmux_session::host::session::projections::ChatTranscriptProjection
 impl|vmux_session::host::state::ChatUiStateProjection
 impl|vmux_session::host::tool::RequestUserChoiceTool
 impl|vmux_session::host::transcript::PushState

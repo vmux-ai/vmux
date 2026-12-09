@@ -86,7 +86,9 @@ fn request_more(
         }
         return;
     }
-    let Some(query) = transcript.start_history_query(webview, session) else {
+    let Some(query) = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+        .start_history_query(webview, session)
+    else {
         return;
     };
     commands.spawn(query);
@@ -198,8 +200,10 @@ fn apply_results(
             commands.entity(entity).despawn();
             continue;
         };
-        let mut changed = transcript.finish_history_query(result);
-        changed |= attachments.hydrate_transcript(&mut transcript.state);
+        let mut changed = crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+            .finish_history_query(result);
+        changed |= crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
+            .hydrate_transcript(&mut transcript.state);
         commands.entity(entity).despawn();
         if changed {
             commands.trigger(
@@ -209,7 +213,8 @@ fn apply_results(
                 ),
             );
         }
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+        let paths = crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
+            .hydration_paths(&transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest {
                 webview: result.webview,

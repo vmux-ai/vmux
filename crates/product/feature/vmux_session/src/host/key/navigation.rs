@@ -306,7 +306,8 @@ fn move_history(
     let Ok((mut composer, transcript, snapshot)) = views.get_mut(caller) else {
         return;
     };
-    let history = transcript.prompt_history(snapshot);
+    let history =
+        super::super::session::ChatTranscriptProjectionOps(transcript).prompt_history(snapshot);
     let effect = composer.recall(&history, direction);
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect));

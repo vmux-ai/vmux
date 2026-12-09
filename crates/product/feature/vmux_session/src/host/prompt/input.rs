@@ -186,11 +186,13 @@ fn submit(
     commands
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     commands.trigger(ComposerChanged::new(webview));
-    if selected.clear_selected() {
+    if super::super::media::attachments::ChatAttachmentProjectionMut(&mut selected).clear_selected()
+    {
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 webview,
-                &selected.state(),
+                &super::super::media::attachments::ChatAttachmentProjectionMut(&mut selected)
+                    .state(),
             ),
         );
     }
