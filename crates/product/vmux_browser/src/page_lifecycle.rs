@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use bevy_cef::prelude::{HostWindow, UiInput};
-use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_api::PageIcon;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;

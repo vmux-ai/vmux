@@ -1,5 +1,5 @@
+use crate::core::prelude::{BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::{BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers};
 use serde::{Deserialize, Serialize};
 
 pub(super) struct NavigationPlugin;

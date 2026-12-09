@@ -1,6 +1,6 @@
 use crate::common::ZoomLevel;
+use crate::core::prelude::Browsers;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::Browsers;
 
 pub(crate) struct ZoomPlugin;
 

@@ -108,7 +108,7 @@ fn effects(
                     finished.write(WindowGestureFinished {
                         window: request.window,
                         token: request.token,
-                        buttons: bevy_cef_core::prelude::NativeMouseButtons {
+                        buttons: bevy_cef::core::prelude::NativeMouseButtons {
                             left: buttons & 1 != 0,
                             right: buttons & 2 != 0,
                             middle: buttons & 4 != 0,

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef_core::prelude::MessageLoopWakePolicy;
+use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType};
 use vmux_api::input::KeyModifiers;
@@ -79,9 +79,9 @@ impl InputMonitor {
         event.window(mtm).is_some_and(|window| window.isKeyWindow())
     }
 
-    pub(crate) fn mouse_buttons() -> bevy_cef_core::prelude::NativeMouseButtons {
+    pub(crate) fn mouse_buttons() -> bevy_cef::core::prelude::NativeMouseButtons {
         let pressed = NSEvent::pressedMouseButtons();
-        bevy_cef_core::prelude::NativeMouseButtons {
+        bevy_cef::core::prelude::NativeMouseButtons {
             left: pressed & 1 != 0,
             right: pressed & (1 << 1) != 0,
             middle: pressed & (1 << 2) != 0,

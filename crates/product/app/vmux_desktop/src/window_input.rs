@@ -99,7 +99,7 @@ struct WindowNativeDrag(Option<u64>);
 struct WindowGestureFinished {
     window: Entity,
     token: u64,
-    buttons: bevy_cef_core::prelude::NativeMouseButtons,
+    buttons: bevy_cef::core::prelude::NativeMouseButtons,
 }
 
 fn initialize(

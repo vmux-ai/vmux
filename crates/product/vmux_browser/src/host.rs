@@ -6,7 +6,7 @@ pub(crate) use agent::{
 };
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::CommandLineConfig;
+use bevy_cef::core::prelude::CommandLineConfig;
 use std::sync::{LazyLock, Mutex};
 use vmux_command::CommandBarPanelActive;
 use vmux_flex::prelude::*;

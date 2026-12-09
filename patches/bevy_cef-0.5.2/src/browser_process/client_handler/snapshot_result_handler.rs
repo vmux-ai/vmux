@@ -1,5 +1,5 @@
 use crate::browser_process::client_handler::ProcessMessageHandler;
-use crate::prelude::{IntoString, PROCESS_MESSAGE_SNAPSHOT_RESULT};
+use crate::core::prelude::{IntoString, PROCESS_MESSAGE_SNAPSHOT_RESULT};
 use async_channel::Sender;
 use bevy::prelude::Entity;
 use cef::{Browser, Frame, ImplListValue, ListValue};

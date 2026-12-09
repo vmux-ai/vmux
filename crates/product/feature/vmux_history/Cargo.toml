@@ -15,7 +15,6 @@ host = [
     "vmux_ecs/host",
     "dep:bevy",
     "dep:bevy_cef",
-    "dep:bevy_cef_core",
     "dep:ron",
     "dep:vmux_page",
 ]
@@ -39,7 +38,6 @@ vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = t
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
-bevy_cef_core = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dev-dependencies]

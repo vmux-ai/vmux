@@ -1,6 +1,6 @@
+use crate::core::prelude::{WebviewCommittedNavigationEvent, WebviewLoadingStateEvent};
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::{WebviewCommittedNavigationEvent, WebviewLoadingStateEvent};
 
 #[derive(Resource, Debug, Deref)]
 pub struct WebviewLoadingStateSender(pub Sender<WebviewLoadingStateEvent>);

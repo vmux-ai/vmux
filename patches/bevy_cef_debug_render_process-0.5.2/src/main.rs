@@ -6,7 +6,7 @@
     windows_subsystem = "windows"
 )]
 
-use bevy_cef_core::prelude::*;
+use bevy_cef::core::prelude::*;
 use cef::{args::Args, *};
 
 fn main() {

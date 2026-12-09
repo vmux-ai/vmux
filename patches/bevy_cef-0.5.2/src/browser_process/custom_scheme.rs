@@ -5,7 +5,7 @@ use crate::browser_process::custom_scheme::data_responser::{
     DataResponser, parse_bytes_single_range,
 };
 use crate::browser_process::custom_scheme::headers_responser::HeadersResponser;
-use crate::prelude::IntoString;
+use crate::core::prelude::IntoString;
 use async_channel::{Receiver, Sender};
 use bevy::asset::Asset;
 use bevy::prelude::*;

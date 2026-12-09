@@ -184,7 +184,7 @@ impl<'tcx> VmuxExportedSystem<'tcx> {
     fn applies(cx: &LateContext<'_>) -> bool {
         let package = std::env::var("CARGO_PKG_NAME")
             .unwrap_or_else(|_| cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned());
-        if matches!(package.as_str(), "vmux_cef" | "vmux_cef_core") {
+        if matches!(package.as_str(), "vmux_cef") {
             return false;
         }
         if package.starts_with("vmux_") {

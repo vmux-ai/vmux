@@ -1,4 +1,4 @@
-use crate::prelude::RenderProcessAppBuilder;
+use crate::core::prelude::RenderProcessAppBuilder;
 use cef::args::Args;
 use cef::{api_hash, execute_process, sys};
 

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef_core::prelude::NativeMouseButtons;
+use bevy_cef::core::prelude::NativeMouseButtons;
 use vmux_api::input::KeyModifiers;
 
 #[derive(Component, Clone, Copy, Debug, Default)]

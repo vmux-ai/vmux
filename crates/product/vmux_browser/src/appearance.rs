@@ -88,7 +88,7 @@ impl Plugin for AppearancePlugin {
 }
 
 fn reassert_color_scheme(
-    mut committed: MessageReader<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>,
+    mut committed: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
     settings: Res<AppSettings>,
     mut browsers: Option<NonSendMut<Browsers>>,
 ) {

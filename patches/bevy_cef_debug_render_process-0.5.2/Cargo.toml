@@ -13,13 +13,13 @@ repository = "https://github.com/not-elm/bevy_cef"
 publish = false
 
 [features]
-debug = ["bevy_cef_core/debug"]
+debug = ["bevy_cef/debug"]
 
 [[bin]]
 name = "bevy_cef_debug_render_process"
 path = "src/main.rs"
 
 [dependencies]
-bevy_cef_core = { package = "vmux_cef_core", path = "../bevy_cef_core-0.5.2", default-features = false }
+bevy_cef = { package = "vmux_cef", path = "../bevy_cef-0.5.2", default-features = false }
 cef = { version = "158.0.0", default-features = false }
 cef-dll-sys = { version = "158.0.0", features = ["sandbox"] }

@@ -16,7 +16,6 @@ vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-f
 async-channel = "2"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
-bevy_cef_core = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 rkyv = { workspace = true }

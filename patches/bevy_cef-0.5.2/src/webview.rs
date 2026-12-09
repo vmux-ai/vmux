@@ -5,6 +5,7 @@ use crate::common::{
     WebviewOpaqueWindowedBackground, WebviewSize, WebviewSource, WebviewTransparent,
     WebviewWindowed, WebviewWindowedNativeFocus,
 };
+use crate::core::prelude::*;
 use crate::cursor_icon::SystemCursorIconSender;
 use crate::loading_state::{WebviewCommittedNavigationSender, WebviewLoadingStateSender};
 use crate::popup_state::WebviewPopupSender;
@@ -16,7 +17,6 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 use bevy::winit::WINIT_WINDOWS;
-use bevy_cef_core::prelude::*;
 #[allow(deprecated)]
 use raw_window_handle::HasRawWindowHandle;
 use serde::{Deserialize, Serialize};

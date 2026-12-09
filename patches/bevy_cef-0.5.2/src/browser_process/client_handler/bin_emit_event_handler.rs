@@ -1,5 +1,5 @@
 use crate::browser_process::client_handler::ProcessMessageHandler;
-use crate::prelude::{PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT, PROCESS_MESSAGE_BIN_JS_EMIT};
+use crate::core::prelude::{PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT, PROCESS_MESSAGE_BIN_JS_EMIT};
 use crate::util::IntoString;
 use async_channel::Sender;
 use bevy::prelude::{Component, Entity};

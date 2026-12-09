@@ -1,6 +1,6 @@
+use crate::core::prelude::SnapshotResultRaw;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::SnapshotResultRaw;
 
 #[derive(Resource)]
 pub struct SnapshotResultSender(pub Sender<SnapshotResultRaw>);

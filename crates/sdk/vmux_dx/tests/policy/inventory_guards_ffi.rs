@@ -644,7 +644,8 @@ impl Inventory {
                     tail.starts_with("Impl") && tail.ends_with("Handler")
                 });
             let is_cef_ecs = entry.ecs && matches!(entry.kind, Kind::Struct | Kind::Enum);
-            let is_cef_core_config_fn = entry.path.starts_with("patches/bevy_cef_core-0.5.2/")
+            let is_cef_core_config_fn = (entry.path.starts_with("patches/bevy_cef_core-0.5.2/")
+                || entry.path.starts_with("patches/bevy_cef-0.5.2/"))
                 && matches!(entry.kind, Kind::Function)
                 && !entry.local
                 && !entry.opaque

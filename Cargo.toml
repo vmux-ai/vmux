@@ -54,7 +54,6 @@ bevy_winit = { version = "0.20.1", default-features = false, features = [
 ] }
 bevy_world_serialization = "0.20.1"
 bevy_cef = { package = "vmux_cef", version = "=0.0.35", path = "patches/bevy_cef-0.5.2" }
-bevy_cef_core = { package = "vmux_cef_core", version = "=0.0.35", path = "patches/bevy_cef_core-0.5.2" }
 moonshine-save = "0.8.0"
 tokio = { version = "1", features = [
     "rt-multi-thread",
@@ -119,9 +118,6 @@ debug = false
 [profile.dev.package.vmux_cef]
 opt-level = 3
 codegen-units = 1
-
-[profile.dev.package.vmux_cef_core]
-opt-level = 3
 
 [profile.release]
 opt-level = "s"

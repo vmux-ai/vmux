@@ -13,7 +13,7 @@ use crate::page_mailbox::{PageMetadataMailbox, PageMetadataReceiver, PageMetadat
 use crate::present::PaneFrame;
 use bevy::ecs::schedule::Schedules;
 use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
-use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_page::{PagePlacement, SiblingOrder};
 

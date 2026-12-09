@@ -966,7 +966,7 @@ version = "0.5.2"
 dependencies = [
  "cef",
  "cef-dll-sys",
- "vmux_cef_core",
+ "vmux_cef",
 ]
 
 [[package]]
@@ -2200,15 +2200,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "camino"
-version = "1.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e629a66d692cb9ff1a1c664e41771b3dcaf961985a9774c0eb0bd1b51cf60a48"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
 name = "cargo-packager-updater"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2245,30 +2236,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cargo-platform"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd0061da739915fae12ea00e16397555ed4371a6bb285431aab930f61b0aa4ba"
-dependencies = [
- "serde",
- "serde_core",
-]
-
-[[package]]
-name = "cargo_metadata"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef987d17b0a113becdd19d3d0022d04d7ef41f9efe4f3fb63ac44ba61df3ade9"
-dependencies = [
- "camino",
- "cargo-platform",
- "semver",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
-]
-
-[[package]]
 name = "cc"
 version = "1.2.62"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2286,17 +2253,9 @@ version = "158.0.0+158.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "641d21feb20ed187b127c2ec63a3448acc8c70e45368ffcc69b34a7b6c029f86"
 dependencies = [
- "anyhow",
- "cargo_metadata",
  "cef-dll-sys",
- "clap",
  "libloading 0.9.0",
  "objc2 0.6.4",
- "plist",
- "semver",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
  "windows-sys 0.61.2",
 ]
 
@@ -8876,10 +8835,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-dependencies = [
- "serde",
- "serde_core",
-]
 
 [[package]]
 name = "send_wrapper"
@@ -10745,7 +10700,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_editor",
@@ -10808,27 +10762,11 @@ version = "0.0.35"
 dependencies = [
  "async-channel",
  "bevy",
- "cef",
- "libloading 0.9.0",
- "objc",
- "raw-window-handle 0.6.2",
- "rkyv",
- "serde",
- "serde_json",
- "vmux_api",
- "vmux_cef_core",
- "zeroize",
-]
-
-[[package]]
-name = "vmux_cef_core"
-version = "0.0.35"
-dependencies = [
- "async-channel",
- "bevy",
  "bevy_winit",
  "cef",
  "cef-dll-sys",
+ "libloading 0.9.0",
+ "objc",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-av-foundation",
@@ -10838,11 +10776,14 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "raw-window-handle 0.6.2",
+ "rkyv",
  "serde",
  "serde_json",
  "smallvec",
  "uuid",
+ "vmux_api",
  "winit",
+ "zeroize",
 ]
 
 [[package]]
@@ -10969,7 +10910,6 @@ dependencies = [
  "vmux_browser",
  "vmux_capture",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_editor",
@@ -11303,7 +11243,6 @@ dependencies = [
  "serde",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
@@ -11352,7 +11291,6 @@ dependencies = [
  "serde_json",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11469,7 +11407,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -11992,7 +11929,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_cef_core",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",

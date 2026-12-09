@@ -1,6 +1,6 @@
+use crate::core::prelude::*;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::*;
 use serde::de::DeserializeOwned;
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};

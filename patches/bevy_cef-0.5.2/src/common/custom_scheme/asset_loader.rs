@@ -1,7 +1,7 @@
+use crate::core::prelude::CefResponse;
 use bevy::asset::io::Reader;
 use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::CefResponse;
 use std::path::Path;
 use std::sync::LazyLock;
 

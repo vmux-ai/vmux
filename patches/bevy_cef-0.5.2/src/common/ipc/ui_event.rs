@@ -1,6 +1,6 @@
+use crate::core::prelude::*;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::*;
 use rkyv::bytecheck::CheckBytes;
 use std::collections::HashMap;
 use std::marker::PhantomData;

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
-use bevy_cef_core::prelude::MessageLoopWakePolicy;
+use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use objc2_app_kit::{
     NSApp, NSApplicationDidResignActiveNotification, NSEvent, NSEventMask, NSEventType, NSView,
     NSWindowDidEndLiveResizeNotification, NSWindowWillStartLiveResizeNotification,

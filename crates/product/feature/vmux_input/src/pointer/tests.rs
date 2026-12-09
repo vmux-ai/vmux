@@ -1,5 +1,5 @@
 use super::*;
-use bevy_cef_core::prelude::NativeMouseButtons;
+use bevy_cef::core::prelude::NativeMouseButtons;
 
 struct PointerFixture {
     app: App,

@@ -1,4 +1,4 @@
-use crate::prelude::RenderProcessHandlerBuilder;
+use crate::core::prelude::RenderProcessHandlerBuilder;
 use crate::util::{CefEmbeddedPageConfig, cef_scheme_flags};
 use cef::rc::{Rc, RcImpl};
 use cef::{ImplApp, ImplSchemeRegistrar, RenderProcessHandler, SchemeRegistrar, WrapApp};
