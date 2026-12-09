@@ -5,7 +5,7 @@ use std::task::Waker;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
-use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
+use bevy_tasks::{IoTaskPool, Task, TaskPool};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, OperationState};
 
@@ -334,7 +334,13 @@ impl FileWakePoll<'_> {
     fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
         match &self.wake {
             Some(wake) => Self::poll_with(wake, task),
-            None => future::block_on(future::poll_once(task)),
+            None => {
+                let mut context = std::task::Context::from_waker(Waker::noop());
+                match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
+                    std::task::Poll::Ready(value) => Some(value),
+                    std::task::Poll::Pending => None,
+                }
+            }
         }
     }
 }

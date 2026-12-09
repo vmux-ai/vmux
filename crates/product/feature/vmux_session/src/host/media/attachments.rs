@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
@@ -281,11 +280,12 @@ fn drain(
         With<SessionView>,
     >,
     mut delivery: NonSessionAttachmentDelivery,
+    wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
     let mut inserted_videos: HashMap<Entity, HashMap<String, crate::driver::video::Source>> =
         HashMap::new();
     for (entity, mut pending) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Some(result) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
             continue;
         };
         let attachments = result.attachments;
