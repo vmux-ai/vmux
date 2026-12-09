@@ -14,7 +14,7 @@ impl Plugin for ChatModelPlugin {
         app.add_message::<Models>().add_systems(
             Update,
             (
-                receive_models,
+                receive_models.before(ModelProjection),
                 project_picker.in_set(ModelProjection),
                 emit_picker.after(ModelProjection),
             ),

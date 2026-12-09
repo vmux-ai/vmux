@@ -21,12 +21,20 @@ pub(super) struct AttachPlugin;
 
 impl bevy::prelude::Plugin for AttachPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, attach.after(vmux_ecs::PageOpenSet::ResolveTarget));
+        app.add_systems(
+            Update,
+            attach
+                .after(vmux_ecs::PageOpenSet::HandleKnownPages)
+                .after(super::navigation::SwapSet)
+                .before(vmux_ecs::PageOpenSet::Respond),
+        );
     }
 }
 
 #[derive(SystemParam)]
 pub(super) struct AttachWorld<'w, 's> {
+    entities: Query<'w, 's, ()>,
+    sessions: Query<'w, 's, (), With<vmux_session::Session>>,
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
     transcripts: vmux_session::Transcripts<'w, 's>,
     navigations: Query<'w, 's, &'static PageNavigation>,
@@ -166,7 +174,10 @@ impl AttachWorld<'_, '_> {
         navigation: Option<&PageNavigation>,
         prompt: Option<&DeferredAttachmentPrompt>,
     ) {
-        if navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n)) {
+        if !self.sessions.contains(session_entity)
+            || !self.entities.contains(stack)
+            || navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n))
+        {
             self.commands.entity(operation).despawn();
             return;
         }
@@ -565,5 +576,34 @@ mod tests {
         assert!(app.world().get_entity(operation).is_err());
         assert!(app.world().get::<PageMetadata>(stack).is_none());
         assert!(app.world().get::<ProcessAnchor>(session).is_none());
+    }
+
+    #[test]
+    fn despawned_session_attachment_is_discarded_without_panicking() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins(super::AttachPlugin);
+        let session = app.world_mut().spawn(vmux_session::Session).id();
+        let stack = app.world_mut().spawn_empty().id();
+        app.world_mut().entity_mut(session).despawn();
+        let operation = app
+            .world_mut()
+            .spawn(AcpAgentAttachment::new(
+                session,
+                stack,
+                "codex",
+                "Task",
+                "Codex",
+                "sid-dead",
+                std::path::PathBuf::from("/tmp"),
+                None,
+                None,
+            ))
+            .id();
+
+        app.update();
+
+        assert!(app.world().get_entity(operation).is_err());
+        assert!(app.world().get::<PageMetadata>(stack).is_none());
     }
 }

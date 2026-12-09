@@ -42,6 +42,9 @@ enum NavigationPhase {
     Open,
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct SwapSet;
+
 pub(super) struct NavigationPlugin;
 
 impl bevy::prelude::Plugin for NavigationPlugin {
@@ -53,7 +56,7 @@ impl bevy::prelude::Plugin for NavigationPlugin {
                 UiEventPlugin::<(ChatRetrySession,)>::default(),
                 open::OpenPlugin,
             ))
-            .add_systems(Update, swap)
+            .add_systems(Update, swap.in_set(SwapSet))
             .configure_sets(
                 Update,
                 (
