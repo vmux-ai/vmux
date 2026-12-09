@@ -257,7 +257,7 @@ fn activate(
     }
     let now = clock.map_or_else(
         || UnixMillis::now().0,
-        |clock| vmux_time::ClockOps(clock).unix_millis(),
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
     );
     let activated_at = ActivationClockMut(&mut sequence).next(now, after);
     for entity in path {
@@ -273,7 +273,7 @@ fn touch(
 ) {
     let now = UpdatedAt(clock.map_or_else(
         || UnixMillis::now().0,
-        |clock| vmux_time::ClockOps(clock).unix_millis(),
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
     ));
     let mut current = trigger.event_target();
     commands.entity(current).try_insert(now);
@@ -289,7 +289,7 @@ fn touch(
 fn archive(trigger: On<ArchiveRequest>, clock: Option<Res<Clock>>, mut commands: Commands) {
     let now = ArchivedAt(clock.map_or_else(
         || UnixMillis::now().0,
-        |clock| vmux_time::ClockOps(clock).unix_millis(),
+        |clock| vmux_time::ClockOps(&clock).unix_millis(),
     ));
     commands.entity(trigger.event_target()).try_insert(now);
 }
