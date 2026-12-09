@@ -94,13 +94,11 @@ fn send(
         {
             continue;
         }
+        let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
         requests.write(ServiceRequest(wire.0.clone()));
         let mut target = commands.entity(operation);
         target
-            .insert((
-                vmux_ecs::OperationState::Running,
-                CatalogStarted(Instant::now()),
-            ))
+            .insert((vmux_ecs::OperationState::Running, CatalogStarted(now)))
             .remove::<CatalogQueued>();
         if let Some(clock) = clock.as_deref() {
             target.insert(Deadline::<CatalogTimeout>::after(

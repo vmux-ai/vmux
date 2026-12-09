@@ -6,6 +6,7 @@ use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;
 use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
+use vmux_ecs::time::Clock;
 use vmux_service::{RemoteAuthorizationStore, RemoteAuthorizationStoreIo, RemoteExposureIo};
 
 mod access;
@@ -100,7 +101,8 @@ impl PairingVisibility {
 #[derive(Component)]
 pub(super) struct ObservedAvailability(pub(super) bool);
 
-fn spawn_runtime(mut commands: Commands) {
+fn spawn_runtime(clock: Option<Res<Clock>>, mut commands: Commands) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let authorizations = RemoteAuthorizationStore::current();
     let devices = RemoteAuthorizationStoreIo(&authorizations)
         .devices()
@@ -120,7 +122,7 @@ fn spawn_runtime(mut commands: Commands) {
                 },
                 error: String::new(),
                 operation_generation: 0,
-                authorization_checked_at: Instant::now(),
+                authorization_checked_at: now,
                 reconcile_on_startup,
             },
             observe::ServiceObservation::default(),

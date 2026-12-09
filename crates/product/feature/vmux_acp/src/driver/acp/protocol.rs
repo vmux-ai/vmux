@@ -1,4 +1,6 @@
 use std::collections::VecDeque;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -156,12 +158,20 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        let pre_meta = std::fs::symlink_metadata(&path)
-            .map_err(|error| format!("read {}: {error}", path.display()))?;
-        if !pre_meta.file_type().is_file() {
-            return Err(format!("read {}: not a regular file", path.display()));
+        #[cfg(not(unix))]
+        {
+            let pre_meta = std::fs::symlink_metadata(&path)
+                .map_err(|error| format!("read {}: {error}", path.display()))?;
+            if !pre_meta.file_type().is_file() {
+                return Err(format!("read {}: not a regular file", path.display()));
+            }
         }
-        let file = std::fs::File::open(&path)
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options
+            .open(&path)
             .map_err(|error| format!("read {}: {error}", path.display()))?;
         let meta = file
             .metadata()
@@ -494,5 +504,42 @@ impl AcpStderrTail {
         }
         let start = lines.len().saturating_sub(shown);
         format!("\n\n{}", lines[start..].join("\n"))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fs_scope_read_rejects_fifo_and_external_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.txt");
+        std::fs::write(&secret, "top-secret").unwrap();
+
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        let fifo = dir.path().join("pipe");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+        let scope = AcpFsScope {
+            cwd: dir.path().canonicalize().unwrap(),
+        };
+        let link_err = scope
+            .read(&ReadTextFileRequest::new(
+                agent_client_protocol::schema::v1::SessionId::new("s"),
+                link,
+            ))
+            .unwrap_err();
+        assert!(!link_err.is_empty());
+        let fifo_err = scope
+            .read(&ReadTextFileRequest::new(
+                agent_client_protocol::schema::v1::SessionId::new("s"),
+                fifo,
+            ))
+            .unwrap_err();
+        assert!(fifo_err.contains("not a regular file"), "got: {fifo_err}");
     }
 }

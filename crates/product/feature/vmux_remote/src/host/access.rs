@@ -184,7 +184,8 @@ fn show_pairing(
         return;
     };
     if state.phase == RemotePhase::Enabled && pairing.is_some() {
-        visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+        let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+        visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
             commands.entity(entity).insert((
                 Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
@@ -205,6 +206,7 @@ fn dismiss_pairing(
         .remove::<Deadline<PairingExpiryDeadline>>();
 }
 
+#[allow(clippy::type_complexity)]
 fn poll_authorizations(
     mut states: Query<(
         Entity,
@@ -212,19 +214,35 @@ fn poll_authorizations(
         &RemoteAuthorizationStore,
         Option<&RemotePairingInfo>,
         &mut PairingVisibility,
+        Has<Deadline<AuthorizationPollDeadline>>,
     )>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
     devices_before: Devices,
 ) {
-    let Ok((entity, mut state, authorizations, pairing, mut visibility)) = states.single_mut()
+    let Ok((entity, mut state, authorizations, pairing, mut visibility, has_poll_deadline)) =
+        states.single_mut()
     else {
         return;
     };
-    if state.authorization_checked_at.elapsed() < Duration::from_secs(1) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let elapsed = now.saturating_duration_since(state.authorization_checked_at);
+    if elapsed < Duration::from_secs(1) {
+        if state.phase == RemotePhase::Enabled
+            && visibility.0.is_some()
+            && !has_poll_deadline
+            && let Some(clock) = clock.as_deref()
+        {
+            commands
+                .entity(entity)
+                .insert(Deadline::<AuthorizationPollDeadline>::after(
+                    clock,
+                    Duration::from_secs(1).saturating_sub(elapsed),
+                ));
+        }
         return;
     }
-    state.authorization_checked_at = Instant::now();
+    state.authorization_checked_at = now;
     if state.phase == RemotePhase::Enabled
         && visibility.0.is_some()
         && let Some(clock) = clock.as_deref()
@@ -269,7 +287,7 @@ fn poll_authorizations(
         pairing_token,
     });
     if !paired {
-        visibility.0 = Some(Instant::now() + PairingVisibility::DURATION);
+        visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
             commands.entity(entity).insert((
                 Deadline::<PairingExpiryDeadline>::after(clock, PairingVisibility::DURATION),
@@ -280,18 +298,32 @@ fn poll_authorizations(
 }
 
 fn expire_pairing(
-    mut visibility: Single<(Entity, &mut PairingVisibility)>,
+    mut visibility: Single<(
+        Entity,
+        &mut PairingVisibility,
+        Has<Deadline<PairingExpiryDeadline>>,
+    )>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    if visibility
-        .1
-        .0
-        .is_some_and(|deadline| deadline <= Instant::now())
-    {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let Some(deadline) = visibility.1.0 else {
+        return;
+    };
+    if deadline <= now {
         visibility.1.0 = None;
         commands
             .entity(visibility.0)
             .remove::<Deadline<PairingExpiryDeadline>>();
+    } else if !visibility.2
+        && let Some(clock) = clock.as_deref()
+    {
+        commands
+            .entity(visibility.0)
+            .insert(Deadline::<PairingExpiryDeadline>::after(
+                clock,
+                deadline.saturating_duration_since(now),
+            ));
     }
 }
 
@@ -313,7 +345,9 @@ fn project(
     devices: Devices,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
+    clock: Option<Res<Clock>>,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
     let signed_in = account.signed_in();
     let available = flag_enabled && signed_in;
@@ -328,9 +362,7 @@ fn project(
             pairing_url,
             pairing_deep_link,
             paired: devices.paired(entity),
-            pairing_visible: visibility
-                .0
-                .is_some_and(|deadline| deadline > Instant::now()),
+            pairing_visible: visibility.0.is_some_and(|deadline| deadline > now),
             account_required: !signed_in,
             devices: devices.rows(entity),
             error: state.error.clone(),
