@@ -481,6 +481,10 @@ fn project_log_filter_ui(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::Wake;
+
     use super::*;
 
     #[test]
@@ -558,10 +562,6 @@ mod tests {
 
     #[test]
     fn poll_http_tasks_registers_job_wake_on_pending_task() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use std::sync::{Arc, Mutex};
-        use std::task::Wake;
-
         struct CountWake(AtomicUsize);
 
         impl Wake for CountWake {
