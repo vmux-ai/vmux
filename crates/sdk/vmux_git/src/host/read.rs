@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -301,6 +302,7 @@ fn distribute(
     aliases: Query<(Entity, &RepositoryAlias)>,
     mut commands: Commands,
 ) {
+    let mut refreshed_aliases = HashSet::new();
     for (entity, job, identity, subscriber) in &jobs {
         let Ok((read, output)) = reads.get(subscriber.0) else {
             continue;
@@ -314,20 +316,22 @@ fn distribute(
         };
         if output.0.is_ok() {
             let requested = PathIdentity::lexical(&job.path).into_path_buf();
-            for (alias_entity, alias) in &aliases {
-                if alias.requested == requested {
-                    commands.entity(alias_entity).despawn();
+            if refreshed_aliases.insert(requested.clone()) {
+                for (alias_entity, alias) in &aliases {
+                    if alias.requested == requested {
+                        commands.entity(alias_entity).try_despawn();
+                    }
                 }
+                commands.spawn((
+                    Name::new("git.repository.alias"),
+                    RepositoryAlias {
+                        requested,
+                        source: identity.source.clone(),
+                        read: subscriber.0,
+                        touched: Instant::now(),
+                    },
+                ));
             }
-            commands.spawn((
-                Name::new("git.repository.alias"),
-                RepositoryAlias {
-                    requested,
-                    source: identity.source.clone(),
-                    read: subscriber.0,
-                    touched: Instant::now(),
-                },
-            ));
         }
         commands
             .entity(entity)

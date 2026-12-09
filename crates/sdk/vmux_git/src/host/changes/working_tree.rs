@@ -8,6 +8,7 @@ use crate::event::{
     GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
     GitPushRequest, GitStageAllRequest, GitStageRequest, GitUnstageRequest,
 };
+use crate::state::GitPageControllerState;
 
 use super::super::job::{
     CommitJob, DiscardJob, FetchJob, HunkJob, PullJob, PushJob, StageAllJob, StageJob, UnstageJob,
@@ -101,20 +102,38 @@ fn discard_request(
 
 fn commit_request(
     trigger: On<UiEvent<GitCommitRequest>>,
-    authority: MutationAuthority,
+    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let Some(path) = authority.root(entity) else {
+    let path = if let Ok((state, mut controller)) = pages.get_mut(entity) {
+        let root = (!state.snapshot.loading)
+            .then(|| {
+                crate::host::state::GitStateOps(state)
+                    .repository()
+                    .map(|repository| PathBuf::from(&repository.repo_root))
+            })
+            .flatten();
+        let Some(root) = root else {
+            controller.commit_pending.clear();
+            return;
+        };
+        if !controller.operations.commit {
+            controller.commit_pending.clear();
+            return;
+        }
+        root
+    } else if let Ok(mut file) = files.get_mut(entity) {
+        let Some(root) = super::super::status::FileGitOps(&file).repo_root() else {
+            file.state.commit_pending.clear();
+            return;
+        };
+        root
+    } else {
         return;
     };
-    if authority
-        .page(entity)
-        .is_some_and(|(_, controller)| !controller.operations.commit)
-    {
-        return;
-    }
     commands.spawn((
         GitJob::new(entity),
         GitRepository::at(path.clone()),
