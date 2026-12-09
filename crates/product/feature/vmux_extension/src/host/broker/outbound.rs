@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
@@ -22,11 +22,15 @@ impl Plugin for OutboundPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            forward_model_events
+            (
+                forward_model_events,
+                ApplyDeferred,
+                fire_conformance_wake_timer,
+            )
+                .chain()
                 .after(ExtensionProjectionSet)
                 .after(DrainBridgeSet),
-        )
-        .add_systems(Update, fire_conformance_wake_timer.after(DrainBridgeSet));
+        );
     }
 }
 
@@ -45,12 +49,14 @@ impl PendingEventDispatch<'_, '_> {
         namespace: &str,
         event_name: &str,
         arguments: serde_json::Value,
+        queued: &mut HashMap<String, usize>,
     ) {
         let count = self
             .pending
             .iter()
             .filter(|id| id.0 == extension_id)
-            .count();
+            .count()
+            + queued.get(extension_id).copied().unwrap_or(0);
         if count >= BridgeEvent::MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
             if let Err(error) = ExtensionBridge(server).send(
@@ -81,6 +87,7 @@ impl PendingEventDispatch<'_, '_> {
                 arguments,
             },
         ));
+        *queued.entry(extension_id.to_owned()).or_insert(0) += 1;
         if let Err(error) =
             ExtensionBridge(server).send(extension_id, BridgeServerMessage::Event(event))
         {
@@ -95,6 +102,7 @@ fn forward_model_events(
     server: Single<&ExtensionBridgeServer>,
     mut pending: PendingEventDispatch,
 ) {
+    let mut queued = HashMap::new();
     for event in events.read() {
         let mut conformance_sent = HashSet::new();
         let mut window_sent = HashSet::new();
@@ -121,6 +129,7 @@ fn forward_model_events(
                     BridgeOrder::CONFORMANCE_NAMESPACE,
                     BridgeOrder::MODEL_CHANGED_EVENT,
                     serde_json::json!([value]),
+                    &mut queued,
                 );
             }
             if let Some((event_name, arguments)) = &window_payload
@@ -134,6 +143,7 @@ fn forward_model_events(
                     "windows",
                     event_name,
                     arguments.clone(),
+                    &mut queued,
                 );
             }
         }
@@ -147,6 +157,7 @@ fn fire_conformance_wake_timer(
     mut pending: PendingEventDispatch,
 ) {
     let now = Instant::now();
+    let mut queued = HashMap::new();
     for (id, mut wake) in &mut wakes {
         let Some(deadline) = wake.deadline else {
             continue;
@@ -165,6 +176,7 @@ fn fire_conformance_wake_timer(
             BridgeOrder::CONFORMANCE_NAMESPACE,
             BridgeOrder::MODEL_CHANGED_EVENT,
             serde_json::json!([snapshot]),
+            &mut queued,
         );
     }
 }

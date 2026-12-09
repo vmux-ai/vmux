@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::{Cwd, JobWake, OperationCompleted};
 use vmux_job::{JobRequest, JobResult, JobSet};
 
@@ -38,6 +39,7 @@ impl Plugin for QueuePlugin {
                 receive_cleanups,
                 receive_writes,
                 receive_materializations,
+                ApplyDeferred,
                 start,
             )
                 .chain()

@@ -137,6 +137,9 @@ impl BridgeAcceptLoop {
         while !shutdown.load(Ordering::Acquire) {
             events.clear();
             if let Err(error) = poller.wait(&mut events, None) {
+                if error.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
                 bevy::log::warn!("extension bridge accept poll failed: {error}");
                 break;
             }
@@ -185,6 +188,7 @@ impl BridgeAcceptLoop {
                             );
                         }
                     }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => break,
                     Err(error) => {
                         bevy::log::warn!("extension bridge accept failed: {error}");

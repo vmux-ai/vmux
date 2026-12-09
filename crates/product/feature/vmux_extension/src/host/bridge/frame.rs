@@ -75,6 +75,9 @@ impl InboundReader<'_> {
                 Ok(Message::Pong(_)) => Ok(()),
                 Ok(Message::Close(_)) => break Ok(ReadDrain::Closed),
                 Ok(_) => Err("extension bridge received unsupported frame".into()),
+                Err(tungstenite::Error::Io(error)) if error.kind() == ErrorKind::Interrupted => {
+                    continue;
+                }
                 Err(tungstenite::Error::Io(error))
                     if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
                 {
@@ -160,9 +163,12 @@ impl ConnectionRoute<'_> {
             } else {
                 next_heartbeat.saturating_duration_since(Instant::now())
             };
-            self.poller
-                .wait(&mut events, Some(timeout))
-                .map_err(|error| error.to_string())?;
+            if let Err(error) = self.poller.wait(&mut events, Some(timeout)) {
+                if error.kind() == ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error.to_string());
+            }
             if self.shutdown.load(Ordering::Acquire) || self.cancelled.load(Ordering::Acquire) {
                 break;
             }
