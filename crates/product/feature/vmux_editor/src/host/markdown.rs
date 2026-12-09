@@ -254,10 +254,8 @@ impl ParsedNote {
     }
 
     fn byte_to_line(text: &str, offset: usize) -> u32 {
-        text.as_bytes()[..offset.min(text.len())]
-            .iter()
-            .filter(|&&byte| byte == b'\n')
-            .count() as u32
+        let bytes = &text.as_bytes()[..offset.min(text.len())];
+        bytes.iter().filter(|&&b| b == b'\n').count() as u32
     }
 
     fn note_block_content_end(block: &NoteBlock) -> u32 {
