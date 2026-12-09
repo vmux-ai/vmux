@@ -10,6 +10,7 @@ use std::time::Duration;
 pub(crate) struct LeaseFsDriver;
 
 impl LeaseFsDriver {
+    const MAX_OWNER_BYTES: u64 = 4096;
     const SHARED_LOCK_ATTEMPTS: usize = 50;
     const SHARED_LOCK_RETRY_DELAY: Duration = Duration::from_millis(5);
     pub(crate) fn open(path: &Path) -> std::io::Result<File> {
@@ -32,22 +33,23 @@ impl LeaseFsDriver {
 
     pub(crate) fn exclusive(path: &Path) -> std::io::Result<File> {
         let file = Self::open(path)?;
-        file.try_lock().map_err(|error| {
-            std::io::Error::new(
+        match Self::try_lock_exclusive(&file) {
+            Ok(()) => Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
                 std::io::ErrorKind::WouldBlock,
                 format!(
-                    "{} is in use: {error}. Quit the other Vmux instance first.",
+                    "{} is in use: would block. Quit the other Vmux instance first.",
                     path.display()
                 ),
-            )
-        })?;
-        Ok(file)
+            )),
+            Err(std::fs::TryLockError::Error(error)) => Err(error),
+        }
     }
 
     pub(crate) fn join(data: &Path, owner: &str) -> std::io::Result<File> {
         let path = data.join("runtime.lock");
         let mut file = Self::open(&path)?;
-        match file.try_lock() {
+        match Self::try_lock_exclusive(&file) {
             Ok(()) => {
                 file.seek(SeekFrom::Start(0))?;
                 file.set_len(0)?;
@@ -60,12 +62,10 @@ impl LeaseFsDriver {
             }
             Err(std::fs::TryLockError::Error(error)) => return Err(error),
         }
-        file.seek(SeekFrom::Start(0))?;
-        let mut active = String::new();
-        file.read_to_string(&mut active)?;
+        let active = Self::read_owner(&mut file)?;
         if active != owner {
             let _ = file.unlock();
-            if file.try_lock().is_ok() {
+            if Self::try_lock_exclusive(&file).is_ok() {
                 file.seek(SeekFrom::Start(0))?;
                 file.set_len(0)?;
                 file.write_all(owner.as_bytes())?;
@@ -86,11 +86,57 @@ impl LeaseFsDriver {
     pub(crate) fn read_shared(path: &Path) -> std::io::Result<String> {
         let mut file = Self::open(path)?;
         Self::lock_shared_with_retry(&file)?;
-        file.seek(SeekFrom::Start(0))?;
-        let mut active = String::new();
-        file.read_to_string(&mut active)?;
+        let active = Self::read_owner(&mut file)?;
         let _ = file.unlock();
         Ok(active)
+    }
+
+    fn try_lock_exclusive(file: &File) -> Result<(), std::fs::TryLockError> {
+        loop {
+            match file.try_lock() {
+                Err(std::fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn try_lock_shared(file: &File) -> Result<(), std::fs::TryLockError> {
+        loop {
+            match file.try_lock_shared() {
+                Err(std::fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn read_owner(file: &mut File) -> std::io::Result<String> {
+        file.seek(SeekFrom::Start(0))?;
+        if file.metadata()?.len() > Self::MAX_OWNER_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Vmux runtime lock exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::new();
+        Read::by_ref(file)
+            .take(Self::MAX_OWNER_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > Self::MAX_OWNER_BYTES {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Vmux runtime lock exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
     }
 
     #[cfg(unix)]
@@ -119,7 +165,7 @@ impl LeaseFsDriver {
 
     fn lock_shared_with_retry(file: &File) -> std::io::Result<()> {
         for attempt in 0..Self::SHARED_LOCK_ATTEMPTS {
-            match file.try_lock_shared() {
+            match Self::try_lock_shared(file) {
                 Ok(()) => return Ok(()),
                 Err(std::fs::TryLockError::WouldBlock)
                     if attempt + 1 < Self::SHARED_LOCK_ATTEMPTS =>
@@ -136,5 +182,35 @@ impl LeaseFsDriver {
             }
         }
         unreachable!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_shared_and_join_reject_oversized_and_invalid_utf8_runtime_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock_path = dir.path().join("runtime.lock");
+        std::fs::write(&lock_path, vec![b'x'; 4097]).unwrap();
+        assert_eq!(
+            LeaseFsDriver::read_shared(&lock_path).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+
+        let shared = LeaseFsDriver::open(&lock_path).unwrap();
+        LeaseFsDriver::lock_shared_with_retry(&shared).unwrap();
+        assert_eq!(
+            LeaseFsDriver::join(dir.path(), "owner").unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        drop(shared);
+
+        std::fs::write(&lock_path, [0xff, 0xfe, 0xfd]).unwrap();
+        assert_eq!(
+            LeaseFsDriver::read_shared(&lock_path).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
     }
 }

@@ -1,5 +1,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 
@@ -142,7 +144,13 @@ impl PanicHook {
         if let Some(dir) = file_path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(file_path) {
+        let mut options = OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        if let Ok(mut file) = options.open(file_path)
+            && file.metadata().is_ok_and(|metadata| metadata.is_file())
+        {
             let _ = file.write_all(record.as_bytes());
             let _ = file.flush();
         }
@@ -220,5 +228,22 @@ mod tests {
         std::fs::write(&blocker, b"not-a-dir").unwrap();
         let log = RollingLog::new(blocker, "vmux-test");
         assert!(log.non_blocking_writer().is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_record_refuses_symlink_and_fifo_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let sentinel = dir.path().join("sentinel.log");
+        std::fs::write(&sentinel, "original").unwrap();
+        let link = dir.path().join("link.log");
+        std::os::unix::fs::symlink(&sentinel, &link).unwrap();
+        PanicHook::append_record(&link, "panic\n");
+        assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "original");
+
+        let fifo = dir.path().join("pipe.log");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        PanicHook::append_record(&fifo, "panic\n");
     }
 }
