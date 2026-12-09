@@ -667,3 +667,65 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
         Val::Px(12.0)
     );
 }
+
+#[test]
+fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        CommandPlugin,
+        LayoutRequestPlugin,
+        PaneZoomPlugin,
+    ))
+    .insert_resource(test_settings());
+
+    let tab = app.world_mut().spawn(Tab::default()).id();
+    let leaf = app
+        .world_mut()
+        .spawn((Pane, Node::default(), ChildOf(tab)))
+        .id();
+    let other = app
+        .world_mut()
+        .spawn((Pane, Node::default(), ChildOf(tab)))
+        .id();
+    app.world_mut().entity_mut(tab).insert(Zoomed {
+        leaf,
+        hidden: vec![other],
+    });
+    let agent = app
+        .world_mut()
+        .spawn((
+            crate::active_pane::ProfileId::agent("agent-1"),
+            crate::active_pane::ActiveStack {
+                tab: Some(tab),
+                pane: Some(other),
+                stack: None,
+            },
+        ))
+        .id();
+    let local = app
+        .world_mut()
+        .spawn((
+            crate::active_pane::ProfileId::local(),
+            crate::active_pane::ActiveStack {
+                tab: Some(tab),
+                pane: Some(leaf),
+                stack: None,
+            },
+        ))
+        .id();
+
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_some());
+
+    app.world_mut()
+        .get_mut::<crate::active_pane::ActiveStack>(agent)
+        .unwrap()
+        .tab = None;
+    app.world_mut()
+        .get_mut::<crate::active_pane::ActiveStack>(local)
+        .unwrap()
+        .pane = Some(other);
+    app.update();
+    assert!(app.world().get::<Zoomed>(tab).is_none());
+}
