@@ -4,6 +4,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+use bevy_tasks::futures_lite::future;
+
 use super::*;
 use crate::Repository;
 use crate::{

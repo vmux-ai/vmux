@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::path::PathBuf;
 
@@ -243,7 +243,7 @@ fn drain_list_tasks(
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut tasks {
-        let Some(entries) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Some(entries) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
@@ -287,10 +287,11 @@ fn drain_list_tasks(
 fn drain_preview_tasks(
     mut tasks: Query<(Entity, &mut ChatMediaPreviewTask)>,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut tasks {
-        let Some(entries) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Some(entries) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {

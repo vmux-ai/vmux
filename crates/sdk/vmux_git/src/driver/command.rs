@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use bevy_tasks::{IoTaskPool, TaskPool, futures_lite::future};
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_spawn::{
     BoundedProcess, BoundedProcessOptions, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError,
 };
@@ -292,8 +292,11 @@ impl GitCommand {
         deadline: Instant,
         stream: &str,
     ) -> Result<T, GitError> {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         loop {
-            if let Some(value) = future::block_on(future::poll_once(&mut *task)) {
+            if let std::task::Poll::Ready(value) =
+                std::future::Future::poll(std::pin::Pin::new(&mut *task), &mut context)
+            {
                 return Ok(value);
             }
             if Instant::now() >= deadline {
