@@ -186,8 +186,7 @@ impl CurrentLayout<'_, '_> {
         node.3.map(|split| split.direction as u8).hash(hash);
         (node.4, node.5, node.6, node.7).hash(hash);
         if let Some(page) = node.8 {
-            page.url.hash(hash);
-            page.title.hash(hash);
+            (&page.url, &page.title).hash(hash);
         }
         node.9.map(|size| size.flex_grow.to_bits()).hash(hash);
         node.10.map(|time| time.0).hash(hash);
