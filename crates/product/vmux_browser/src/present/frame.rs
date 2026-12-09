@@ -104,7 +104,9 @@ pub(super) struct FrameSyncMemory {
     pub(super) command_bar_open: bool,
 }
 
-impl FrameSyncMemory {
+pub(super) struct FrameSyncMemoryMut<'a>(pub(super) &'a mut FrameSyncMemory);
+
+impl FrameSyncMemoryMut<'_> {
     pub(super) fn finalize_windowed_pass(
         &mut self,
         browsers: &Browsers,
@@ -112,11 +114,14 @@ impl FrameSyncMemory {
         hidden: Vec<Entity>,
     ) -> Vec<Entity> {
         let current_windowed: Vec<Entity> = visible.iter().chain(&hidden).copied().collect();
-        self.raised_frame
+        self.0
+            .raised_frame
             .retain(|entity, _| current_windowed.contains(entity));
-        self.interactivity
+        self.0
+            .interactivity
             .retain(|entity, _| current_windowed.contains(entity));
         let removed: Vec<Entity> = self
+            .0
             .last_windowed_pages
             .iter()
             .copied()
@@ -125,18 +130,21 @@ impl FrameSyncMemory {
         let newly_windowed: Vec<Entity> = current_windowed
             .iter()
             .copied()
-            .filter(|entity| !self.last_windowed_pages.contains(entity))
+            .filter(|entity| !self.0.last_windowed_pages.contains(entity))
             .collect();
-        let ever_shown: Vec<Entity> = self.raised_frame.keys().copied().collect();
-        for entity in
-            Self::pages_to_hide(&hidden, &self.visible_pages, &ever_shown, &newly_windowed)
-        {
+        let ever_shown: Vec<Entity> = self.0.raised_frame.keys().copied().collect();
+        for entity in FrameSyncMemoryOps::pages_to_hide(
+            &hidden,
+            &self.0.visible_pages,
+            &ever_shown,
+            &newly_windowed,
+        ) {
             browsers.set_windowed_hidden(&entity, true);
         }
-        self.visible_pages = visible;
-        self.last_windowed_pages = current_windowed;
-        self.visible_frames =
-            NativeBridge::set_windowed_page_frames(std::mem::take(&mut self.visible_frames));
+        self.0.visible_pages = visible;
+        self.0.last_windowed_pages = current_windowed;
+        self.0.visible_frames =
+            NativeBridge::set_windowed_page_frames(std::mem::take(&mut self.0.visible_frames));
         removed
     }
 
@@ -149,13 +157,17 @@ impl FrameSyncMemory {
     ) {
         let generation = generation.map_or(0, |generation| generation.0);
         let next = (generation, interactive);
-        if self.interactivity.get(&entity) == Some(&next) {
+        if self.0.interactivity.get(&entity) == Some(&next) {
             return;
         }
         browsers.set_windowed_interactive(&entity, interactive);
-        self.interactivity.insert(entity, next);
+        self.0.interactivity.insert(entity, next);
     }
+}
 
+pub(super) struct FrameSyncMemoryOps<'a>(#[allow(dead_code)] pub(super) &'a FrameSyncMemory);
+
+impl FrameSyncMemoryOps<'_> {
     pub(super) fn pages_to_hide(
         hidden: &[Entity],
         prev_visible: &[Entity],
@@ -193,7 +205,9 @@ pub(crate) struct FocusRing {
     pub(crate) rgb: [f32; 3],
 }
 
-impl FocusRing {
+pub(super) struct FocusRingOps<'a>(#[allow(dead_code)] pub(super) &'a FocusRing);
+
+impl FocusRingOps<'_> {
     pub(super) fn windowed_for(
         stack: Entity,
         focus: &ActiveStack,

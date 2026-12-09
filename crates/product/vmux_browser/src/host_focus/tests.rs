@@ -50,17 +50,17 @@ fn transferring_a_surface_between_windows_keeps_its_native_first_responder() {
         .world_mut()
         .get_mut::<WindowedFocus>(previous_window)
         .unwrap();
-    previous.target(HostFocusIntent::windowed(surface), true, None);
+    WindowedFocusMut(&mut previous).target(HostFocusIntent::windowed(surface), true, None);
     let old_surface = previous.surface;
-    previous.target(HostFocusIntent::winit_host(), false, None);
-    if previous.release(old_surface, Some(surface)) == native_focus {
+    WindowedFocusMut(&mut previous).target(HostFocusIntent::winit_host(), false, None);
+    if WindowedFocusOps(&previous).release(old_surface, Some(surface)) == native_focus {
         native_focus = None;
     }
     let mut selected = app
         .world_mut()
         .get_mut::<WindowedFocus>(selected_window)
         .unwrap();
-    if let Some(surface) = selected.target(
+    if let Some(surface) = WindowedFocusMut(&mut selected).target(
         HostFocusIntent::windowed(surface),
         true,
         Some(observed_focus),
@@ -82,29 +82,33 @@ fn existing_windows_keep_independent_native_focus_handoffs() {
         .init_resource::<ButtonInput<KeyCode>>();
     app.world_mut().spawn(ActiveStack::default().local_bundle());
     app.update();
-    app.world_mut()
-        .get_mut::<WindowedFocus>(first)
-        .unwrap()
-        .target(HostFocusIntent::layout_view(), false, None);
+    WindowedFocusMut(&mut app.world_mut().get_mut::<WindowedFocus>(first).unwrap()).target(
+        HostFocusIntent::layout_view(),
+        false,
+        None,
+    );
     assert_eq!(
-        app.world_mut()
-            .get_mut::<WindowedFocus>(second)
-            .unwrap()
-            .target(HostFocusIntent::windowed(second_page), true, None,),
+        WindowedFocusMut(&mut app.world_mut().get_mut::<WindowedFocus>(second).unwrap(),).target(
+            HostFocusIntent::windowed(second_page),
+            true,
+            None
+        ),
         Some(second_page)
     );
     assert_eq!(
-        app.world_mut()
-            .get_mut::<WindowedFocus>(first)
-            .unwrap()
-            .target(HostFocusIntent::windowed(first_page), true, Some(true),),
+        WindowedFocusMut(&mut app.world_mut().get_mut::<WindowedFocus>(first).unwrap(),).target(
+            HostFocusIntent::windowed(first_page),
+            true,
+            Some(true)
+        ),
         Some(first_page)
     );
     assert_eq!(
-        app.world_mut()
-            .get_mut::<WindowedFocus>(second)
-            .unwrap()
-            .target(HostFocusIntent::windowed(second_page), true, Some(true),),
+        WindowedFocusMut(&mut app.world_mut().get_mut::<WindowedFocus>(second).unwrap(),).target(
+            HostFocusIntent::windowed(second_page),
+            true,
+            Some(true)
+        ),
         None
     );
 }
@@ -361,12 +365,12 @@ fn windowed_focus_target_focuses_available_target_once() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, None),
         Some(webview)
     );
     assert_eq!(focus.surface, Some(webview));
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, None),
         None
     );
     assert_eq!(focus.surface, Some(webview));
@@ -381,16 +385,16 @@ fn windowed_focus_target_refocuses_after_browser_reappears() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, None),
         Some(webview)
     );
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), false, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), false, None),
         None
     );
     assert_eq!(focus.surface, None);
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, None),
         Some(webview)
     );
 }
@@ -404,7 +408,7 @@ fn windowed_focus_target_recovers_lost_native_focus() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, Some(false)),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, Some(false)),
         Some(webview)
     );
 }
@@ -418,7 +422,7 @@ fn windowed_focus_target_preserves_held_native_focus() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, Some(true)),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, Some(true)),
         None
     );
 }
@@ -433,7 +437,7 @@ fn windowed_focus_target_focuses_changed_target() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(next), true, Some(false)),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(next), true, Some(false)),
         Some(next)
     );
     assert_eq!(focus.surface, Some(next));
@@ -449,7 +453,7 @@ fn leaving_the_layout_view_refocuses_the_pane_despite_cef_claiming_focus() {
     focus.layout_view = true;
 
     assert_eq!(
-        focus.target(HostFocusIntent::windowed(webview), true, Some(true)),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::windowed(webview), true, Some(true)),
         Some(webview)
     );
 }
@@ -462,7 +466,7 @@ fn windowed_focus_target_clears_cache_for_winit_host() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::winit_host(), false, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::winit_host(), false, None),
         None
     );
     assert_eq!(focus.surface, None);
@@ -476,7 +480,7 @@ fn windowed_focus_target_clears_cache_when_unmanaged() {
     };
 
     assert_eq!(
-        focus.target(HostFocusIntent::winit_host(), false, None),
+        WindowedFocusMut(&mut focus).target(HostFocusIntent::winit_host(), false, None),
         None
     );
     assert_eq!(focus.surface, None);

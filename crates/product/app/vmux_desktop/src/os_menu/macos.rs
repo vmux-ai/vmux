@@ -51,7 +51,7 @@ impl EditMenuHandles {
     }
 
     pub(super) fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
-        match intent.kind() {
+        match vmux_browser::HostFocusIntentOps(&intent).kind() {
             HostFocusTarget::WinitHost => false,
             HostFocusTarget::HostedPane => !binds_chords,
             HostFocusTarget::Windowed | HostFocusTarget::LayoutView => true,

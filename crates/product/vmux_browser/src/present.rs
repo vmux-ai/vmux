@@ -153,7 +153,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         if reveal && shown {
             b.set_windowed_hidden(&entity, false);
         }
-        m.sync_interactivity(b, entity, generation, !blocked);
+        frame::FrameSyncMemoryMut(m).sync_interactivity(b, entity, generation, !blocked);
         b.set_windowed_z_position(
             &entity,
             WindowedFrameRect::z_position(capture_or_transition, presentation),
@@ -161,7 +161,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self.settings.layout.radius * scale;
         b.set_windowed_corner_radius(&entity, radius, scale, all_corners);
-        let (focus_ring_width, focus_ring_rgb) = FocusRing::windowed_for(
+        let (focus_ring_width, focus_ring_rgb) = frame::FocusRingOps::windowed_for(
             parent,
             focus,
             visible_pane_count,
@@ -216,42 +216,44 @@ impl VisibleWindowedFrameApplier<'_, '_> {
     }
 }
 
+type WindowedBrowserQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ComputedNode,
+        &'static ChildOf,
+        Option<&'static Visibility>,
+        Has<PendingWebviewReveal>,
+        Has<vmux_layout::hosted_page::SurfaceBlocked>,
+        Has<vmux_ecs::PageTransition>,
+        Has<PageReady>,
+        Has<vmux_layout::hosted_page::SurfacePaintReady>,
+        Has<vmux_layout::hosted_page::SurfacePresentationReady>,
+        Has<crate::HostedPageLifecycle>,
+        Option<&'static BinIpcSurfaceGeneration>,
+    ),
+    (
+        With<Browser>,
+        With<WebviewWindowed>,
+        Without<LayoutCef>,
+        Without<WindowOverlay>,
+    ),
+>;
+
 fn sync_windowed_frames(
     mut applier: VisibleWindowedFrameApplier,
     added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,
     mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
     focus: vmux_layout::stack::FocusedStack,
     active_panes: vmux_layout::active_pane::ActivePaneQuery,
-    browser_q: Query<
-        (
-            Entity,
-            &ComputedNode,
-            &ChildOf,
-            Option<&Visibility>,
-            Has<PendingWebviewReveal>,
-            Has<vmux_layout::hosted_page::SurfaceBlocked>,
-            Has<vmux_ecs::PageTransition>,
-            Has<PageReady>,
-            Has<vmux_layout::hosted_page::SurfacePaintReady>,
-            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
-            Has<crate::HostedPageLifecycle>,
-            Option<&BinIpcSurfaceGeneration>,
-        ),
-        (
-            With<Browser>,
-            With<WebviewWindowed>,
-            Without<LayoutCef>,
-            Without<WindowOverlay>,
-        ),
-    >,
+    browser_q: WindowedBrowserQuery,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
     capturing: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
-    let hidden_window_removed = removed_hidden_windows.read().count() > 0;
-    let force_raise = !added_hidden_windows.is_empty() || hidden_window_removed;
-    let mut hidden = Vec::new();
-    let mut visible = Vec::new();
+    let force_raise = !added_hidden_windows.is_empty() || removed_hidden_windows.read().count() > 0;
+    let (mut hidden, mut visible) = (Vec::new(), Vec::new());
     applier.memory.visible_frames.clear();
     for (
         entity,
@@ -270,8 +272,7 @@ fn sync_windowed_frames(
     {
         let parent = child_of.get();
         let (pane_entity, computed) = queries.pane_and_computed(parent, self_computed);
-        let tab = queries.tab_ancestor(parent);
-        let presentation = queries.presentation(parent);
+        let (tab, presentation) = (queries.tab_ancestor(parent), queries.presentation(parent));
         let stack_active = matches!(
             presentation,
             PresentationLayer::Current | PresentationLayer::Incoming
@@ -287,9 +288,12 @@ fn sync_windowed_frames(
             stack_active,
             presentation == PresentationLayer::Retained,
         ) {
-            applier
-                .memory
-                .sync_interactivity(&applier.browsers, entity, generation, false);
+            frame::FrameSyncMemoryMut(&mut applier.memory).sync_interactivity(
+                &applier.browsers,
+                entity,
+                generation,
+                false,
+            );
             applier
                 .commands
                 .entity(entity)
@@ -333,9 +337,11 @@ fn sync_windowed_frames(
             host_window == focused_window.entity(),
         );
     }
-    let removed = applier
-        .memory
-        .finalize_windowed_pass(&applier.browsers, visible, hidden);
+    let removed = frame::FrameSyncMemoryMut(&mut applier.memory).finalize_windowed_pass(
+        &applier.browsers,
+        visible,
+        hidden,
+    );
     for entity in removed {
         applier
             .commands

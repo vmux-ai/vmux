@@ -33,10 +33,10 @@ impl SurfacePresentation {
                     position: wry::dpi::LogicalPosition::new(frame.left, frame.top).into(),
                     size: wry::dpi::LogicalSize::new(frame.width, frame.height).into(),
                 };
-                if !frame.matches(surface.bounds()) {
+                if !PaneFrameOps(&frame).matches(surface.bounds()) {
                     surface.set_bounds(bounds);
                 }
-                let settled = frame.matches(surface.bounds());
+                let settled = PaneFrameOps(&frame).matches(surface.bounds());
                 surface.set_visible(settled || retain_visible);
                 settled && (!pending || surface.presentation_settled(opacity))
             }
@@ -77,8 +77,10 @@ impl SurfacePresentation {
     }
 }
 
-impl PaneFrame {
-    pub(super) fn matches(self, bounds: Option<wry::Rect>) -> bool {
+pub(super) struct PaneFrameOps<'a>(pub(super) &'a PaneFrame);
+
+impl PaneFrameOps<'_> {
+    pub(super) fn matches(&self, bounds: Option<wry::Rect>) -> bool {
         let Some(bounds) = bounds else {
             return false;
         };
@@ -88,10 +90,10 @@ impl PaneFrame {
         let wry::dpi::Size::Logical(size) = bounds.size else {
             return false;
         };
-        Self::near(position.x, self.left)
-            && Self::near(position.y, self.top)
-            && Self::near(size.width, self.width)
-            && Self::near(size.height, self.height)
+        Self::near(position.x, self.0.left)
+            && Self::near(position.y, self.0.top)
+            && Self::near(size.width, self.0.width)
+            && Self::near(size.height, self.0.height)
     }
 
     fn near(actual: f64, expected: f32) -> bool {
@@ -132,7 +134,7 @@ impl CachedNativeFrame {
         };
         self.matches_frame(generation, navigation_revision, frame)
             && opacity == 1.0
-            && frame.matches(bounds)
+            && PaneFrameOps(&frame).matches(bounds)
     }
 }
 
@@ -150,7 +152,9 @@ pub(super) struct SurfaceSettleAttempt {
     started: std::time::Instant,
 }
 
-impl SurfaceHistory {
+pub(super) struct SurfaceHistoryOps<'a>(pub(super) &'a SurfaceHistory);
+
+impl SurfaceHistoryOps<'_> {
     pub(super) fn remembered(
         &self,
         generation: u64,
@@ -163,33 +167,33 @@ impl SurfaceHistory {
                 opacity: 1.0,
                 ..
             } => self
+                .0
                 .cached
                 .is_some_and(|cached| cached.matches_frame(generation, navigation_revision, frame)),
             _ => true,
         }
     }
 
-    pub(super) fn record(
-        &mut self,
-        generation: u64,
-        presentation: SurfacePresentation,
-        settled: bool,
-    ) {
-        self.applied = Some(AppliedSurfacePresentation {
+    pub(super) fn matches(&self, generation: u64, presentation: SurfacePresentation) -> bool {
+        self.0.applied.is_some_and(|current| {
+            current.generation == generation && current.presentation == presentation
+        })
+    }
+}
+
+pub(super) struct SurfaceHistoryMut<'a>(pub(super) &'a mut SurfaceHistory);
+
+impl SurfaceHistoryMut<'_> {
+    pub(super) fn record(self, generation: u64, presentation: SurfacePresentation, settled: bool) {
+        self.0.applied = Some(AppliedSurfacePresentation {
             generation,
             presentation,
             settled,
         });
     }
 
-    pub(super) fn matches(&self, generation: u64, presentation: SurfacePresentation) -> bool {
-        self.applied.is_some_and(|current| {
-            current.generation == generation && current.presentation == presentation
-        })
-    }
-
     pub(super) fn remember(
-        &mut self,
+        self,
         generation: u64,
         navigation_revision: u64,
         presentation: SurfacePresentation,
@@ -201,15 +205,16 @@ impl SurfaceHistory {
         };
         if opacity == 1.0
             && self
+                .0
                 .cached
                 .is_some_and(|cached| cached.matches_frame(generation, navigation_revision, frame))
         {
             return;
         }
-        if opacity != 1.0 || !frame.matches(bounds) || !native_settled {
+        if opacity != 1.0 || !PaneFrameOps(&frame).matches(bounds) || !native_settled {
             return;
         }
-        self.cached = Some(CachedNativeFrame {
+        self.0.cached = Some(CachedNativeFrame {
             generation,
             navigation_revision,
             frame,
@@ -217,19 +222,19 @@ impl SurfaceHistory {
     }
 
     pub(super) fn retry(
-        &mut self,
+        self,
         generation: u64,
         presentation: SurfacePresentation,
         now: std::time::Instant,
     ) -> bool {
-        match self.attempt.as_mut() {
+        match self.0.attempt.as_mut() {
             Some(attempt)
                 if attempt.generation == generation && attempt.presentation == presentation =>
             {
                 now.saturating_duration_since(attempt.started) < SURFACE_SETTLE_TIMEOUT
             }
             _ => {
-                self.attempt = Some(SurfaceSettleAttempt {
+                self.0.attempt = Some(SurfaceSettleAttempt {
                     generation,
                     presentation,
                     started: now,

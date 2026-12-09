@@ -174,7 +174,7 @@ fn sync_edit_items(
     if handles.items.is_empty() {
         return;
     }
-    let binds_chords = intent
+    let binds_chords = vmux_browser::HostFocusIntentOps(&intent)
         .hosted_pane_entity()
         .is_some_and(|pane| chord_panes.contains(pane));
     let enabled = EditMenuHandles::items_enabled(*intent, binds_chords);

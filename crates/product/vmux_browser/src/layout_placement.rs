@@ -62,12 +62,14 @@ struct Placement {
     generation: u64,
 }
 
-impl Placement {
-    fn geometry(self) -> (Entity, Vec2, f32, u64) {
-        (self.window, self.size, self.scale, self.generation)
+struct PlacementOps<'a>(&'a Placement);
+
+impl PlacementOps<'_> {
+    fn geometry(&self) -> (Entity, Vec2, f32, u64) {
+        (self.0.window, self.0.size, self.0.scale, self.0.generation)
     }
 
-    fn matches(self, previous: (Entity, Vec2, f32, u64)) -> bool {
+    fn matches(&self, previous: (Entity, Vec2, f32, u64)) -> bool {
         self.geometry() == previous
     }
 }
@@ -250,9 +252,9 @@ fn place(
             continue;
         }
         if !event.matched
-            || windows
-                .target(owner)
-                .is_none_or(|current| !current.matches(target.geometry()))
+            || windows.target(owner).is_none_or(|current| {
+                !PlacementOps(&current).matches(PlacementOps(target).geometry())
+            })
         {
             history.pending = None;
             history.raised = None;
@@ -280,7 +282,10 @@ fn apply(
         };
         let owner = parent.parent();
         let current = windows.target(owner);
-        let valid = active && current.is_some_and(|current| current.matches(target.geometry()));
+        let valid = active
+            && current.is_some_and(|current| {
+                PlacementOps(&current).matches(PlacementOps(target).geometry())
+            });
         let bound = valid && native.matches(&browsers, owner, target.window);
         if bound {
             browsers.set_windowed_hidden(&owner, false);
@@ -324,7 +329,9 @@ fn confirm(
             continue;
         }
         let current = windows.target(owner);
-        if current.is_none_or(|current| !current.matches(target.geometry())) {
+        if current
+            .is_none_or(|current| !PlacementOps(&current).matches(PlacementOps(target).geometry()))
+        {
             history.pending = None;
             commands.entity(event.attempt).try_despawn();
             continue;
@@ -332,7 +339,7 @@ fn confirm(
         if !event.ready
             || history
                 .raised
-                .is_some_and(|previous| target.matches(previous))
+                .is_some_and(|previous| PlacementOps(target).matches(previous))
         {
             if !event.ready {
                 history.raised = None;
@@ -361,7 +368,10 @@ fn raise(
             continue;
         };
         let current = windows.target(parent.parent());
-        let valid = active && current.is_some_and(|current| current.matches(target.geometry()));
+        let valid = active
+            && current.is_some_and(|current| {
+                PlacementOps(&current).matches(PlacementOps(target).geometry())
+            });
         completed.write(RaiseCompleted {
             attempt: request.0,
             raised: valid
@@ -393,11 +403,11 @@ fn finish(
         }
         history.pending = None;
         if event.raised
-            && windows
-                .target(owner)
-                .is_some_and(|current| current.matches(target.geometry()))
+            && windows.target(owner).is_some_and(|current| {
+                PlacementOps(&current).matches(PlacementOps(target).geometry())
+            })
         {
-            history.raised = Some(target.geometry());
+            history.raised = Some(PlacementOps(target).geometry());
         }
     }
 }

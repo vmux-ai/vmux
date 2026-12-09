@@ -9,8 +9,11 @@ pub use command::{
 };
 pub use host::AgentBrowserResolve;
 pub use host::WebviewLoadCompleted;
-pub use host_focus::{HostFocusIntent, HostFocusTarget};
-pub use infrastructure::{InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview};
+pub use host_focus::{HostFocusIntent, HostFocusIntentOps, HostFocusTarget};
+pub use infrastructure::{
+    InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview,
+    RetiredInfrastructureWebviewOps,
+};
 pub use input::WindowPointerRegions;
 pub use native_bridge::NativeBridge;
 pub use navigation::OpenHistoryRequest;
@@ -113,10 +116,12 @@ pub struct HostedPageLifecycle {
     pub measurements: usize,
 }
 
-impl HostedPageLifecycle {
+pub struct HostedPageLifecycleOps<'a>(pub &'a HostedPageLifecycle);
+
+impl HostedPageLifecycleOps<'_> {
     pub fn painted_after(&self, navigation_revision: u64) -> bool {
-        self.navigation_revision > navigation_revision
-            && self.frame_revision_painted >= self.navigation_revision
+        self.0.navigation_revision > navigation_revision
+            && self.0.frame_revision_painted >= self.0.navigation_revision
     }
 }
 

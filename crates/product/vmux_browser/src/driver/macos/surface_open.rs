@@ -75,7 +75,7 @@ impl SurfaceOpenContext<'_, '_> {
         let entities = self.state.p0();
         let Some(window_entity) = entities.host_window(entity).or(primary_window) else {
             self.scratch.discovery.retry(entity);
-            self.scratch
+            crate::page_discovery::OpenScratchMut(&mut self.scratch)
                 .report_waiting("page has no host window entity");
             return None;
         };
@@ -241,7 +241,7 @@ impl SurfaceOpenContext<'_, '_> {
         match built {
             None => {
                 self.scratch.discovery.retry(entity);
-                self.scratch
+                crate::page_discovery::OpenScratchMut(&mut self.scratch)
                     .report_waiting("primary window has no winit window yet");
             }
             Some(Ok(surface)) => {
@@ -334,7 +334,7 @@ fn open_wanted(
         Ok(embedder) => embedder,
         Err(reason) => {
             open.scratch.discovery.retry_wanted();
-            open.scratch.report_waiting(reason);
+            crate::page_discovery::OpenScratchMut(&mut open.scratch).report_waiting(reason);
             return;
         }
     };
