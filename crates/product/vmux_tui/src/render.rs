@@ -172,10 +172,11 @@ fn compose(
     let palette = (!display.explicit_theme)
         .then(|| projection.terminal_palette())
         .flatten();
-    let settings_ui = settings_modals
-        .iter()
-        .next()
-        .and_then(|_| settings_states.iter().find_map(|s| s.current().cloned()));
+    let settings_ui = settings_modals.iter().next().and_then(|_| {
+        settings_states
+            .iter()
+            .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())
+    });
     let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
     let (frame, hits) = FrameRenderer::build(
         &ui,

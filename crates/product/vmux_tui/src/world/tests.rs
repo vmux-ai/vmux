@@ -242,7 +242,7 @@ fn exiting_sole_shell_process_requests_tui_exit() {
         .and_then(|(entity, _)| {
             app.world()
                 .get::<UiState<TerminalUiState>>(entity)
-                .and_then(UiState::current)
+                .and_then(|state| vmux_ecs::UiStateOps(state).current())
         })
         .is_none()
         && std::time::Instant::now() < deadline
@@ -298,7 +298,7 @@ fn closing_one_of_two_panes_keeps_tui_open() {
             && app
                 .world()
                 .get::<UiState<TerminalUiState>>(entity)
-                .and_then(UiState::current)
+                .and_then(|state| vmux_ecs::UiStateOps(state).current())
                 .is_some()
         {
             pid2 = Some(pid);
@@ -538,7 +538,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     let ui = app
         .world()
         .get::<UiState<SettingsUiState>>(settings_entity)
-        .and_then(UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .cloned()
         .expect("SettingsUiState must materialize headlessly");
     assert!(ui.sections.iter().any(|section| section.id == "appearance"));

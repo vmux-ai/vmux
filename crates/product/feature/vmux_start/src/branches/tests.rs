@@ -59,10 +59,14 @@ struct Received(Vec<(Entity, StartProjectBranches)>);
 
 impl Received {
     fn record(event: On<vmux_ecs::UiStateWrite<CommandBarUiState>>, mut received: ResMut<Self>) {
-        if let Some(branches) = &event.event().update().project_branches {
-            received
-                .0
-                .push((event.event().webview(), (**branches).clone()));
+        if let Some(branches) = &vmux_ecs::UiStateWriteOps(event.event())
+            .update()
+            .project_branches
+        {
+            received.0.push((
+                vmux_ecs::UiStateWriteOps(event.event()).webview(),
+                (**branches).clone(),
+            ));
         }
     }
 }

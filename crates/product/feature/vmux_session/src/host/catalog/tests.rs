@@ -69,8 +69,14 @@ struct Published {
 
 impl Published {
     fn record(trigger: On<UiStateWrite<SessionCatalogUiState>>, mut published: ResMut<Published>) {
-        if trigger.event().update().catalog.is_some() {
-            published.catalogs.push(trigger.event().webview());
+        if vmux_ecs::UiStateWriteOps(trigger.event())
+            .update()
+            .catalog
+            .is_some()
+        {
+            published
+                .catalogs
+                .push(vmux_ecs::UiStateWriteOps(trigger.event()).webview());
         }
     }
 
@@ -78,7 +84,9 @@ impl Published {
         trigger: On<UiStateWrite<SessionDetailUiState>>,
         mut published: ResMut<Published>,
     ) {
-        published.details.push(trigger.event().webview());
+        published
+            .details
+            .push(vmux_ecs::UiStateWriteOps(trigger.event()).webview());
     }
 
     fn record_scope(
@@ -86,9 +94,8 @@ impl Published {
         mut published: ResMut<Published>,
     ) {
         published.scopes.push((
-            trigger.event().webview(),
-            trigger
-                .event()
+            vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+            vmux_ecs::UiStateWriteOps(trigger.event())
                 .update()
                 .sessions
                 .iter()

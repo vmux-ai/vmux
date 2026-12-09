@@ -229,12 +229,12 @@ impl ScreenshotOptionParser<'_> {
         let presets_file = self
             .non_empty("presets", "Presets catalog path")?
             .map(PathBuf::from);
-        let theme = self
-            .0
+        let theme = vmux_ecs::cli::CliInvocationOps(self.0)
             .value("theme")
             .map(BackdropTheme::parse)
             .transpose()?;
-        let (backdrop, wallpaper) = BackdropKind::parse(self.0.value("wallpaper"))?;
+        let (backdrop, wallpaper) =
+            BackdropKind::parse(vmux_ecs::cli::CliInvocationOps(self.0).value("wallpaper"))?;
         let numbers = NumericFlagParser(self.0);
         let padding = numbers.clamped_u32("padding", DEFAULT_PADDING, MAX_PADDING, "--padding")?;
         let app = self
@@ -243,19 +243,17 @@ impl ScreenshotOptionParser<'_> {
         let pid = numbers.pid()?;
         let profile = self.non_empty("profile", "Profile name")?;
         let agent = self.non_empty("agent", "ACP agent id")?;
-        let seed = self
-            .0
+        let seed = vmux_ecs::cli::CliInvocationOps(self.0)
             .value("seed")
             .map(|raw| NumericFlagParser::parse_u64(raw, u64::MAX, "--seed"))
             .transpose()?;
-        let no_stage = self.0.flag("no-stage");
+        let no_stage = vmux_ecs::cli::CliInvocationOps(self.0).flag("no-stage");
         let stage_pages = if no_stage {
             None
         } else {
             StagedLayout::parse_explicit_pages(self.0)?
         };
-        let settle_ms = self
-            .0
+        let settle_ms = vmux_ecs::cli::CliInvocationOps(self.0)
             .value("settle-ms")
             .map(|raw| NumericFlagParser::parse_u64(raw, MAX_SETTLE_MS, "--settle-ms"))
             .transpose()?;
@@ -279,7 +277,7 @@ impl ScreenshotOptionParser<'_> {
     }
 
     fn non_empty(&self, key: &str, label: &str) -> Result<Option<String>> {
-        match self.0.value(key) {
+        match vmux_ecs::cli::CliInvocationOps(self.0).value(key) {
             Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
             Some(_) => Err(format!("{label} must not be empty").into()),
             None => Ok(None),
@@ -291,7 +289,7 @@ struct NumericFlagParser<'a>(&'a CliInvocation);
 
 impl NumericFlagParser<'_> {
     fn pid(&self) -> Result<Option<u32>> {
-        let Some(value) = self.0.value("pid") else {
+        let Some(value) = vmux_ecs::cli::CliInvocationOps(self.0).value("pid") else {
             return Ok(None);
         };
         let pid = value
@@ -309,7 +307,7 @@ impl NumericFlagParser<'_> {
     }
 
     fn clamped_u32(&self, key: &str, default: u32, max: u32, flag: &str) -> Result<u32> {
-        match self.0.value(key) {
+        match vmux_ecs::cli::CliInvocationOps(self.0).value(key) {
             Some(value) => Ok(value
                 .trim()
                 .parse::<u32>()
@@ -338,17 +336,25 @@ pub(crate) struct StudioScreenshotStep {
 
 impl StudioScreenshotStep {
     pub(crate) fn from_invocation(invocation: &CliInvocation) -> Result<Self> {
-        let list_presets = invocation.flag("list-presets");
-        let all = invocation.flag("all");
-        if all && invocation.value("out").is_some() {
+        let list_presets = vmux_ecs::cli::CliInvocationOps(invocation).flag("list-presets");
+        let all = vmux_ecs::cli::CliInvocationOps(invocation).flag("all");
+        if all
+            && vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("out")
+                .is_some()
+        {
             return Err("Cannot combine --all with --out".into());
         }
-        if all && invocation.value("page").is_some() {
+        if all
+            && vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("page")
+                .is_some()
+        {
             return Err("Cannot combine --all with --page".into());
         }
         let options = if list_presets {
             ScreenshotOptions {
-                presets_file: invocation
+                presets_file: vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("presets")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())

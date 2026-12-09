@@ -182,7 +182,7 @@ impl TuiModals<'_, '_> {
     pub(crate) fn settings_state(&self) -> SettingsUiState {
         self.settings_entities
             .iter()
-            .find_map(|(_, ui)| ui.current().cloned())
+            .find_map(|(_, ui)| vmux_ecs::UiStateOps(ui).current().cloned())
             .unwrap_or_default()
     }
 

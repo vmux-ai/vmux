@@ -297,7 +297,7 @@ fn discard_stale_inline_transitions(
         };
         if navigations
             .get(stack)
-            .is_ok_and(|current| current.matches(navigation))
+            .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
         {
             continue;
         }

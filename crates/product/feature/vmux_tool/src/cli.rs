@@ -169,13 +169,13 @@ struct McpCliInvocation<'a>(&'a CliInvocation);
 
 impl McpCliInvocation<'_> {
     fn target_path(&self, store: &ToolStore) -> PathBuf {
-        if let Some(dir) = self.0.value_os("local") {
+        if let Some(dir) = vmux_ecs::cli::CliInvocationOps(self.0).value_os("local") {
             let root = crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.primary_root)
                 .unwrap_or_else(|| PathBuf::from(dir));
             return root.join(".vmux").join("mcp.local.ron");
         }
-        if let Some(dir) = self.0.value_os("project") {
+        if let Some(dir) = vmux_ecs::cli::CliInvocationOps(self.0).value_os("project") {
             let root = crate::McpWorkspaceRoot::resolve(&PathBuf::from(dir))
                 .map(|workspace| workspace.checkout_root)
                 .unwrap_or_else(|| PathBuf::from(dir));
@@ -185,13 +185,14 @@ impl McpCliInvocation<'_> {
     }
 
     fn build_spec(&self) -> Result<crate::McpServerSpec, String> {
-        if let Some(command) = self.0.value("command") {
-            let args = self
-                .0
+        if let Some(command) = vmux_ecs::cli::CliInvocationOps(self.0).value("command") {
+            let args = vmux_ecs::cli::CliInvocationOps(self.0)
                 .value("args")
                 .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                 .unwrap_or_default();
-            let cwd = self.0.value("cwd").map(str::to_string);
+            let cwd = vmux_ecs::cli::CliInvocationOps(self.0)
+                .value("cwd")
+                .map(str::to_string);
             return Ok(crate::McpServerSpec::Stdio {
                 command: command.to_string(),
                 args,
@@ -202,11 +203,12 @@ impl McpCliInvocation<'_> {
                 disclosure: crate::McpDisclosure::Compact,
             });
         }
-        if let Some(url) = self.0.value("url") {
-            let bearer = self.0.value("bearer_env").map(str::to_string);
-            let auth = if self.0.flag("oauth") {
-                let scopes = self
-                    .0
+        if let Some(url) = vmux_ecs::cli::CliInvocationOps(self.0).value("url") {
+            let bearer = vmux_ecs::cli::CliInvocationOps(self.0)
+                .value("bearer_env")
+                .map(str::to_string);
+            let auth = if vmux_ecs::cli::CliInvocationOps(self.0).flag("oauth") {
+                let scopes = vmux_ecs::cli::CliInvocationOps(self.0)
                     .value("scopes")
                     .map(|raw| raw.split_whitespace().map(str::to_string).collect())
                     .unwrap_or_default();
@@ -214,8 +216,7 @@ impl McpCliInvocation<'_> {
             } else {
                 crate::McpAuthSpec::None
             };
-            let transport = self
-                .0
+            let transport = vmux_ecs::cli::CliInvocationOps(self.0)
                 .value("transport")
                 .unwrap_or("http")
                 .to_ascii_lowercase();
@@ -267,14 +268,14 @@ fn route(
                 entity.insert((ToolApplyRequest, store.clone()));
             }
             "tool.import.homebrew" => {
-                if let Some(path) = invocation.value_os("path") {
+                if let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("path") {
                     entity.insert((HomebrewImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("Brewfile path is required".into())));
                 }
             }
             "tool.import.npm" => {
-                if let Some(path) = invocation.value_os("path") {
+                if let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("path") {
                     entity.insert((NpmImportRequest(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("package.json path is required".into())));
@@ -282,14 +283,19 @@ fn route(
             }
             "tool.import.dotfiles" => {
                 entity.insert((
-                    DotfileImportRequest(invocation.value_os("path").map(PathBuf::from)),
+                    DotfileImportRequest(
+                        vmux_ecs::cli::CliInvocationOps(invocation)
+                            .value_os("path")
+                            .map(PathBuf::from),
+                    ),
                     store.clone(),
                 ));
             }
             "tool.adopt" => {
-                if let (Some(path), Some(package)) =
-                    (invocation.value_os("path"), invocation.value("package"))
-                {
+                if let (Some(path), Some(package)) = (
+                    vmux_ecs::cli::CliInvocationOps(invocation).value_os("path"),
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("package"),
+                ) {
                     entity.insert((
                         DotfileAdoptRequest {
                             path: PathBuf::from(path),
@@ -304,7 +310,8 @@ fn route(
                 }
             }
             "tool.unlink" => {
-                if let Some(package) = invocation.value("package") {
+                if let Some(package) = vmux_ecs::cli::CliInvocationOps(invocation).value("package")
+                {
                     entity.insert((DotfileUnlinkRequest(package.to_string()), store.clone()));
                 } else {
                     entity.insert(CliResult(Err("dotfile package is required".into())));

@@ -1,5 +1,6 @@
 use std::io;
 use std::path::PathBuf;
+use vmux_ecs::cli::CliInvocationOps;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -39,7 +40,7 @@ fn request(
         ) {
             continue;
         }
-        let settings = match Configuration::of(invocation) {
+        let settings = match Configuration(invocation).load() {
             Ok(settings) => settings,
             Err(error) => {
                 commands
@@ -67,29 +68,32 @@ fn request(
     }
 }
 
-struct Configuration;
+struct Configuration<'a>(&'a CliInvocation);
 
-impl Configuration {
-    fn of(invocation: &CliInvocation) -> io::Result<Settings> {
-        let directory = match invocation.value("data") {
-            Some(path) => PathBuf::from(path),
-            None => vmux_profile::ProfilePaths::current()
-                .shared_data()
-                .join("containers"),
-        };
+impl Configuration<'_> {
+    fn load(self) -> io::Result<Settings> {
+        let ops = CliInvocationOps(self.0);
+        let directory = ops.value("data").map_or_else(
+            || {
+                vmux_profile::ProfilePaths::current()
+                    .shared_data()
+                    .join("containers")
+            },
+            PathBuf::from,
+        );
         let saved = directory.join("settings.json");
         let mut settings = if saved.exists() {
             Settings::load(&saved)?
         } else {
             Settings::new(directory, std::env::current_dir()?)
         };
-        if let Some(shared) = invocation.value("shared") {
+        if let Some(shared) = ops.value("shared") {
             settings.shared_directory = PathBuf::from(shared);
         }
-        if let Some(cpus) = invocation.value("cpus") {
+        if let Some(cpus) = ops.value("cpus") {
             settings.cpus = cpus.parse().map_err(io::Error::other)?;
         }
-        if let Some(memory) = invocation.value("memory") {
+        if let Some(memory) = ops.value("memory") {
             settings.memory_mib = memory.parse().map_err(io::Error::other)?;
         }
         Ok(settings)

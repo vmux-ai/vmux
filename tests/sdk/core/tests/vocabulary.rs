@@ -35,12 +35,16 @@ fn on_reordered(trigger: On<Reordered>, mut observed: ResMut<ObservedEvents>) {
 
 fn on_disabled(trigger: On<Toggled<Disabled>>, mut observed: ResMut<ObservedEvents>) {
     let event = trigger.event();
-    observed.toggled_disabled.push((event.entity, event.enabled));
+    observed
+        .toggled_disabled
+        .push((event.entity, event.enabled));
 }
 
 fn on_archived(trigger: On<Toggled<Archived>>, mut observed: ResMut<ObservedEvents>) {
     let event = trigger.event();
-    observed.toggled_archived.push((event.entity, event.enabled));
+    observed
+        .toggled_archived
+        .push((event.entity, event.enabled));
 }
 
 #[test]
@@ -71,8 +75,7 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
         ))
         .id();
 
-    app.world_mut()
-        .trigger(RenameRequest::new(root, "   "));
+    app.world_mut().trigger(RenameRequest::new(root, "   "));
     app.world_mut()
         .trigger(RenameRequest::new(root, "  Notes Workspace  "));
     app.world_mut().flush();
@@ -82,7 +85,9 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
         Some("Notes Workspace")
     );
     assert_eq!(
-        app.world().get::<Icon>(root).map(|icon| IconOps(icon).as_str()),
+        app.world()
+            .get::<Icon>(root)
+            .map(|icon| IconOps(icon).as_str()),
         Some("folder")
     );
     assert_eq!(
@@ -108,7 +113,8 @@ fn vocabulary_plugins_compose_headlessly_through_vmux_app_ecs() {
     assert_eq!(app.world().get::<Order>(first), Some(&Order(1)));
     assert_eq!(app.world().get::<Order>(third), Some(&Order(2)));
 
-    app.world_mut().trigger(ReorderRequest::before(third, second));
+    app.world_mut()
+        .trigger(ReorderRequest::before(third, second));
     app.world_mut().flush();
     assert_eq!(app.world().get::<Order>(third), Some(&Order(0)));
     assert_eq!(app.world().get::<Order>(second), Some(&Order(1)));
@@ -156,8 +162,14 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     std::fs::write(dir.path().join("doc.txt"), b"vmux").unwrap();
     let path = FilePath::resolve(&file);
     let digest = ContentDigest::from_file(&path).unwrap();
-    assert_eq!(path.as_path(), dir.path().canonicalize().unwrap().join("doc.txt"));
-    assert_eq!(FilePath::lexical("a/./b/../c").as_path(), Path::new("a/c"));
+    assert_eq!(
+        vmux_ecs::FilePathOps(&path).as_path(),
+        dir.path().canonicalize().unwrap().join("doc.txt")
+    );
+    assert_eq!(
+        vmux_ecs::FilePathOps(&FilePath::lexical("a/./b/../c")).as_path(),
+        Path::new("a/c")
+    );
     assert!(ContentDigestOps(&digest).matches_bytes(b"vmux"));
     assert_eq!(
         ContentDigest::parse(ContentDigestOps(&digest).as_str()).unwrap(),

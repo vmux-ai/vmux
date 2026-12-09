@@ -49,7 +49,7 @@ fn record_projections(
     write: On<UiStateWrite<LayoutUiState>>,
     mut writes: ResMut<ProjectionWrites>,
 ) {
-    let patch = write.update();
+    let patch = vmux_ecs::UiStateWriteOps(&write).update();
     if patch.bookmarks.is_some()
         || patch.layout.is_some()
         || patch.pane_tree.is_some()
@@ -57,7 +57,9 @@ fn record_projections(
         || patch.stacks.is_some()
         || patch.tabs.is_some()
     {
-        writes.0.push((write.webview(), patch.clone()));
+        writes
+            .0
+            .push((vmux_ecs::UiStateWriteOps(&write).webview(), patch.clone()));
     }
 }
 
@@ -416,7 +418,7 @@ fn projection_receipts_refuse_a_surface_reparented_out_of_its_stack() {
 struct PublishedUpdates(Vec<(Entity, LayoutUiState)>);
 
 fn record_updates(write: On<UiStateWrite<LayoutUiState>>, mut updates: ResMut<PublishedUpdates>) {
-    let patch = write.update();
+    let patch = vmux_ecs::UiStateWriteOps(&write).update();
     if patch.update_progress.is_none()
         && patch.update_ready.is_none()
         && patch.update_cleared.is_none()
@@ -425,7 +427,9 @@ fn record_updates(write: On<UiStateWrite<LayoutUiState>>, mut updates: ResMut<Pu
     }
     let mut state = LayoutUiState::default();
     state.apply(patch.clone());
-    updates.0.push((write.webview(), state));
+    updates
+        .0
+        .push((vmux_ecs::UiStateWriteOps(&write).webview(), state));
 }
 
 struct UpdatePages {

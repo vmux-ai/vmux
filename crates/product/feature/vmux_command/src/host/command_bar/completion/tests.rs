@@ -17,11 +17,13 @@ impl RecordedResponses {
     fn capture(trigger: On<UiStateWrite<CommandBarUiState>>, mut recorded: ResMut<Self>) {
         if let Some(response) = <vmux_api::command_bar::CommandBarUiStatePatch as UiStatePatch<
             PathCompleteResponse,
-        >>::payload(trigger.event().update())
-        {
-            recorded
-                .0
-                .push((trigger.event().webview(), response.clone()));
+        >>::payload(
+            vmux_ecs::UiStateWriteOps(trigger.event()).update()
+        ) {
+            recorded.0.push((
+                vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+                response.clone(),
+            ));
         }
     }
 }

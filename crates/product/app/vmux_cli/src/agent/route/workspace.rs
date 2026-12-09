@@ -45,27 +45,27 @@ fn browser(
         let mut args = Map::new();
         let tool = match invocation.command.as_str() {
             "agent.browser.navigate" => {
-                let Some(url) = invocation.value("url") else {
+                let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation).value("url") else {
                     responder.fail(entity, json, "missing required argument: url".into());
                     continue;
                 };
                 args.insert("url".into(), url.into());
-                if let Some(pane) = invocation.value("pane") {
+                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
                 "browser_navigate"
             }
             "agent.browser.snapshot" => {
-                if let Some(target) = invocation.value("target") {
+                if let Some(target) = vmux_ecs::cli::CliInvocationOps(invocation).value("target") {
                     args.insert("target".into(), target.into());
                 }
                 "browser_snapshot"
             }
             "agent.browser.scroll" => {
-                if let Some(to) = invocation.value("to") {
+                if let Some(to) = vmux_ecs::cli::CliInvocationOps(invocation).value("to") {
                     args.insert("to".into(), to.into());
                 }
-                if let Some(delta) = invocation.value("delta") {
+                if let Some(delta) = vmux_ecs::cli::CliInvocationOps(invocation).value("delta") {
                     match delta.parse::<i32>() {
                         Ok(parsed) => {
                             args.insert("delta".into(), json!(parsed));
@@ -76,30 +76,30 @@ fn browser(
                         }
                     }
                 }
-                if let Some(target) = invocation.value("target") {
+                if let Some(target) = vmux_ecs::cli::CliInvocationOps(invocation).value("target") {
                     args.insert("target".into(), target.into());
                 }
                 "browser_scroll"
             }
             "agent.browser.back" => {
-                if let Some(pane) = invocation.value("pane") {
+                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
                 "browser_go_back"
             }
             "agent.browser.forward" => {
-                if let Some(pane) = invocation.value("pane") {
+                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
                 "browser_go_forward"
             }
             "agent.browser.history" => {
-                let Some(query) = invocation.value("query") else {
+                let Some(query) = vmux_ecs::cli::CliInvocationOps(invocation).value("query") else {
                     responder.fail(entity, json, "missing required argument: query".into());
                     continue;
                 };
                 args.insert("query".into(), query.into());
-                if let Some(limit) = invocation.value("limit") {
+                if let Some(limit) = vmux_ecs::cli::CliInvocationOps(invocation).value("limit") {
                     match limit.parse::<u64>() {
                         Ok(parsed) => {
                             args.insert("limit".into(), json!(parsed));
@@ -113,7 +113,8 @@ fn browser(
                 "browser_history_search"
             }
             "agent.browser.install_extension" => {
-                let Some(source) = invocation.value("source") else {
+                let Some(source) = vmux_ecs::cli::CliInvocationOps(invocation).value("source")
+                else {
                     responder.fail(entity, json, "missing required argument: source".into());
                     continue;
                 };
@@ -143,20 +144,21 @@ fn terminal(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.terminal.run" => {
-                let Some(command) = invocation.value("command") else {
+                let Some(command) = vmux_ecs::cli::CliInvocationOps(invocation).value("command")
+                else {
                     responder.fail(entity, json, "missing required argument: command".into());
                     continue;
                 };
                 args.insert("command".into(), command.into());
                 for key in ["shell", "terminal", "mode", "direction", "beside"] {
-                    if let Some(value) = invocation.value(key) {
+                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         args.insert(key.into(), value.into());
                     }
                 }
-                if invocation.flag("focus") {
+                if vmux_ecs::cli::CliInvocationOps(invocation).flag("focus") {
                     args.insert("focus".into(), json!(true));
                 }
-                let timeout = match invocation.value("timeout") {
+                let timeout = match vmux_ecs::cli::CliInvocationOps(invocation).value("timeout") {
                     Some(raw) => match raw.parse::<u64>() {
                         Ok(secs) => secs,
                         Err(_) => {
@@ -184,7 +186,8 @@ fn terminal(
                 ));
             }
             "agent.terminal.read" => {
-                let Some(terminal) = invocation.value("terminal") else {
+                let Some(terminal) = vmux_ecs::cli::CliInvocationOps(invocation).value("terminal")
+                else {
                     responder.fail(entity, json, "missing required argument: terminal".into());
                     continue;
                 };
@@ -199,15 +202,17 @@ fn terminal(
                 );
             }
             "agent.terminal.send" => {
-                let Some(text) = invocation.value("text") else {
+                let Some(text) = vmux_ecs::cli::CliInvocationOps(invocation).value("text") else {
                     responder.fail(entity, json, "missing required argument: text".into());
                     continue;
                 };
                 args.insert("text".into(), text.into());
-                if let Some(terminal) = invocation.value("terminal") {
+                if let Some(terminal) =
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("terminal")
+                {
                     args.insert("terminal".into(), terminal.into());
                 }
-                if invocation.flag("enter") {
+                if vmux_ecs::cli::CliInvocationOps(invocation).flag("enter") {
                     args.insert("enter".into(), json!(true));
                 }
                 responder.spawn_tool(
@@ -255,15 +260,17 @@ fn layout(
                 );
             }
             "agent.layout.update" => {
-                let raw = if let Some(file) = invocation.value("file") {
-                    CliIo::read_file(file)
-                } else if let Some(value) = invocation.value("payload")
-                    && value != "-"
-                {
-                    Ok(value.to_string())
-                } else {
-                    CliIo::read_stdin()
-                };
+                let raw =
+                    if let Some(file) = vmux_ecs::cli::CliInvocationOps(invocation).value("file") {
+                        CliIo::read_file(file)
+                    } else if let Some(value) =
+                        vmux_ecs::cli::CliInvocationOps(invocation).value("payload")
+                        && value != "-"
+                    {
+                        Ok(value.to_string())
+                    } else {
+                        CliIo::read_stdin()
+                    };
                 let parsed = raw.and_then(|text| {
                     serde_json::from_str::<Value>(&text)
                         .map_err(|error| format!("invalid layout JSON: {error}"))
@@ -283,7 +290,7 @@ fn layout(
                 }
             }
             "agent.layout.select_tab" => {
-                let Some(raw) = invocation.value("index") else {
+                let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("index") else {
                     responder.fail(entity, json, "missing required argument: index".into());
                     continue;
                 };
@@ -318,7 +325,7 @@ fn layout_open_file(
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let Some(raw) = invocation.value("path") else {
+        let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("path") else {
             responder.fail(entity, json, "missing required argument: path".into());
             continue;
         };
@@ -331,10 +338,10 @@ fn layout_open_file(
         };
         let mut args = Map::new();
         args.insert("path".into(), path.into());
-        if let Some(direction) = invocation.value("direction") {
+        if let Some(direction) = vmux_ecs::cli::CliInvocationOps(invocation).value("direction") {
             args.insert("direction".into(), direction.into());
         }
-        if invocation.flag("focus") {
+        if vmux_ecs::cli::CliInvocationOps(invocation).flag("focus") {
             args.insert("focus".into(), json!(true));
         }
         let request = responder.spawn_tool(
@@ -364,11 +371,13 @@ fn layout_open_page(
             continue;
         };
         let mut args = Map::new();
-        let target = invocation.value("target").unwrap_or("auto");
-        let direction = invocation.value("direction");
-        let focus = invocation.flag("focus");
+        let target = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("target")
+            .unwrap_or("auto");
+        let direction = vmux_ecs::cli::CliInvocationOps(invocation).value("direction");
+        let focus = vmux_ecs::cli::CliInvocationOps(invocation).flag("focus");
         if target == "auto" {
-            let Some(url) = invocation
+            let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation)
                 .value("url")
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
@@ -413,7 +422,7 @@ fn layout_open_page(
                 continue;
             }
         };
-        if let Some(url) = invocation.value("url") {
+        if let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation).value("url") {
             args.insert("url".into(), url.into());
         }
         let request = responder.spawn_tool(

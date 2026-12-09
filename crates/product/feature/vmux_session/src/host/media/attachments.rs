@@ -462,7 +462,7 @@ mod tests {
     ) {
         if let Some(attachments) =
             <CommandBarUiStatePatch as UiStatePatch<ChatAttachments>>::payload(
-                trigger.event().update(),
+                vmux_ecs::UiStateWriteOps(trigger.event()).update(),
             )
         {
             recorded.0.push(attachments.clone());

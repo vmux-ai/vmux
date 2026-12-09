@@ -81,7 +81,7 @@ struct TimestampSlot;
 struct ReceiptSlot;
 fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-restore") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-restore") {
             continue;
         }
         let workspace = settings

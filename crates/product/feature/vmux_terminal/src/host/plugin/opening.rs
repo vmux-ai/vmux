@@ -123,7 +123,7 @@ fn handle_page_open(
     for (entity, task, restoring_task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| navigation.matches(task.id))
+            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
         {
             continue;
         }

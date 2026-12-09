@@ -59,17 +59,24 @@ fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Pl
         let profile = if website_serve {
             "dev"
         } else {
-            invocation.value("build-profile").unwrap_or("dev")
+            vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("build-profile")
+                .unwrap_or("dev")
         };
         let platform = if website_serve {
             "web"
         } else {
-            invocation.value("platform").unwrap_or("desktop")
+            vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("platform")
+                .unwrap_or("desktop")
         };
-        if !(dispatch.is_none() && !auto_build && (invocation.is("dx.run") || website_serve)) {
+        if !(dispatch.is_none()
+            && !auto_build
+            && (vmux_ecs::cli::CliInvocationOps(invocation).is("dx.run") || website_serve))
+        {
             continue;
         }
-        let no_build = invocation.flag("no-build");
+        let no_build = vmux_ecs::cli::CliInvocationOps(invocation).flag("no-build");
         if platform != "desktop" && no_build {
             plans.commands.entity(entity).insert((
                 OperationState::Failed,
@@ -148,7 +155,7 @@ fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Pl
 
 fn plan_stop(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && invocation.is("dx.stop")) {
+        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.stop")) {
             continue;
         }
         plans.request(entity, &mut tail, "Stop development service", debug::Stop);
@@ -158,7 +165,9 @@ fn plan_stop(mut operations: Planning, mut plans: Plans) {
 
 fn plan_reset_layout(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && invocation.is("dx.reset-layout")) {
+        if !(dispatch.is_none()
+            && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.reset-layout"))
+        {
             continue;
         }
         plans.step(entity, &mut tail, "Reset layout files", ResetLayoutStep);
@@ -168,13 +177,15 @@ fn plan_reset_layout(mut operations: Planning, mut plans: Plans) {
 
 fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("build-profile").unwrap_or("dev");
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("build-profile")
+            .unwrap_or("dev");
         let mut forwarded = invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && invocation.is("dx.test")) {
+        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.test")) {
             continue;
         }
 
@@ -194,7 +205,7 @@ fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = invocation.value_os("features") {
+        if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features") {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
@@ -211,13 +222,15 @@ fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
 
 fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("build-profile").unwrap_or("dev");
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("build-profile")
+            .unwrap_or("dev");
         let mut forwarded = invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && invocation.is("dx.lint")) {
+        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.lint")) {
             continue;
         }
 
@@ -242,7 +255,7 @@ fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = invocation.value_os("features") {
+        if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features") {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
@@ -276,7 +289,7 @@ fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
 
 fn plan_doctor(mut operations: Planning, mut plans: Plans) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        if !(dispatch.is_none() && invocation.is("dx.doctor")) {
+        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.doctor")) {
             continue;
         }
         plans.passthrough_step(entity, &mut tail, "Inspect tools", DoctorStep);
@@ -291,9 +304,13 @@ fn plan_setup(
     mut plans: Plans,
 ) {
     for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
-        let profile = invocation.value("build-profile").unwrap_or("dev");
-        let platform = invocation.value("platform").unwrap_or("desktop");
-        if !(dispatch.is_none() && invocation.is("dx.setup")) {
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("build-profile")
+            .unwrap_or("dev");
+        let platform = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("platform")
+            .unwrap_or("desktop");
+        if !(dispatch.is_none() && vmux_ecs::cli::CliInvocationOps(invocation).is("dx.setup")) {
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();

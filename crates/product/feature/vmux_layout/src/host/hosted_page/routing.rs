@@ -95,7 +95,7 @@ impl HostedSurfaces<'_, '_> {
         let mut selected = None;
         let mut score = (false, 0);
         for page in &self.pages {
-            let Some(specificity) = page.specificity(url) else {
+            let Some(specificity) = vmux_ecs::page::HostedPageOps(page).specificity(url) else {
                 continue;
             };
             if selected.is_none() || specificity >= score {
@@ -208,7 +208,7 @@ fn open(
     for (task_entity, task) in &tasks {
         if !navigations
             .get(task.stack)
-            .is_ok_and(|navigation| navigation.matches(task.id))
+            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
         {
             continue;
         }
@@ -232,8 +232,9 @@ fn open(
                     .iter()
                     .filter_map(|child| {
                         let (surface, pending) = hosted_browsers.get(child).ok()?;
-                        (page.answers_for(&surface.0) || placements.reuses(&task.url, &surface.0))
-                            .then_some((child, pending))
+                        (vmux_ecs::page::HostedPageOps(page).answers_for(&surface.0)
+                            || placements.reuses(&task.url, &surface.0))
+                        .then_some((child, pending))
                     })
                     .max_by_key(|(_, pending)| *pending)
             })

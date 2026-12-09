@@ -19,9 +19,9 @@ pub use history::{
     HostHistorySet, HostHistoryStep, HostHistoryTraversed,
 };
 pub use manifest::{
-    BindsEditingChords, HostedPage, HostsPage, PageManifest, PageManifestPlugin,
-    PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse, PageSplitAxis,
-    PageSplitPreference, PrewarmPage, PrewarmPageOps, StartupPage, StartupPageUrl,
+    BindsEditingChords, HostedPage, HostedPageOps, HostsPage, PageManifest, PageManifestOps,
+    PageManifestPlugin, PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse,
+    PageSplitAxis, PageSplitPreference, PrewarmPage, PrewarmPageOps, StartupPage, StartupPageUrl,
 };
 
 use crate::KeyboardOwner;

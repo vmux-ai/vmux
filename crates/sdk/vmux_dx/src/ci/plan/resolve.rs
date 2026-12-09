@@ -62,7 +62,7 @@ struct HeadVersionSlot;
 
 fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.plan") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.plan") {
             continue;
         }
         let repository = match Arguments::text(&settings.0, "GITHUB_REPOSITORY") {

@@ -97,7 +97,7 @@ impl Plugin for SimulatorPlugin {
         #[cfg(ui)]
         app.add_plugins(crate::ui::SimulatorPage::plugin());
         app.add_plugins(
-            Self::manifest()
+            vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
                 .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
         )
@@ -415,7 +415,9 @@ fn announce(
                 commands.entity(child_of.parent()).insert(canonical);
             }
         }
-        if announced.is_some_and(|announced| announced.current() == Some(&payload)) {
+        if announced
+            .is_some_and(|announced| vmux_ecs::UiStateOps(announced).current() == Some(&payload))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<SimulatorUiState>::from_event(

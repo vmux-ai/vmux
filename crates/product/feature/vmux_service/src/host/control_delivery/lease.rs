@@ -67,7 +67,7 @@ fn offered(
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
-                JobWake::wake_if(wake.as_deref());
+                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             }
         }
     }
@@ -113,7 +113,7 @@ fn withdrawn(
                     .entity(parent.parent())
                     .remove::<(Nonce, Connected)>()
                     .insert(RetryAt::new(Duration::from_secs(3)));
-                JobWake::wake_if(wake.as_deref());
+                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             }
         }
     }

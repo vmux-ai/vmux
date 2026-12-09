@@ -282,7 +282,7 @@ mod tests {
                     .app
                     .world()
                     .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(self.entity)
-                    .and_then(vmux_ecs::UiState::current)
+                    .and_then(|state| vmux_ecs::UiStateOps(state).current())
                 {
                     let state = &state.document.breadcrumb;
                     if state.path == path.to_string_lossy() && !state.pending {
@@ -343,7 +343,7 @@ mod tests {
                 .app
                 .world()
                 .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(fixture.entity)
-                .and_then(vmux_ecs::UiState::current);
+                .and_then(|state| vmux_ecs::UiStateOps(state).current());
             if changed == 0 {
                 let state = &state.unwrap().document.breadcrumb;
                 assert_eq!(state.path, path.to_string_lossy());
@@ -412,7 +412,7 @@ mod tests {
             .app
             .world()
             .get::<vmux_ecs::UiState<vmux_ecs::event::FileUiState>>(fixture.entity)
-            .and_then(vmux_ecs::UiState::current)
+            .and_then(|state| vmux_ecs::UiStateOps(state).current())
             .unwrap();
         assert!(state.document.breadcrumb.entries.is_empty());
     }

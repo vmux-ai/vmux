@@ -1,5 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+use vmux_ecs::page::PageManifestOps;
+
 use bevy::{ecs::relationship::Relationship, ecs::system::Commands, prelude::*};
 use bevy_cef::prelude::*;
 use bevy_cef_core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
@@ -146,13 +148,10 @@ impl BrowserPlugin {
             let Some((scheme, _)) = manifest.url.split_once("://") else {
                 continue;
             };
-            if scheme.is_empty() || scheme == embedded_scheme || matches!(scheme, "http" | "https")
-            {
-                continue;
-            }
-            if routes
-                .iter()
-                .any(|existing: &CefSchemeRoute| existing.scheme == scheme)
+            if scheme.is_empty()
+                || scheme == embedded_scheme
+                || matches!(scheme, "http" | "https")
+                || routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme)
             {
                 continue;
             }
@@ -160,7 +159,7 @@ impl BrowserPlugin {
             routes.push(CefSchemeRoute {
                 scheme: scheme.to_string(),
                 host: manifest.asset_host.to_string(),
-                default_document: manifest.default_document(),
+                default_document: PageManifestOps(manifest).default_document(),
                 trusted_ipc: file_scheme,
                 extension_free: file_scheme,
                 register_handler: file_scheme,

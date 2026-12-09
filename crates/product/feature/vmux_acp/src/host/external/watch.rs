@@ -183,7 +183,7 @@ fn activate(
             }
         }
     }
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     activation.apply(
         sources,
         watch_codex_activity,

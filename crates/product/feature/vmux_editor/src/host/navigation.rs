@@ -280,7 +280,9 @@ mod tests {
                             <FileUiState as vmux_api::UiState>::Update,
                         >,
                         rkyv::rancor::Error,
-                    >(trigger.event().payload())
+                    >(
+                        vmux_ecs::UiEmitEventOps(trigger.event()).payload()
+                    )
                     .unwrap();
                     let mut list = sink.lock().unwrap();
                     let event = match frame {

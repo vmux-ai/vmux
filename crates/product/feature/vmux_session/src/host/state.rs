@@ -97,7 +97,7 @@ fn project_mcp(
     selections: Query<&super::connectors::Connectors>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview();
+    let webview = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
     if !targets.contains(webview) {
         return;
     }
@@ -106,7 +106,7 @@ fn project_mcp(
         .and_then(|session| selections.get(session).ok())
         .map(|selection| selection.0.clone())
         .unwrap_or_default();
-    let mut normalized = trigger.event().update().clone();
+    let mut normalized = vmux_ecs::UiStateWriteOps(trigger.event()).update().clone();
     normalized.selected = selected;
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
         webview,

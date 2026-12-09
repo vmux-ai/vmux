@@ -39,7 +39,7 @@ fn spawn_runtime(world: &mut World) {
 
 impl McpConfig {
     fn from_invocation(invocation: &CliInvocation, profile: Option<&str>) -> Result<Self, String> {
-        let anchor = invocation
+        let anchor = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("anchor")
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -49,35 +49,40 @@ impl McpConfig {
                     .map_err(|error| format!("invalid --anchor process ID: {error}"))
             })
             .transpose()?;
-        let run_timeout_secs = invocation
+        let run_timeout_secs = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("run_timeout_secs")
             .unwrap_or("50")
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
-        let cwd = invocation
+        let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("cwd")
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(std::path::PathBuf::from)
             .or_else(|| std::env::current_dir().ok());
-        let servers = invocation.value("servers").map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        });
-        let external_only = invocation.flag("external_only");
+        let servers = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("servers")
+            .map(|raw| {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            });
+        let external_only = vmux_ecs::cli::CliInvocationOps(invocation).flag("external_only");
         let gateway = vmux_tool::McpGatewayHandle::spawn(
             vmux_tool::McpGateway::for_current_profile(profile, cwd, servers),
         );
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),
-            acp_session: invocation.flag("acp_session"),
-            acp_terminals: invocation.flag("acp_terminals"),
+            acp_session: vmux_ecs::cli::CliInvocationOps(invocation).flag("acp_session"),
+            acp_terminals: vmux_ecs::cli::CliInvocationOps(invocation).flag("acp_terminals"),
             run_block_timeout: Duration::from_secs(run_timeout_secs),
-            shell: invocation.value("shell").unwrap_or_default().to_string(),
+            shell: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("shell")
+                .unwrap_or_default()
+                .to_string(),
             external_only,
             gateway: Some(gateway),
         })
@@ -102,15 +107,17 @@ fn start_stdio(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if !invocation.is("mcp") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("mcp") {
             continue;
         }
-        let profile = invocation
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("profile")
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let disclosure_mode = ToolDisclosureMode::from_flag(invocation.flag("full_tools"));
+        let disclosure_mode = ToolDisclosureMode::from_flag(
+            vmux_ecs::cli::CliInvocationOps(invocation).flag("full_tools"),
+        );
         let config = match McpConfig::from_invocation(invocation, profile.as_deref()) {
             Ok(parsed) => parsed,
             Err(error) => {
@@ -321,7 +328,11 @@ mod tests {
             )]),
         };
 
-        let config = McpConfig::from_invocation(&invocation, invocation.value("profile")).unwrap();
+        let config = McpConfig::from_invocation(
+            &invocation,
+            vmux_ecs::cli::CliInvocationOps(&invocation).value("profile"),
+        )
+        .unwrap();
 
         assert_eq!(config.profile.as_deref(), Some("isolated-mcp-profile"));
         assert_eq!(std::env::var("VMUX_PROFILE").ok(), before);

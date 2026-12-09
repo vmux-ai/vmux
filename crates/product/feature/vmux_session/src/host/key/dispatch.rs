@@ -57,7 +57,7 @@ impl ChatLists<'_, '_> {
                 Some(Some(query.replace(draft, &replacement)))
             }
             ChatListKind::Mcp => {
-                let state = self.mcp.get(caller).ok()?.current()?;
+                let state = vmux_ecs::UiStateOps(self.mcp.get(caller).ok()?).current()?;
                 if state.pending.is_some() {
                     return None;
                 }

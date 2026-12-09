@@ -193,7 +193,7 @@ fn apply_fallback_page_icons(
             meta.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Puzzle);
         } else if let Some(icon) = manifests
             .iter()
-            .find(|manifest| manifest.answers_for(&meta.url))
+            .find(|manifest| vmux_ecs::page::PageManifestOps(manifest).answers_for(&meta.url))
             .and_then(|manifest| manifest.icon)
             && matches!(
                 meta.icon,

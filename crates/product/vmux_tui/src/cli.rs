@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use vmux_ecs::cli::{CliInvocation, CliResult};
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
 use vmux_ecs::profile::{Profile, ProfilePaths};
 use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore};
 use vmux_layout::space::Space;
@@ -46,14 +46,14 @@ struct TuiCliInvocation<'a>(&'a CliInvocation);
 impl TuiCliInvocation<'_> {
     fn execute(self) -> CliResult {
         let invocation = self.0;
-        let cwd = match invocation.value_os("root") {
+        let cwd = match CliInvocationOps(invocation).value_os("root") {
             Some(path) => PathBuf::from(path),
             None => match env::current_dir() {
                 Ok(path) => path,
                 Err(error) => return CliResult(Err(error.to_string())),
             },
         };
-        let profile = invocation
+        let profile = CliInvocationOps(invocation)
             .value("profile")
             .map(Profile::named)
             .unwrap_or_else(Profile::current);
@@ -62,12 +62,12 @@ impl TuiCliInvocation<'_> {
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
         let color = TerminalIo::supports_color();
-        if invocation.flag("list-themes") {
+        if CliInvocationOps(invocation).flag("list-themes") {
             let output = Theme::new(theme, color).theme_list(theme);
             TerminalIo::write_stdout(&output);
             return CliResult::default();
         }
-        if let Some(name) = invocation.value("theme") {
+        if let Some(name) = CliInvocationOps(invocation).value("theme") {
             let Some(preset) = ThemePreset::parse(name) else {
                 return CliResult(Err(format!("Unknown TUI theme: {name}")));
             };
@@ -87,7 +87,7 @@ impl TuiCliInvocation<'_> {
             ));
         }
         if env::var_os("VMUX_PROCESS_ID").is_some()
-            && !invocation.flag("inline")
+            && !CliInvocationOps(invocation).flag("inline")
             && ServiceDriver::request_open_tui_window(&cwd, explicit_theme.then_some(theme)).is_ok()
         {
             return CliResult::default();

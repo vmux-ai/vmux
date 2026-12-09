@@ -64,7 +64,7 @@ fn start(
             Some("application is exiting".into())
         } else if current
             .0
-            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
             .is_some_and(|entity| {
                 !attempts
                     .get(entity)
@@ -161,7 +161,7 @@ fn open(
         commands.entity(entity).insert(ReservedTemporaryDirectory);
         let request = OpenRequest {
             attempt: entity,
-            window: source.window.entity(),
+            window: vmux_ecs::EntityTargetOps(source.window).entity(),
             width: source.width,
             height: source.height,
             crop: source.crop,
@@ -266,7 +266,7 @@ fn stop(
     let entity = current.single().ok().and_then(|current| {
         current
             .0
-            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
     });
     let mut accepted = false;
     for request in requests.read() {
@@ -347,7 +347,7 @@ fn control(
     let Some(entity) = current.single().ok().and_then(|current| {
         current
             .0
-            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
     }) else {
         return;
     };

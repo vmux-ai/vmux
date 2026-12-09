@@ -20,13 +20,13 @@ pub(super) struct ExplorerPlugin;
 impl Plugin for ExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            crate::HttpExplorer::manifest()
+            vmux_ecs::page::PageManifestOps(&crate::HttpExplorer::manifest())
                 .plugin()
                 .hosted(HostedPage::page(
                     crate::HttpExplorer::url(),
                     "HTTP Explorer",
                 )),
-            crate::SqlExplorer::manifest()
+            vmux_ecs::page::PageManifestOps(&crate::SqlExplorer::manifest())
                 .plugin()
                 .hosted(HostedPage::page(crate::SqlExplorer::url(), "SQL Explorer")),
         ))
@@ -175,7 +175,7 @@ fn on_http_send(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = JobWake::optional_waker(wake.as_deref());
+    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = ExplorerDriver::send_http(
             &payload.method,
@@ -251,7 +251,7 @@ fn on_sql_run(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = JobWake::optional_waker(wake.as_deref());
+    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = ExplorerDriver::run_sql(&payload.connection, &payload.query);
         if let Some(waker) = waker {
@@ -412,7 +412,9 @@ fn project_http_ui(
             elapsed_ms: state.elapsed_ms,
             error: state.error.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<HttpExplorerUiState>::from_event(
@@ -445,7 +447,9 @@ fn project_sql_ui(
             elapsed_ms: state.elapsed_ms,
             error: state.error.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(
@@ -470,7 +474,9 @@ fn project_log_filter_ui(
         let snapshot = ContainerLogFilterUiState {
             pattern: state.pattern.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<ContainerLogFilterUiState>::from_event(

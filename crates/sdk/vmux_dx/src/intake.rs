@@ -1,17 +1,3 @@
-use crate::Accepted;
-use crate::Admission;
-use crate::Admitting;
-use crate::Attempt;
-use crate::Completion;
-use crate::ExecuteStep;
-use crate::Incoming;
-use crate::Result;
-use crate::Running;
-use crate::Settings;
-use crate::Stage;
-use crate::Started;
-use crate::Step;
-use crate::Validated;
 use crate::environment::Environment;
 use crate::policy;
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
@@ -23,15 +9,14 @@ use crate::storage::Storage;
 use crate::storage_runtime;
 use crate::tooling;
 use crate::workspace;
-use bevy_app::App;
-use bevy_app::Update;
+use crate::{
+    Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, Incoming, Result, Running,
+    Settings, Stage, Started, Step, Validated,
+};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::CreatedAt;
-use vmux_ecs::Cwd;
-use vmux_ecs::Operation;
-use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliInvocation;
-use vmux_ecs::cli::CliResult;
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
 
 pub(crate) struct IntakePlugin;
 
@@ -78,7 +63,7 @@ impl bevy_app::Plugin for IntakePlugin {
 
 fn normalize(mut requests: Query<&mut CliInvocation, Without<CliResult>>) {
     for mut invocation in &mut requests {
-        if invocation.is("dx.desktop") {
+        if CliInvocationOps(&invocation).is("dx.desktop") {
             invocation.command = "dx.run".into();
         }
     }
@@ -89,10 +74,10 @@ fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut co
         return;
     }
     for (entity, invocation, dispatch, _) in &requests {
-        if invocation.is("dx.help")
-            || invocation.is("dx.update")
-            || invocation.is("dx.new")
-            || !invocation.command.starts_with("dx.") && dispatch.is_none()
+        if matches!(
+            invocation.command.as_str(),
+            "dx.help" | "dx.update" | "dx.new"
+        ) || !invocation.command.starts_with("dx.") && dispatch.is_none()
         {
             continue;
         }
@@ -207,21 +192,22 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         {
             continue;
         }
-        if invocation.is("dx.update") || invocation.is("dx.tui") {
+        if CliInvocationOps(invocation).is("dx.update") || CliInvocationOps(invocation).is("dx.tui")
+        {
             continue;
         }
         let provider = dispatch.and_then(|dispatch| providers.get(dispatch.provider).ok());
         if !invocation.command.starts_with("dx.") && provider.is_none() {
             continue;
         }
-        if invocation.is("dx.help") {
+        if CliInvocationOps(invocation).is("dx.help") {
             println!(
                 "Vmux development commands: tui, setup, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
-        if invocation.is("dx.new") {
+        if CliInvocationOps(invocation).is("dx.new") {
             let result = match ScaffoldPlan::execute_invocation(invocation) {
                 Ok(()) => CliResult::default(),
                 Err(error) => CliResult(Err(error.to_string())),
@@ -312,7 +298,8 @@ fn load_settings(
                 continue;
             }
         };
-        if (invocation.is("dx.build") || invocation.is("dx.run"))
+        if (CliInvocationOps(invocation).is("dx.build")
+            || CliInvocationOps(invocation).is("dx.run"))
             && crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle()
             && let Err(error) = environment.product(&checkout.root)
         {
@@ -335,9 +322,11 @@ fn configure_target(
         let platform = if website_serve {
             Some("web")
         } else {
-            invocation.value("platform")
+            CliInvocationOps(invocation).value("platform")
         };
-        if invocation.is("dx.internal") && invocation.value("task") == Some("cli-release") {
+        if CliInvocationOps(invocation).is("dx.internal")
+            && CliInvocationOps(invocation).value("task") == Some("cli-release")
+        {
             environment.remove("CARGO_BUILD_TARGET");
             environment.set(
                 "CARGO_TARGET_DIR",
@@ -349,8 +338,8 @@ fn configure_target(
         }
         if (website_serve
             || (platform == Some("web")
-                && !invocation.is("dx.serve")
-                && !invocation.is("dx.bundle")))
+                && !CliInvocationOps(invocation).is("dx.serve")
+                && !CliInvocationOps(invocation).is("dx.bundle")))
             && !environment.present("CARGO_TARGET_DIR")
         {
             environment.set(
@@ -383,10 +372,10 @@ fn ensure_tooling(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
-        let bypass_bootstrap = invocation.is("dx.cache.clean")
-            || invocation.is("dx.cache.status")
-            || invocation.is("dx.stop")
-            || invocation.is("dx.reset-layout");
+        let bypass_bootstrap = CliInvocationOps(invocation).is("dx.cache.clean")
+            || CliInvocationOps(invocation).is("dx.cache.status")
+            || CliInvocationOps(invocation).is("dx.stop")
+            || CliInvocationOps(invocation).is("dx.reset-layout");
         if dispatch.is_none() && !bypass_bootstrap && !prepared.contains(entity) {
             commands.trigger(tooling::Requested {
                 entity,
@@ -413,25 +402,25 @@ fn configure_settings(
         let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
         let profile = if website_serve {
             Some("dev")
-        } else if invocation.is("dx.serve") {
-            Some(if invocation.flag("release") {
+        } else if CliInvocationOps(invocation).is("dx.serve") {
+            Some(if CliInvocationOps(invocation).flag("release") {
                 "release"
             } else {
                 "dev"
             })
-        } else if invocation.is("dx.bundle") {
-            Some(if invocation.flag("debug") {
+        } else if CliInvocationOps(invocation).is("dx.bundle") {
+            Some(if CliInvocationOps(invocation).flag("debug") {
                 "dev"
             } else {
                 "release"
             })
         } else {
-            invocation.value("build-profile")
+            CliInvocationOps(invocation).value("build-profile")
         };
         let platform = if website_serve {
             Some("web")
         } else {
-            invocation.value("platform")
+            CliInvocationOps(invocation).value("platform")
         };
         if let Some(profile) = profile {
             environment.set("VMUX_BUILD_PROFILE", profile);
@@ -441,10 +430,10 @@ fn configure_settings(
         if let Some(platform) = platform {
             environment.set("VMUX_DX_PLATFORM", platform);
         }
-        if let Some(features) = invocation.value_os("features") {
+        if let Some(features) = CliInvocationOps(invocation).value_os("features") {
             environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
         }
-        if let Some(profile) = invocation.value_os("profile") {
+        if let Some(profile) = CliInvocationOps(invocation).value_os("profile") {
             environment.set("VMUX_PROFILE", profile);
         } else if !environment.present("VMUX_PROFILE") {
             environment.set("VMUX_PROFILE", "personal");

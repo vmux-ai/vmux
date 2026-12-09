@@ -116,10 +116,8 @@ impl PlacementQuery<'_, '_> {
     }
 
     pub(super) fn navigation(&self, stack: Entity) -> Option<vmux_ecs::PageOpenId> {
-        self.navigations
-            .get(stack)
-            .ok()
-            .map(|navigation| navigation.id())
+        let nav = self.navigations.get(stack).ok()?;
+        Some(vmux_ecs::PageNavigationOps(*nav).id())
     }
 
     pub(super) fn registered(&self, url: &str) -> bool {

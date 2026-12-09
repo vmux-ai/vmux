@@ -341,7 +341,7 @@ fn watch_recording_profile(
         .single()
         .is_ok_and(|status| !matches!(status, RecordingStatus::Idle));
     let valid = profiles
-        .get(scope.entity.entity())
+        .get(vmux_ecs::EntityTargetOps(scope.entity).entity())
         .is_ok_and(|(profile, paths)| {
             profile.0 == scope.identity && paths.0.shared_data() == scope.namespace
         });

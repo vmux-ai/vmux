@@ -34,7 +34,7 @@ fn project(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.project.select" => {
-                if let Some(raw) = invocation
+                if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("path")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -60,11 +60,11 @@ fn project(
             }
             "agent.project.worktree" => {
                 for key in ["branch", "task"] {
-                    if let Some(value) = invocation.value(key) {
+                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         args.insert(key.into(), value.into());
                     }
                 }
-                if let Some(raw) = invocation
+                if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("path")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -79,7 +79,7 @@ fn project(
                         }
                     }
                 }
-                if invocation.flag("create") {
+                if vmux_ecs::cli::CliInvocationOps(invocation).flag("create") {
                     args.insert("create".into(), json!(true));
                 }
                 responder.spawn_tool(
@@ -107,11 +107,11 @@ fn ask(
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let Some(question) = invocation.value("question") else {
+        let Some(question) = vmux_ecs::cli::CliInvocationOps(invocation).value("question") else {
             responder.fail(entity, json, "missing required argument: question".into());
             continue;
         };
-        let options = invocation
+        let options = vmux_ecs::cli::CliInvocationOps(invocation)
             .values("options")
             .into_iter()
             .map(str::to_string)
@@ -144,12 +144,12 @@ fn knowledge_read(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.knowledge.search" => {
-                let Some(query) = invocation.value("query") else {
+                let Some(query) = vmux_ecs::cli::CliInvocationOps(invocation).value("query") else {
                     responder.fail(entity, json, "missing required argument: query".into());
                     continue;
                 };
                 args.insert("query".into(), query.into());
-                if let Some(raw) = invocation.value("limit") {
+                if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("limit") {
                     match raw.parse::<u64>() {
                         Ok(limit) => {
                             args.insert("limit".into(), json!(limit));
@@ -170,14 +170,14 @@ fn knowledge_read(
                 );
             }
             "agent.knowledge.read" => {
-                let Some(path) = invocation.value("path") else {
+                let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value("path") else {
                     responder.fail(entity, json, "missing required argument: path".into());
                     continue;
                 };
                 args.insert("path".into(), path.into());
                 let mut valid = true;
                 for key in ["line", "limit"] {
-                    if let Some(raw) = invocation.value(key) {
+                    if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         match raw.parse::<u64>() {
                             Ok(parsed) => {
                                 args.insert(key.into(), json!(parsed));
@@ -221,13 +221,14 @@ fn knowledge_write(
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let Some(title) = invocation.value("title") else {
+        let Some(title) = vmux_ecs::cli::CliInvocationOps(invocation).value("title") else {
             responder.fail(entity, json, "missing required argument: title".into());
             continue;
         };
-        let content = if let Some(file) = invocation.value("file") {
+        let content = if let Some(file) = vmux_ecs::cli::CliInvocationOps(invocation).value("file")
+        {
             CliIo::read_file(file)
-        } else if let Some(value) = invocation.value("content")
+        } else if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value("content")
             && value != "-"
         {
             Ok(value.to_string())
@@ -239,7 +240,7 @@ fn knowledge_write(
                 let mut args = Map::new();
                 args.insert("title".into(), title.into());
                 args.insert("content".into(), content.into());
-                if let Some(path) = invocation.value("path") {
+                if let Some(path) = vmux_ecs::cli::CliInvocationOps(invocation).value("path") {
                     args.insert("path".into(), path.into());
                 }
                 responder.spawn_tool(
@@ -281,7 +282,7 @@ fn space(
                 responder.commands.entity(request).insert(SpaceListFormat);
             }
             "agent.space.create" => {
-                if let Some(name) = invocation.value("name") {
+                if let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") {
                     args.insert("name".into(), name.into());
                 }
                 responder.spawn_tool(
@@ -294,9 +295,10 @@ fn space(
                 );
             }
             "agent.space.rename" => {
-                let (Some(space_id), Some(name)) =
-                    (invocation.value("space_id"), invocation.value("name"))
-                else {
+                let (Some(space_id), Some(name)) = (
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("space_id"),
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("name"),
+                ) else {
                     responder.fail(entity, json, "missing required arguments".into());
                     continue;
                 };
@@ -312,7 +314,8 @@ fn space(
                 );
             }
             "agent.space.delete" => {
-                let Some(space_id) = invocation.value("space_id") else {
+                let Some(space_id) = vmux_ecs::cli::CliInvocationOps(invocation).value("space_id")
+                else {
                     responder.fail(entity, json, "missing required argument: space_id".into());
                     continue;
                 };

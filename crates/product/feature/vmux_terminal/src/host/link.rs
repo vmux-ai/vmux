@@ -32,7 +32,7 @@ fn term_open(
         url: Some(url),
         policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
     });
-    JobWake::wake_if(wake.as_deref());
+    vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
 }
 
 pub(super) struct LinkDetector {

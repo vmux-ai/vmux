@@ -70,7 +70,7 @@ define_class!(
             let Some(state) = state.upgrade() else {
                 return;
             };
-            if owner.entity() != state.attempt {
+            if vmux_ecs::EntityTargetOps(*owner).entity() != state.attempt {
                 return;
             }
             state.handle_sample(sample);

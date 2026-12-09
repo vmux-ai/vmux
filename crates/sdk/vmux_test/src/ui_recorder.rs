@@ -73,9 +73,10 @@ fn record<S: UiStateContract>(
     mut recorded: ResMut<RecordedUiState<S>>,
 ) {
     let event = trigger.event();
-    recorded
-        .writes
-        .push((event.webview(), event.update().clone()));
+    recorded.writes.push((
+        vmux_ecs::UiStateWriteOps(event).webview(),
+        vmux_ecs::UiStateWriteOps(event).update().clone(),
+    ));
 }
 
 #[cfg(test)]

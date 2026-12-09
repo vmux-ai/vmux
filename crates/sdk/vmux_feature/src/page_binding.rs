@@ -201,9 +201,9 @@ mod tests {
         assert!(std::ptr::eq(manifest, binding.manifest().unwrap()));
         let permissions = binding.permissions().unwrap();
         assert!(std::ptr::eq(permissions, binding.permissions().unwrap()));
-        assert!(manifest.routes("vmux://logical/item"));
-        assert!(manifest.routes("vmux://document/item"));
-        assert!(!manifest.routes("vmux://other/item"));
+        assert!(vmux_ecs::page::PageManifestOps(manifest).routes("vmux://logical/item"));
+        assert!(vmux_ecs::page::PageManifestOps(manifest).routes("vmux://document/item"));
+        assert!(!vmux_ecs::page::PageManifestOps(manifest).routes("vmux://other/item"));
         assert!(manifest.placement.reuses(
             "file:///one#new",
             manifest.placement,

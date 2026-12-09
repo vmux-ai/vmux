@@ -148,7 +148,7 @@ impl Plugin for ToolPlugin {
 
         #[cfg(all(host, ui))]
         app.add_plugins(
-            Self::manifest()
+            vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
                 .hosted(vmux_ecs::page::HostedPage::subtree(
                     Self::url(),

@@ -333,7 +333,7 @@ mod handler_tests {
                     output.0.push(
                         <crate::state::HistoryUiState as vmux_api::UiState>::from_updates(
                             None,
-                            vec![write.event().update().clone()],
+                            vec![vmux_ecs::UiStateWriteOps(write.event()).update().clone()],
                         ),
                     );
                 },

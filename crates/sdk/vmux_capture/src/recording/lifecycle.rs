@@ -131,7 +131,8 @@ struct Scope<'w, 's> {
 
 impl Scope<'_, '_> {
     fn valid(&self, source: &Source) -> bool {
-        self.windows.contains(source.window.entity())
+        self.windows
+            .contains(vmux_ecs::EntityTargetOps(source.window).entity())
     }
 }
 
@@ -312,7 +313,7 @@ fn project(
     for (current, mut status) in &mut current {
         *status = match current
             .0
-            .map(|target| vmux_ecs::EntityTargetOps(*target).entity())
+            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
             .and_then(|entity| attempts.get(entity).ok())
         {
             Some(Phase::Capturing) => RecordingStatus::Recording,

@@ -58,7 +58,7 @@ pub use identity::{
     IdentityIndex, IdentityIndexOps, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter,
     IdentityLookupError,
 };
-pub use job_wake::{JobWake, TaskPoll};
+pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
@@ -83,8 +83,9 @@ pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState,
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use page_open::{
-    CefPageAttachRequest, PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled,
-    PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask, PageTransition,
+    CefPageAttachRequest, PageNavigation, PageNavigationOps, PageOpenDeferred, PageOpenError,
+    PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
+    PageTransition,
 };
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
@@ -93,7 +94,7 @@ pub use process_id::ProcessId;
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
 pub use rename::{Icon, IconOps, RenamePlugin, RenameRequest, Renamed};
-pub use resource_path::{ContentDigest, ContentDigestOps, FilePath};
+pub use resource_path::{ContentDigest, ContentDigestOps, FilePath, FilePathOps};
 pub use revision::{BaseRevision, Revision};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
@@ -118,13 +119,14 @@ pub use timestamp::{
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
 #[cfg(feature = "ui")]
 pub use ui::{
-    UiEmitEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin,
-    UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated,
-    UiPageReady, UiReceiveRaw, UiSurface,
+    UiEmitEvent, UiEmitEventOps, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
+    UiIpcEventPlugin, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet,
+    UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{
-    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite, UiStateWriter,
+    UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStatePlugin, UiStateWrite,
+    UiStateWriteOps, UiStateWriter,
 };
 #[cfg(all(feature = "contracts", feature = "product"))]
 pub use workflow::ActiveWorkflowRun;

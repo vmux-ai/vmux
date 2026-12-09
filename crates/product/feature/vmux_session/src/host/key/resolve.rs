@@ -82,7 +82,7 @@ impl ChatLists<'_, '_> {
         let Ok(state) = self.mcp.get(webview) else {
             return Vec::new();
         };
-        let Some(state) = state.current() else {
+        let Some(state) = vmux_ecs::UiStateOps(state).current() else {
             return Vec::new();
         };
         let query = query.trim().to_ascii_lowercase();

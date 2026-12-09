@@ -233,7 +233,7 @@ fn load_file_preview(
             return;
         }
         let requested_path = request.path.clone();
-        let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
             let result = crate::driver::fs::EditorFsIo::read_bounded_regular(
                 &path,

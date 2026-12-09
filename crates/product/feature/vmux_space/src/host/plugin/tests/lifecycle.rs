@@ -50,7 +50,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
             .iter(app.world())
             .map(|manifest| bevy_cef_core::prelude::CefEmbeddedHost {
                 host: manifest.asset_host.to_string(),
-                default_document: manifest.default_document(),
+                default_document: vmux_ecs::page::PageManifestOps(manifest).default_document(),
             })
             .collect(),
     );

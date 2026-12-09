@@ -52,9 +52,13 @@ impl Plugin for TerminalPlugin {
         if !app.is_plugin_added::<PlacementPlugin>() {
             app.add_plugins(PlacementPlugin);
         }
-        app.add_plugins(Self::manifest().plugin().route(
-            vmux_ecs::host_spawn::HostSpawnRoute::page("vmux://terminal/"),
-        ))
+        app.add_plugins(
+            vmux_ecs::page::PageManifestOps(&Self::manifest())
+                .plugin()
+                .route(vmux_ecs::host_spawn::HostSpawnRoute::page(
+                    "vmux://terminal/",
+                )),
+        )
         .add_message::<ServiceRequest>()
         .add_message::<super::command::TerminalCloseRequest>()
         .add_message::<super::command::TerminalNextRequest>()

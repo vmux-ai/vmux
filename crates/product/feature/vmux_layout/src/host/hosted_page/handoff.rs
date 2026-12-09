@@ -439,7 +439,8 @@ fn finish(
     let mut retained_by_current = HashSet::new();
     for (stack, transition) in &page_transitions {
         let current = navigations.get(stack).is_ok_and(|navigation| {
-            navigation.matches(crate::page_slot::TransitionOps(transition).request())
+            vmux_ecs::PageNavigationOps(*navigation)
+                .matches(crate::page_slot::TransitionOps(transition).request())
         });
         if !current {
             continue;

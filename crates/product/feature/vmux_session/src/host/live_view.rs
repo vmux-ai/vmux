@@ -75,8 +75,14 @@ mod tests {
     struct Recorded(Vec<(Entity, LiveViewState)>);
 
     fn record(trigger: On<UiStateWrite<ChatUiState>>, mut recorded: ResMut<Recorded>) {
-        if let Some(live_view) = trigger.event().update().live_view {
-            recorded.0.push((trigger.event().webview(), live_view));
+        if let Some(live_view) = vmux_ecs::UiStateWriteOps(trigger.event())
+            .update()
+            .live_view
+        {
+            recorded.0.push((
+                vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+                live_view,
+            ));
         }
     }
 

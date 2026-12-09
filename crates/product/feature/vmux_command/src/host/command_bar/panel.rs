@@ -42,15 +42,16 @@ fn active(
 ) {
     let Some(opened) =
         <CommandBarUiStatePatch as vmux_api::UiStatePatch<CommandBarOpenEvent>>::payload(
-            trigger.event().update(),
+            vmux_ecs::UiStateWriteOps(trigger.event()).update(),
         )
     else {
         return;
     };
-    if !panels.contains(trigger.event().webview()) {
+    if !panels.contains(vmux_ecs::UiStateWriteOps(trigger.event()).webview()) {
         return;
     }
-    let Ok(mut webview) = commands.get_entity(trigger.event().webview()) else {
+    let Ok(mut webview) = commands.get_entity(vmux_ecs::UiStateWriteOps(trigger.event()).webview())
+    else {
         return;
     };
     if opened.open_id.is_open() {

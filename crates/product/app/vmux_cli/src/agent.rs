@@ -140,13 +140,13 @@ impl CliResponder<'_, '_> {
         invocation_entity: Entity,
         invocation: &CliInvocation,
     ) -> Option<(bool, Option<ProcessId>, Option<String>)> {
-        let json = invocation.flag("json");
-        let profile = invocation
+        let json = vmux_ecs::cli::CliInvocationOps(invocation).flag("json");
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("profile")
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let raw_anchor = invocation
+        let raw_anchor = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("anchor")
             .map(str::trim)
             .filter(|value| !value.is_empty())

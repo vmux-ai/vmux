@@ -135,7 +135,7 @@ fn on_record_toggle(
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.spawn(PendingMediaUiTask {
             target: entity,
             udid,
@@ -190,7 +190,7 @@ fn on_save_baseline(
     let axe = axe.clone();
     let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,
@@ -226,7 +226,7 @@ fn on_visual_diff_ui(
     let device = device.clone();
     let axe = axe.clone();
     let udid = device.udid.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.spawn(PendingMediaUiTask {
         target: entity,
         udid,
@@ -293,7 +293,7 @@ fn on_toggle_logs(
     };
     let udid = device.udid.clone();
     let task_udid = udid.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {
@@ -339,7 +339,7 @@ fn on_logs_refresh(
     let udid = device.udid.clone();
     let task_udid = udid.clone();
     let filter = state.filter.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     commands.entity(entity).insert(PendingLogsUiTask {
         udid,
         task: IoTaskPool::get().spawn(async move {

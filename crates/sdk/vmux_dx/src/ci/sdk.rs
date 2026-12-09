@@ -73,7 +73,7 @@ struct Finishing;
 
 fn start(requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation) in &requests {
-        if !invocation.is("dx.ci.sdk-test") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.sdk-test") {
             continue;
         }
         let arguments = Arguments::values(invocation);

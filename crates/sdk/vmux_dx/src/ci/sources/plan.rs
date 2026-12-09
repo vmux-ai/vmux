@@ -62,7 +62,7 @@ struct ConfigurationSlot;
 
 fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-inputs") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-inputs") {
             continue;
         }
         let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {

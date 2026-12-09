@@ -8,7 +8,7 @@ use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 
 pub use registry::UiIpcEventPlugin;
 pub use surface::{
-    UiEmitEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
+    UiEmitEvent, UiEmitEventOps, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcReady, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
 };
 
@@ -158,13 +158,15 @@ mod tests {
         assert!(!receipt.delivered());
         assert_eq!(event.id, HostSample::id());
         assert_eq!(event.permission, HostSample::PERMISSION);
-        assert!(event.matches_authority(3, 5, 7));
-        assert!(!event.matches_authority(3, 6, 7));
-        assert!(!event.matches_authority(0, 5, 7));
+        assert!(crate::ui::UiEmitEventOps(&event).matches_authority(3, 5, 7));
+        assert!(!crate::ui::UiEmitEventOps(&event).matches_authority(3, 6, 7));
+        assert!(!crate::ui::UiEmitEventOps(&event).matches_authority(0, 5, 7));
         event.receipt.mark_delivered();
         assert!(receipt.delivered());
-        let decoded =
-            rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload()).expect("decode");
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(
+            crate::ui::UiEmitEventOps(&event).payload(),
+        )
+        .expect("decode");
         assert_eq!(decoded, original);
     }
 
@@ -176,13 +178,15 @@ mod tests {
             (1, 2, 3),
             original.clone(),
         );
-        let typed = event
+        let typed = crate::ui::UiEmitEventOps(&event)
             .typed_payload()
             .and_then(|value| value.downcast_ref::<HostSample>())
             .expect("typed payload");
         assert_eq!(*typed, original);
-        let decoded =
-            rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload()).expect("decode");
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(
+            crate::ui::UiEmitEventOps(&event).payload(),
+        )
+        .expect("decode");
         assert_eq!(decoded, original);
     }
 

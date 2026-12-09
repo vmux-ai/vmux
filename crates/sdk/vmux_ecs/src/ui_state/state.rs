@@ -125,45 +125,51 @@ impl<S: UiStateContract> Default for UiState<S> {
     }
 }
 
-impl<S: UiStateContract> UiState<S> {
-    pub fn current(&self) -> Option<&S> {
-        self.retained.as_ref()
-    }
+pub struct UiStateOps<'a, S: UiStateContract>(pub &'a UiState<S>);
 
+impl<'a, S: UiStateContract> UiStateOps<'a, S> {
+    pub fn current(self) -> Option<&'a S> {
+        self.0.retained.as_ref()
+    }
+}
+
+pub(super) struct UiStateMut<'a, S: UiStateContract>(pub(super) &'a mut UiState<S>);
+
+impl<S: UiStateContract> UiStateMut<'_, S> {
     pub(super) fn restore(&mut self, state: Option<S>) {
-        self.updates.clear();
-        self.retained = state;
-        self.pending = None;
-        self.pending_snapshot = false;
-        self.replay = true;
-        self.synced = false;
-        self.navigation_pending = false;
-        self.authority = None;
-        self.delivery_attempts = 0;
+        self.0.updates.clear();
+        self.0.retained = state;
+        self.0.pending = None;
+        self.0.pending_snapshot = false;
+        self.0.replay = true;
+        self.0.synced = false;
+        self.0.navigation_pending = false;
+        self.0.authority = None;
+        self.0.delivery_attempts = 0;
     }
 
     pub(super) fn replace(&mut self, key: Option<String>, state: Option<S>) {
-        self.key = key;
+        self.0.key = key;
         self.restore(state);
     }
 
     pub(super) fn bind(&mut self, key: Option<String>, cache: &mut UiStateCache<S>) {
-        if self.key == key {
-            if self.retained.is_none()
+        if self.0.key == key {
+            if self.0.retained.is_none()
                 && let Some(key) = key.as_deref()
             {
-                self.retained = UiStateCacheMut(cache).get(key);
+                self.0.retained = UiStateCacheMut(cache).get(key);
             }
             return;
         }
-        let previous_key = self.key.take();
+        let previous_key = self.0.key.take();
         let mut navigation_seed = None;
         if let Some(previous_key) = previous_key.as_ref() {
-            let pending = std::mem::take(&mut self.updates);
+            let pending = std::mem::take(&mut self.0.updates);
             let retained = if pending.is_empty() {
-                self.retained.take()
+                self.0.retained.take()
             } else {
-                Some(S::from_updates(self.retained.take(), pending))
+                Some(S::from_updates(self.0.retained.take(), pending))
             };
             if let Some(mut retained) = retained {
                 retained.retain();
@@ -171,25 +177,26 @@ impl<S: UiStateContract> UiState<S> {
                 UiStateCacheMut(cache).put(previous_key.clone(), retained);
             }
         }
-        self.key = key;
-        if previous_key.is_some() || self.retained.is_none() {
-            self.retained = self
+        self.0.key = key;
+        if previous_key.is_some() || self.0.retained.is_none() {
+            self.0.retained = self
+                .0
                 .key
                 .as_deref()
                 .and_then(|key| UiStateCacheMut(cache).get(key));
         }
-        self.navigation_pending = false;
-        if self.retained.is_none()
+        self.0.navigation_pending = false;
+        if self.0.retained.is_none()
             && let Some(seed) = navigation_seed
         {
-            self.navigation_pending = !seed.navigation_ready();
-            self.retained = Some(seed);
+            self.0.navigation_pending = !seed.navigation_ready();
+            self.0.retained = Some(seed);
         }
-        self.pending = None;
-        self.pending_snapshot = false;
-        self.synced = false;
-        self.authority = None;
-        self.delivery_attempts = 0;
+        self.0.pending = None;
+        self.0.pending_snapshot = false;
+        self.0.synced = false;
+        self.0.authority = None;
+        self.0.delivery_attempts = 0;
     }
 
     pub(super) fn push(
@@ -199,26 +206,26 @@ impl<S: UiStateContract> UiState<S> {
         cache: &mut UiStateCache<S>,
     ) {
         self.bind(key, cache);
-        self.updates.push(update);
-        self.delivery_attempts = 0;
+        self.0.updates.push(update);
+        self.0.delivery_attempts = 0;
     }
 
     fn finish_delivery(&mut self, authority: (u64, u64, u64), delivered: bool) -> bool {
-        if self.authority != Some(authority) {
+        if self.0.authority != Some(authority) {
             return false;
         }
         if delivered {
-            self.pending = None;
-            if self.pending_snapshot {
-                self.replay = false;
-                self.synced = true;
+            self.0.pending = None;
+            if self.0.pending_snapshot {
+                self.0.replay = false;
+                self.0.synced = true;
             }
-            self.pending_snapshot = false;
-            self.delivery_attempts = 0;
-            return !self.updates.is_empty();
+            self.0.pending_snapshot = false;
+            self.0.delivery_attempts = 0;
+            return !self.0.updates.is_empty();
         }
-        self.delivery_attempts = self.delivery_attempts.saturating_add(1);
-        self.delivery_attempts < 3
+        self.0.delivery_attempts = self.0.delivery_attempts.saturating_add(1);
+        self.0.delivery_attempts < 3
     }
 }
 
@@ -238,7 +245,9 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
         world.flush();
         let retry = world
             .get_mut::<UiState<S>>(self.entity)
-            .is_some_and(|mut state| state.finish_delivery(self.authority, receipt.delivered()));
+            .is_some_and(|mut state| {
+                UiStateMut(&mut state).finish_delivery(self.authority, receipt.delivered())
+            });
         if retry {
             UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(self.entity);
             if let Some(wake) = world.get_resource::<crate::JobWake>() {
@@ -265,12 +274,16 @@ impl<S: UiStateContract> UiStateWrite<S> {
             update: event.clone().into(),
         }
     }
+}
 
-    pub fn webview(&self) -> Entity {
-        self.webview
+pub struct UiStateWriteOps<'a, S: UiStateContract>(pub &'a UiStateWrite<S>);
+
+impl<'a, S: UiStateContract> UiStateWriteOps<'a, S> {
+    pub fn webview(self) -> Entity {
+        self.0.webview
     }
 
-    pub fn update(&self) -> &S::Update {
-        &self.update
+    pub fn update(self) -> &'a S::Update {
+        &self.0.update
     }
 }

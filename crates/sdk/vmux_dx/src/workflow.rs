@@ -43,7 +43,7 @@ pub(crate) struct WorkflowStep {
 
 fn handle_list(requests: Incoming, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
-        if !invocation.is("dx.workflow.list") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.list") {
             continue;
         }
         let root = match WorkflowRoot(invocation).resolve() {
@@ -76,7 +76,7 @@ fn handle_list(requests: Incoming, mut commands: Commands) {
 
 fn prepare_run(requests: Incoming, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
-        if !invocation.is("dx.workflow.run") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.run") {
             continue;
         }
         let root = match WorkflowRoot(invocation).resolve() {
@@ -86,14 +86,16 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
                 continue;
             }
         };
-        let Some(selector) = invocation.value("name") else {
+        let Some(selector) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("Missing workflow name".into())));
             continue;
         };
-        let (wf_name, jobs) = match WorkflowDagLoader(&root).load(selector, invocation.value("job"))
-        {
+        let (wf_name, jobs) = match WorkflowDagLoader(&root).load(
+            selector,
+            vmux_ecs::cli::CliInvocationOps(invocation).value("job"),
+        ) {
             Ok(plan) => plan,
             Err(error) => {
                 commands
@@ -196,7 +198,7 @@ struct WorkflowRoot<'a>(&'a CliInvocation);
 
 impl WorkflowRoot<'_> {
     fn resolve(self) -> std::result::Result<PathBuf, String> {
-        match self.0.value_os("root") {
+        match vmux_ecs::cli::CliInvocationOps(self.0).value_os("root") {
             Some(path) => Ok(PathBuf::from(path)),
             None => std::env::current_dir().map_err(|error| error.to_string()),
         }

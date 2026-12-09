@@ -117,7 +117,7 @@ fn discard_superseded_opens(
         let superseded = !stacks.contains(task.stack)
             || !navigations
                 .get(task.stack)
-                .is_ok_and(|navigation| navigation.matches(task.id));
+                .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id));
         if superseded {
             if let Some(response) = PageOpenResponse::from_result(
                 task.request_id,

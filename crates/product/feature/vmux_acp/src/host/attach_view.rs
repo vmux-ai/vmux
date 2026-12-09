@@ -35,7 +35,7 @@ impl AttachWorld<'_, '_> {
             }
             let handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
                 previous,
-                navigation.id(),
+                vmux_ecs::PageNavigationOps(*navigation).id(),
                 0,
                 self.time.elapsed(),
             );

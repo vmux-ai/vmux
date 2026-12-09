@@ -268,7 +268,7 @@ fn drive_pending_nav_snapshots(
         if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
             && !navigations
                 .get(stack)
-                .is_ok_and(|current| current.matches(navigation))
+                .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
         {
             if let Some(response) = crate::host::PageOpenResponse::from_result(
                 Some(nav.request_id),

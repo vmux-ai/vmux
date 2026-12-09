@@ -151,8 +151,10 @@ fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
         return;
     }
     trigger.event().receipt.mark_delivered();
-    let frame =
-        rkyv::from_bytes::<FileFrame, rkyv::rancor::Error>(trigger.event().payload()).unwrap();
+    let frame = rkyv::from_bytes::<FileFrame, rkyv::rancor::Error>(
+        crate::ui::UiEmitEventOps(trigger.event()).payload(),
+    )
+    .unwrap();
     match &frame {
         UiStateFrame::Snapshot(state) => emitted.state = state.clone(),
         UiStateFrame::Updates(updates) => {
@@ -166,7 +168,9 @@ fn record_file(trigger: On<UiEmitEvent>, mut emitted: ResMut<Emitted>) {
 }
 
 fn record_write(trigger: On<UiStateWrite<FileUiState>>, mut delivered: ResMut<Delivered>) {
-    delivered.writes.push(trigger.event().webview());
+    delivered
+        .writes
+        .push(crate::UiStateWriteOps(trigger.event()).webview());
 }
 
 fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted>) {
@@ -176,7 +180,7 @@ fn record_snapshot(trigger: On<UiEmitEvent>, mut emitted: ResMut<SnapshotEmitted
     trigger.event().receipt.mark_delivered();
     let frame =
         rkyv::from_bytes::<UiStateFrame<SnapshotState, SnapshotState>, rkyv::rancor::Error>(
-            trigger.event().payload(),
+            crate::ui::UiEmitEventOps(trigger.event()).payload(),
         )
         .unwrap();
     match &frame {
@@ -197,7 +201,7 @@ fn record_patch(trigger: On<UiEmitEvent>, mut emitted: ResMut<PatchEmitted>) {
     }
     trigger.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<UiStateFrame<PatchState, PatchStatePatch>, rkyv::rancor::Error>(
-        trigger.event().payload(),
+        crate::ui::UiEmitEventOps(trigger.event()).payload(),
     )
     .unwrap();
     let previous = emitted.0.pop();
@@ -221,7 +225,7 @@ fn record_transient(trigger: On<UiEmitEvent>, mut delivery: ResMut<TransientDeli
     let frame = rkyv::from_bytes::<
         UiStateFrame<TransientState, TransientStatePatch>,
         rkyv::rancor::Error,
-    >(trigger.event().payload())
+    >(crate::ui::UiEmitEventOps(trigger.event()).payload())
     .unwrap();
     if delivery.accept {
         trigger.event().receipt.mark_delivered();

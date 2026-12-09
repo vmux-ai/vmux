@@ -33,7 +33,7 @@ fn route_read(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.list" => {
-                let cwd = invocation
+                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value_os("cwd")
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
@@ -49,11 +49,11 @@ fn route_read(
                 ));
             }
             "tool.mcp.trust" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let cwd = invocation
+                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value_os("cwd")
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
@@ -85,7 +85,7 @@ fn route_write(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.add" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -109,7 +109,7 @@ fn route_write(
                 }
             }
             "tool.mcp.remove" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -126,7 +126,7 @@ fn route_write(
                 ));
             }
             "tool.mcp.enable" | "tool.mcp.disable" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -166,11 +166,11 @@ fn route_auth(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.auth" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
-                let cwd = invocation
+                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value_os("cwd")
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
@@ -190,7 +190,7 @@ fn route_auth(
                 ));
             }
             "tool.mcp.logout" => {
-                let Some(id) = invocation.value("id") else {
+                let Some(id) = vmux_ecs::cli::CliInvocationOps(invocation).value("id") else {
                     target.insert(CliResult(Err("MCP server ID is required".into())));
                     continue;
                 };
@@ -220,7 +220,7 @@ fn route_ops(
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.mcp.doctor" => {
-                let cwd = invocation
+                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value_os("cwd")
                     .map(PathBuf::from)
                     .or_else(|| std::env::current_dir().ok());
@@ -240,7 +240,8 @@ fn route_ops(
                 ));
             }
             "tool.mcp.sync" => {
-                let Some(agent_raw) = invocation.value("agent") else {
+                let Some(agent_raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("agent")
+                else {
                     target.insert(CliResult(Err("--agent is required".into())));
                     continue;
                 };
@@ -251,14 +252,16 @@ fn route_ops(
                         continue;
                     }
                 };
-                let cwd = invocation.value_os("cwd").map(PathBuf::from);
+                let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
+                    .value_os("cwd")
+                    .map(PathBuf::from);
                 target.insert((
                     WaitingMcpSync {
                         agent,
                         home: crate::ToolStoreOps(&store).home().to_path_buf(),
                         profile_name,
                         cwd: cwd.clone(),
-                        dry_run: invocation.flag("dry_run"),
+                        dry_run: vmux_ecs::cli::CliInvocationOps(invocation).flag("dry_run"),
                     },
                     crate::McpResolveRequest {
                         config_dir: crate::ToolStoreOps(&store).config_dir().to_path_buf(),
@@ -282,13 +285,13 @@ fn route_proxy(
         if invocation.command != "mcp.proxy" {
             continue;
         }
-        let Some(server_id) = invocation.value("server") else {
+        let Some(server_id) = vmux_ecs::cli::CliInvocationOps(invocation).value("server") else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("--server is required".into())));
             continue;
         };
-        let active_profile = invocation
+        let active_profile = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("profile")
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -297,7 +300,9 @@ fn route_proxy(
         let base_paths = vmux_profile::ProfilePaths::current();
         let active_paths =
             vmux_profile::ProfilePaths::at(active_profile.clone(), base_paths.shared_data());
-        let cwd = invocation.value_os("cwd").map(PathBuf::from);
+        let cwd = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value_os("cwd")
+            .map(PathBuf::from);
         let result = crate::McpProxy::resolve_server(
             &active_paths.config(),
             &active_paths.profile(),

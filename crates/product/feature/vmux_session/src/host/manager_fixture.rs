@@ -127,7 +127,7 @@ impl Plugin for ManagerFixturePlugin {
 struct CapturedProjection(ManagerUiState);
 
 fn capture(event: On<UiStateWrite<ManagerUiState>>, mut views: Query<&mut CapturedProjection>) {
-    if let Ok(mut view) = views.get_mut(event.webview()) {
-        view.0 = event.update().clone();
+    if let Ok(mut view) = views.get_mut(vmux_ecs::UiStateWriteOps(&event).webview()) {
+        view.0 = vmux_ecs::UiStateWriteOps(&event).update().clone();
     }
 }

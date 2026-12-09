@@ -209,7 +209,7 @@ fn begin(
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
-            let wake = JobWake::optional_waker(wake.as_deref());
+            let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             commands.entity(entity).insert((
                 Inventory::default(),
                 NextPoll(now),
@@ -242,7 +242,7 @@ fn begin(
             continue;
         }
         let socket = vmux_vm::SettingsPaths(settings).socket();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
             origin: Origin::Daemon,
@@ -288,7 +288,7 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             continue;
         }
         if task.origin == Origin::Cache {
@@ -296,7 +296,7 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         } else {
             let due = now + Duration::from_secs(2);
             next.0 = due;
@@ -373,7 +373,7 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
     for (entity, settings, pending) in &engines {
         let cache = Cache::new(settings);
         let containers = pending.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         commands
             .entity(entity)
             .remove::<PendingSave>()

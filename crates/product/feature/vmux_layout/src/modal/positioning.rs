@@ -265,6 +265,6 @@ fn sync_flex_node(
         }
     }
     if changed {
-        vmux_ecs::JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
     }
 }

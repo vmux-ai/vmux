@@ -1,4 +1,5 @@
 use std::path::Path;
+use vmux_ecs::FilePathOps;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -55,23 +56,25 @@ fn swap_script(stylesheet_id: &str, css: &str) -> Result<String, serde_json::Err
     Ok(format!("{prefix}({id_json}, {css_json}){suffix}"))
 }
 
-struct StylesheetFileIo;
+struct StylesheetFileIo<'a>(&'a FilePath);
 
-impl StylesheetFileIo {
-    fn watch_directory(path: &FilePath) -> Option<&Path> {
-        path.as_path()
+impl<'a> StylesheetFileIo<'a> {
+    fn watch_directory(self) -> Option<&'a Path> {
+        FilePathOps(self.0)
+            .as_path()
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
     }
 
-    fn matches(target: &FilePath, candidate: &Path) -> bool {
-        if candidate == target.as_path() {
+    fn matches(self, candidate: &Path) -> bool {
+        let target = FilePathOps(self.0).as_path();
+        if candidate == target {
             return true;
         }
-        match (target.as_path().canonicalize(), candidate.canonicalize()) {
-            (Ok(left), Ok(right)) => left == right,
-            _ => false,
-        }
+        matches!(
+            (target.canonicalize(), candidate.canonicalize()),
+            (Ok(left), Ok(right)) if left == right
+        )
     }
 }
 
@@ -101,7 +104,7 @@ type TrackedStylesheetsQuery<'w, 's> = Query<
 
 fn attach_watchers(pending: PendingWatchQuery, mut commands: Commands) {
     for (entity, path) in &pending {
-        let Some(directory) = StylesheetFileIo::watch_directory(path) else {
+        let Some(directory) = StylesheetFileIo(path).watch_directory() else {
             continue;
         };
         commands.spawn((FileWatch::non_recursive(directory), ChildOf(entity)));
@@ -129,16 +132,16 @@ fn apply_changes(
         }
         if !changed_paths
             .iter()
-            .any(|candidate| StylesheetFileIo::matches(path, candidate))
+            .any(|candidate| StylesheetFileIo(path).matches(candidate))
         {
             continue;
         }
-        let css = match crate::driver::read_stylesheet(path.as_path()) {
+        let css = match crate::driver::read_stylesheet(FilePathOps(path).as_path()) {
             Ok(css) => css,
             Err(error) => {
                 warn!(
                     "vmux_page: skipping hot reload for {}: {error}",
-                    path.as_path().display()
+                    FilePathOps(&path).as_path().display()
                 );
                 continue;
             }

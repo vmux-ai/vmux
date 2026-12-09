@@ -80,7 +80,7 @@ type Checkouts<'w, 's> = Query<
 >;
 fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.checkout") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checkout") {
             continue;
         }
         let base = settings

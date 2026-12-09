@@ -25,14 +25,19 @@ struct ContextWrites(Vec<GitPageContext>);
 struct WorkspaceWrites(Vec<Entity>, Vec<String>);
 
 fn capture_context(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<ContextWrites>) {
-    if let Some(context) = &trigger.event().update().context {
+    if let Some(context) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().context {
         writes.0.push(context.clone());
     }
 }
 
 fn capture_workspace(trigger: On<UiStateWrite<GitUiState>>, mut writes: ResMut<WorkspaceWrites>) {
-    if let Some(workspace) = &trigger.event().update().workspace {
-        writes.0.push(trigger.event().webview());
+    if let Some(workspace) = &vmux_ecs::UiStateWriteOps(trigger.event())
+        .update()
+        .workspace
+    {
+        writes
+            .0
+            .push(vmux_ecs::UiStateWriteOps(trigger.event()).webview());
         writes.1.push(workspace.error.clone());
     }
 }

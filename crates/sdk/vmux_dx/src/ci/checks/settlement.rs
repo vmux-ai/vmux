@@ -80,7 +80,7 @@ struct RecordTreeSlot;
 struct RecordWriteSlot;
 fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.checks-record") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checks-record") {
             continue;
         }
         let name = match Arguments::text(&settings.0, "VMUX_CHECK_NAME") {
@@ -180,7 +180,7 @@ fn record_finish(requests: RecordFinishRequests<'_, '_>, mut io: Io, results: Re
 }
 fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, settings) in &requests {
-        if !invocation.is("dx.ci.checks-gate") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.checks-gate") {
             continue;
         }
         let results = match Arguments::text(&settings.0, "VMUX_CI_RESULTS").and_then(|value| {

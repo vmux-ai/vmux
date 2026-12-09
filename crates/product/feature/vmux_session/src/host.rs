@@ -109,7 +109,7 @@ impl Plugin for SessionClientPlugin {
         #[cfg(host)]
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
-            Self::manifest().plugin(),
+            vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin(),
             catalog::CatalogPlugin,
             resume::ResumePlugin,
             session::ChatHostPlugin,

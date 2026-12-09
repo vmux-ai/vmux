@@ -363,11 +363,15 @@ impl ScaffoldPlan {
     }
 
     pub fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
-        let name = invocation
+        let name = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("name")
             .ok_or("Missing project name; usage: vmux new <name>")?;
-        let template = ScaffoldTemplate::parse(invocation.value("template").unwrap_or("desktop"))?;
-        let parent = invocation
+        let template = ScaffoldTemplate::parse(
+            vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("template")
+                .unwrap_or("desktop"),
+        )?;
+        let parent = vmux_ecs::cli::CliInvocationOps(invocation)
             .value_os("path")
             .map(PathBuf::from)
             .map_or_else(std::env::current_dir, Ok)?;

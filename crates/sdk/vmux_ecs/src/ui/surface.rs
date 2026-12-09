@@ -162,20 +162,25 @@ impl UiEmitEvent {
             id: C::id(),
             permission: C::PERMISSION,
             payload: Arc::new(std::sync::OnceLock::new()),
-            typed: Some((Arc::new(value), Self::encode_any::<C, P>)),
+            typed: Some((Arc::new(value), UiEmitEventOps::encode_any::<C, P>)),
             generation,
             navigation_revision,
             ipc_epoch,
             receipt: UiEmitReceipt::default(),
         }
     }
+}
 
+#[derive(Clone, Copy)]
+pub struct UiEmitEventOps<'a>(pub &'a UiEmitEvent);
+
+impl<'a> UiEmitEventOps<'a> {
     fn encode_any<C, P>(value: &dyn std::any::Any) -> Arc<[u8]>
     where
         C: HostEvent,
         P: 'static
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
+            + for<'s> rkyv::Serialize<
+                HighSerializer<AlignedVec, ArenaHandle<'s>, rkyv::rancor::Error>,
             >,
     {
         let value = value
@@ -187,32 +192,32 @@ impl UiEmitEvent {
             .into()
     }
 
-    pub fn payload(&self) -> &Arc<[u8]> {
-        self.payload.get_or_init(|| {
-            let Some((value, encode)) = &self.typed else {
+    pub fn payload(self) -> &'a Arc<[u8]> {
+        self.0.payload.get_or_init(|| {
+            let Some((value, encode)) = &self.0.typed else {
                 return Arc::from([]);
             };
             encode(value.as_ref())
         })
     }
 
-    pub fn typed_payload(&self) -> Option<&Arc<dyn std::any::Any + Send + Sync>> {
-        self.typed.as_ref().map(|(value, _)| value)
+    pub fn typed_payload(self) -> Option<&'a Arc<dyn std::any::Any + Send + Sync>> {
+        self.0.typed.as_ref().map(|(value, _)| value)
     }
 
-    pub fn typed_encoder(&self) -> Option<TypedPayloadEncoder> {
-        self.typed.as_ref().map(|(_, encode)| *encode)
+    pub fn typed_encoder(self) -> Option<TypedPayloadEncoder> {
+        self.0.typed.as_ref().map(|(_, encode)| *encode)
     }
 
     pub const fn matches_authority(
-        &self,
+        self,
         generation: u64,
         navigation_revision: u64,
         ipc_epoch: u64,
     ) -> bool {
-        self.generation == generation
-            && self.navigation_revision == navigation_revision
-            && self.ipc_epoch == ipc_epoch
+        self.0.generation == generation
+            && self.0.navigation_revision == navigation_revision
+            && self.0.ipc_epoch == ipc_epoch
             && generation != 0
             && navigation_revision != 0
             && ipc_epoch != 0

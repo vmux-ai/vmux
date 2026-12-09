@@ -182,7 +182,7 @@ fn sync_metadata(
         }
         let Some(manifest) = manifests
             .iter()
-            .find(|manifest| manifest.answers_for(&metadata.url))
+            .find(|manifest| vmux_ecs::page::PageManifestOps(manifest).answers_for(&metadata.url))
         else {
             if metadata != *bookmark {
                 commands.entity(entity).insert(metadata);

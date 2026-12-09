@@ -53,13 +53,13 @@ fn bookmark(
                     .insert(BookmarkListFormat);
             }
             "agent.bookmark.add" => {
-                let Some(url) = invocation.value("url") else {
+                let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation).value("url") else {
                     responder.fail(entity, json, "missing required argument: url".into());
                     continue;
                 };
                 args.insert("url".into(), url.into());
                 for key in ["title", "favicon_url", "folder"] {
-                    if let Some(value) = invocation.value(key) {
+                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         args.insert(key.into(), value.into());
                     }
                 }
@@ -73,7 +73,7 @@ fn bookmark(
                 );
             }
             "agent.bookmark.remove" => {
-                let Some(uuid) = invocation.value("uuid") else {
+                let Some(uuid) = vmux_ecs::cli::CliInvocationOps(invocation).value("uuid") else {
                     responder.fail(entity, json, "missing required argument: uuid".into());
                     continue;
                 };
@@ -88,7 +88,7 @@ fn bookmark(
                 );
             }
             "agent.bookmark.unpin" => {
-                let Some(uuid) = invocation.value("uuid") else {
+                let Some(uuid) = vmux_ecs::cli::CliInvocationOps(invocation).value("uuid") else {
                     responder.fail(entity, json, "missing required argument: uuid".into());
                     continue;
                 };
@@ -103,7 +103,7 @@ fn bookmark(
                 );
             }
             "agent.bookmark.folder_create" => {
-                let Some(name) = invocation.value("name") else {
+                let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") else {
                     responder.fail(entity, json, "missing required argument: name".into());
                     continue;
                 };
@@ -138,9 +138,9 @@ fn bookmark_pin(
             continue;
         };
         let mut args = Map::new();
-        let uuid = invocation.value("uuid");
-        let url = invocation.value("url");
-        let target = invocation.value("target");
+        let uuid = vmux_ecs::cli::CliInvocationOps(invocation).value("uuid");
+        let url = vmux_ecs::cli::CliInvocationOps(invocation).value("url");
+        let target = vmux_ecs::cli::CliInvocationOps(invocation).value("target");
         if uuid.is_some() && url.is_some() {
             responder.fail(
                 entity,
@@ -154,7 +154,7 @@ fn bookmark_pin(
         } else if let Some(url) = url {
             args.insert("url".into(), url.into());
             for key in ["title", "favicon_url"] {
-                if let Some(value) = invocation.value(key) {
+                if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                     args.insert(key.into(), value.into());
                 }
             }
@@ -169,7 +169,7 @@ fn bookmark_pin(
             if is_url {
                 args.insert("url".into(), target.into());
                 for key in ["title", "favicon_url"] {
-                    if let Some(value) = invocation.value(key) {
+                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         args.insert(key.into(), value.into());
                     }
                 }
@@ -207,7 +207,7 @@ fn settings_and_vault(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.settings.get" => {
-                let path = invocation
+                let path = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("path")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -226,12 +226,14 @@ fn settings_and_vault(
                     .insert(SettingsFormat(path));
             }
             "agent.settings.set" => {
-                let (Some(path), Some(raw)) = (invocation.value("path"), invocation.value("value"))
-                else {
+                let (Some(path), Some(raw)) = (
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("path"),
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("value"),
+                ) else {
                     responder.fail(entity, json, "missing required arguments".into());
                     continue;
                 };
-                let value = if invocation.flag("string") {
+                let value = if vmux_ecs::cli::CliInvocationOps(invocation).flag("string") {
                     Value::String(raw.to_string())
                 } else {
                     serde_json::from_str(raw).unwrap_or_else(|_| Value::String(raw.to_string()))
@@ -258,7 +260,9 @@ fn settings_and_vault(
                 );
             }
             "agent.vault.open" => {
-                if let Some(provider) = invocation.value("provider") {
+                if let Some(provider) =
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("provider")
+                {
                     args.insert("provider".into(), provider.into());
                 }
                 responder.spawn_tool(
@@ -291,7 +295,7 @@ fn capture(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.screenshot" => {
-                if let Some(pane) = invocation.value("pane") {
+                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
                 let request = responder.spawn_tool(
@@ -302,7 +306,7 @@ fn capture(
                     "screenshot",
                     Value::Object(args),
                 );
-                if let Some(out) = invocation.value("out") {
+                if let Some(out) = vmux_ecs::cli::CliInvocationOps(invocation).value("out") {
                     responder.commands.entity(request).insert(CliToolRequest {
                         invocation: entity,
                         json,
@@ -312,13 +316,13 @@ fn capture(
                 }
             }
             "agent.record.start" => {
-                if let Some(pane) = invocation.value("pane") {
+                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
                     args.insert("pane".into(), pane.into());
                 }
-                if invocation.flag("gif") {
+                if vmux_ecs::cli::CliInvocationOps(invocation).flag("gif") {
                     args.insert("gif".into(), json!(true));
                 }
-                if let Some(raw) = invocation.value("max_secs") {
+                if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("max_secs") {
                     match raw.parse::<u64>() {
                         Ok(secs) => {
                             args.insert("max_secs".into(), json!(secs));
@@ -343,7 +347,7 @@ fn capture(
                 );
             }
             "agent.record.stop" => {
-                if let Some(raw) = invocation
+                if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("dir")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -358,7 +362,7 @@ fn capture(
                         }
                     }
                 }
-                if let Some(name) = invocation.value("name") {
+                if let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") {
                     args.insert("name".into(), name.into());
                 }
                 responder.spawn_tool(

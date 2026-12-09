@@ -369,7 +369,11 @@ mod tests {
         event: On<vmux_ecs::UiStateWrite<LayoutUiState>>,
         mut dismissals: ResMut<Dismissals>,
     ) {
-        if event.update().overlay_dismiss.is_some() {
+        if vmux_ecs::UiStateWriteOps(&event)
+            .update()
+            .overlay_dismiss
+            .is_some()
+        {
             dismissals.0 += 1;
         }
     }

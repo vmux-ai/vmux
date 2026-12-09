@@ -351,17 +351,13 @@ fn retire(
     mut commands: Commands,
 ) {
     for (operation, target, intent, previous) in &routed {
-        let accepted = stacks
-            .get(vmux_ecs::EntityTargetOps(*target).entity())
-            .is_ok_and(|navigation| navigation.map(|navigation| navigation.id()) != previous.0)
-            || tasks.iter().any(|task| {
-                task.stack == vmux_ecs::EntityTargetOps(*target).entity() && task.url == intent.url
-            });
-        if accepted
-            || stacks
-                .get(vmux_ecs::EntityTargetOps(*target).entity())
-                .is_err()
-        {
+        let stack = vmux_ecs::EntityTargetOps(*target).entity();
+        let accepted = stacks.get(stack).is_ok_and(|navigation| {
+            navigation.map(|navigation| vmux_ecs::PageNavigationOps(*navigation).id()) != previous.0
+        }) || tasks
+            .iter()
+            .any(|task| task.stack == stack && task.url == intent.url);
+        if accepted || stacks.get(stack).is_err() {
             commands.entity(operation).despawn();
         }
     }
