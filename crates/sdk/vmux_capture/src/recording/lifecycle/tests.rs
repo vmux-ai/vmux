@@ -1,7 +1,8 @@
 use std::num::NonZeroU8;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationState;
@@ -814,4 +815,51 @@ fn graceful_exit_retains_late_open_and_preserves_the_original_error() {
     assert_eq!(exits, vec![requested]);
     assert!(!fixture.native.as_ref().unwrap().0.temp_mp4.exists());
     assert!(!fixture.directory.path().join("output").exists());
+}
+
+#[test]
+fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_retained_attempts() {
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let mut fixture = Fixture::new();
+    let clock = vmux_ecs::time::Clock::fake(1_000);
+    fixture.app.insert_resource(clock.clone());
+    fixture.start([41; 16], false);
+
+    let first_wake = Arc::new(CountWake(AtomicUsize::new(0)));
+    fixture
+        .app
+        .insert_resource(TimeWake(Waker::from(Arc::clone(&first_wake))));
+    fixture.app.update();
+    fixture.opened();
+    assert!(first_wake.0.load(Ordering::SeqCst) > 0);
+
+    clock.advance(Duration::from_secs(30));
+    fixture.app.update();
+    assert_eq!(
+        fixture
+            .native
+            .as_ref()
+            .unwrap()
+            .2
+            .finishes
+            .load(Ordering::SeqCst),
+        1
+    );
+    fixture.encoded(Ok(100), false);
+
+    let second_wake = Arc::new(CountWake(AtomicUsize::new(0)));
+    fixture
+        .app
+        .insert_resource(TimeWake(Waker::from(Arc::clone(&second_wake))));
+    fixture.app.update();
+    fixture.start([42; 16], false);
+    fixture.opened();
+    assert!(second_wake.0.load(Ordering::SeqCst) > 0);
 }

@@ -195,6 +195,7 @@ fn open(
 fn receive_opened(
     ports: Query<&CapturePorts>,
     mut attempts: Query<(&Attempt, &mut Phase, Option<&StartResponded>), With<Attempt>>,
+    clock: Res<Clock>,
     mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
@@ -230,12 +231,13 @@ fn receive_opened(
                 commands.entity(receipt.attempt).insert(StartResponded);
             }
             match receipt.result {
-                Ok(started) => {
+                Ok(_) => {
                     *phase = Phase::Capturing;
                     commands
                         .entity(receipt.attempt)
-                        .insert(Deadline::<CaptureTimeout>::at(
-                            started + Duration::from_secs(u64::from(attempt.0.max_secs)),
+                        .insert(Deadline::<CaptureTimeout>::after(
+                            &clock,
+                            Duration::from_secs(u64::from(attempt.0.max_secs)),
                         ));
                 }
                 Err(error) => {
