@@ -20,6 +20,8 @@ diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber",
 relaunch = []
 dialog = ["dep:rfd"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
+tray = ["menu", "dep:image", "dep:tray-icon", "dep:objc2-foundation", "dep:gtk"]
+update = ["dep:bevy_tasks", "dep:cargo-packager-updater", "dep:semver"]
 macos-glass = [
     "winit",
     "dep:block2",
@@ -37,10 +39,14 @@ bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
+cargo-packager-updater = { version = "0.2", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+semver = { version = "1", optional = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
 tracing-appender = { version = "0.2", optional = true }
 tracing-subscriber = { version = "0.3", features = ["fmt"], optional = true }
+tray-icon = { version = "0.24", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"] }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
@@ -107,6 +113,9 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
     "UNUserNotificationCenter",
     "block2",
 ], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.18", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 raw-window-handle = { version = "0.6", optional = true }

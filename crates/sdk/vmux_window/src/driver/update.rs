@@ -3,7 +3,7 @@ use std::task::Waker;
 
 use vmux_ecs::channel::ChannelSender;
 
-use crate::{UpdateEvent, UpdateSchedule, UpdateStatus};
+use crate::update::{UpdateEvent, UpdateSchedule, UpdateStatus};
 
 pub(crate) struct UpdateDriver;
 

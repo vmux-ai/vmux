@@ -2,9 +2,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_menu::{Entry, EventSender, MenuPlugin, MenuSet, Selection};
 
-use driver::TrayRuntime;
-
-mod driver;
+use crate::driver::tray::{TrayDriver, TrayRuntime};
 
 #[derive(Clone, Debug, Default)]
 pub struct TrayPlugin {
@@ -190,7 +188,7 @@ fn setup(
     let mut ordered: Vec<(Entity, &TrayItem)> = items.iter().collect();
     ordered.sort_by_key(|(_, item)| item.order);
     let specs: Vec<&TrayItem> = ordered.iter().map(|(_, item)| *item).collect();
-    let bindings = match driver::TrayDriver::install_tray(&mut runtime, &config, &specs, &sender) {
+    let bindings = match TrayDriver::install_tray(&mut runtime, &config, &specs, &sender) {
         Ok(bindings) => bindings,
         Err(error) => {
             tracing::error!(%error, "failed to initialize system tray");
@@ -271,7 +269,7 @@ mod tests {
 
     #[test]
     fn decodes_png_icon_to_16x16_rgba() {
-        let decoded = driver::TrayDriver::decode_rgba(&TrayIconData::from_png(sample_png()))
+        let decoded = TrayDriver::decode_rgba(&TrayIconData::from_png(sample_png()))
             .expect("png icon should decode");
 
         assert_eq!(decoded.width, 16);
@@ -282,11 +280,9 @@ mod tests {
 
     #[test]
     fn rejects_invalid_png_and_mismatched_rgba_dimensions() {
-        assert!(driver::TrayDriver::decode_rgba(&TrayIconData::from_png(vec![1, 2, 3])).is_err());
-        assert!(
-            driver::TrayDriver::decode_rgba(&TrayIconData::from_rgba(vec![0; 8], 4, 4)).is_err()
-        );
-        assert!(driver::TrayDriver::decode_rgba(&TrayIconData::default()).is_err());
+        assert!(TrayDriver::decode_rgba(&TrayIconData::from_png(vec![1, 2, 3])).is_err());
+        assert!(TrayDriver::decode_rgba(&TrayIconData::from_rgba(vec![0; 8], 4, 4)).is_err());
+        assert!(TrayDriver::decode_rgba(&TrayIconData::default()).is_err());
     }
 
     #[test]

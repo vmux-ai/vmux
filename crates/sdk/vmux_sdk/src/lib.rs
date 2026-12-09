@@ -65,18 +65,18 @@ pub use vmux_test as testing;
 pub use vmux_time as time;
 #[cfg(feature = "transport")]
 pub use vmux_transport as transport;
-#[cfg(feature = "tray")]
-pub use vmux_tray as tray;
 #[cfg(feature = "tui")]
 pub use vmux_tui_dom as tui_dom;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
-#[cfg(feature = "update")]
-pub use vmux_update as update;
 #[cfg(feature = "watch")]
 pub use vmux_watch as watch;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
+#[cfg(feature = "tray")]
+pub use vmux_window::tray;
+#[cfg(feature = "update")]
+pub use vmux_window::update;
 
 pub mod bevy {
     pub use bevy_app as app;

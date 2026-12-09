@@ -7,7 +7,7 @@ use vmux_setting::{
     AppSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
 };
-use vmux_update::{
+use vmux_window::update::{
     CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePolicy, UpdateSet, UpdateStatus,
 };
 
@@ -60,7 +60,7 @@ impl Default for UpdatePlugin {
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_update::UpdatePlugin::new(self.config.clone()))
+        app.add_plugins(vmux_window::update::UpdatePlugin::new(self.config.clone()))
             .add_systems(
                 Update,
                 (sync_policy, forward_requests).before(UpdateSet::Schedule),

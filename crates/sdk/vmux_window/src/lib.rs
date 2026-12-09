@@ -35,6 +35,8 @@ mod display;
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
+    feature = "tray",
+    feature = "update",
     all(target_os = "macos", feature = "macos-glass"),
 ))]
 mod driver;
@@ -42,6 +44,10 @@ mod driver;
 pub mod notify;
 #[cfg(feature = "shutdown-signal")]
 mod shutdown_signal;
+#[cfg(feature = "tray")]
+pub mod tray;
+#[cfg(feature = "update")]
+pub mod update;
 mod wake;
 
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]

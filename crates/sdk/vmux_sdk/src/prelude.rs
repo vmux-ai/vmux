@@ -100,20 +100,20 @@ pub use vmux_store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
     StoreWriteResult,
 };
+#[cfg(feature = "ui")]
+pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+#[cfg(all(feature = "window-native", not(target_os = "ios")))]
+pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "tray")]
-pub use vmux_tray::{
+pub use vmux_window::tray::{
     TrayConfig, TrayIconData, TrayIconUpdate, TrayItem, TrayItemSelected, TrayItemUpdate,
     TrayPlugin, TraySet,
 };
-#[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 #[cfg(feature = "update")]
-pub use vmux_update::{
+pub use vmux_window::update::{
     CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePlugin, UpdatePolicy, UpdateSet,
     UpdateStatus,
 };
-#[cfg(all(feature = "window-native", not(target_os = "ios")))]
-pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
     CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,

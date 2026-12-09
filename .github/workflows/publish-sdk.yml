@@ -66,10 +66,10 @@ jobs:
           VERSION=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "vmux_sdk") | .version')
           SDK_CRATES=(
             vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
-            vmux_api vmux_channel vmux_menu vmux_tray vmux_store vmux_watch vmux_profile
+            vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
             vmux_transport
             vmux_ecs
-            vmux_nav vmux_job vmux_artifact vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui vmux_update
+            vmux_nav vmux_job vmux_artifact vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui
             vmux_page
             vmux_window
             vmux_capture
@@ -85,10 +85,10 @@ jobs:
           ALL_CRATES=(
             vmux_cef_core
             vmux_macro vmux_time vmux_task vmux_flex vmux_clipboard vmux_path vmux_markdown vmux_syntax vmux_spawn
-            vmux_api vmux_channel vmux_menu vmux_tray vmux_store vmux_watch vmux_profile
+            vmux_api vmux_channel vmux_menu vmux_store vmux_watch vmux_profile
             vmux_vm vmux_cef
             vmux_transport vmux_ecs
-            vmux_nav vmux_job vmux_artifact vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui vmux_update
+            vmux_nav vmux_job vmux_artifact vmux_runner vmux_http vmux_quic vmux_lsp vmux_test vmux_ui
             vmux_page vmux_window vmux_capture vmux_qr
             vmux_process vmux_feature vmux_inspect vmux_project
             vmux_account vmux_container vmux_tui_dom vmux_dx vmux_git vmux_sdk vmux_history vmux_service vmux_tool
