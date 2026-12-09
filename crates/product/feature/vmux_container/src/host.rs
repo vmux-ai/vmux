@@ -134,7 +134,7 @@ impl Default for Source {
     }
 }
 
-fn spawn(source: Res<Source>, mut commands: Commands) {
+fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut commands: Commands) {
     let directory = source
         .0
         .parent()
@@ -167,11 +167,14 @@ fn spawn(source: Res<Source>, mut commands: Commands) {
         },
         failure: (!error.is_empty()).then_some(error.clone()),
     };
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     let mut entity = commands.spawn((
         Name::new("Container engine view"),
         EngineView,
         Observed(status),
-        NextInspection(Instant::now()),
+        NextInspection(now),
         Logs::default(),
         LastError {
             message: error,

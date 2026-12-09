@@ -53,6 +53,7 @@ fn select(
     pages: Query<Option<&Output>, With<PageView>>,
     engines: Query<Entity, With<EngineView>>,
     catalog: Catalog,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -65,11 +66,15 @@ fn select(
     if !event.payload.id.is_empty() && !catalog.contains(engine, &event.payload.id) {
         return;
     }
-    commands.entity(event.webview).insert(Selection {
-        id: event.payload.id.clone(),
-        logs: event.payload.logs,
-        next: Instant::now(),
-    });
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    commands
+        .entity(event.webview)
+        .remove::<Deadline<LogPollDeadline>>()
+        .insert(Selection {
+            id: event.payload.id.clone(),
+            logs: event.payload.logs,
+            next: now,
+        });
     if previous.is_none_or(|output| output.id != event.payload.id) {
         commands.entity(event.webview).insert(Output {
             id: event.payload.id.clone(),
@@ -84,6 +89,7 @@ type LogPages<'w, 's> =
 fn begin(
     pages: LogPages,
     engines: Query<(&Settings, &Observed), With<EngineView>>,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -93,12 +99,9 @@ fn begin(
     if !observed.0.docker_ready {
         return;
     }
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (page, selection, task) in &pages {
-        if !selection.logs
-            || selection.id.is_empty()
-            || task.is_some()
-            || Instant::now() < selection.next
-        {
+        if !selection.logs || selection.id.is_empty() || task.is_some() || now < selection.next {
             continue;
         }
         let socket = vmux_vm::SettingsPaths(settings).socket();
@@ -124,24 +127,24 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (page, mut selection, mut output, mut task) in &mut pages {
         let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
             continue;
         };
         commands.entity(page).remove::<LogTask>();
         if selection.id != task.id {
-            selection.next = Instant::now();
+            selection.next = now;
+            commands.entity(page).remove::<Deadline<LogPollDeadline>>();
             JobWake::wake_if(wake.as_deref());
             continue;
         }
-        selection.next = Instant::now() + Duration::from_secs(2);
-        if let Some(clock) = clock.as_deref() {
+        let due = now + Duration::from_secs(2);
+        selection.next = due;
+        if clock.is_some() {
             commands
                 .entity(page)
-                .insert(Deadline::<LogPollDeadline>::after(
-                    clock,
-                    Duration::from_secs(2),
-                ));
+                .insert(Deadline::<LogPollDeadline>::at(due));
         }
         output.ready = true;
         match result {

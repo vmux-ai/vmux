@@ -194,14 +194,20 @@ type InspectedEngines<'w, 's> = Query<
     With<EngineView>,
 >;
 
-fn begin(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn begin(
+    mut engines: InspectedEngines,
+    clock: Option<Res<Clock>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, settings, observed, revision, inventory, next, task) in &mut engines {
         let (Some(mut inventory), Some(next)) = (inventory, next) else {
             let cache = Cache::new(settings);
             let wake = JobWake::optional_waker(wake.as_deref());
             commands.entity(entity).insert((
                 Inventory::default(),
-                NextPoll(Instant::now()),
+                NextPoll(now),
                 SnapshotTask {
                     revision: *revision,
                     origin: Origin::Cache,
@@ -227,7 +233,7 @@ fn begin(mut engines: InspectedEngines, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).remove::<SnapshotTask>();
             continue;
         }
-        if task.is_some() || Instant::now() < next.0 {
+        if task.is_some() || now < next.0 {
             continue;
         }
         let socket = vmux_vm::SettingsPaths(settings).socket();
@@ -262,28 +268,33 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
         let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
             continue;
         };
         commands.entity(entity).remove::<SnapshotTask>();
         if task.origin == Origin::Daemon && task.revision != *revision {
-            next.0 = Instant::now();
+            next.0 = now;
+            commands
+                .entity(entity)
+                .remove::<Deadline<InventoryPollDeadline>>();
             JobWake::wake_if(wake.as_deref());
             continue;
         }
         if task.origin == Origin::Cache {
-            next.0 = Instant::now();
+            next.0 = now;
+            commands
+                .entity(entity)
+                .remove::<Deadline<InventoryPollDeadline>>();
             JobWake::wake_if(wake.as_deref());
         } else {
-            next.0 = Instant::now() + Duration::from_secs(2);
-            if let Some(clock) = clock.as_deref() {
+            let due = now + Duration::from_secs(2);
+            next.0 = due;
+            if clock.is_some() {
                 commands
                     .entity(entity)
-                    .insert(Deadline::<InventoryPollDeadline>::after(
-                        clock,
-                        Duration::from_secs(2),
-                    ));
+                    .insert(Deadline::<InventoryPollDeadline>::at(due));
             }
         }
         let containers = match result {
