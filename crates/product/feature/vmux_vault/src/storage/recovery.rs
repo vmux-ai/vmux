@@ -231,10 +231,9 @@ impl RecoveryEnvelope {
 
     pub(crate) fn read(repository: &Path) -> Result<Option<Self>, String> {
         let path = repository.join(RECOVERY_DIR).join(RECOVERY_FILE);
-        if !path.exists() {
+        let Some(source) = crate::driver::VaultFileIo::read_regular_utf8_optional(&path)? else {
             return Ok(None);
-        }
-        let source = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+        };
         let envelope = ron::from_str::<Self>(&source)
             .map_err(|error| format!("invalid Vault Recovery Key recipient: {error}"))?;
         if envelope.version != Self::FORMAT_VERSION {

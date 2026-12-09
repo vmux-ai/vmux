@@ -62,9 +62,9 @@ impl VaultRepositoryPath {
     }
 
     pub(crate) fn manifest(&self) -> Result<RemoteManifest, String> {
-        let source = std::fs::read(self.root.join(MANIFEST_FILE))
-            .map_err(|error| format!("failed to read encrypted Vault manifest: {error}"))?;
-        RemoteManifest::try_from(source.as_slice())
+        let bytes =
+            crate::driver::VaultFileIo::read_regular_bounded(&self.root.join(MANIFEST_FILE))?;
+        RemoteManifest::try_from(bytes.as_slice())
     }
 
     pub(super) fn write_manifest(&self, manifest: &RemoteManifest) -> Result<(), String> {

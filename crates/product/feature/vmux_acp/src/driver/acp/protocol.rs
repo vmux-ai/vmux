@@ -420,6 +420,7 @@ impl SafeVmuxTokens<'_> {
             ) || arg.starts_with("--inspect-snapshot=")
                 || arg.starts_with("--out=")
                 || arg.starts_with("--output=")
+                || arg.starts_with("-o")
         }) {
             return false;
         }
@@ -541,5 +542,25 @@ mod tests {
             ))
             .unwrap_err();
         assert!(fifo_err.contains("not a regular file"), "got: {fifo_err}");
+    }
+
+    #[test]
+    fn safe_vmux_tokens_reject_attached_short_output_flags() {
+        for args in [
+            vec![
+                "vmux".to_string(),
+                "browser".to_string(),
+                "snapshot".to_string(),
+                "-o/tmp/pwn".to_string(),
+            ],
+            vec![
+                "vmux".to_string(),
+                "browser".to_string(),
+                "snapshot".to_string(),
+                "-o=/tmp/pwn".to_string(),
+            ],
+        ] {
+            assert!(!SafeVmuxTokens(&args).is_allowed());
+        }
     }
 }
