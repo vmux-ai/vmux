@@ -82,7 +82,7 @@ fn capture_projects(
     mut sources: Query<&mut AddressSource>,
     mut commands: Commands,
 ) {
-    let roots = event
+    let roots = vmux_ecs::UiStateWriteOps(&event)
         .update()
         .rows
         .iter()
