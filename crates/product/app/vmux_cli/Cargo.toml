@@ -12,6 +12,7 @@ categories = ["command-line-utilities", "development-tools"]
 [features]
 default = ["runtime", "dx"]
 runtime = [
+    "dep:libc",
     "dep:serde_json",
     "dep:tokio",
     "dep:vmux_api",
@@ -55,6 +56,9 @@ vmux_tool = { version = "=0.0.35", path = "../../feature/vmux_tool", optional = 
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", optional = true }
 vmux_tui = { version = "=0.0.35", package = "vmux_tui_core", path = "../../vmux_tui", features = ["runtime"], optional = true }
 vmux_tui_dom = { version = "=0.0.35", path = "../../../sdk/vmux_tui_dom", default-features = false, features = ["theme"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
 
 [dev-dependencies]
 vmux_spawn = { version = "=0.0.35", path = "../../../sdk/vmux_spawn" }
