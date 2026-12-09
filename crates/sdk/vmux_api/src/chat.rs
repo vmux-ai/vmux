@@ -380,12 +380,16 @@ impl PreviewToken<'_> {
             *redact_rest = true;
             return token.to_string();
         }
-        if token.len() > 2 && matches!(&token[..2], "-u" | "-U") {
-            return format!("{}•••", &token[..2]);
+        if token.len() > 2
+            && let Some(prefix @ ("-u" | "-U")) = token.get(..2)
+        {
+            return format!("{prefix}•••");
         }
-        if token.len() > 2 && matches!(&token[..2], "-H" | "-b") {
+        if token.len() > 2
+            && let Some(prefix @ ("-H" | "-b")) = token.get(..2)
+        {
             *redact_rest = true;
-            return token[..2].to_string();
+            return prefix.to_string();
         }
         if let Some(url) = PreviewUrl(token).redact() {
             return url;
