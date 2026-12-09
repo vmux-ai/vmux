@@ -307,7 +307,7 @@ impl SessionProjection<'_, '_> {
             stage: stage.0.0.clone(),
             stage_name,
             runtime: runtime
-                .map(RunState::status)
+                .map(|state| vmux_session::RunStateOps(state).status())
                 .unwrap_or("inactive")
                 .to_string(),
         })

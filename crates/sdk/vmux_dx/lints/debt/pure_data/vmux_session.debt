@@ -7,9 +7,3 @@ impl|vmux_session::host::state::ChatUiStateProjection
 impl|vmux_session::host::tool::RequestUserChoiceTool
 impl|vmux_session::host::transcript::PushState
 impl|vmux_session::model::retention::ProviderSessionTombstones
-impl|vmux_session::model::types::CreateRequest
-impl|vmux_session::model::types::LiveViewPolicy
-impl|vmux_session::model::types::SessionMcpScope
-impl|vmux_session::model::types::StageChangedAt
-impl|vmux_session::run_state::RunError
-impl|vmux_session::run_state::RunState

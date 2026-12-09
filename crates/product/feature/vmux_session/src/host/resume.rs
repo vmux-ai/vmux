@@ -299,17 +299,14 @@ impl ResumeCatalog<'_, '_> {
                     self.states.iter().find(|(id, _, _)| id.0 == entry.sid)
                 {
                     stage = &current.0.0;
-                    runtime = state.map_or("inactive", crate::RunState::status);
+                    runtime = state.map_or("inactive", |state| crate::RunStateOps(state).status());
                 }
             } else if let Some(provider) = self.providers.get(&entry.kind, &entry.sid) {
-                for (kind, id, current, changed_at, source_updated_at) in &self.provider_stages {
+                for (kind, id, current, changed, source) in &self.provider_stages {
+                    let effective = if source.0 == 0 { changed.0 } else { source.0 };
                     if kind == provider.kind
                         && id == provider.id
-                        && source_updated_at.0.max(if source_updated_at.0 == 0 {
-                            changed_at.0
-                        } else {
-                            0
-                        }) >= provider.source_updated_at()
+                        && effective >= provider.source_updated_at()
                     {
                         stage = &current.0.0;
                         break;

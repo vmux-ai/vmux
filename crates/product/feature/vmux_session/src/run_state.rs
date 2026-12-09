@@ -33,13 +33,15 @@ pub struct Authentication {
     pub pending: bool,
 }
 
-impl RunState {
-    pub fn status(&self) -> &'static str {
-        match self {
-            Self::Idle => "idle",
-            Self::Streaming => "streaming",
-            Self::AwaitingApproval => "awaiting",
-            Self::Errored => "errored",
+pub struct RunStateOps<'a>(pub &'a RunState);
+
+impl RunStateOps<'_> {
+    pub fn status(self) -> &'static str {
+        match self.0 {
+            RunState::Idle => "idle",
+            RunState::Streaming => "streaming",
+            RunState::AwaitingApproval => "awaiting",
+            RunState::Errored => "errored",
         }
     }
 }
@@ -53,28 +55,6 @@ pub struct RunApproval {
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct RunError(pub String);
-
-impl RunError {
-    pub fn failure(&self) -> Failure<'_> {
-        Failure(&self.0)
-    }
-
-    pub fn failure_kind(&self) -> FailureKind {
-        self.failure().kind()
-    }
-
-    pub fn in_use(&self) -> bool {
-        self.failure().in_use()
-    }
-
-    pub fn needs_credentials(&self) -> bool {
-        self.failure().needs_credentials()
-    }
-
-    pub fn state() -> RunState {
-        RunState::Errored
-    }
-}
 
 pub struct Failure<'a>(pub &'a str);
 
@@ -189,6 +169,5 @@ mod tests {
     fn errored_holds_message() {
         let error = RunError("oops".into());
         assert_eq!(error.0, "oops");
-        assert_eq!(RunError::state(), RunState::Errored);
     }
 }

@@ -305,9 +305,8 @@ impl CatalogSources<'_, '_> {
                     .map(|profile| profile.avatar.color.clone())
                     .unwrap_or_default(),
                 runtime: runtime
-                    .map(RunState::status)
-                    .unwrap_or("inactive")
-                    .to_string(),
+                    .map_or("inactive", |state| crate::RunStateOps(state).status())
+                    .into(),
                 conversation_title: conversation.title,
                 last_prompt: conversation.last_prompt,
                 last_message: conversation.last_message,

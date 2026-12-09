@@ -236,7 +236,7 @@ fn create(
         cwd,
         views.agent(trigger.event().webview),
     );
-    pending.0.insert(request.id().clone(), parent.parent());
+    pending.0.insert(request.id.clone(), parent.parent());
     requests.write(request);
 }
 

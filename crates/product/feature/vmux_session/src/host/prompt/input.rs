@@ -166,7 +166,9 @@ fn submit(
     if setup {
         return;
     }
-    if matches!(*state, RunState::Errored) && error.is_some_and(vmux_session::RunError::in_use) {
+    if matches!(*state, RunState::Errored)
+        && error.is_some_and(|error| vmux_session::Failure(&error.0).in_use())
+    {
         return;
     }
     if title.is_none()

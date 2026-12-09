@@ -232,7 +232,7 @@ fn provider_resume_reuses_the_canonical_session_after_resume_identity_changes() 
         cwd.path().to_path_buf(),
         Some(AgentId("codex".into())),
     );
-    let id = create.id().clone();
+    let id = create.id.clone();
     fixture.app.world_mut().write_message(create);
     fixture.app.update();
     let session = fixture.created.lock().unwrap()[0].0;

@@ -189,18 +189,18 @@ fn deliver(
             }
             match &outcome.launch {
                 Ok(launch) => {
-                    let managed_mcp_servers = resolved
-                        .map(|result| {
-                            result
-                                .managed
-                                .iter()
-                                .filter(|server| {
-                                    mcp_scope.is_none_or(|scope| scope.is_enabled(&server.name))
+                    let managed_mcp_servers = resolved.map_or_else(Vec::new, |result| {
+                        result
+                            .managed
+                            .iter()
+                            .filter(|s| {
+                                mcp_scope.is_none_or(|sc| {
+                                    vmux_session::SessionMcpScopeOps(sc).is_enabled(&s.name)
                                 })
-                                .cloned()
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                            })
+                            .cloned()
+                            .collect()
+                    });
                     service_requests.write(ServiceRequest(launch.message_for(
                         sid,
                         agent,

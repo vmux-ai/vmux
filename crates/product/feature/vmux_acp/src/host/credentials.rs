@@ -163,7 +163,7 @@ fn replace(
         return;
     };
     let needs_credentials = matches!(state, vmux_session::RunState::Errored)
-        && error.is_some_and(|error| error.failure().needs_credentials());
+        && error.is_some_and(|error| vmux_session::Failure(&error.0).needs_credentials());
     if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active) {
         return;
     }
@@ -222,7 +222,8 @@ fn finish(
                 && session == expected
                 && current_agent == agent
                 && ((matches!(state, vmux_session::RunState::Errored)
-                    && error.is_some_and(|error| error.failure().needs_credentials()))
+                    && error
+                        .is_some_and(|error| vmux_session::Failure(&error.0).needs_credentials()))
                     || authentication.is_some_and(|authentication| authentication.active))
             {
                 if matches!(state, vmux_session::RunState::Errored)

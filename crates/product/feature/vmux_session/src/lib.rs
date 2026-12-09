@@ -29,12 +29,12 @@ pub use model::ProviderSessionTombstones;
 pub use model::{
     AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
     CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
-    LocalTask, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveRequest,
-    ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId, ProviderSessionKey,
-    ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
+    LiveViewPolicyOps, LocalTask, ProviderArchive, ProviderArchiveCompleted,
+    ProviderArchiveRequest, ProviderArchiveWriteRequest, ProviderKind, ProviderSessionId,
+    ProviderSessionKey, ProviderSessionRestoreRequest, ProviderSessionTombstone, ProviderStage,
     ProviderStageChangeRequest, RenameRequest, Session, SessionDuplicate, SessionMcpScope,
-    SetupPending, SourceUpdatedAt, Stage, StageChangeRequest, StageChangedAt, StageDefinition,
-    StageId,
+    SessionMcpScopeMut, SessionMcpScopeOps, SetupPending, SourceUpdatedAt, Stage,
+    StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
 #[cfg(host)]
 pub use plan::{
@@ -47,7 +47,7 @@ pub use queue::{
 pub use route::Route;
 pub use run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
-    RunApproval, RunError, RunState,
+    RunApproval, RunError, RunState, RunStateOps,
 };
 #[cfg(host)]
 pub use runtime::SessionHostPlugin;

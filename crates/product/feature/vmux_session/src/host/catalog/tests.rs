@@ -129,7 +129,7 @@ fn create_requests_a_session_and_opens_its_canonical_route() {
         .collect::<Vec<_>>();
     assert_eq!(created.len(), 1);
     assert_eq!(created[0].cwd, cwd);
-    let id = created[0].id().clone();
+    let id = created[0].id.clone();
     assert!(!id.0.is_empty());
     let session = app.world_mut().spawn_empty().id();
     app.world_mut().trigger(Created {
