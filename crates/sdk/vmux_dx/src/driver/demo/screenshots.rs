@@ -24,13 +24,28 @@ impl ScreenshotDriver {
         root: &Path,
         wallpaper: &Path,
     ) -> Result<()> {
-        let data_dir = PathBuf::from("/tmp/vmux-demo-screenshots");
+        let paths = DemoPaths(root);
+        for shot in shots {
+            Self::capture_isolated(shot, catalog, demo_app, root, wallpaper, &paths)?;
+        }
+        Ok(())
+    }
+
+    fn capture_isolated(
+        shot: &ScreenshotSpec,
+        catalog: &ScenarioCatalog,
+        demo_app: &Path,
+        root: &Path,
+        wallpaper: &Path,
+        paths: &DemoPaths<'_>,
+    ) -> Result<()> {
+        let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
         DemoDriver::seed_config(&data_dir, catalog, None)?;
-        let kdir = data_dir.join("test/config/knowledge/projects");
-        fs::create_dir_all(&kdir)?;
-        for shot in shots {
+        if !shot.seed_notes.is_empty() {
+            let kdir = data_dir.join("test/config/knowledge/projects");
+            fs::create_dir_all(&kdir)?;
             for note in &shot.seed_notes {
                 vmux_path::AtomicFile::write_with_mode(
                     kdir.join(&note.filename),
@@ -48,7 +63,6 @@ impl ScreenshotDriver {
             .join(&catalog.defaults.desktop_binary);
         let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
         thread::sleep(Duration::from_secs(5));
-        let paths = DemoPaths(root);
         let outcome = (|| -> Result<()> {
             let mut session = DemoSession::new(DemoMcp::connect(
                 &cli_bin,
@@ -56,12 +70,9 @@ impl ScreenshotDriver {
                 &env_map,
             )?);
             if session.wait_settled(24.0).is_none() {
-                return Err("desktop never settled for screenshots".into());
+                return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
             }
-            for shot in shots {
-                Self::capture_one(&mut session, shot, catalog, root, &paths)?;
-            }
-            Ok(())
+            Self::capture_one(&mut session, shot, root, paths)
         })();
         ProcessDriver::stop_app(app, demo_app, &data_dir);
         let _ = fs::remove_dir_all(&data_dir);
@@ -71,7 +82,6 @@ impl ScreenshotDriver {
     fn capture_one(
         session: &mut DemoSession,
         shot: &ScreenshotSpec,
-        catalog: &ScenarioCatalog,
         root: &Path,
         paths: &DemoPaths<'_>,
     ) -> Result<()> {
@@ -119,28 +129,6 @@ impl ScreenshotDriver {
         }
         vmux_path::AtomicFile::write_with_mode(&out_path, &bytes, 0o644)?;
         println!("  -> {} ({} KB)", out_path.display(), bytes.len() / 1024);
-        if shot.command_bar_mode.is_some() {
-            let _ = session.call("open_command_bar", serde_json::json!({ "mode": "default" }));
-            thread::sleep(Duration::from_millis(300));
-        }
-        if !shot.settings.is_empty() {
-            let reset = vec![
-                (
-                    "appearance.mode".to_string(),
-                    catalog.defaults.appearance_mode.clone(),
-                ),
-                (
-                    "appearance.preset".to_string(),
-                    catalog.defaults.appearance_preset.clone(),
-                ),
-                (
-                    "appearance.locale".to_string(),
-                    catalog.defaults.locale.clone(),
-                ),
-            ];
-            ScreenshotStager(session).apply_settings(&reset);
-            thread::sleep(Duration::from_millis(600));
-        }
         Ok(())
     }
 }
