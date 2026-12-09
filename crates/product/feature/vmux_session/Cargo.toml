@@ -83,6 +83,9 @@ vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = tru
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true
 
