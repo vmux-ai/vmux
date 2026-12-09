@@ -414,7 +414,7 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
                 for link in &entry.links {
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
-                        href: "{link.href}",
+                        href: "{crate::i18n::localize_href(&link.href)}",
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: link.icon.clone() }
                         }
@@ -444,7 +444,7 @@ fn ClosingCta() -> Element {
                     DownloadButton {}
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                        to: Route::FeaturesPage {},
+                        to: Route::features(crate::i18n::current_locale()),
                         "{t(\"nav-features\")} →"
                     }
                 }

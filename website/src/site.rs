@@ -40,9 +40,10 @@ pub fn BrandMark() -> Element {
 #[component]
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
-    let use_cases_active = matches!(route, Route::UseCasesPage {});
-    let features_active = matches!(route, Route::FeaturesPage {});
-    let framework_active = matches!(route, Route::FrameworkPage {} | Route::DxPage {});
+    let current = i18n::current_locale();
+    let use_cases_active = route.is_use_cases();
+    let features_active = route.is_features();
+    let framework_active = route.is_framework();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]";
     let mobile_active = "action-spring rounded-full bg-text/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
@@ -54,24 +55,24 @@ pub fn SiteNav() -> Element {
                 div { class: "flex items-center gap-3 sm:gap-4",
                     Link {
                         class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
-                        to: Route::Home {},
+                        to: Route::home(current),
                         BrandMark {}
                         "Vmux"
                     }
                     div { class: "hidden items-center gap-1 sm:flex",
                         Link {
                             class: if use_cases_active { active_pill } else { idle_pill },
-                            to: Route::UseCasesPage {},
+                            to: Route::use_cases(current),
                             "{t(\"nav-use-cases\")}"
                         }
                         Link {
                             class: if features_active { active_pill } else { idle_pill },
-                            to: Route::FeaturesPage {},
+                            to: Route::features(current),
                             "{t(\"nav-features\")}"
                         }
                         Link {
                             class: if framework_active { active_pill } else { idle_pill },
-                            to: Route::FrameworkPage {},
+                            to: Route::framework(current),
                             "{t(\"nav-framework\")}"
                         }
                         a {
@@ -86,17 +87,17 @@ pub fn SiteNav() -> Element {
                 div { class: "flex items-center gap-1.5 sm:gap-2",
                     Link {
                         class: if use_cases_active { mobile_active } else { mobile_idle },
-                        to: Route::UseCasesPage {},
+                        to: Route::use_cases(current),
                         "{t(\"nav-use-cases\")}"
                     }
                     Link {
                         class: if features_active { mobile_active } else { mobile_idle },
-                        to: Route::FeaturesPage {},
+                        to: Route::features(current),
                         "{t(\"nav-features\")}"
                     }
                     Link {
                         class: if framework_active { mobile_active } else { mobile_idle },
-                        to: Route::FrameworkPage {},
+                        to: Route::framework(current),
                         "{t(\"nav-framework\")}"
                     }
                     crate::theme::ThemePicker {}
@@ -298,6 +299,8 @@ pub fn DownloadButton(#[props(default = false)] compact: bool) -> Element {
 #[component]
 pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
     let locale = i18n::use_locale();
+    let route = use_route::<Route>();
+    let navigator = use_navigator();
     let mut open = use_signal(|| false);
     let root_id = if compact {
         "lang-picker-nav"
@@ -357,21 +360,35 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
                     }
                     div { class: "scrollbar-hidden max-h-72 space-y-0.5 overflow-y-auto",
                         for item in Locale::ALL {
-                            button {
-                                r#type: "button",
-                                aria_pressed: if *item == current { "true" } else { "false" },
-                                class: if *item == current {
-                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg/80 px-2.5 py-1.5 text-left text-xs font-medium text-text"
-                                } else {
-                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-xs text-text-muted hover:bg-bg/50 hover:text-text"
-                                },
-                                onclick: move |_| {
-                                    i18n::set_locale(locale, *item);
-                                    open.set(false);
-                                },
-                                span { class: "truncate", "{item.native_name()}" }
-                                if *item == current {
-                                    span { class: "shrink-0 text-[11px] text-text", "✓" }
+                            {
+                                let next = *item;
+                                let target_route = route.for_locale(next);
+                                let base = route.base_path();
+                                rsx! {
+                                    button {
+                                        r#type: "button",
+                                        aria_pressed: if next == current { "true" } else { "false" },
+                                        class: if next == current {
+                                            "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border-strong bg-bg/80 px-2.5 py-1.5 text-left text-xs font-medium text-text"
+                                        } else {
+                                            "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-xs text-text-muted hover:bg-bg/50 hover:text-text"
+                                        },
+                                        onclick: move |_| {
+                                            i18n::set_locale(locale, next);
+                                            let hash = i18n::current_url_hash();
+                                            if hash.is_empty() {
+                                                navigator.push(target_route.clone());
+                                            } else {
+                                                let dest = format!("{}{}", next.localized_path(base), hash);
+                                                navigator.push(dest);
+                                            }
+                                            open.set(false);
+                                        },
+                                        span { class: "truncate", "{next.native_name()}" }
+                                        if next == current {
+                                            span { class: "shrink-0 text-[11px] text-text", "✓" }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -384,6 +401,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
 
 #[component]
 pub fn SiteFooter() -> Element {
+    let current = i18n::current_locale();
     let link_cls =
         "text-sm text-text-muted no-underline transition-colors duration-200 hover:text-text";
     let heading_cls = "font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint";
@@ -395,7 +413,7 @@ pub fn SiteFooter() -> Element {
                     div { class: "sm:col-span-2",
                         Link {
                             class: "group inline-flex items-center gap-2 font-semibold tracking-tight text-text no-underline",
-                            to: Route::Home {},
+                            to: Route::home(current),
                             BrandMark {}
                             "Vmux"
                         }
@@ -419,24 +437,24 @@ pub fn SiteFooter() -> Element {
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-product\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::Home {}, "{t(\"footer-overview\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::UseCasesPage {}, "{t(\"nav-use-cases\")}" } }
-                            li { Link { class: "{link_cls}", to: Route::FeaturesPage {}, "{t(\"nav-features\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#layout", "{t(\"cap-layout\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#browser", "{t(\"cap-browser\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#agents", "{t(\"cap-agents\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#remote", "{t(\"cap-remote\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::home(current), "{t(\"footer-overview\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::use_cases(current), "{t(\"nav-use-cases\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::features(current), "{t(\"nav-features\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#layout\")}", "{t(\"cap-layout\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#browser\")}", "{t(\"cap-browser\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#agents\")}", "{t(\"cap-agents\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#remote\")}", "{t(\"cap-remote\")}" } }
                         }
                     }
 
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::FrameworkPage {}, "{t(\"nav-framework\")}" } }
-                            li { a { class: "{link_cls}", href: "/framework#quickstart", "{t(\"dx-quickstart\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#code-and-git", "{t(\"cap-code-and-git\")}" } }
-                            li { a { class: "{link_cls}", href: "/features#terminal-vm", "{t(\"cap-terminal-vm\")}" } }
-                            li { a { class: "{link_cls}", href: "/framework#extend-vmux", "{t(\"fw-nav-extend\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::framework(current), "{t(\"nav-framework\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#quickstart\")}", "{t(\"dx-quickstart\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#code-and-git\")}", "{t(\"cap-code-and-git\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#terminal-vm\")}", "{t(\"cap-terminal-vm\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#extend-vmux\")}", "{t(\"fw-nav-extend\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -488,7 +506,7 @@ pub fn SiteFooter() -> Element {
                                     "{t(\"footer-issues\")}"
                                 }
                             }
-                            li { a { class: "{link_cls}", href: "/framework#licensing", "SDK: MIT / Apache-2.0" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#licensing\")}", "SDK: MIT / Apache-2.0" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -507,17 +525,17 @@ pub fn SiteFooter() -> Element {
                     div { class: "flex flex-wrap items-center gap-4",
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                            to: Route::PrivacyPage {},
+                            to: Route::privacy(current),
                             "{t(\"footer-privacy\")}"
                         }
                         Link {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                            to: Route::SupportPage {},
+                            to: Route::support(current),
                             "{t(\"footer-support\")}"
                         }
                         a {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                            href: "/framework#licensing",
+                            href: "{i18n::localize_href(\"/framework#licensing\")}",
                             "SDK: MIT / Apache-2.0"
                         }
                         a {
