@@ -22,9 +22,15 @@ impl ExtensionManifest {
     const MAX_PERMISSION_LENGTH: usize = 1024;
     const MAX_PERMISSION_BYTES: usize = 64 * 1024;
 
+    const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+    const MAX_MESSAGES_BYTES: u64 = 4 * 1024 * 1024;
+
     pub fn prepare_unpacked(dir: &Path, key_b64: &str, _popup: Option<&str>) -> Result<(), String> {
         let path = dir.join("manifest.json");
-        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let bytes =
+            crate::driver::fs::ExtensionFsIo::read_regular_bounded(&path, Self::MAX_MANIFEST_BYTES)
+                .map_err(|error| error.to_string())?;
+        let text = String::from_utf8(bytes).map_err(|error| error.to_string())?;
         let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
         let Some(object) = manifest.as_object_mut() else {
             return Err("manifest is not an object".into());
@@ -37,7 +43,8 @@ impl ExtensionManifest {
         if changed {
             let output =
                 serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-            std::fs::write(&path, output).map_err(|error| error.to_string())?;
+            crate::driver::fs::ExtensionFsIo::write_regular_atomic(&path, output.as_bytes())
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     }
@@ -57,7 +64,10 @@ impl ExtensionManifest {
 
     fn read_message(dir: &Path, locale: &str, key: &str) -> Option<String> {
         let path = dir.join("_locales").join(locale).join("messages.json");
-        let text = std::fs::read_to_string(path).ok()?;
+        let bytes =
+            crate::driver::fs::ExtensionFsIo::read_regular_bounded(&path, Self::MAX_MESSAGES_BYTES)
+                .ok()?;
+        let text = String::from_utf8(bytes).ok()?;
         let value: Value = serde_json::from_str(&text).ok()?;
         let object = value.as_object()?;
         let entry = object.get(key).or_else(|| {

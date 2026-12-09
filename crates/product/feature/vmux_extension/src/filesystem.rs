@@ -188,22 +188,6 @@ impl FileStore {
             || name.starts_with("vmux_sw_") && name.ends_with(".js")
     }
 
-    fn remove_generated_shim_files(dir: &Path) -> Result<(), String> {
-        for entry in
-            crate::driver::fs::ExtensionFsIo::read_dir(dir).map_err(|error| error.to_string())?
-        {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let path = entry.path();
-            if path.is_dir() {
-                Self::remove_generated_shim_files(&path)?;
-            } else if Self::is_generated_shim_file(&entry.file_name().to_string_lossy()) {
-                crate::driver::fs::ExtensionFsIo::remove_file(path)
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(())
-    }
-
     fn restore_legacy_worker(dir: &Path) -> Result<(), String> {
         let sidecar_path = dir.join("vmux_shim.json");
         if sidecar_path.exists() {
@@ -239,7 +223,7 @@ impl FileStore {
             )
             .map_err(|error| error.to_string())?;
         }
-        Self::remove_generated_shim_files(dir)
+        ShimCleaner(dir).remove_all()
     }
 
     fn validate_manifest_object(dir: &Path) -> Result<(), String> {
@@ -375,6 +359,28 @@ impl FileStore {
                     crate::driver::fs::ExtensionFsIo::remove_dir_all(path)
                         .map_err(|error| error.to_string())?;
                 }
+            }
+        }
+        Ok(())
+    }
+}
+
+struct ShimCleaner<'a>(&'a Path);
+
+impl ShimCleaner<'_> {
+    fn remove_all(&self) -> Result<(), String> {
+        for entry in
+            crate::driver::fs::ExtensionFsIo::read_dir(self.0).map_err(|error| error.to_string())?
+        {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            if kind.is_dir() {
+                ShimCleaner(&entry.path()).remove_all()?;
+            } else if kind.is_file()
+                && FileStore::is_generated_shim_file(&entry.file_name().to_string_lossy())
+            {
+                crate::driver::fs::ExtensionFsIo::remove_file(entry.path())
+                    .map_err(|error| error.to_string())?;
             }
         }
         Ok(())

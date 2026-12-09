@@ -31,8 +31,9 @@ impl ExtensionShim {
         runtime_file: &str,
     ) -> Result<String, String> {
         let manifest_path = directory.join("manifest.json");
-        let raw = crate::driver::fs::ExtensionFsIo::read_to_string(&manifest_path)
-            .map_err(|e| e.to_string())?;
+        let raw =
+            crate::driver::fs::ExtensionFsIo::read_regular_utf8(&manifest_path, 4 * 1024 * 1024)
+                .map_err(|e| e.to_string())?;
         let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
@@ -51,40 +52,60 @@ impl ExtensionShim {
             is_module,
         )?;
         let loader_file = Self::WORKER_LOADER_FILE.to_string();
-        crate::driver::fs::ExtensionFsIo::write(
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
             directory.join(Self::PATCH_FILE),
             Self::patch_source()?,
         )
         .map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write(directory.join(&loader_file), loader)
-            .map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(
+            directory.join(&loader_file),
+            loader,
+        )
+        .map_err(|e| e.to_string())?;
         background.insert("service_worker".into(), Value::String(loader_file.clone()));
         let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-        crate::driver::fs::ExtensionFsIo::write(manifest_path, body).map_err(|e| e.to_string())?;
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(manifest_path, body)
+            .map_err(|e| e.to_string())?;
         Ok(loader_file)
     }
 
     pub(crate) fn install_page_loader(directory: &Path, popup: &str) -> Result<(), String> {
+        PageLoader(directory).install(popup)
+    }
+}
+
+struct PageLoader<'a>(&'a Path);
+
+impl PageLoader<'_> {
+    fn install(&self, popup: &str) -> Result<(), String> {
         if popup.is_empty()
             || Path::new(popup)
                 .components()
-                .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+                .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
         {
             return Err("manifest popup path is invalid".into());
         }
-        let path = directory.join(popup);
-        let html = crate::driver::fs::ExtensionFsIo::read_to_string(&path)
-            .map_err(|error| error.to_string())?;
-        if html.contains(Self::PAGE_LOADER) {
+        let scoped =
+            vmux_path::ScopedPath::resolve(self.0, Path::new(popup)).map_err(|e| e.to_string())?;
+        let html =
+            crate::driver::fs::ExtensionFsIo::read_regular_utf8(scoped.as_path(), 4 * 1024 * 1024)
+                .map_err(|e| e.to_string())?;
+        if html.contains(ExtensionShim::PAGE_LOADER) {
             return Ok(());
         }
-        let patched = if let Some(index) = html.find("<head>") {
-            let index = index + "<head>".len();
-            format!("{}{}{}", &html[..index], Self::PAGE_LOADER, &html[index..])
-        } else {
-            format!("{}{html}", Self::PAGE_LOADER)
-        };
-        crate::driver::fs::ExtensionFsIo::write(path, patched).map_err(|error| error.to_string())
+        let patched = html.find("<head>").map_or_else(
+            || format!("{}{html}", ExtensionShim::PAGE_LOADER),
+            |i| {
+                format!(
+                    "{}{}{}",
+                    &html[..i + 6],
+                    ExtensionShim::PAGE_LOADER,
+                    &html[i + 6..]
+                )
+            },
+        );
+        crate::driver::fs::ExtensionFsIo::write_regular_atomic(scoped.as_path(), patched)
+            .map_err(|e| e.to_string())
     }
 }
 
