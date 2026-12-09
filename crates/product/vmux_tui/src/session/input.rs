@@ -81,6 +81,45 @@ impl TuiInputWriters<'_> {
         }
         Some(consumed)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enqueue_pending_key(
+        &mut self,
+        window: Entity,
+        decoded: DecodedKey,
+        slice: &[u8],
+        was_pending: bool,
+        pty_batch: &mut Vec<u8>,
+        projection: &LayoutProjection,
+        modals: &mut TuiModals,
+        tracker: &mut CommandTracker,
+        pending: &mut TuiPendingKey,
+    ) {
+        self.flush_pty(pty_batch, projection, modals);
+        tracker.dispatched = false;
+        self.keyboard
+            .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
+        pending.0 = Some(PendingKey {
+            decoded,
+            slice: slice.to_vec(),
+            was_pending,
+            released: false,
+        });
+    }
+
+    fn fallback_step(rest: &[u8], in_copy_mode: bool, pty_batch: &mut Vec<u8>) -> usize {
+        let step = CsiInput(rest).csi_len().unwrap_or_else(|| {
+            if rest.len() >= 3 && rest[0] == 0x1b && rest[1] == b'O' {
+                3
+            } else {
+                1
+            }
+        });
+        if !in_copy_mode {
+            pty_batch.extend_from_slice(&rest[..step]);
+        }
+        step
+    }
 }
 
 type InputWindow<'w, 's> = Query<
@@ -123,6 +162,11 @@ fn process_queued(
         let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
         let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
         while idx < bytes.len() {
+            if super::types::TuiModalCloseFlush(&mut display)
+                .requeue_tail(&mut queue, &bytes, idx, flush)
+            {
+                break;
+            }
             let rest = &bytes[idx..];
             if !flush
                 && (CsiInput(rest).is_incomplete_escape()
@@ -170,18 +214,18 @@ fn process_queued(
             if let Some(decoded) = DecodedKey::parse(rest) {
                 let slice = &rest[..decoded.consumed];
                 if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
-                    writers.flush_pty(&mut pty_batch, &projection, &mut modals);
-                    tracker.dispatched = false;
-                    writers
-                        .keyboard
-                        .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
-                    pending.0 = Some(PendingKey {
-                        decoded,
-                        slice: slice.to_vec(),
-                        was_pending,
-                        released: false,
-                    });
                     idx += decoded.consumed;
+                    writers.enqueue_pending_key(
+                        window,
+                        decoded,
+                        slice,
+                        was_pending,
+                        &mut pty_batch,
+                        &projection,
+                        &mut modals,
+                        &mut tracker,
+                        &mut pending,
+                    );
                     if idx < bytes.len() {
                         queue.chunks.push_front((bytes[idx..].to_vec(), flush));
                     }
@@ -193,18 +237,9 @@ fn process_queued(
                 idx += decoded.consumed;
                 continue;
             }
-            let step = CsiInput(rest).csi_len().unwrap_or_else(|| {
-                if rest.len() >= 3 && rest[0] == 0x1b && rest[1] == b'O' {
-                    3
-                } else {
-                    1
-                }
-            });
-            if !in_copy_mode {
-                pty_batch.extend_from_slice(&rest[..step]);
-            }
-            idx += step;
+            idx += TuiInputWriters::fallback_step(rest, in_copy_mode, &mut pty_batch);
         }
+        display.modal_closed = false;
         writers.flush_pty(&mut pty_batch, &projection, &mut modals);
     }
 }

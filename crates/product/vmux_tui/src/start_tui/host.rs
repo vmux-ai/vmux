@@ -215,9 +215,20 @@ fn on_cancel_turn(
         return;
     };
     if let Some(sid) = session.active_session_id.clone() {
-        requests.write(ServiceRequest(ClientMessage::Shared(
-            SharedMessage::AgentCancel { sid },
-        )));
+        if session.phase == StartPhase::Starting {
+            requests.write(ServiceRequest(ClientMessage::CloseAgentSession { sid }));
+            session.active_session_id = None;
+            session.active_acp_session_id = None;
+            session.phase = if session.messages.is_empty() {
+                StartPhase::Welcome
+            } else {
+                StartPhase::Active
+            };
+        } else {
+            requests.write(ServiceRequest(ClientMessage::Shared(
+                SharedMessage::AgentCancel { sid },
+            )));
+        }
         session.run_status = RunStatusKind::Interrupted;
         session.pending_prompts.clear();
         session.dirty = true;
@@ -324,10 +335,11 @@ fn project(
         if session.phase == StartPhase::Starting || session.run_status == RunStatusKind::Streaming {
             any_animating = true;
         }
-        if !session.dirty {
+        if !session.dirty && session.last_service_connected == Some(service_connected) {
             continue;
         }
         session.dirty = false;
+        session.last_service_connected = Some(service_connected);
         let snapshot = StartTuiUiState::project(&session, service_connected);
         ui_states.sync(entity, snapshot);
     }
@@ -335,5 +347,89 @@ fn project(
         && active.0 != any_animating
     {
         active.0 = any_animating;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_ecs::{UiState, UiStateOps};
+
+    #[test]
+    fn cancel_turn_during_starting_closes_session_and_resets_phase() {
+        let mut app = App::new();
+        app.add_message::<ServiceRequest>()
+            .add_observer(on_cancel_turn);
+        let mut session = StartSession::from_init(&StartInitRequest {
+            workspace: "/tmp".to_string(),
+            agent: None,
+            model: None,
+            mode: None,
+            resume: None,
+            resume_latest: false,
+            initial_prompt: None,
+        });
+        session.phase = StartPhase::Starting;
+        session.active_session_id = Some("sid-1".to_string());
+        session.pending_prompts.push("hello".to_string());
+        let page = app.world_mut().spawn(session).id();
+
+        app.world_mut().trigger(UiEvent {
+            page,
+            payload: StartCancelTurnRequest,
+        });
+        app.update();
+
+        let session = app.world().get::<StartSession>(page).unwrap();
+        assert_eq!(session.phase, StartPhase::Welcome);
+        assert!(session.active_session_id.is_none());
+        assert!(session.pending_prompts.is_empty());
+        let closed = app
+            .world()
+            .resource::<Messages<ServiceRequest>>()
+            .get_cursor()
+            .read(app.world().resource::<Messages<ServiceRequest>>())
+            .any(
+                |req| matches!(&req.0, ClientMessage::CloseAgentSession { sid } if sid == "sid-1"),
+            );
+        assert!(closed);
+    }
+
+    #[test]
+    fn project_updates_when_service_connection_changes() {
+        let mut app = App::new();
+        app.add_systems(Update, project);
+        let mut session = StartSession::from_init(&StartInitRequest {
+            workspace: "/tmp".to_string(),
+            agent: None,
+            model: None,
+            mode: None,
+            resume: None,
+            resume_latest: false,
+            initial_prompt: None,
+        });
+        session.dirty = true;
+        let page = app
+            .world_mut()
+            .spawn((session, UiState::<StartTuiUiState>::default()))
+            .id();
+        let conn = app.world_mut().spawn(ServiceConnected).id();
+
+        app.update();
+        assert!(
+            UiStateOps(app.world().get::<UiState<StartTuiUiState>>(page).unwrap())
+                .current()
+                .unwrap()
+                .service_connected
+        );
+
+        app.world_mut().entity_mut(conn).despawn();
+        app.update();
+        assert!(
+            !UiStateOps(app.world().get::<UiState<StartTuiUiState>>(page).unwrap())
+                .current()
+                .unwrap()
+                .service_connected
+        );
     }
 }

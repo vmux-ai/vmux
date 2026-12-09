@@ -62,7 +62,8 @@ impl TuiModals<'_, '_> {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }
                 if close {
-                    self.commands.entity(modal_entity).despawn();
+                    self.commands.entity(modal_entity).try_despawn();
+                    display.modal_closed = true;
                 }
                 display.full_clear = true;
             }

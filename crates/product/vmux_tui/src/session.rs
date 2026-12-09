@@ -75,6 +75,7 @@ impl Plugin for TuiSessionPlugin {
                                     focus_follows_mouse: false,
                                     color: seed.6,
                                     full_clear: true,
+                                    modal_closed: false,
                                     last_render: Instant::now() - Duration::from_secs(1),
                                     seen_pane: false,
                                     exit: None,
