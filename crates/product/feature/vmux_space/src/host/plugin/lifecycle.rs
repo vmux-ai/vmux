@@ -58,17 +58,8 @@ type SpaceQuery<'w, 's> = Query<
     With<Space>,
 >;
 
-type SpaceTabQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SpaceId,
-        &'static LastActivatedAt,
-        &'static ChildOf,
-    ),
-    With<Tab>,
->;
+type SpaceTabQuery<'w, 's> =
+    Query<'w, 's, (Entity, Option<&'static LastActivatedAt>, &'static ChildOf), With<Tab>>;
 
 #[derive(SystemParam)]
 struct SpaceGraph<'w, 's> {
@@ -134,15 +125,17 @@ impl SpaceGraph<'_, '_> {
         }
     }
 
-    fn bump_tab(&self, space: Entity, commands: &mut Commands) {
-        if let Some((tab, _, _, _)) = self
+    fn bump_tab(&self, space: Entity, commands: &mut Commands) -> bool {
+        if let Some((tab, _, _)) = self
             .tabs
             .iter()
-            .filter(|(_, _, _, parent)| parent.parent() == space)
-            .max_by_key(|(_, _, timestamp, _)| timestamp.0)
+            .filter(|(_, _, parent)| parent.parent() == space)
+            .max_by_key(|(_, timestamp, _)| timestamp.map_or(0, |ts| ts.0))
         {
             commands.entity(tab).insert(LastActivatedAt::now());
+            return true;
         }
+        false
     }
 
     fn deactivate_in_main(&self, main: Entity, commands: &mut Commands) {
@@ -299,7 +292,7 @@ fn delete(
     }
     for affected_main in affected_mains {
         graph.deactivate_in_main(affected_main, &mut commands);
-        if let Some((target_entity, _, _, _, _)) = graph
+        if let Some((target_entity, target_id, _, _, _)) = graph
             .spaces
             .iter()
             .filter(|(_, space_id, _, _, parent)| {
@@ -310,7 +303,18 @@ fn delete(
             commands
                 .entity(target_entity)
                 .insert((Active, LastActivatedAt::now()));
-            graph.bump_tab(target_entity, &mut commands);
+            if !graph.bump_tab(target_entity, &mut commands)
+                && let Some(affected_window) = space_window.window_of(affected_main)
+            {
+                let template = (target_id.0.clone(), String::new(), 0);
+                layout_requests.write(graph.template_layout_request(
+                    &template,
+                    target_entity,
+                    affected_window,
+                    settings.as_deref(),
+                    startup_page.get().unwrap_or_default(),
+                ));
+            }
             continue;
         }
         let Some(affected_window) = space_window.window_of(affected_main) else {
@@ -368,7 +372,16 @@ fn attach(
     commands
         .entity(entity)
         .insert((Active, LastActivatedAt::now()));
-    graph.bump_tab(entity, &mut commands);
+    if !graph.bump_tab(entity, &mut commands) {
+        let template = (id.to_owned(), String::new(), 0);
+        layout_requests.write(graph.template_layout_request(
+            &template,
+            entity,
+            window,
+            settings.as_deref(),
+            startup_page.get().unwrap_or_default(),
+        ));
+    }
 }
 
 fn create(
