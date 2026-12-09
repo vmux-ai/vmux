@@ -13,7 +13,7 @@ use super::super::controller::PendingBranchCheckout;
 use super::super::diff::{
     BranchDiffs, GitBranchFilesQuery, GitDiffQuery, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::super::job::{BranchFilesJob, CatalogJob, DiffJob, RepositoryJob};
+use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
 use super::super::repository::GitRepository;
 use super::super::state::{
@@ -277,6 +277,7 @@ fn branch_files_outputs(
 fn operation_outputs(
     outputs: Query<(Entity, &GitJob, &OperationOutput)>,
     mut pending_branches: Query<&mut PendingBranchCheckout>,
+    mut controllers: Query<&mut GitPageControllerState>,
     mut states: GitStates,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -296,6 +297,11 @@ fn operation_outputs(
         let webview = job.webview;
         if states.contains(webview) {
             if !states.repository_matches(webview, &output.repository) {
+                if output.result.operation == "commit"
+                    && let Ok(mut controller) = controllers.get_mut(webview)
+                {
+                    controller.commit_pending.clear();
+                }
                 continue;
             }
             let branch = if output.result.operation == "new branch" && output.result.ok {
@@ -345,6 +351,8 @@ fn operation_outputs(
             if let Some(refresh) = refresh {
                 commands.entity(webview).insert(refresh);
             }
+        } else if output.result.operation == "commit" {
+            files.clear_commit_pending(webview);
         }
     }
 }
@@ -360,20 +368,25 @@ type Failures<'w, 's> = Query<
         Option<&'static CatalogJob>,
         Option<&'static BranchFilesJob>,
         Option<&'static DiffJob>,
+        Option<&'static CommitJob>,
         Option<&'static GitRepository>,
     ),
 >;
 
+#[allow(clippy::too_many_arguments)]
 fn failure_outputs(
     outputs: Failures,
     branch_queries: Query<&GitBranchFilesQuery>,
-    diff_queries: Query<&GitDiffQuery>,
+    mut diff_queries: Query<&mut GitDiffQuery>,
+    mut controllers: Query<&mut GitPageControllerState>,
     mut states: GitStates,
     mut files: FileGitStates,
     operations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
-    for (entity, job, output, repository, catalog, branch_files, diff, authority) in &outputs {
+    for (entity, job, output, repository, catalog, branch_files, diff, commit, authority) in
+        &outputs
+    {
         let operation = operations.contains(entity);
         if operation {
             commands.trigger(OperationCompleted {
@@ -383,6 +396,12 @@ fn failure_outputs(
             commands
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
+        }
+        if commit.is_some() {
+            if let Ok(mut controller) = controllers.get_mut(job.webview) {
+                controller.commit_pending.clear();
+            }
+            files.clear_commit_pending(job.webview);
         }
         if let Some(repository) = repository {
             if states.repository_requested_at(job.webview, &repository.path, repository.revision) {
@@ -411,10 +430,10 @@ fn failure_outputs(
             {
                 states.fail_branch_files(job.webview, &output.0);
             } else if let Some(diff) = diff
-                && diff_queries.get(job.webview).is_ok_and(|query| {
-                    super::super::diff::GitDiffQueryOps(query).accepts(diff.generation)
-                })
+                && let Ok(mut query) = diff_queries.get_mut(job.webview)
+                && super::super::diff::GitDiffQueryOps(&query).accepts(diff.generation)
             {
+                super::super::diff::GitDiffQueryMut(&mut query).complete_load();
                 states.fail_diff(job.webview, diff.generation, &output.0);
             } else if catalog.is_none() && branch_files.is_none() && diff.is_none() {
                 states.apply_error(job.webview, &output.0);
@@ -433,10 +452,10 @@ fn failure_outputs(
                 continue;
             }
             if let Some(diff) = diff
-                && diff_queries
-                    .get(job.webview)
-                    .is_ok_and(|query| files.accepts_diff(job.webview, diff.generation, query))
+                && let Ok(mut query) = diff_queries.get_mut(job.webview)
+                && files.accepts_diff(job.webview, diff.generation, &query)
             {
+                super::super::diff::GitDiffQueryMut(&mut query).complete_load();
                 files.fail_diff(job.webview, diff.generation, output.0.message.clone());
             } else if diff.is_none() {
                 files.apply_error(job.webview, output.0.message.clone());
@@ -445,5 +464,90 @@ fn failure_outputs(
         if !operation {
             commands.entity(entity).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    use super::*;
+    use crate::event::GitRepositorySnapshot;
+    use crate::host::diff::GitDiffQueryOps;
+    use crate::host::job::DiffScope;
+
+    #[test]
+    fn failure_outputs_clear_diff_query_loading_and_commit_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let repo_root = dir.path().canonicalize().unwrap();
+        let snapshot = GitRepositorySnapshot::load_summary(&repo_root)
+            .unwrap()
+            .snapshot;
+
+        let mut app = App::new();
+        app.add_plugins(DeliverPlugin);
+        let mut state = GitState::default();
+        state.snapshot.repository = Some(snapshot);
+        let page = app
+            .world_mut()
+            .spawn((
+                state,
+                GitPageControllerState {
+                    commit_pending: "feat: wip".to_string(),
+                    ..Default::default()
+                },
+                GitDiffQuery::for_test_loading(7),
+            ))
+            .id();
+        app.world_mut().spawn((
+            GitJob::new(page),
+            GitRepository::at(repo_root.clone()),
+            DiffJob {
+                path: repo_root.join("file.rs"),
+                scope: DiffScope::file(),
+                branch_paths: Vec::new(),
+                cached_source: None,
+                branch_source: PathBuf::new(),
+                branch_merge_base: String::new(),
+                branch_top_line: 0,
+                branch_has_more: false,
+                generation: 7,
+                top_line: 0,
+                rows: 100,
+                content: None,
+            },
+            FailureOutput(GitOperationError {
+                message: "worker panic".to_string(),
+            }),
+        ));
+        app.world_mut().spawn((
+            GitJob::new(page),
+            GitRepository::at(PathBuf::from("/tmp/other-repo")),
+            CommitJob {
+                path: PathBuf::from("/tmp/other-repo"),
+                message: "feat: wip".to_string(),
+            },
+            FailureOutput(GitOperationError {
+                message: "commit worker panic".to_string(),
+            }),
+        ));
+
+        app.update();
+
+        assert!(!GitDiffQueryOps(app.world().get::<GitDiffQuery>(page).unwrap()).is_loading());
+        assert!(
+            app.world()
+                .get::<GitPageControllerState>(page)
+                .unwrap()
+                .commit_pending
+                .is_empty()
+        );
     }
 }

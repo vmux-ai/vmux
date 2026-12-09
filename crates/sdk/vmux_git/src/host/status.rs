@@ -223,6 +223,12 @@ impl FileGitStates<'_, '_> {
         }
     }
 
+    pub(super) fn clear_commit_pending(&mut self, entity: Entity) {
+        if let Ok(mut file) = self.files.get_mut(entity) {
+            file.state.commit_pending.clear();
+        }
+    }
+
     pub(super) fn fail_diff(&mut self, entity: Entity, generation: u64, message: String) {
         let Ok(mut file) = self.files.get_mut(entity) else {
             return;
