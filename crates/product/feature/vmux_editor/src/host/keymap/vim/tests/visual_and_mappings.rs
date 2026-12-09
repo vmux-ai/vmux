@@ -598,14 +598,14 @@ fn dot_repeat_works_after_missed_multi_key_mapping_prefix() {
         km.run(&["x"]),
         vec![Fixture::op(
             Operator::Delete,
-            Target::Motion(Motion::CharNext, 1),
+            Target::Motion(Motion::Right, 1),
         )]
     );
     assert_eq!(
         km.run(&["j", "."]),
         vec![
             EditCommand::Move(Motion::Down),
-            Fixture::op(Operator::Delete, Target::Motion(Motion::CharNext, 1)),
+            Fixture::op(Operator::Delete, Target::Motion(Motion::Right, 1)),
         ]
     );
 }
