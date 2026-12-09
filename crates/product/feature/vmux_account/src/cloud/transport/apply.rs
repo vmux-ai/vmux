@@ -67,7 +67,14 @@ fn receive(mut results: Results<RoundTrip>, mut commands: Commands) {
     }
 }
 
-fn translate(mut replies: Query<(Entity, &mut Reply), With<Connection>>, mut commands: Commands) {
+fn translate(
+    mut replies: Query<(Entity, &mut Reply), With<Connection>>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
+    mut commands: Commands,
+) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (entity, mut reply) in &mut replies {
         let Some(value) = reply.0.take() else {
             continue;
@@ -102,7 +109,7 @@ fn translate(mut replies: Query<(Entity, &mut Reply), With<Connection>>, mut com
                         },
                         Grant {
                             code: device_code,
-                            expires: Instant::now() + Duration::from_secs(expires_in_seconds),
+                            expires: now + Duration::from_secs(expires_in_seconds),
                             interval: interval_seconds,
                         },
                     ));

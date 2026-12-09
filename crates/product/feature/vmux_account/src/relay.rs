@@ -360,10 +360,14 @@ type AssertionReplies<'w, 's> = Query<
 
 fn receive(
     mut peers: AssertionReplies,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (entity, owner, context, step, device, mut reply) in &mut peers {
         if !matches!(step, Step::Assert) {
             continue;
@@ -399,7 +403,7 @@ fn receive(
             RelayAssertion::MIN_REFRESH_SECONDS,
             RelayAssertion::MAX_REFRESH_SECONDS,
         );
-        let refresh_at = Instant::now() + Duration::from_secs(refresh_seconds);
+        let refresh_at = now + Duration::from_secs(refresh_seconds);
         commands
             .entity(owner.parent())
             .insert(RelayAssertion {
@@ -428,15 +432,18 @@ type ReadyPeers<'w, 's> =
 
 fn refresh(
     peers: ReadyPeers,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (entity, step, next) in &peers {
         if matches!(step, Step::Retry) {
             commands.entity(entity).remove::<PollReady>();
-            let now = Instant::now();
             if now >= next.0 {
                 commands.entity(entity).despawn();
             } else {
@@ -456,7 +463,6 @@ fn refresh(
             continue;
         }
         commands.entity(entity).remove::<PollReady>();
-        let now = Instant::now();
         if now < next.0 {
             let remaining = next.0.saturating_duration_since(now);
             let seconds = remaining
@@ -479,11 +485,15 @@ fn refresh(
 
 fn fail(
     peers: Query<(Entity, &ChildOf, &Rejected), With<Peer>>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut closes: MessageWriter<crate::cloud::transport::CloseRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (entity, owner, rejected) in &peers {
         commands
             .entity(owner.parent())
@@ -496,7 +506,7 @@ fn fail(
             .remove::<PollReady>()
             .insert((
                 Step::Retry,
-                NextAt(Instant::now() + Duration::from_secs(RelayAssertion::RETRY_SECONDS)),
+                NextAt(now + Duration::from_secs(RelayAssertion::RETRY_SECONDS)),
             ));
         closes.write(crate::cloud::transport::CloseRequest { entity });
         polls.write(PollRequest {

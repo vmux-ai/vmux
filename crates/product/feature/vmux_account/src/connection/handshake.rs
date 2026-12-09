@@ -166,15 +166,19 @@ fn authorize(
 
 fn poll(
     mut pending: PendingPoll,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut send: MessageWriter<SendRequest>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (entity, phase, mut grant, waiting, slowed, ready) in &mut pending {
         if *phase != Phase::AwaitingApproval {
             continue;
         }
-        if Instant::now() >= grant.expires {
+        if now >= grant.expires {
             commands
                 .entity(entity)
                 .insert(Rejected(Failure::authorization_expired()));

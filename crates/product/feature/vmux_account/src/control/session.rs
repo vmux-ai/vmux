@@ -68,12 +68,16 @@ fn configure(
     brokers: Query<(Entity, &ChildOf, &ControlBroker, Option<&NextAt>)>,
     peers: Query<&ChildOf, With<Peer>>,
     current: Current,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<StoredKeyRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
     for (broker, root, declaration, next) in &brokers {
-        if next.is_some_and(|next| next.0 > Instant::now())
+        if next.is_some_and(|next| next.0 > now)
             || peers.iter().any(|owner| owner.parent() == broker)
         {
             continue;
