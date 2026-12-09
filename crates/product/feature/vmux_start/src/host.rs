@@ -307,7 +307,7 @@ fn sync_pages(
             && !prompt_context.changed(e, tab)
         {
             if let Some(cache) = repo_info.as_mut() {
-                cache.bypass_change_detection().release(e);
+                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(e);
             }
             continue;
         }
