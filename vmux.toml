@@ -150,7 +150,6 @@ bootstrap_crates = [
     "crates/sdk/vmux_channel",
     "crates/sdk/vmux_job",
     "crates/sdk/vmux_store",
-    "crates/sdk/vmux_watch",
     "crates/sdk/vmux_task",
     "crates/sdk/vmux_time",
     "crates/sdk/vmux_macro",
@@ -229,12 +228,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_clipboard"
-dir = "crates/sdk/vmux_clipboard"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_path"
 dir = "crates/sdk/vmux_path"
 tier = "sdk"
@@ -285,12 +278,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_store"
 dir = "crates/sdk/vmux_store"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_watch"
-dir = "crates/sdk/vmux_watch"
 tier = "sdk"
 in_sdk_closure = true
 

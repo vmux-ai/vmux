@@ -396,7 +396,6 @@ done
             ("sdk", "vmux_channel"),
             ("sdk", "vmux_job"),
             ("sdk", "vmux_store"),
-            ("sdk", "vmux_watch"),
             ("sdk", "vmux_task"),
             ("sdk", "vmux_time"),
             ("sdk", "vmux_macro"),

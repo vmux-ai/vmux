@@ -1,3 +1,7 @@
+const IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "tiff", "tif", "bmp", "heic",
+];
+
 use tracing::warn;
 
 use objc2_app_kit::{
@@ -82,13 +86,8 @@ impl super::Clipboard {
     }
 
     fn path_looks_like_image(path: &std::path::Path) -> bool {
-        matches!(
-            path.extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.to_ascii_lowercase())
-                .as_deref(),
-            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "tiff" | "tif" | "bmp" | "heic")
-        )
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        IMAGE_EXTS.iter().any(|k| ext.eq_ignore_ascii_case(k))
     }
 }
 

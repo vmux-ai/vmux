@@ -198,11 +198,12 @@ impl MediaFsIo {
     }
 
     pub(crate) fn clipboard_image_path() -> Option<PathBuf> {
-        if let Some(path) = vmux_clipboard::Clipboard::image_file_path() {
+        if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
             return Some(PathBuf::from(path));
         }
-        let png = vmux_clipboard::Clipboard::read_image_png().or_else(|| {
-            vmux_clipboard::Clipboard::read_image_tiff().and_then(|bytes| Self::tiff_to_png(&bytes))
+        let png = vmux_ecs::clipboard::Clipboard::read_image_png().or_else(|| {
+            vmux_ecs::clipboard::Clipboard::read_image_tiff()
+                .and_then(|bytes| Self::tiff_to_png(&bytes))
         })?;
         let directory = Self::clipboard_image_dir()?;
         let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));

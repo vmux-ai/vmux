@@ -6,11 +6,11 @@ use bevy_ecs::prelude::*;
 use vmux_channel::{AsyncChannelPlugin, MessageSender};
 use vmux_path::PathIdentity;
 
-use super::{
+use crate::driver::watch::{WatchDriver, WatchIo};
+use crate::watch::{
     FileWatch, FileWatchEvent, FileWatchReconciled, FileWatchSet, WatchError, WatchMode,
     WatchReset, Watching,
 };
-use crate::driver::{WatchDriver, WatchIo};
 
 pub(crate) struct WatchRuntimePlugin;
 

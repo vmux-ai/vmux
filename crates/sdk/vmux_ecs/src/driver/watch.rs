@@ -3,7 +3,7 @@ use std::path::Path;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use vmux_channel::MessageSender;
 
-use crate::{FileWatchEvent, WatchMode};
+use crate::watch::{FileWatchEvent, WatchMode};
 
 pub(crate) struct WatchDriver(pub(crate) RecommendedWatcher);
 

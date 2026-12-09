@@ -10887,16 +10887,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_clipboard"
-version = "0.0.35"
-dependencies = [
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "vmux_command"
 version = "0.0.35"
 dependencies = [
@@ -11049,6 +11039,9 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "libc",
+ "notify",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "rkyv",
  "ron",
  "serde",
@@ -11056,6 +11049,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "vmux_api",
  "vmux_channel",
@@ -11067,7 +11061,6 @@ dependencies = [
  "vmux_task",
  "vmux_time",
  "vmux_transport",
- "vmux_watch",
  "web-time",
 ]
 
@@ -11627,14 +11620,12 @@ dependencies = [
  "tokio",
  "tracing",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_macro",
  "vmux_runner",
  "vmux_task",
  "vmux_ui",
- "vmux_watch",
  "wry",
 ]
 
@@ -11770,7 +11761,6 @@ dependencies = [
  "vmux_account",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
  "vmux_nav",
@@ -11811,7 +11801,6 @@ dependencies = [
  "vmux_artifact",
  "vmux_capture",
  "vmux_channel",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -11841,7 +11830,6 @@ dependencies = [
  "vmux_tui_dom",
  "vmux_ui",
  "vmux_update",
- "vmux_watch",
  "vmux_window",
 ]
 
@@ -11921,7 +11909,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12203,7 +12190,6 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12392,7 +12378,6 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_ui",
@@ -12417,7 +12402,6 @@ dependencies = [
  "tracing",
  "unic-langid",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
 ]
 
@@ -12487,20 +12471,6 @@ dependencies = [
  "url",
  "vmux_path",
  "vmux_spawn",
-]
-
-[[package]]
-name = "vmux_watch"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "notify",
- "tempfile",
- "tracing",
- "vmux_channel",
- "vmux_macro",
- "vmux_path",
 ]
 
 [[package]]

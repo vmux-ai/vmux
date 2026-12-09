@@ -65,14 +65,14 @@ impl SourcePath<'_> {
             "vmux_cli" | "vmux_desktop" | "vmux_mobile" => "crates/product/app",
             "vmux_app" | "vmux_browser" | "vmux_mcp" | "vmux_process" | "vmux_tui"
             | "vmux_tui_core" | "vmux_vm" => "crates/product",
-            "vmux_api" | "vmux_artifact" | "vmux_capture" | "vmux_channel" | "vmux_clipboard"
-            | "vmux_ecs" | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http"
-            | "vmux_inspect" | "vmux_job" | "vmux_lsp" | "vmux_macro" | "vmux_markdown"
-            | "vmux_menu" | "vmux_nav" | "vmux_page" | "vmux_path" | "vmux_profile"
-            | "vmux_project" | "vmux_qr" | "vmux_quic" | "vmux_runner" | "vmux_sdk"
-            | "vmux_spawn" | "vmux_store" | "vmux_syntax" | "vmux_task" | "vmux_test"
-            | "vmux_time" | "vmux_transport" | "vmux_tray" | "vmux_tui_dom" | "vmux_ui"
-            | "vmux_update" | "vmux_watch" | "vmux_window" => "crates/sdk",
+            "vmux_api" | "vmux_artifact" | "vmux_capture" | "vmux_channel" | "vmux_ecs"
+            | "vmux_feature" | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect"
+            | "vmux_job" | "vmux_lsp" | "vmux_macro" | "vmux_markdown" | "vmux_menu"
+            | "vmux_nav" | "vmux_page" | "vmux_path" | "vmux_profile" | "vmux_project"
+            | "vmux_qr" | "vmux_quic" | "vmux_runner" | "vmux_sdk" | "vmux_spawn"
+            | "vmux_store" | "vmux_syntax" | "vmux_task" | "vmux_test" | "vmux_time"
+            | "vmux_transport" | "vmux_tray" | "vmux_tui_dom" | "vmux_ui" | "vmux_update"
+            | "vmux_window" => "crates/sdk",
             _ => "crates/product/feature",
         };
         let dir = if crate_name == "vmux_tui_core" {
