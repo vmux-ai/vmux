@@ -93,11 +93,11 @@ fn observe(
         Accepted,
         Listing,
         Paths {
-            root: store.dotfiles_dir(),
-            home: store.home().to_path_buf(),
+            root: crate::ToolStoreOps(store).dotfiles_dir(),
+            home: crate::ToolStoreOps(store).home().to_path_buf(),
         },
         JobRequest(ReadDirectory {
-            path: store.dotfiles_dir(),
+            path: crate::ToolStoreOps(store).dotfiles_dir(),
             limit: 4096,
         }),
     ));
@@ -451,7 +451,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().join("home");
         let store = ToolStore::new(directory.path().join("config"), home.clone());
-        let package = store.dotfiles_dir().join("shell");
+        let package = crate::ToolStoreOps(&store).dotfiles_dir().join("shell");
         std::fs::create_dir_all(package.join("config")).unwrap();
         std::fs::create_dir_all(home.join("config")).unwrap();
         std::fs::write(package.join(".shellrc"), "linked").unwrap();
@@ -460,8 +460,10 @@ mod tests {
         std::fs::write(home.join("config/settings"), "keep this file").unwrap();
         std::os::unix::fs::symlink(package.join(".shellrc"), home.join(".shellrc")).unwrap();
         let mut original = crate::ToolsManifest::default();
-        original.set_dotfile_package("missing-declared", true);
-        original.write_to(&store.manifest_path()).unwrap();
+        crate::ToolsManifestMut(&mut original).set_dotfile_package("missing-declared", true);
+        crate::ToolsManifestOps(&original)
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
+            .unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -530,8 +532,9 @@ mod tests {
             std::fs::read_link(home.join(".shellrc")).unwrap(),
             package.join(".shellrc")
         );
-        let saved = crate::ToolsManifest::read(&store.manifest_path()).unwrap();
+        let saved =
+            crate::ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path()).unwrap();
         assert_eq!(saved.dotfiles.packages, ["missing-declared", "shell"]);
-        assert!(store.lease().is_some());
+        assert!(crate::ToolStoreOps(&store).lease().is_some());
     }
 }

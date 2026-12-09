@@ -72,7 +72,7 @@ fn execute(
                 .remove::<(StoreLease, StatusSource, StatusCancelled)>();
             continue;
         };
-        println!("{}", store.root().display());
+        println!("{}", crate::ToolStoreOps(store).root().display());
         for (provider, packages) in &manifest.packages {
             println!("{provider} ({})", packages.len());
             for package in packages {

@@ -181,7 +181,7 @@ impl McpCliInvocation<'_> {
                 .unwrap_or_else(|| PathBuf::from(dir));
             return root.join(".vmux").join("mcp.ron");
         }
-        store.mcp_config_path()
+        crate::ToolStoreOps(store).mcp_config_path()
     }
 
     fn build_spec(&self) -> Result<crate::McpServerSpec, String> {

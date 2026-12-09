@@ -208,7 +208,7 @@ fn save(
         let mut manifest = before.0.clone();
         for (owner, name, _) in &packages {
             if owner.parent() == entity {
-                manifest.set_dotfile_package(name.as_str(), true);
+                crate::ToolsManifestMut(&mut manifest).set_dotfile_package(name.as_str(), true);
             }
         }
         commands.entity(entity).insert((

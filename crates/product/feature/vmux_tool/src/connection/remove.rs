@@ -182,12 +182,12 @@ mod tests {
             server.id.clone(),
             crate::connection::McpCatalogServerOps(&server).manifest(),
         );
-        ToolsManifest::default()
-            .write_to(&store.manifest_path())
+        crate::ToolsManifestOps(&ToolsManifest::default())
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap();
         let access = McpCredentialAccess::default();
         let transaction = future::block_on(access.transaction()).unwrap();
-        let store_lease = future::block_on(store.lease_async());
+        let store_lease = future::block_on(crate::ToolStoreOps(&store).lease_async());
         let credentials = McpCredentials {
             access: access.clone(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
@@ -238,7 +238,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            ToolsManifest::read(&store.manifest_path())
+            ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
                 .unwrap()
                 .mcp
                 .servers,

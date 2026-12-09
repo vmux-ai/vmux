@@ -137,7 +137,7 @@ fn lease(
                 AcquiredLease,
                 IoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
-                        _lease: store.lease_async().await,
+                        _lease: crate::ToolStoreOps(&store).lease_async().await,
                     })
                 }),
             ));
@@ -224,7 +224,7 @@ fn decode(
                     ));
                     continue;
                 }
-                manifest.normalize();
+                crate::ToolsManifestMut(&mut manifest).normalize();
                 commands
                     .entity(entity)
                     .insert((Manifest(manifest), ReadBrewfile));
@@ -278,7 +278,7 @@ fn reconcile(
                     manifest.0.packages.insert(provider.to_string(), packages);
                 }
             }
-            manifest.0.normalize();
+            crate::ToolsManifestMut(&mut manifest.0).normalize();
             commands.entity(entity).insert(Done);
         } else {
             commands.entity(entity).insert(WriteBrewfile);
@@ -308,13 +308,11 @@ fn write(
                 .remove::<WriteBrewfile>();
             continue;
         }
-        let formulae = manifest
-            .0
+        let formulae = crate::ToolsManifestOps(&manifest.0)
             .managed_packages("homebrew-formula")
             .into_iter()
             .collect::<Vec<_>>();
-        let casks = manifest
-            .0
+        let casks = crate::ToolsManifestOps(&manifest.0)
             .managed_packages("homebrew-cask")
             .into_iter()
             .collect::<Vec<_>>();

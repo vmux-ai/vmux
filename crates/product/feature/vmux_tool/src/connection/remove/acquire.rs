@@ -59,7 +59,7 @@ fn store_lock(requests: StoreLockRequests<'_, '_>, mut commands: Commands) {
             let store = store.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 Ok::<_, String>(StoreLease {
-                    _lease: store.lease_async().await,
+                    _lease: crate::ToolStoreOps(&store).lease_async().await,
                 })
             }));
         }

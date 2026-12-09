@@ -30,9 +30,9 @@ fn begin(
             continue;
         }
         if let Some(wake) = &wake {
-            store.bind_waker(wake.0.clone());
+            crate::ToolStoreOps(store).bind_waker(wake.0.clone());
         }
-        let Some(lease) = store.lease() else {
+        let Some(lease) = crate::ToolStoreOps(store).lease() else {
             continue;
         };
         commands.entity(entity).insert((
@@ -152,7 +152,7 @@ fn reconcile(
         let present = if change.id.is("mcp") {
             manifest.0.mcp.servers.contains_key(&change.item)
         } else {
-            manifest.0.contains(change.id.id(), &change.item)
+            crate::ToolsManifestOps(&manifest.0).contains(change.id.id(), &change.item)
         };
         if present == change.enabled {
             commands.entity(entity).insert(Outcome(Ok(())));
@@ -161,9 +161,11 @@ fn reconcile(
         if change.id.is("mcp") {
             manifest.0.mcp.servers.remove(&change.item);
         } else {
-            manifest
-                .0
-                .set_package(change.id.id(), &change.item, change.enabled);
+            crate::ToolsManifestMut(&mut manifest.0).set_package(
+                change.id.id(),
+                &change.item,
+                change.enabled,
+            );
         }
         commands.entity(entity).insert(WriteRequest {
             manifest: manifest.0.clone(),

@@ -188,7 +188,7 @@ fn read(
                 continue;
             }
         };
-        let path = match store.expand_user_path(&input.path) {
+        let path = match crate::ToolStoreOps(store).expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
                 commands
@@ -322,8 +322,9 @@ pub struct BrewfileImport {
 
 impl BrewfileImport {
     pub(crate) fn apply(&self, manifest: &mut ToolsManifest) -> (usize, usize) {
-        let formulae = manifest.add_packages("homebrew-formula", &self.formulae);
-        let casks = manifest.add_packages("homebrew-cask", &self.casks);
+        let formulae =
+            crate::ToolsManifestMut(manifest).add_packages("homebrew-formula", &self.formulae);
+        let casks = crate::ToolsManifestMut(manifest).add_packages("homebrew-cask", &self.casks);
         (formulae, casks)
     }
 
@@ -336,8 +337,8 @@ impl BrewfileImport {
                 import.casks.push(name);
             }
         }
-        ToolsManifest::normalize_names(&mut import.formulae);
-        ToolsManifest::normalize_names(&mut import.casks);
+        crate::ToolsManifestOps::normalize_names(&mut import.formulae);
+        crate::ToolsManifestOps::normalize_names(&mut import.casks);
         import
     }
 

@@ -18,12 +18,14 @@ use crate::{ToolOperationFailed, ToolStore, ToolStoreTarget};
 fn dotfile_changes_preserve_brewfile_bytes() {
     let mut fixture = Fixture::new();
     fixture.package("shell");
-    let brewfile = fixture.store.brewfile_path();
+    let brewfile = crate::ToolStoreOps(&fixture.store).brewfile_path();
     let expected = b"# keep exact bytes\nbrew \"ripgrep\", link: false";
     std::fs::write(&brewfile, expected).unwrap();
     let mut manifest = crate::ToolsManifest::default();
-    manifest.set_package("homebrew-formula", "ripgrep", true);
-    manifest.write_to(&fixture.store.manifest_path()).unwrap();
+    crate::ToolsManifestMut(&mut manifest).set_package("homebrew-formula", "ripgrep", true);
+    crate::ToolsManifestOps(&manifest)
+        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
+        .unwrap();
     let link = fixture
         .app
         .world_mut()
@@ -61,7 +63,7 @@ fn dotfile_changes_preserve_brewfile_bytes() {
     );
     assert_eq!(std::fs::read(&brewfile).unwrap(), expected);
     assert!(
-        crate::ToolsManifest::read(&fixture.store.manifest_path())
+        crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
             .unwrap()
             .dotfiles
             .packages
@@ -72,11 +74,19 @@ fn dotfile_changes_preserve_brewfile_bytes() {
 #[test]
 fn disable_clears_a_package_replaced_by_an_ordinary_file() {
     let mut fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.store.dotfiles_dir()).unwrap();
-    std::fs::write(fixture.store.dotfiles_dir().join("shell"), b"foreign root").unwrap();
+    std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).dotfiles_dir()).unwrap();
+    std::fs::write(
+        crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("shell"),
+        b"foreign root",
+    )
+    .unwrap();
     let mut manifest = crate::ToolsManifest::default();
-    manifest.set_dotfile_package("shell", true);
-    manifest.write_to(&fixture.store.manifest_path()).unwrap();
+    crate::ToolsManifestMut(&mut manifest).set_dotfile_package("shell", true);
+    crate::ToolsManifestOps(&manifest)
+        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
+        .unwrap();
     let disable = fixture
         .app
         .world_mut()
@@ -95,17 +105,22 @@ fn disable_clears_a_package_replaced_by_an_ordinary_file() {
             .is_some()
     );
     assert_eq!(
-        std::fs::read(fixture.store.dotfiles_dir().join("shell")).unwrap(),
+        std::fs::read(
+            crate::ToolStoreOps(&fixture.store)
+                .dotfiles_dir()
+                .join("shell")
+        )
+        .unwrap(),
         b"foreign root"
     );
     assert!(
-        crate::ToolsManifest::read(&fixture.store.manifest_path())
+        crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
             .unwrap()
             .dotfiles
             .packages
             .is_empty()
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -119,8 +134,8 @@ fn relative_store_paths_share_one_absolute_native_context() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(root.join(".zshrc"), b"shell").unwrap();
-    crate::ToolsManifest::default()
-        .write_to(&store.manifest_path())
+    crate::ToolsManifestOps(&crate::ToolsManifest::default())
+        .write_to(&crate::ToolStoreOps(&store).manifest_path())
         .unwrap();
     let mut app = App::new();
     app.add_plugins((
@@ -149,13 +164,13 @@ fn relative_store_paths_share_one_absolute_native_context() {
         vmux_path::PathIdentity::resolve(root.join(".zshrc"))
     );
     assert!(
-        crate::ToolsManifest::read(&store.manifest_path())
+        crate::ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap()
             .dotfiles
             .packages
             .contains(&"shell".to_string())
     );
-    assert!(store.lease().is_some());
+    assert!(crate::ToolStoreOps(&store).lease().is_some());
 }
 
 #[test]
@@ -163,7 +178,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
     for foreign in [false, true] {
         let mut fixture = Fixture::new();
         let root = fixture.package("shell");
-        let target = fixture.store.home().join(".zshrc");
+        let target = crate::ToolStoreOps(&fixture.store).home().join(".zshrc");
         std::os::unix::fs::symlink(root.join(".zshrc"), &target).unwrap();
         let replacement = target.clone();
         fixture
@@ -199,15 +214,14 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
             );
             assert_eq!(std::fs::read(&target).unwrap(), b"foreign replacement");
             assert!(
-                crate::ToolsManifest::read(&fixture.store.manifest_path())
+                crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
                     .unwrap()
                     .dotfiles
                     .packages
                     .is_empty()
             );
             assert!(
-                fixture
-                    .store
+                crate::ToolStoreOps(&fixture.store)
                     .home()
                     .join(".config/editor")
                     .symlink_metadata()
@@ -223,14 +237,14 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
             );
             assert_eq!(std::fs::read(&target).unwrap(), b"shell");
             assert!(
-                crate::ToolsManifest::read(&fixture.store.manifest_path())
+                crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
                     .unwrap()
                     .dotfiles
                     .packages
                     .contains(&"shell".to_string())
             );
         }
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }
 
@@ -248,7 +262,7 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
         ))
         .id();
     fixture.finish(link);
-    let manifest_path = fixture.store.manifest_path();
+    let manifest_path = crate::ToolStoreOps(&fixture.store).manifest_path();
     let manifest = manifest_path.clone();
     fixture.app.add_observer(move |_: On<Add<Saving>>| {
         std::fs::remove_file(&manifest).unwrap();
@@ -274,11 +288,11 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
     assert!(manifest_path.is_dir());
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.home().join(path)),
+            vmux_path::PathIdentity::resolve(crate::ToolStoreOps(&fixture.store).home().join(path)),
             vmux_path::PathIdentity::resolve(root.join(path))
         );
     }
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -295,9 +309,9 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
         ))
         .id();
     fixture.finish(link);
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-    let manifest = fixture.store.manifest_path();
-    let target = fixture.store.home().join(".zshrc");
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let manifest = crate::ToolStoreOps(&fixture.store).manifest_path();
+    let target = crate::ToolStoreOps(&fixture.store).home().join(".zshrc");
     let store = fixture.store.clone();
     let waiter = std::sync::Arc::new(std::sync::Mutex::new(None));
     let queued = waiter.clone();
@@ -341,10 +355,10 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     }
     let queued = waiter.lock().unwrap().unwrap();
     assert!(fixture.app.world().get::<DotfilePlan>(queued).is_none());
-    assert!(fixture.store.lease().is_none());
-    std::fs::remove_file(fixture.store.home().join(".zshrc")).unwrap();
-    std::fs::remove_dir(fixture.store.manifest_path()).unwrap();
-    std::fs::write(fixture.store.manifest_path(), before).unwrap();
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
+    std::fs::remove_file(crate::ToolStoreOps(&fixture.store).home().join(".zshrc")).unwrap();
+    std::fs::remove_dir(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    std::fs::write(crate::ToolStoreOps(&fixture.store).manifest_path(), before).unwrap();
     fixture.finish(disable);
     fixture.finish(queued);
     let plan = fixture.app.world().get::<DotfilePlan>(queued).unwrap();
@@ -358,11 +372,11 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     );
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.home().join(path)),
+            vmux_path::PathIdentity::resolve(crate::ToolStoreOps(&fixture.store).home().join(path)),
             vmux_path::PathIdentity::resolve(root.join(path))
         );
     }
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -380,8 +394,8 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
             ))
             .id();
         fixture.finish(link);
-        let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-        let sentinel = fixture.store.home().join("unrelated");
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let sentinel = crate::ToolStoreOps(&fixture.store).home().join("unrelated");
         std::fs::write(&sentinel, b"foreign content").unwrap();
         fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
             vmux_job::blocking::BlockingPool::new("cleanup-pressure", 1, 8),
@@ -455,24 +469,26 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         for _ in 0..3 {
             fixture.app.update();
         }
-        assert!(fixture.store.lease().is_none());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
         assert!(fixture.app.world().get::<CliResult>(disable).is_none());
         release_tx.send(()).unwrap();
         fixture.finish(disable);
         assert_eq!(
-            std::fs::read(fixture.store.manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
             before
         );
         assert_eq!(std::fs::read(&sentinel).unwrap(), b"foreign content");
         for path in [".zshrc", ".config/editor"] {
             assert_eq!(
-                vmux_path::PathIdentity::resolve(fixture.store.home().join(path)),
+                vmux_path::PathIdentity::resolve(
+                    crate::ToolStoreOps(&fixture.store).home().join(path)
+                ),
                 vmux_path::PathIdentity::resolve(root.join(path))
             );
         }
         for path in [
-            fixture.store.home().to_path_buf(),
-            fixture.store.home().join(".config"),
+            crate::ToolStoreOps(&fixture.store).home().to_path_buf(),
+            crate::ToolStoreOps(&fixture.store).home().join(".config"),
         ] {
             for entry in std::fs::read_dir(path).unwrap() {
                 assert!(
@@ -484,7 +500,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
                 );
             }
         }
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
         drop(held);
     }
 }
@@ -503,7 +519,8 @@ fn published_configuration_failure_does_not_block_link_restoration() {
         ))
         .id();
     fixture.finish(link);
-    let before = crate::ToolsManifest::read(&fixture.store.manifest_path()).unwrap();
+    let before =
+        crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     fixture.app.add_observer(
         |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
             let owner = work.get(trigger.event_target()).unwrap();
@@ -512,7 +529,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
                 .insert(OperationState::Canceled);
         },
     );
-    let manifest = fixture.store.manifest_path();
+    let manifest = crate::ToolStoreOps(&fixture.store).manifest_path();
     fixture
         .app
         .add_observer(move |_: On<Add<ConfigPublished>>| {
@@ -531,9 +548,13 @@ fn published_configuration_failure_does_not_block_link_restoration() {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         fixture.app.update();
-        let restored = [".zshrc", ".config/editor"]
-            .iter()
-            .all(|path| fixture.store.home().join(path).symlink_metadata().is_ok());
+        let restored = [".zshrc", ".config/editor"].iter().all(|path| {
+            crate::ToolStoreOps(&fixture.store)
+                .home()
+                .join(path)
+                .symlink_metadata()
+                .is_ok()
+        });
         if restored
             && fixture
                 .app
@@ -549,21 +570,21 @@ fn published_configuration_failure_does_not_block_link_restoration() {
         );
         std::thread::sleep(Duration::from_millis(1));
     }
-    assert!(fixture.store.manifest_path().is_dir());
-    assert!(fixture.store.lease().is_none());
+    assert!(crate::ToolStoreOps(&fixture.store).manifest_path().is_dir());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
     for path in [".zshrc", ".config/editor"] {
         assert_eq!(
-            vmux_path::PathIdentity::resolve(fixture.store.home().join(path)),
+            vmux_path::PathIdentity::resolve(crate::ToolStoreOps(&fixture.store).home().join(path)),
             vmux_path::PathIdentity::resolve(root.join(path))
         );
     }
-    std::fs::remove_dir(fixture.store.manifest_path()).unwrap();
+    std::fs::remove_dir(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     fixture.finish(disable);
     assert_eq!(
-        crate::ToolsManifest::read(&fixture.store.manifest_path()).unwrap(),
+        crate::ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -571,7 +592,11 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
     for occupied in [false, true] {
         let mut fixture = Fixture::new();
         if occupied {
-            std::fs::write(fixture.store.dotfiles_dir(), b"foreign catalog").unwrap();
+            std::fs::write(
+                crate::ToolStoreOps(&fixture.store).dotfiles_dir(),
+                b"foreign catalog",
+            )
+            .unwrap();
         }
         let request = fixture
             .app
@@ -599,7 +624,7 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
                     .is_none()
             );
             assert_eq!(
-                std::fs::read(fixture.store.dotfiles_dir()).unwrap(),
+                std::fs::read(crate::ToolStoreOps(&fixture.store).dotfiles_dir()).unwrap(),
                 b"foreign catalog"
             );
         } else {
@@ -612,9 +637,9 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
                     .packages
                     .is_empty()
             );
-            assert!(!fixture.store.dotfiles_dir().exists());
+            assert!(!crate::ToolStoreOps(&fixture.store).dotfiles_dir().exists());
         }
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     }
 }
 
@@ -624,7 +649,13 @@ fn discovery_materializes_only_valid_native_package_directories() {
     fixture.package("shell");
     fixture.package("editor");
     fixture.package(".hidden");
-    std::fs::write(fixture.store.dotfiles_dir().join("ordinary-file"), b"file").unwrap();
+    std::fs::write(
+        crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("ordinary-file"),
+        b"file",
+    )
+    .unwrap();
     let request = fixture
         .app
         .world_mut()
@@ -651,7 +682,7 @@ fn queued_planning_rejects_cancelled_replaced_and_deleted_requesters() {
     for interruption in ["cancel", "store", "requester"] {
         let mut fixture = Fixture::new();
         fixture.package("shell");
-        let blocker = fixture.store.lease().unwrap();
+        let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
         let request = fixture.plan("shell");
         fixture.app.update();
         match interruption {
@@ -669,7 +700,7 @@ fn queued_planning_rejects_cancelled_replaced_and_deleted_requesters() {
                     .entity_mut(fixture.source)
                     .insert(ToolStore::new(
                         fixture.directory.path().join("replacement"),
-                        fixture.store.home(),
+                        crate::ToolStoreOps(&fixture.store).home(),
                     ));
             }
             "requester" => {
@@ -683,6 +714,9 @@ fn queued_planning_rejects_cancelled_replaced_and_deleted_requesters() {
             fixture.app.world().get::<DotfilePlan>(request).is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.lease().is_some(), "{interruption}");
+        assert!(
+            crate::ToolStoreOps(&fixture.store).lease().is_some(),
+            "{interruption}"
+        );
     }
 }

@@ -18,8 +18,8 @@ impl Fixture {
             directory.path().join("config"),
             directory.path().join("home"),
         );
-        ToolsManifest::default()
-            .write_to(&store.manifest_path())
+        crate::ToolsManifestOps(&ToolsManifest::default())
+            .write_to(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -85,11 +85,13 @@ impl Fixture {
 #[test]
 fn physical_import_copies_all_packages_before_committing_and_cleans_staging() {
     let mut fixture = Fixture::new();
-    let brewfile = fixture.store.brewfile_path();
+    let brewfile = crate::ToolStoreOps(&fixture.store).brewfile_path();
     let expected = b"# preserve comments\nbrew \"kept\", link: false";
     let mut manifest = ToolsManifest::default();
-    manifest.set_package("homebrew-formula", "kept", true);
-    manifest.write_to(&fixture.store.manifest_path()).unwrap();
+    crate::ToolsManifestMut(&mut manifest).set_package("homebrew-formula", "kept", true);
+    crate::ToolsManifestOps(&manifest)
+        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
+        .unwrap();
     std::fs::write(&brewfile, expected).unwrap();
     let input = fixture.input();
     let request = fixture.import(input.clone());
@@ -114,31 +116,35 @@ fn physical_import_copies_all_packages_before_committing_and_cleans_staging() {
         2
     );
     assert_eq!(
-        std::fs::read(fixture.store.dotfiles_dir().join("shell/.config/editor")).unwrap(),
+        std::fs::read(
+            crate::ToolStoreOps(&fixture.store)
+                .dotfiles_dir()
+                .join("shell/.config/editor")
+        )
+        .unwrap(),
         [0, 1, 255, 13, 10]
     );
     assert!(
-        fixture
-            .store
+        crate::ToolStoreOps(&fixture.store)
             .dotfiles_dir()
             .join("shell/.config/empty")
             .is_dir()
     );
     assert_eq!(std::fs::read(input.join("shell/.zshrc")).unwrap(), b"shell");
     assert_eq!(
-        ToolsManifest::read(&fixture.store.manifest_path())
+        ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
             .unwrap()
             .dotfiles
             .packages,
         ["editor", "shell"]
     );
-    let mut names: Vec<_> = std::fs::read_dir(fixture.store.dotfiles_dir())
+    let mut names: Vec<_> = std::fs::read_dir(crate::ToolStoreOps(&fixture.store).dotfiles_dir())
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect();
     names.sort();
     assert_eq!(names, ["editor", "shell"]);
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -146,10 +152,14 @@ fn cancellation_after_activation_rolls_back_packages_and_releases_the_store() {
     for interruption in ["cancel", "store", "requester"] {
         let mut fixture = Fixture::new();
         let input = fixture.input();
-        let before = std::fs::read(fixture.store.manifest_path()).unwrap();
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
         let request = fixture.import(input.clone());
         let deadline = Instant::now() + Duration::from_secs(10);
-        while !fixture.store.dotfiles_dir().join("editor/.editor").exists() {
+        while !crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("editor/.editor")
+            .exists()
+        {
             fixture.app.update();
             assert!(Instant::now() < deadline, "package did not activate");
             std::thread::sleep(Duration::from_millis(1));
@@ -169,7 +179,7 @@ fn cancellation_after_activation_rolls_back_packages_and_releases_the_store() {
                     .entity_mut(fixture.source)
                     .insert(ToolStore::new(
                         fixture.directory.path().join("replacement"),
-                        fixture.store.home(),
+                        crate::ToolStoreOps(&fixture.store).home(),
                     ));
             }
             "requester" => {
@@ -179,7 +189,7 @@ fn cancellation_after_activation_rolls_back_packages_and_releases_the_store() {
         }
         fixture.finish(request);
         assert_eq!(
-            std::fs::read(fixture.store.manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
             before,
             "{interruption}"
         );
@@ -188,13 +198,13 @@ fn cancellation_after_activation_rolls_back_packages_and_releases_the_store() {
             b"editor"
         );
         assert!(
-            std::fs::read_dir(fixture.store.dotfiles_dir())
+            std::fs::read_dir(crate::ToolStoreOps(&fixture.store).dotfiles_dir())
                 .unwrap()
                 .next()
                 .is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.lease().is_some());
+        assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
         assert!(
             fixture
                 .app
@@ -215,7 +225,7 @@ fn unsupported_tree_entries_refuse_before_staging_or_persistence() {
         input.join("shell/unsupported"),
     )
     .unwrap();
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     let request = fixture.import(input);
     fixture.finish(request);
     assert!(
@@ -226,21 +236,23 @@ fn unsupported_tree_entries_refuse_before_staging_or_persistence() {
             .is_some()
     );
     assert_eq!(
-        std::fs::read(fixture.store.manifest_path()).unwrap(),
+        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(!fixture.store.dotfiles_dir().exists());
-    assert!(fixture.store.lease().is_some());
+    assert!(!crate::ToolStoreOps(&fixture.store).dotfiles_dir().exists());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
 fn physical_import_refuses_occupied_targets_without_partial_copy_or_configuration() {
     let mut fixture = Fixture::new();
     let input = fixture.input();
-    let foreign = fixture.store.dotfiles_dir().join("shell");
+    let foreign = crate::ToolStoreOps(&fixture.store)
+        .dotfiles_dir()
+        .join("shell");
     std::fs::create_dir_all(&foreign).unwrap();
     std::fs::write(foreign.join("keep"), b"foreign").unwrap();
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     let request = fixture.import(input);
     fixture.finish(request);
     assert!(
@@ -251,20 +263,25 @@ fn physical_import_refuses_occupied_targets_without_partial_copy_or_configuratio
             .is_some()
     );
     assert_eq!(std::fs::read(foreign.join("keep")).unwrap(), b"foreign");
-    assert!(!fixture.store.dotfiles_dir().join("editor").exists());
+    assert!(
+        !crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("editor")
+            .exists()
+    );
     assert_eq!(
-        std::fs::read(fixture.store.manifest_path()).unwrap(),
+        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
 fn queued_import_cancellation_drains_without_copying_or_saving() {
     let mut fixture = Fixture::new();
     let input = fixture.input();
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
-    let lease = fixture.store.lease().unwrap();
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let lease = crate::ToolStoreOps(&fixture.store).lease().unwrap();
     let request = fixture.import(input);
     fixture.app.update();
     fixture
@@ -274,10 +291,10 @@ fn queued_import_cancellation_drains_without_copying_or_saving() {
         .insert(OperationState::Canceled);
     fixture.finish(request);
     assert_eq!(
-        std::fs::read(fixture.store.manifest_path()).unwrap(),
+        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(!fixture.store.dotfiles_dir().exists());
+    assert!(!crate::ToolStoreOps(&fixture.store).dotfiles_dir().exists());
     assert!(
         fixture
             .app
@@ -286,14 +303,14 @@ fn queued_import_cancellation_drains_without_copying_or_saving() {
             .is_none()
     );
     drop(lease);
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
 fn failed_save_before_publication_returns_packages_without_configuration_retry() {
     let mut fixture = Fixture::new();
     let input = fixture.input();
-    let manifest = fixture.store.manifest_path();
+    let manifest = crate::ToolStoreOps(&fixture.store).manifest_path();
     let blocked = manifest.clone();
     fixture.app.add_observer(move |_: On<Add<Saving>>| {
         std::fs::remove_file(&blocked).unwrap();
@@ -302,8 +319,18 @@ fn failed_save_before_publication_returns_packages_without_configuration_retry()
     let request = fixture.import(input.clone());
     fixture.finish(request);
     assert!(manifest.is_dir());
-    assert!(!fixture.store.dotfiles_dir().join("editor").exists());
-    assert!(!fixture.store.dotfiles_dir().join("shell").exists());
+    assert!(
+        !crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("editor")
+            .exists()
+    );
+    assert!(
+        !crate::ToolStoreOps(&fixture.store)
+            .dotfiles_dir()
+            .join("shell")
+            .exists()
+    );
     assert_eq!(
         std::fs::read(input.join("editor/.editor")).unwrap(),
         b"editor"
@@ -323,9 +350,9 @@ fn failed_save_before_publication_returns_packages_without_configuration_retry()
             .get::<ImportedDotfiles>(request)
             .is_none()
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     assert!(
-        std::fs::read_dir(fixture.store.root())
+        std::fs::read_dir(crate::ToolStoreOps(&fixture.store).root())
             .unwrap()
             .all(|entry| {
                 !entry
@@ -341,7 +368,7 @@ fn failed_save_before_publication_returns_packages_without_configuration_retry()
 fn cli_waits_for_published_configuration_recovery_after_packages_return() {
     let mut fixture = Fixture::new();
     let input = fixture.input();
-    let manifest = fixture.store.manifest_path();
+    let manifest = crate::ToolStoreOps(&fixture.store).manifest_path();
     let before = ToolsManifest::read(&manifest).unwrap();
     fixture.app.add_observer(
         |trigger: On<Add<Saving>>, work: Query<&Work>, mut commands: Commands| {
@@ -375,8 +402,14 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
     loop {
         fixture.app.update();
         if manifest.is_dir()
-            && !fixture.store.dotfiles_dir().join("editor").exists()
-            && !fixture.store.dotfiles_dir().join("shell").exists()
+            && !crate::ToolStoreOps(&fixture.store)
+                .dotfiles_dir()
+                .join("editor")
+                .exists()
+            && !crate::ToolStoreOps(&fixture.store)
+                .dotfiles_dir()
+                .join("shell")
+                .exists()
             && fixture
                 .app
                 .world()
@@ -392,7 +425,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(fixture.app.world().get::<CliResult>(request).is_none());
-    assert!(fixture.store.lease().is_none());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
     assert_eq!(
         std::fs::read(input.join("editor/.editor")).unwrap(),
         b"editor"
@@ -417,7 +450,7 @@ fn cli_waits_for_published_configuration_recovery_after_packages_return() {
             .is_err()
     );
     assert_eq!(ToolsManifest::read(&manifest).unwrap(), before);
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
@@ -457,7 +490,7 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
                     .entity_mut(fixture.source)
                     .insert(ToolStore::new(
                         fixture.directory.path().join("replacement"),
-                        fixture.store.home(),
+                        crate::ToolStoreOps(&fixture.store).home(),
                     ));
             }
             "requester" => {
@@ -467,7 +500,7 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
         }
         fixture.finish(request);
         assert_eq!(
-            ToolsManifest::read(&fixture.store.manifest_path())
+            ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path())
                 .unwrap()
                 .dotfiles
                 .packages,
@@ -475,7 +508,12 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
             "{interruption}"
         );
         assert_eq!(
-            std::fs::read(fixture.store.dotfiles_dir().join("shell/.zshrc")).unwrap(),
+            std::fs::read(
+                crate::ToolStoreOps(&fixture.store)
+                    .dotfiles_dir()
+                    .join("shell/.zshrc")
+            )
+            .unwrap(),
             b"shell"
         );
         assert!(
@@ -486,7 +524,10 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
                 .is_none(),
             "{interruption}"
         );
-        assert!(fixture.store.lease().is_some(), "{interruption}");
+        assert!(
+            crate::ToolStoreOps(&fixture.store).lease().is_some(),
+            "{interruption}"
+        );
     }
 }
 
@@ -494,9 +535,11 @@ fn owner_changes_after_commit_refuse_delivery_and_preserve_the_committed_import(
 fn rollback_preserves_a_replaced_package_and_holds_the_lease_until_retry() {
     let mut fixture = Fixture::new();
     let input = fixture.input();
-    let before = std::fs::read(fixture.store.manifest_path()).unwrap();
+    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     let request = fixture.import(input.clone());
-    let package = fixture.store.dotfiles_dir().join("editor");
+    let package = crate::ToolStoreOps(&fixture.store)
+        .dotfiles_dir()
+        .join("editor");
     let deadline = Instant::now() + Duration::from_secs(10);
     while !package.join(".editor").exists() {
         fixture.app.update();
@@ -533,10 +576,10 @@ fn rollback_preserves_a_replaced_package_and_holds_the_lease_until_retry() {
     }
     assert_eq!(std::fs::read(package.join("keep")).unwrap(), b"foreign");
     assert_eq!(
-        std::fs::read(fixture.store.manifest_path()).unwrap(),
+        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
         before
     );
-    assert!(fixture.store.lease().is_none());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_none());
     std::fs::rename(&package, fixture.directory.path().join("foreign")).unwrap();
     std::fs::rename(held, &package).unwrap();
     fixture.finish(request);
@@ -553,5 +596,5 @@ fn rollback_preserves_a_replaced_package_and_holds_the_lease_until_retry() {
         std::fs::read(fixture.directory.path().join("foreign/keep")).unwrap(),
         b"foreign"
     );
-    assert!(fixture.store.lease().is_some());
+    assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }

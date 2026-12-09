@@ -13,7 +13,9 @@ pub(crate) struct PathsOps<'a>(pub(crate) &'a Paths);
 
 impl Paths {
     pub(crate) fn from_store(store: &ToolStore) -> Self {
-        Self { root: store.root() }
+        Self {
+            root: crate::ToolStoreOps(store).root(),
+        }
     }
 }
 
@@ -134,13 +136,15 @@ impl BrewfileOps<'_> {
             }
         }
         for package in formulae {
-            if !seen_formulae.contains(package) && crate::ToolsManifest::valid_brew_package(package)
+            if !seen_formulae.contains(package)
+                && crate::ToolsManifestOps::valid_brew_package(package)
             {
                 lines.push(format!("brew {package:?}"));
             }
         }
         for package in casks {
-            if !seen_casks.contains(package) && crate::ToolsManifest::valid_brew_package(package) {
+            if !seen_casks.contains(package) && crate::ToolsManifestOps::valid_brew_package(package)
+            {
                 lines.push(format!("cask {package:?}"));
             }
         }

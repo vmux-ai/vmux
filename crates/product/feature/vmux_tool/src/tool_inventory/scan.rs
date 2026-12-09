@@ -69,7 +69,7 @@ fn request(
         catalog.providers = metadata.clone();
         catalog.revision = catalog.revision.wrapping_add(1);
     }
-    let Some(lease) = store.lease() else {
+    let Some(lease) = crate::ToolStoreOps(store).lease() else {
         return;
     };
     let scan = commands
@@ -87,7 +87,10 @@ fn request(
             },
             ScanSnapshot(ToolsSnapshot {
                 loaded: true,
-                root: store.root().to_string_lossy().into_owned(),
+                root: crate::ToolStoreOps(store)
+                    .root()
+                    .to_string_lossy()
+                    .into_owned(),
                 providers: metadata,
                 ..Default::default()
             }),

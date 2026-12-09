@@ -124,7 +124,7 @@ fn register(
             kind: ToolOperationKind::Adopt,
         },
         McpSaveEntry {
-            path: store.mcp_config_path(),
+            path: crate::ToolStoreOps(store).mcp_config_path(),
             id: id.clone(),
             entry: McpServerOverride::Define(spec),
             summary: format!("{id} registered in mcp.ron"),
@@ -152,7 +152,7 @@ fn forget_config(
         return;
     };
     commands.spawn(McpDeleteEntry {
-        path: store.mcp_config_path(),
+        path: crate::ToolStoreOps(store).mcp_config_path(),
         id: payload.id.clone(),
         summary: format!("{} removed from mcp.ron", payload.id),
         ignore_missing: true,

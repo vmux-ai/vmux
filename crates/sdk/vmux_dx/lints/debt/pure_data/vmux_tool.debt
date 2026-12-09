@@ -1,2 +1,1 @@
-impl|vmux_tool::manifest::ToolStore
 impl|vmux_tool::manifest::ToolsManifest
