@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use crate::demos::{ClientDemoVariant, DemoClient};
 use crate::generated::FEATURE_MDX_SOURCES;
 use crate::mdx::{MdxBlock, MdxDocument};
 
@@ -74,9 +75,38 @@ pub struct FeatureItem {
     pub lead: String,
     pub command: Option<String>,
     pub steps: Vec<FeatureStep>,
+    pub variants: Vec<ClientDemoVariant>,
     pub links: Vec<(String, String, String)>,
     pub stage: FeatureStage,
     pub extra_blocks: Vec<MdxBlock>,
+}
+
+fn parse_client_variant_tag(
+    file: &str,
+    tag: crate::mdx::MdxTag,
+) -> Result<ClientDemoVariant, String> {
+    let client = DemoClient::parse(
+        tag.attr("client")
+            .ok_or_else(|| format!("{file}: ClientVariant missing client"))?,
+    )
+    .map_err(|e| format!("{file}: {e}"))?;
+    let alt = tag.attr("alt").unwrap_or(client.label()).to_string();
+    let preview_lines: Vec<String> = if tag.body.trim().is_empty() {
+        Vec::new()
+    } else {
+        tag.body.lines().map(str::to_string).collect()
+    };
+    Ok(ClientDemoVariant {
+        client,
+        video: tag.attr("video").map(str::to_string),
+        r2_key: None,
+        poster: tag.attr("poster").map(str::to_string),
+        poster_r2_key: None,
+        screenshot: tag.attr("screenshot").map(str::to_string),
+        command: tag.attr("command").map(str::to_string),
+        preview_lines,
+        alt,
+    })
 }
 
 fn parse_step_tag(file: &str, tag: crate::mdx::MdxTag) -> Result<FeatureStep, String> {
@@ -123,6 +153,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let mut video: Option<FeatureStage> = None;
     let mut screenshots = Vec::new();
     let mut steps = Vec::new();
+    let mut variants = Vec::new();
     let mut links = Vec::new();
     let mut extra_blocks = Vec::new();
 
@@ -161,6 +192,9 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
             MdxBlock::Tag(tag) if tag.name == "Step" => {
                 steps.push(parse_step_tag(file, tag)?);
             }
+            MdxBlock::Tag(tag) if tag.name == "ClientVariant" => {
+                variants.push(parse_client_variant_tag(file, tag)?);
+            }
             MdxBlock::Tag(tag) if tag.name == "RelatedLink" => {
                 links.push((
                     tag.attr("label")
@@ -196,6 +230,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
         lead,
         command,
         steps,
+        variants,
         links,
         stage,
         extra_blocks,
@@ -288,9 +323,26 @@ mod tests {
         let browser = features.iter().find(|f| f.slug == "browser").unwrap();
         assert!(browser.command.is_none());
         assert_eq!(browser.stage, FeatureStage::StepMedia);
+        assert!(browser.variants.is_empty());
         let code_git = features.iter().find(|f| f.slug == "code-and-git").unwrap();
         assert!(code_git.command.is_none());
         assert_eq!(code_git.stage, FeatureStage::StepMedia);
+        assert!(
+            code_git
+                .variants
+                .iter()
+                .any(|v| v.client == DemoClient::Tui),
+            "code-and-git should expose opt-in TUI variant"
+        );
+        let agents = features.iter().find(|f| f.slug == "agents").unwrap();
+        assert!(agents.variants.iter().any(|v| v.client == DemoClient::Tui));
+        assert!(agents.variants.iter().any(|v| v.client == DemoClient::Cli));
+        assert!(
+            agents
+                .variants
+                .iter()
+                .any(|v| v.client == DemoClient::Mobile)
+        );
     }
 
     #[test]

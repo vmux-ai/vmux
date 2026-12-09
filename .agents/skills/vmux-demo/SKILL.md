@@ -115,6 +115,7 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
       - Themes & 15 Languages / UI Gallery → use `settings` overrides to actually capture Dark presets (`studio-dusk` / `ocean`) and non-English locales (`ja` + `sakura`)
       - Simulator → capture both booted standalone `vmux://simulator/` and `split_url` beside code
     - Match every `<Step>` 1:1 to what is visible on frame 0 (never attach a 22s chat-first video to a step claiming "Inline Git diffs" or "Shared live page context", and never repeat an identical ordered screenshot list across different `/features` sections).
+    - **Optional Multi-Client Switcher (`Desktop | TUI | CLI | Mobile`)**: When a feature or use-case genuinely runs across multiple clients, attach opt-in `<ClientVariant client="tui|cli|mobile" command="..." ... />` tags (in `/features/*.mdx`) or `variants: [...]` entries (in `website/demos.ron`) showing the real launch command and output/capture for that client. Leave `variants` empty on single-client features so no unnecessary switcher chrome is rendered.
 - **Fix real product bugs first**: When a desktop bug breaks a clean capture (e.g. spurious error toasts, blocked MCP tools), file a Linear issue (`VMX-*`) and fix the product instead of hiding it.
 
 ## 5. Multi-Agent Balance Rule

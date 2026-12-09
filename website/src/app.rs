@@ -387,6 +387,20 @@ mod tests {
             !framework_html.contains("01</span>") || !framework_html.contains(">1. Create an app"),
             "workflow steps must not double-number (01 1.)"
         );
+        assert!(
+            features_html.contains("role=\"tablist\"") && features_html.contains(">TUI<"),
+            "/features must render opt-in client switcher on multi-client features"
+        );
+        assert!(
+            use_cases_html.contains("role=\"tablist\"") && use_cases_html.contains(">CLI<"),
+            "/use-cases must render opt-in client switcher on multi-client demos"
+        );
+        assert!(
+            framework_html.contains("role=\"tablist\"")
+                && framework_html.contains(">Service<")
+                && framework_html.contains("vmux release --platform tui"),
+            "/framework#examples must render interactive 5-target client switcher"
+        );
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");

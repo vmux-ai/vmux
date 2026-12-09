@@ -26,3 +26,17 @@ Inspecting external folders stays read-only until explicitly activated for editi
 
 <RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
 <RelatedLink label="Vmux Framework" icon="framework-quickstart" href="/framework#quickstart" />
+
+<ClientVariant client="tui" command="vmux tui git" alt="Inspect inline Git diffs, branches, and stashes in the terminal TUI">
+$ vmux tui git
+  Branch    main  (+14 -3 across 2 files)
+  Files     src/todo/mod.rs  ·  tests/todo.rs
+  Keys      j/k move · s stage hunk · c commit · q quit
+</ClientVariant>
+
+<ClientVariant client="cli" command="vmux test && vmux lint" alt="Run headless workspace tests and lint checks from the CLI">
+$ vmux test && vmux lint
+  test result: ok. 20 passed; 0 failed
+  fmt       clean
+  clippy    0 warnings
+</ClientVariant>

@@ -33,6 +33,61 @@ pub struct DemoLink {
     pub href: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum DemoClient {
+    Desktop,
+    Tui,
+    Cli,
+    Mobile,
+    Web,
+    Service,
+}
+
+impl DemoClient {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Desktop => "Desktop",
+            Self::Tui => "TUI",
+            Self::Cli => "CLI",
+            Self::Mobile => "Mobile",
+            Self::Web => "Web",
+            Self::Service => "Service",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "desktop" => Ok(Self::Desktop),
+            "tui" => Ok(Self::Tui),
+            "cli" => Ok(Self::Cli),
+            "mobile" | "ios" => Ok(Self::Mobile),
+            "web" => Ok(Self::Web),
+            "service" => Ok(Self::Service),
+            other => Err(format!("unknown demo client '{other}'")),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct ClientDemoVariant {
+    pub client: DemoClient,
+    #[serde(default)]
+    pub video: Option<String>,
+    #[serde(default)]
+    pub r2_key: Option<String>,
+    #[serde(default)]
+    pub poster: Option<String>,
+    #[serde(default)]
+    pub poster_r2_key: Option<String>,
+    #[serde(default)]
+    pub screenshot: Option<String>,
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub preview_lines: Vec<String>,
+    pub alt: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct DemoEntry {
     pub slug: String,
@@ -55,6 +110,8 @@ pub struct DemoEntry {
     pub duration_sec: f64,
     pub alt: String,
     pub chapters: Vec<DemoChapter>,
+    #[serde(default)]
+    pub variants: Vec<ClientDemoVariant>,
     #[serde(default)]
     pub links: Vec<DemoLink>,
 }
@@ -196,6 +253,7 @@ static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
                 duration_sec,
                 alt: demo.title,
                 chapters,
+                variants: Vec::new(),
                 links: Vec::new(),
             });
         }

@@ -79,6 +79,30 @@
                     detail: "Open the GitHub PR in Browser and track CI checks in the same Space.",
                 ),
             ],
+            variants: [
+                (
+                    client: Tui,
+                    command: Some("vmux tui git"),
+                    preview_lines: [
+                        "$ vmux tui git",
+                        "  Branch    vmx-1182  (+14 -3 across 2 files)",
+                        "  Diff      examples/apps/desktop/counter.rs",
+                        "  Keys      j/k move · s stage hunk · c commit",
+                    ],
+                    alt: "Review inline Git diffs and stage hunks in the terminal TUI",
+                ),
+                (
+                    client: Cli,
+                    command: Some("vmux start --agent codex \"Review diff and run vmux test\""),
+                    preview_lines: [
+                        "$ vmux start --agent codex \"Review diff and run vmux test\"",
+                        "  Worktree  ~/.vmux/worktrees/vmux-ai/vmux/pr-1182",
+                        "  Test      vmux test -> 20 passed; 0 failed",
+                        "  PR        https://github.com/vmux-ai/vmux/pull/1182",
+                    ],
+                    alt: "Run the PR review and test loop straight from the CLI",
+                ),
+            ],
             links: [
                 (label: "Code & Git", icon: "code-and-git", href: "/features#code-and-git"),
                 (label: "Terminal & VM", icon: "terminal", href: "/features#terminal-vm"),
