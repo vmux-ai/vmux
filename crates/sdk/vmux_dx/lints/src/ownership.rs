@@ -1257,7 +1257,6 @@ impl<'tcx> Ownership<'tcx> {
             "vmux_job",
             "vmux_quic",
             "vmux_runner",
-            "vmux_watch",
             "async_io",
             "async_lock",
             "socket2",

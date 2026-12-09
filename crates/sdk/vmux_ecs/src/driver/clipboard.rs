@@ -12,6 +12,8 @@ impl Clipboard {
         if text.is_empty() {
             return;
         }
-        std::thread::spawn(move || Self::write_blocking(&text));
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+            .spawn(async move { Self::write_blocking(&text) })
+            .detach();
     }
 }

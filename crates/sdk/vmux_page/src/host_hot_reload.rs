@@ -8,8 +8,8 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use tracing::warn;
+use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{FilePath, UiIpcReady};
-use vmux_watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
 
 use crate::host::{HostedPage, PageScriptRequest};
 

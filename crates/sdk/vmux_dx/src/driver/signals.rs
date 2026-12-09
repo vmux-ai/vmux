@@ -26,7 +26,7 @@ impl SignalDriver {
 
     #[cfg(any(feature = "development", test))]
     pub fn alive(pid: u32) -> bool {
-        i32::try_from(pid).is_ok_and(vmux_spawn::ProcessGroup::alive)
+        i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive)
     }
 
     pub(crate) fn install_raw() -> Result<([usize; 3], usize)> {
@@ -107,7 +107,7 @@ impl SignalDriver {
     }
 
     pub fn terminate_group(pid: u32) {
-        vmux_spawn::ProcessGroup::kill_pid(pid);
+        vmux_job::process::ProcessGroup::kill_pid(pid);
     }
 
     pub fn pending() -> Option<i32> {

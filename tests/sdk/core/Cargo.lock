@@ -3637,18 +3637,20 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "libc",
+ "notify",
  "rkyv",
  "serde",
  "serde_json",
+ "tracing",
  "uuid",
  "vmux_api",
  "vmux_channel",
  "vmux_macro",
+ "vmux_path",
  "vmux_store",
  "vmux_task",
  "vmux_time",
  "vmux_transport",
- "vmux_watch",
  "web-time",
 ]
 
@@ -3722,6 +3724,8 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
+ "libc",
  "vmux_ecs",
 ]
 
@@ -3914,19 +3918,6 @@ dependencies = [
  "vmux_task",
  "webpki-roots",
  "zeroize",
-]
-
-[[package]]
-name = "vmux_watch"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "notify",
- "tracing",
- "vmux_channel",
- "vmux_macro",
- "vmux_path",
 ]
 
 [[package]]

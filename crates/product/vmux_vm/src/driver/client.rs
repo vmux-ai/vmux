@@ -69,9 +69,9 @@ impl<'a> Preparation<'a> {
     pub(crate) fn run(&self, command: &mut Command) -> io::Result<std::process::ExitStatus> {
         self.check()?;
         command.process_group(0);
-        vmux_spawn::Descriptors::isolate(command)?;
+        vmux_job::process::Descriptors::isolate(command)?;
         let mut child = command.spawn()?;
-        let group = vmux_spawn::ProcessGroup::of(child.id())?;
+        let group = vmux_job::process::ProcessGroup::of(child.id())?;
         let result = loop {
             if let Err(error) = self.check() {
                 break Err(error);
@@ -238,7 +238,7 @@ impl EngineClient {
             command.env("VMUX_ENGINE_OWNER", &owner.scope);
             owner.check()?;
         }
-        vmux_spawn::Descriptors::isolate(&mut command)?;
+        vmux_job::process::Descriptors::isolate(&mut command)?;
         preparation.check()?;
         let mut child = command.spawn()?;
         let result = self.wait_ready(Some(&mut child), &preparation);
@@ -256,7 +256,7 @@ impl EngineClient {
             }
             let _ = child.wait();
             let _ = self.wait_retired();
-        } else if let Err(error) = vmux_spawn::Reaper::start(child) {
+        } else if let Err(error) = vmux_job::process::Reaper::start(child) {
             let _ = self.request_stop();
             let _ = self.wait_retired();
             return Err(error);

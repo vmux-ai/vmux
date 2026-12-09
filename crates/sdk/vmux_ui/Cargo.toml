@@ -23,7 +23,6 @@ bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 sys-locale = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
-vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",

@@ -1,8 +1,8 @@
 use std::process::{Command, Output};
 use std::time::Duration;
 
+use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions};
 use vmux_path::Executable;
-use vmux_spawn::{BoundedOutput, BoundedProcess, BoundedProcessOptions};
 
 #[derive(Clone)]
 pub struct Execute {

@@ -68,7 +68,7 @@ impl GitChanges {
     fn git(&self, args: &[&str]) -> Result<Output> {
         let mut command = Command::new("git");
         command.args(args).current_dir(&self.root);
-        vmux_spawn::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv.scrub(&mut command);
         Execution::new(command).output(None)
     }
 }

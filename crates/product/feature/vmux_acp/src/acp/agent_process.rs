@@ -1,7 +1,7 @@
 use std::io;
 
 use tokio::process::{Child, Command};
-use vmux_spawn::{Descriptors, ProcessGroup};
+use vmux_job::process::{Descriptors, ProcessGroup};
 
 pub(crate) struct AgentProcess {
     pub(crate) child: Child,

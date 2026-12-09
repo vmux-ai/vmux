@@ -12,7 +12,6 @@ on:
       - "crates/sdk/vmux_sdk/**"
       - "crates/sdk/vmux_runner/**"
       - "crates/sdk/vmux_flex/**"
-      - "crates/sdk/vmux_clipboard/**"
       - ".github/workflows/native-hosts.yml"
   push:
     branches:

@@ -5760,26 +5760,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_clipboard"
-version = "0.0.35"
-dependencies = [
- "objc2-app-kit",
- "objc2-foundation",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "vmux_ecs"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
  "libc",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rkyv",
  "serde",
  "serde_json",
+ "tracing",
+ "url",
  "uuid",
  "vmux_api",
  "vmux_channel",
@@ -5847,6 +5842,8 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
+ "libc",
  "vmux_ecs",
 ]
 
@@ -5893,8 +5890,8 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
+ "uuid",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_macro",
@@ -6001,6 +5998,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "vmux_macro",
  "web-time",
 ]
@@ -6023,7 +6021,6 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_ui",
@@ -6046,8 +6043,6 @@ dependencies = [
  "tracing",
  "unic-langid",
  "vmux_api",
- "vmux_clipboard",
- "vmux_ecs",
 ]
 
 [[package]]

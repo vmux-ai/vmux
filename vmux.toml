@@ -150,7 +150,6 @@ bootstrap_crates = [
     "crates/sdk/vmux_channel",
     "crates/sdk/vmux_job",
     "crates/sdk/vmux_store",
-    "crates/sdk/vmux_watch",
     "crates/sdk/vmux_task",
     "crates/sdk/vmux_time",
     "crates/sdk/vmux_macro",
@@ -228,11 +227,6 @@ dir = "crates/sdk/vmux_flex"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_clipboard"
-dir = "crates/sdk/vmux_clipboard"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_path"
@@ -247,11 +241,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 
-[[publish.crates]]
-name = "vmux_spawn"
-dir = "crates/sdk/vmux_spawn"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_api"
@@ -278,11 +267,6 @@ dir = "crates/sdk/vmux_store"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_watch"
-dir = "crates/sdk/vmux_watch"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_profile"
@@ -290,11 +274,6 @@ dir = "crates/sdk/vmux_profile"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_vm"
-dir = "crates/product/vmux_vm"
-tier = "product"
-in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_cef"
@@ -320,6 +299,12 @@ name = "vmux_job"
 dir = "crates/sdk/vmux_job"
 tier = "sdk"
 in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_vm"
+dir = "crates/product/vmux_vm"
+tier = "product"
+in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_artifact"
@@ -612,7 +597,7 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_tui_core"
+name = "vmux_tui_app"
 dir = "crates/product/vmux_tui"
 tier = "product"
 in_sdk_closure = false

@@ -156,7 +156,7 @@ impl GitRepository {
     pub(super) fn run(&self, args: &[&str]) -> Result<String, String> {
         let mut command = Command::new("git");
         command.current_dir(&self.root);
-        vmux_spawn::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv.scrub(&mut command);
         if let Some(cli) = GitHubCli::find() {
             cli.configure_git(&mut command);
         }

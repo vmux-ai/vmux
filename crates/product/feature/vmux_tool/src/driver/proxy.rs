@@ -8,7 +8,7 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use url::Url;
-use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
+use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use crate::mcp_config::McpResolvedServer;
 

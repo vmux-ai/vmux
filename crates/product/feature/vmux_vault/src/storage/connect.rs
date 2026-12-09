@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
-use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
+use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use super::VaultStorage;
 use super::repository::{GitHubCli, GitRepository};

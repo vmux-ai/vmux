@@ -110,7 +110,7 @@ impl ServiceFsIo {
             }
         };
         let mut command = Command::new(binary);
-        vmux_spawn::Descriptors::isolate(&mut command)?;
+        vmux_job::process::Descriptors::isolate(&mut command)?;
         let child = unsafe {
             command
                 .stdin(Stdio::null())

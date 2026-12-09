@@ -10584,7 +10584,6 @@ dependencies = [
  "vmux_session",
  "vmux_setting",
  "vmux_space",
- "vmux_spawn",
  "vmux_start",
  "vmux_team",
  "vmux_tool",
@@ -10877,23 +10876,13 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_inspect",
+ "vmux_job",
  "vmux_mcp",
  "vmux_path",
- "vmux_spawn",
  "vmux_tool",
  "vmux_transport",
- "vmux_tui_core",
+ "vmux_tui_app",
  "vmux_tui_dom",
-]
-
-[[package]]
-name = "vmux_clipboard"
-version = "0.0.35"
-dependencies = [
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "tracing",
- "url",
 ]
 
 [[package]]
@@ -10998,7 +10987,7 @@ dependencies = [
  "vmux_team",
  "vmux_terminal",
  "vmux_tool",
- "vmux_tui_core",
+ "vmux_tui_app",
  "vmux_ui",
  "vmux_window",
 ]
@@ -11033,7 +11022,6 @@ dependencies = [
  "vmux_feature",
  "vmux_job",
  "vmux_path",
- "vmux_spawn",
  "vmux_tui_dom",
  "yaml-rust2",
 ]
@@ -11046,7 +11034,11 @@ dependencies = [
  "bevy_asset",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
  "libc",
+ "notify",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "rkyv",
  "ron",
  "serde",
@@ -11054,6 +11046,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "url",
  "uuid",
  "vmux_api",
  "vmux_channel",
@@ -11065,7 +11058,6 @@ dependencies = [
  "vmux_task",
  "vmux_time",
  "vmux_transport",
- "vmux_watch",
  "web-time",
 ]
 
@@ -11160,7 +11152,7 @@ dependencies = [
  "vmux_app",
  "vmux_ecs",
  "vmux_sdk",
- "vmux_tui_core",
+ "vmux_tui_app",
 ]
 
 [[package]]
@@ -11290,7 +11282,6 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
- "vmux_spawn",
  "vmux_test",
  "vmux_tui_dom",
  "vmux_ui",
@@ -11417,6 +11408,8 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
+ "libc",
  "tempfile",
  "vmux_ecs",
 ]
@@ -11489,7 +11482,6 @@ dependencies = [
  "vmux_path",
  "vmux_project",
  "vmux_session",
- "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
  "vmux_window",
@@ -11619,14 +11611,12 @@ dependencies = [
  "tracing",
  "uuid",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_macro",
  "vmux_runner",
  "vmux_task",
  "vmux_ui",
- "vmux_watch",
  "wry",
 ]
 
@@ -11661,7 +11651,6 @@ dependencies = [
  "vmux_ecs",
  "vmux_job",
  "vmux_profile",
- "vmux_spawn",
  "vmux_transport",
  "vte",
 ]
@@ -11746,7 +11735,6 @@ dependencies = [
  "vmux_account",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
  "vmux_path",
@@ -11786,7 +11774,6 @@ dependencies = [
  "vmux_artifact",
  "vmux_capture",
  "vmux_channel",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -11803,7 +11790,6 @@ dependencies = [
  "vmux_project",
  "vmux_quic",
  "vmux_runner",
- "vmux_spawn",
  "vmux_store",
  "vmux_task",
  "vmux_test",
@@ -11811,7 +11797,6 @@ dependencies = [
  "vmux_transport",
  "vmux_tui_dom",
  "vmux_ui",
- "vmux_watch",
  "vmux_window",
 ]
 
@@ -11854,7 +11839,6 @@ dependencies = [
  "vmux_process",
  "vmux_profile",
  "vmux_runner",
- "vmux_spawn",
  "vmux_transport",
 ]
 
@@ -11891,7 +11875,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12028,15 +12011,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_spawn"
-version = "0.0.35"
-dependencies = [
- "bevy_tasks",
- "libc",
- "tempfile",
-]
-
-[[package]]
 name = "vmux_start"
 version = "0.0.35"
 dependencies = [
@@ -12165,7 +12139,6 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_cef",
- "vmux_clipboard",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
@@ -12249,7 +12222,6 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_runner",
- "vmux_spawn",
  "vmux_ui",
  "zeroize",
 ]
@@ -12278,7 +12250,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tui_core"
+name = "vmux_tui_app"
 version = "0.0.35"
 dependencies = [
  "ab_glyph",
@@ -12340,7 +12312,6 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
  "vmux_flex",
  "vmux_ui",
@@ -12369,7 +12340,6 @@ dependencies = [
  "two-face",
  "unic-langid",
  "vmux_api",
- "vmux_clipboard",
  "vmux_ecs",
 ]
 
@@ -12397,11 +12367,11 @@ dependencies = [
  "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_job",
  "vmux_layout",
  "vmux_page",
  "vmux_path",
  "vmux_profile",
- "vmux_spawn",
  "vmux_tool",
  "vmux_ui",
  "vmux_window",
@@ -12424,21 +12394,7 @@ dependencies = [
  "tar",
  "tempfile",
  "url",
- "vmux_path",
- "vmux_spawn",
-]
-
-[[package]]
-name = "vmux_watch"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "notify",
- "tempfile",
- "tracing",
- "vmux_channel",
- "vmux_macro",
+ "vmux_job",
  "vmux_path",
 ]
 

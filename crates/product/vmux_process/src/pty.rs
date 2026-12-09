@@ -133,7 +133,7 @@ impl SpawnedChildGuard {
     fn terminate(child: &mut dyn portable_pty::Child) -> Option<i32> {
         #[cfg(unix)]
         if let Some(pid) = child.process_id() {
-            vmux_spawn::ProcessGroup::kill_pid(pid);
+            vmux_job::process::ProcessGroup::kill_pid(pid);
         }
         let _ = child.kill();
         child.wait().ok().map(|status| status.exit_code() as i32)

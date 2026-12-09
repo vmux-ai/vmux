@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
 #[cfg(unix)]
-use vmux_spawn::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
+use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;

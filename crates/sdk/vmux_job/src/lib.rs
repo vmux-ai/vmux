@@ -19,7 +19,19 @@ pub use plugin::{JobList, JobPlugin};
 pub use vmux_ecs::JobWake;
 
 pub mod blocking;
+mod driver;
 mod plugin;
+pub mod process {
+    #[cfg(unix)]
+    pub use crate::driver::bounded::{
+        BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError,
+    };
+    pub use crate::driver::git::{GIT_ISOLATED_ENV_VARS, GitEnv};
+    #[cfg(unix)]
+    pub use crate::driver::process_group::{
+        Descriptors, OwnedProcessGroup, OwnedProcessGroupIo, ProcessGroup, Reaper,
+    };
+}
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests;
 
