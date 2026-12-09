@@ -38,6 +38,9 @@ impl PromptTypewriter {
     }
 
     pub fn advance(&mut self, candidate: usize) {
+        if self.examples.is_empty() {
+            return;
+        }
         let full = self.example().chars().count();
         if self.typed < full + Self::PAUSE_TICKS {
             self.typed += 1;
@@ -48,7 +51,7 @@ impl PromptTypewriter {
     }
 
     fn example(&self) -> &'static str {
-        self.examples[self.index]
+        self.examples.get(self.index).copied().unwrap_or_default()
     }
 
     fn distinct_index(len: usize, current: Option<usize>, candidate: usize) -> usize {
@@ -215,5 +218,13 @@ mod tests {
         assert_eq!(agent.examples_len(), AGENT_PROMPT_EXAMPLES.len());
         assert_eq!(terminal.examples_len(), TERMINAL_PROMPT_EXAMPLES.len());
         assert_ne!(agent.examples_len(), terminal.examples_len());
+    }
+
+    #[test]
+    fn prompt_typewriter_handles_empty_examples_without_panicking() {
+        let mut typewriter = PromptTypewriter::new(&[], 0);
+        assert!(typewriter.shown().is_empty());
+        typewriter.advance(0);
+        assert!(typewriter.shown().is_empty());
     }
 }

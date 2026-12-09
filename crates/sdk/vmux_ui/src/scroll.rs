@@ -141,7 +141,10 @@ impl ScrollPreload {
     };
 
     pub fn reached(self, event: &ScrollData) -> bool {
-        let remaining = event.scroll_height() - event.scroll_top() as i32 - event.client_height();
+        let remaining = event
+            .scroll_height()
+            .saturating_sub(event.scroll_top() as i32)
+            .saturating_sub(event.client_height());
         remaining <= self.distance(event)
     }
 

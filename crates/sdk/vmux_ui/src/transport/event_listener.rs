@@ -120,7 +120,10 @@ impl Host {
                 T::id(),
                 Box::new(move |value| {
                     if let Some(msg) = value.downcast_ref::<UiStateFrame<T, T::Update>>() {
-                        return (typed_handler.borrow_mut())(msg.clone());
+                        let Ok(mut handler) = typed_handler.try_borrow_mut() else {
+                            return true;
+                        };
+                        return handler(msg.clone());
                     }
                     true
                 }),
@@ -130,7 +133,10 @@ impl Host {
             T::id(),
             Box::new(move |bytes| {
                 if let Some(msg) = HostPayload::new(bytes).decode::<UiStateFrame<T, T::Update>>() {
-                    return (on_event.borrow_mut())(msg);
+                    let Ok(mut handler) = on_event.try_borrow_mut() else {
+                        return true;
+                    };
+                    return handler(msg);
                 }
                 true
             }),
