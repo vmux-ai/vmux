@@ -227,18 +227,15 @@ impl PaneSiblingCollapser<'_, '_> {
             commands.entity(sibling).try_despawn();
         }
         commands.entity(pane).try_despawn();
-        commands
-            .entity(new_active_pane)
-            .insert(LastActivatedAt::now());
         let next = closer.first_stack_to_activate(new_active_pane).or_else(|| {
             sibling_children
                 .iter()
                 .copied()
                 .find(|&entity| closer.stacks.contains(entity))
         });
-        if let Some(next) = next {
-            commands.entity(next).insert(LastActivatedAt::now());
-        }
+        commands.trigger(vmux_ecs::ActivateRequest {
+            entity: next.unwrap_or(new_active_pane),
+        });
     }
 }
 
@@ -320,10 +317,10 @@ impl LastStackCloser<'_, '_> {
                 })
                 .unwrap_or(pane_siblings[0]);
             let focus_leaf = closer.panes.first_leaf(new_active_pane);
-            commands.entity(focus_leaf).insert(LastActivatedAt::now());
-            if let Some(next) = closer.first_stack_to_activate(focus_leaf) {
-                commands.entity(next).insert(LastActivatedAt::now());
-            }
+            let target = closer
+                .first_stack_to_activate(focus_leaf)
+                .unwrap_or(focus_leaf);
+            commands.trigger(vmux_ecs::ActivateRequest { entity: target });
             return;
         }
         let Some(sibling) = pane_siblings.into_iter().next() else {
