@@ -348,3 +348,49 @@ fn collapsing_nested_split_preserves_pane_size_flex_grow() {
     assert!(app.world().get::<PaneSplit>(nested).is_none());
     assert_eq!(app.world().get::<Node>(nested).unwrap().flex_grow, 3.0);
 }
+
+#[test]
+fn close_requiring_confirmation_starts_dialog_in_same_frame() {
+    let mut app = app();
+    app.insert_resource(ConfirmCloseSettings { enabled: true });
+    let tab = app
+        .world_mut()
+        .spawn((
+            vmux_ecs::Active,
+            crate::tab::Tab {
+                name: String::new(),
+                startup_dir: None,
+            },
+        ))
+        .id();
+    let pane = app
+        .world_mut()
+        .spawn((Pane, LastActivatedAt(10), ChildOf(tab)))
+        .id();
+    let stack = app
+        .world_mut()
+        .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane)))
+        .id();
+    app.world_mut()
+        .spawn((CloseRequiresConfirmation, ChildOf(stack)));
+
+    app.world_mut()
+        .resource_mut::<Messages<CloseRequest>>()
+        .write(CloseRequest);
+    app.update();
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&CloseDialogOperation>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&MessageDialogRequest>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+}
