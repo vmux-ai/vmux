@@ -359,8 +359,7 @@ fn sync_repositories(
             }
         }
         for owner in &active {
-            vmux_git::RepoInfoCacheMut(&mut cache)
-                .observe_active_paths(owner, paths.iter().cloned());
+            vmux_git::RepoInfoCacheMut(cache).observe_active_paths(owner, paths.iter().cloned());
         }
     }
     let mut sessions = Vec::with_capacity(catalog.sessions.len());
