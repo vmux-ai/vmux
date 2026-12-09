@@ -153,7 +153,7 @@ impl Session {
             .add_observer(move |request: On<vmux_ecs::FileUiStateWrite>| {
                 let state = <vmux_ecs::event::FileUiState as vmux_api::UiState>::from_updates(
                     None,
-                    vec![request.update().clone()],
+                    vec![vmux_ecs::UiStateWriteOps(&request).update().clone()],
                 );
                 if state.document.meta.is_some() {
                     rendered.lock().unwrap().push(state);

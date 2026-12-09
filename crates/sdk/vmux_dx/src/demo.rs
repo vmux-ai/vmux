@@ -43,19 +43,19 @@ pub struct DemoOptions {
 
 impl DemoOptions {
     pub(crate) fn from_invocation(invocation: &CliInvocation) -> Self {
-        let spec = invocation
+        let spec = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("spec")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
-        let demos_ron = invocation
+        let demos_ron = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("demos-ron")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("website/demos.ron"));
-        let out_dir = invocation
+        let out_dir = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("out-dir")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/tmp/vmux-demos-out"));
-        let only = invocation
+        let only = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("only")
             .map(|raw| {
                 raw.split(',')
@@ -65,7 +65,7 @@ impl DemoOptions {
                     .collect()
             })
             .unwrap_or_default();
-        let jobs = invocation
+        let jobs = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("jobs")
             .and_then(|raw| raw.parse::<usize>().ok())
             .filter(|count| *count >= 1)
@@ -73,17 +73,27 @@ impl DemoOptions {
         Self {
             spec,
             demos_ron,
-            app_bundle: invocation.value("app-bundle").map(PathBuf::from),
-            web_dist: invocation.value("web-dist").map(PathBuf::from),
+            app_bundle: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("app-bundle")
+                .map(PathBuf::from),
+            web_dist: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("web-dist")
+                .map(PathBuf::from),
             out_dir,
-            wallpaper: invocation.value("wallpaper").map(PathBuf::from),
+            wallpaper: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("wallpaper")
+                .map(PathBuf::from),
             only,
             jobs,
-            screenshots: invocation.flag("screenshots"),
-            validate_only: invocation.flag("validate-only"),
-            sync_manifest: invocation.value("sync-manifest").map(PathBuf::from),
-            publish_manifest: invocation.value("publish").map(PathBuf::from),
-            verify_cdn: invocation.flag("verify-cdn"),
+            screenshots: vmux_ecs::cli::CliInvocationOps(invocation).flag("screenshots"),
+            validate_only: vmux_ecs::cli::CliInvocationOps(invocation).flag("validate-only"),
+            sync_manifest: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("sync-manifest")
+                .map(PathBuf::from),
+            publish_manifest: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("publish")
+                .map(PathBuf::from),
+            verify_cdn: vmux_ecs::cli::CliInvocationOps(invocation).flag("verify-cdn"),
         }
     }
 }

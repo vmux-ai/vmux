@@ -177,7 +177,7 @@ fn drain_bridge_requests(
                 "unexpected bridge message",
             ),
         }
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         break;
     }
 }

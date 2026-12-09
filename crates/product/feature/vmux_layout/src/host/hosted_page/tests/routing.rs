@@ -46,18 +46,18 @@ fn hosted_ui_registration_preserves_exact_and_subtree_route_scopes() {
         assert!(
             hosts
                 .iter(app.world())
-                .any(|host| host.answers_for("vmux://debug/"))
+                .any(|host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debug/"))
         );
         assert_eq!(
             hosts
                 .iter(app.world())
-                .any(|host| host.answers_for("vmux://debug/panel")),
+                .any(|host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debug/panel")),
             subtree,
         );
         assert!(
-            !hosts
-                .iter(app.world())
-                .any(|host| host.answers_for("vmux://debugger/panel"))
+            !hosts.iter(app.world()).any(
+                |host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debugger/panel")
+            )
         );
     }
 }
@@ -105,33 +105,38 @@ fn hosted_marker_tracks_the_page_that_the_view_currently_hosts() {
 fn a_trailing_slash_does_not_decide_which_page_was_asked_for() {
     let page = HostedPage::page("vmux://debug/", "Debug");
 
-    assert!(page.answers_for("vmux://debug/"));
-    assert!(page.answers_for("vmux://debug"));
+    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/"));
+    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug"));
 }
 
 #[test]
 fn a_longer_url_is_a_different_page() {
     let page = HostedPage::page("vmux://debug/", "Debug");
 
-    assert!(!page.answers_for("vmux://debugger/"));
-    assert!(!page.answers_for("vmux://debug/panel"));
+    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/"));
+    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/panel"));
 }
 
 #[test]
 fn a_subtree_page_claims_descendants_without_claiming_a_sibling() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
 
-    assert!(page.answers_for("vmux://debug/panel"));
-    assert!(!page.answers_for("vmux://debugger/"));
+    assert!(vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/panel"));
+    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/"));
 }
 
 #[test]
 fn matching_ignores_query_and_fragment_without_widening_the_subtree() {
     let page = HostedPage::subtree("vmux://debug/", "Debug");
 
-    assert!(page.answers_for("vmux://debug/?section=input#keyboard"));
-    assert!(page.answers_for("vmux://debug/panel?section=input#keyboard"));
-    assert!(!page.answers_for("vmux://debugger/?section=input"));
+    assert!(
+        vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debug/?section=input#keyboard")
+    );
+    assert!(
+        vmux_ecs::page::HostedPageOps(&page)
+            .answers_for("vmux://debug/panel?section=input#keyboard")
+    );
+    assert!(!vmux_ecs::page::HostedPageOps(&page).answers_for("vmux://debugger/?section=input"));
 }
 
 #[test]

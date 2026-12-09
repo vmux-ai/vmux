@@ -35,13 +35,14 @@ fn registered_project_names_take_precedence_over_legacy_settings() {
         .projects
         .push(configured);
     page.wait_for_catalog();
-    let state = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .unwrap();
+    let state = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
     let ProjectView::Catalog(catalog) = &state.view else {
         panic!("expected catalog");
     };
@@ -82,13 +83,14 @@ fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
         Some(&OperationState::Succeeded)
     );
     page.wait_for_catalog();
-    let state = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .unwrap();
+    let state = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
     let ProjectView::Catalog(catalog) = &state.view else {
         panic!("expected catalog after deletion");
     };
@@ -194,13 +196,14 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                 continue;
             }
             page.wait_for_catalog();
-            let state = page
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-                .unwrap()
-                .current()
-                .unwrap();
+            let state = vmux_ecs::UiStateOps(
+                page.app
+                    .world()
+                    .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+                    .unwrap(),
+            )
+            .current()
+            .unwrap();
             let ProjectView::Catalog(catalog) = &state.view else {
                 panic!("expected catalog after removal");
             };
@@ -267,14 +270,15 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
             .get::<PendingProjectOperation>(request.requester)
             .is_none()
     );
-    let previous = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .cloned()
-        .unwrap();
+    let previous = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .cloned()
+    .unwrap();
     page.app
         .world_mut()
         .write_message(RepositoryProvisionCompleted {
@@ -282,14 +286,15 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
             result: Ok(()),
         });
     page.app.update();
-    let current = page
-        .app
-        .world()
-        .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .unwrap()
-        .current()
-        .cloned()
-        .unwrap();
+    let current = vmux_ecs::UiStateOps(
+        page.app
+            .world()
+            .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
+            .unwrap(),
+    )
+    .current()
+    .cloned()
+    .unwrap();
     assert_eq!(current, previous);
     assert_eq!(
         page.app.world().get::<OperationState>(request.requester),

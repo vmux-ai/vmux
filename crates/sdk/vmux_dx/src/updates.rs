@@ -112,12 +112,16 @@ impl Request {
     fn invocation(invocation: &CliInvocation) -> Self {
         Self {
             automatic: false,
-            check: invocation.flag("check"),
-            channel: invocation.value("channel").map(|value| match value {
-                "preview" => Channel::Preview,
-                _ => Channel::Stable,
-            }),
-            enabled: invocation.value("auto").map(|value| value == "on"),
+            check: vmux_ecs::cli::CliInvocationOps(invocation).flag("check"),
+            channel: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("channel")
+                .map(|value| match value {
+                    "preview" => Channel::Preview,
+                    _ => Channel::Stable,
+                }),
+            enabled: vmux_ecs::cli::CliInvocationOps(invocation)
+                .value("auto")
+                .map(|value| value == "on"),
         }
     }
 }
@@ -379,7 +383,7 @@ fn accept(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if invocation.is("dx.update") {
+        if vmux_ecs::cli::CliInvocationOps(invocation).is("dx.update") {
             commands
                 .entity(entity)
                 .insert(Request::invocation(invocation));

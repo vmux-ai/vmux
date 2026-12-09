@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use vmux_ecs::cli::CliInvocationOps;
 
 use bevy_app::{App, AppExit};
 use vmux_api::{BinEvent, PageReady};
@@ -106,11 +107,10 @@ pub(crate) struct TuiPageHostRunner;
 
 impl TuiPageHostRunner {
     pub(crate) fn run_git(invocation: &CliInvocation) -> CliResult {
-        let url = match Self::resolve_git_url(invocation) {
-            Ok(url) => url,
-            Err(error) => return CliResult(Err(error)),
-        };
-        Self::run_url(&url, !invocation.flag("no-mouse"), None)
+        match Self::resolve_git_url(invocation) {
+            Ok(url) => Self::run_url(&url, !CliInvocationOps(invocation).flag("no-mouse"), None),
+            Err(error) => CliResult(Err(error)),
+        }
     }
 
     pub(crate) fn run_start(invocation: &CliInvocation) -> CliResult {
@@ -118,33 +118,30 @@ impl TuiPageHostRunner {
             Ok(path) => path,
             Err(error) => return CliResult(Err(error)),
         };
-        let prompt_parts = invocation.values("prompt");
-        let initial_prompt = if prompt_parts.is_empty() {
-            None
-        } else {
-            Some(prompt_parts.join(" "))
-        };
+        let ops = CliInvocationOps(invocation);
+        let prompt_parts = ops.values("prompt");
+        let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
         let init = StartInitRequest {
             workspace,
-            agent: invocation.value("agent").map(str::to_string),
-            model: invocation.value("model").map(str::to_string),
-            mode: invocation.value("mode").map(str::to_string),
-            resume: invocation.value("resume").map(str::to_string),
-            resume_latest: invocation.flag("continue"),
+            agent: ops.value("agent").map(str::to_string),
+            model: ops.value("model").map(str::to_string),
+            mode: ops.value("mode").map(str::to_string),
+            resume: ops.value("resume").map(str::to_string),
+            resume_latest: ops.flag("continue"),
             initial_prompt,
         };
-        Self::run_url(START_PAGE_URL, !invocation.flag("no-mouse"), Some(init))
+        Self::run_url(START_PAGE_URL, !ops.flag("no-mouse"), Some(init))
     }
 
     pub(crate) fn run_open(invocation: &CliInvocation) -> CliResult {
-        let Some(url) = invocation.value("url") else {
-            return CliResult(Err("vmux tui open requires a URL".into()));
-        };
-        Self::run_url(url, !invocation.flag("no-mouse"), None)
+        CliInvocationOps(invocation).value("url").map_or_else(
+            || CliResult(Err("vmux tui open requires a URL".into())),
+            |url| Self::run_url(url, !CliInvocationOps(invocation).flag("no-mouse"), None),
+        )
     }
 
     fn resolve_workspace(invocation: &CliInvocation) -> Result<String, String> {
-        let raw_path = match invocation.value_os("path") {
+        let raw_path = match CliInvocationOps(invocation).value_os("path") {
             Some(path) => {
                 let candidate = PathBuf::from(path);
                 if candidate.is_absolute() {
@@ -162,10 +159,9 @@ impl TuiPageHostRunner {
     }
 
     fn resolve_git_url(invocation: &CliInvocation) -> Result<String, String> {
-        let workspace = Self::resolve_workspace(invocation)?;
-        let path = PathBuf::from(&workspace);
-        let commit = invocation.value("commit");
-        let panel = match invocation.value("view") {
+        let path = PathBuf::from(Self::resolve_workspace(invocation)?);
+        let commit = CliInvocationOps(invocation).value("commit");
+        let panel = match CliInvocationOps(invocation).value("view") {
             Some(route) => {
                 GitPanel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
             }

@@ -81,7 +81,9 @@ fn route(
                 entity.insert(ServiceRestartRequest);
             }
             "service.logs" => {
-                entity.insert(ServiceLogsRequest(invocation.flag("follow")));
+                entity.insert(ServiceLogsRequest(
+                    vmux_ecs::cli::CliInvocationOps(invocation).flag("follow"),
+                ));
             }
             "service.install" => {
                 entity.insert(ServiceInstallRequest);
@@ -91,14 +93,16 @@ fn route(
             }
             "remote.pair" => {
                 entity.insert(RemotePairRequest {
-                    reset: invocation.flag("reset"),
+                    reset: vmux_ecs::cli::CliInvocationOps(invocation).flag("reset"),
                 });
             }
             "remote.list" => {
                 entity.insert(RemoteListRequest);
             }
             "remote.revoke" => {
-                if let Some(client_id) = invocation.value("client_id") {
+                if let Some(client_id) =
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("client_id")
+                {
                     entity.insert(RemoteRevokeRequest(client_id.to_string()));
                 }
             }

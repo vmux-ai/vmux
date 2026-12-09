@@ -87,8 +87,14 @@ mod tests {
     struct Recorded(Vec<(Entity, SessionMcpScopeState)>);
 
     fn record(trigger: On<UiStateWrite<ChatUiState>>, mut recorded: ResMut<Recorded>) {
-        if let Some(scope) = &trigger.event().update().mcp_scope {
-            recorded.0.push((trigger.event().webview(), scope.clone()));
+        if let Some(scope) = &vmux_ecs::UiStateWriteOps(trigger.event())
+            .update()
+            .mcp_scope
+        {
+            recorded.0.push((
+                vmux_ecs::UiStateWriteOps(trigger.event()).webview(),
+                scope.clone(),
+            ));
         }
     }
 

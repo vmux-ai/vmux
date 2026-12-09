@@ -39,7 +39,11 @@ impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
             HostedPage::page(self.manifest.url, self.manifest.title)
         };
         app.insert_resource(HostedUiManifest::<M>::new(self.manifest))
-            .add_plugins(self.manifest.plugin().hosted(hosted))
+            .add_plugins(
+                vmux_ecs::page::PageManifestOps(&self.manifest)
+                    .plugin()
+                    .hosted(hosted),
+            )
             .add_systems(
                 Update,
                 sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
@@ -68,7 +72,10 @@ fn sync_hosted_view<M: Component + Default>(
     mut commands: Commands,
 ) {
     for (entity, page, marked) in &views {
-        match (manifest.page.answers_for(&page.url), marked) {
+        match (
+            vmux_ecs::page::PageManifestOps(&manifest.page).answers_for(&page.url),
+            marked,
+        ) {
             (true, false) => {
                 commands.entity(entity).try_insert(M::default());
             }
@@ -216,7 +223,7 @@ impl<'a> SurfaceHandoffOps<'a> {
     }
 
     pub fn matches(self, navigation: &PageNavigation) -> bool {
-        navigation.matches(self.0.navigation)
+        vmux_ecs::PageNavigationOps(*navigation).matches(self.0.navigation)
     }
 }
 
@@ -295,7 +302,7 @@ impl StackSurface<'_, '_> {
     }
 
     pub fn incoming(&self, stack: Entity) -> Option<Entity> {
-        let request = self.navigations.get(stack).ok()?.id();
+        let request = vmux_ecs::PageNavigationOps(*self.navigations.get(stack).ok()?).id();
         self.incoming_for(stack, request)
     }
 

@@ -63,7 +63,7 @@ impl RendererPool<'_, '_> {
         if !self
             .navigations
             .get(task.stack)
-            .is_ok_and(|navigation| navigation.matches(task.id))
+            .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id))
         {
             return None;
         }

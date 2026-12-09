@@ -80,7 +80,7 @@ fn refresh(
                     .running(),
                 RefreshTask::spawn(
                     paths.codex.clone(),
-                    JobWake::optional_waker(wake.as_deref()),
+                    vmux_ecs::JobWakeOps::optional_waker(wake.as_deref()),
                 ),
             ))
             .id();

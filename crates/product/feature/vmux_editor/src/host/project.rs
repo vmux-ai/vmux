@@ -388,11 +388,10 @@ impl ProjectPageQueries<'_, '_> {
             commands.entity(entity).remove::<ProjectPageCatalog>();
         }
         commands.entity(entity).insert(Choices(state.choices()));
-        if !matches!(state.view, ProjectView::Detail(_)) {
-            commands.entity(entity).remove::<ProjectId>();
-        }
         if let ProjectView::Detail(detail) = &state.view {
             page.title.clone_from(&detail.name);
+        } else {
+            commands.entity(entity).remove::<ProjectId>();
         }
         let seed = match &state.view {
             ProjectView::Detail(detail) if !detail.identity.is_empty() => detail.identity.as_str(),
@@ -415,7 +414,7 @@ impl ProjectPageQueries<'_, '_> {
             commands.entity(entity).insert(ProjectCatalogTask::spawn(
                 root.to_path_buf(),
                 revision,
-                JobWake::optional_waker(wake),
+                vmux_ecs::JobWakeOps::optional_waker(wake),
                 registrations.snapshot(root),
             ));
         }
@@ -453,7 +452,7 @@ impl ProjectPageQueries<'_, '_> {
         commands.entity(entity).insert(ProjectCatalogTask::spawn(
             root.to_path_buf(),
             revision,
-            JobWake::optional_waker(wake),
+            vmux_ecs::JobWakeOps::optional_waker(wake),
             registrations.snapshot(root),
         ));
     }

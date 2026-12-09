@@ -793,7 +793,8 @@ fn opening_stack_does_not_settle_from_its_ready_outgoing_surface() {
         SurfacePresentationReady,
         ChildOf(incoming),
     ));
-    let navigation = app.world().get::<PageNavigation>(incoming).unwrap().id();
+    let navigation =
+        vmux_ecs::PageNavigationOps(*app.world().get::<PageNavigation>(incoming).unwrap()).id();
     app.world_mut().spawn((
         Browser,
         HostsPage,

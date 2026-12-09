@@ -33,8 +33,8 @@ mod tests {
     #[test]
     fn channel_wakes_and_bounds_without_blocking() {
         let (wake, rx) = TestJobWake::channel(1);
-        wake.wake();
-        wake.wake();
+        vmux_ecs::JobWakeOps(&wake).wake();
+        vmux_ecs::JobWakeOps(&wake).wake();
         rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert!(rx.try_recv().is_err());
     }

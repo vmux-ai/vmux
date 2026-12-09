@@ -313,7 +313,7 @@ fn lint_on_open(
 ) {
     let store = store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp());
     let path_env = store.server_path_env();
-    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     for (entity, fv, _edit) in &q {
         commands
             .entity(entity)

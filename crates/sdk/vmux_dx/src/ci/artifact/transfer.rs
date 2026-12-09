@@ -74,7 +74,7 @@ enum InstallPhase {
 
 fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.artifact-publish") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.artifact-publish") {
             continue;
         }
         let values = Arguments::values(invocation);
@@ -114,7 +114,7 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
 }
 fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.artifact-install") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.artifact-install") {
             continue;
         }
         let values = Arguments::values(invocation);
@@ -307,7 +307,7 @@ fn finish(
 }
 fn flags(mut requests: FlagsRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.fast-rust") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.fast-rust") {
             continue;
         }
         if results.print_slot_written.get(entity).is_some() {

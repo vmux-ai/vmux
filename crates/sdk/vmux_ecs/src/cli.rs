@@ -38,33 +38,39 @@ pub struct CliInvocation {
     pub arguments: BTreeMap<String, Vec<OsString>>,
 }
 
-impl CliInvocation {
-    pub fn is(&self, command: &str) -> bool {
-        self.command == command
+#[derive(Clone, Copy)]
+pub struct CliInvocationOps<'a>(pub &'a CliInvocation);
+
+impl<'a> CliInvocationOps<'a> {
+    pub fn is(self, command: &str) -> bool {
+        self.0.command == command
     }
 
-    pub fn value(&self, id: &str) -> Option<&str> {
-        self.arguments
+    pub fn value(self, id: &str) -> Option<&'a str> {
+        self.0
+            .arguments
             .get(id)
             .and_then(|values| values.first())
             .and_then(|value| value.to_str())
     }
 
-    pub fn values(&self, id: &str) -> Vec<&str> {
-        self.arguments
+    pub fn values(self, id: &str) -> Vec<&'a str> {
+        self.0
+            .arguments
             .get(id)
             .map(|values| values.iter().filter_map(|value| value.to_str()).collect())
             .unwrap_or_default()
     }
 
-    pub fn value_os(&self, id: &str) -> Option<&std::ffi::OsStr> {
-        self.arguments
+    pub fn value_os(self, id: &str) -> Option<&'a std::ffi::OsStr> {
+        self.0
+            .arguments
             .get(id)
             .and_then(|values| values.first())
             .map(OsString::as_os_str)
     }
 
-    pub fn flag(&self, id: &str) -> bool {
+    pub fn flag(self, id: &str) -> bool {
         self.value(id) == Some("true")
     }
 }

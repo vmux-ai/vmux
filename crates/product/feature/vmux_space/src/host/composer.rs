@@ -193,7 +193,7 @@ fn push_context_to_page(
             continue;
         }
         let pending = ui
-            .and_then(vmux_ecs::UiState::current)
+            .and_then(|state| vmux_ecs::UiStateOps(state).current())
             .is_none_or(|state| !state.composer_ready);
         if !active && !ready.is_changed() && !pending {
             continue;
@@ -453,7 +453,11 @@ mod tests {
             event: On<vmux_ecs::UiStateWrite<vmux_session::state::ChatUiState>>,
             mut writes: ResMut<Self>,
         ) {
-            if event.update().composer.is_some() {
+            if vmux_ecs::UiStateWriteOps(&event)
+                .update()
+                .composer
+                .is_some()
+            {
                 writes.0 += 1;
             }
         }
@@ -519,13 +523,14 @@ mod tests {
         }
 
         fn context(&self) -> &ComposerContext {
-            let state = self
-                .app
-                .world()
-                .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
-                .unwrap()
-                .current()
-                .unwrap();
+            let state = vmux_ecs::UiStateOps(
+                self.app
+                    .world()
+                    .get::<vmux_ecs::UiState<vmux_session::state::ChatUiState>>(self.view)
+                    .unwrap(),
+            )
+            .current()
+            .unwrap();
             assert!(state.composer_ready);
             &state.composer
         }

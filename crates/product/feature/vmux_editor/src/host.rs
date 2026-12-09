@@ -55,16 +55,16 @@ impl Plugin for EditorPlugin {
             vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
         ))
         .add_plugins((
-            Self::manifest()
+            vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
                 .route(vmux_ecs::host_spawn::HostSpawnRoute::scheme("file")),
-            ProjectsPage::manifest()
+            vmux_ecs::page::PageManifestOps(&ProjectsPage::manifest())
                 .plugin()
                 .hosted(vmux_ecs::page::HostedPage::subtree(
                     ProjectsPage::url(),
                     ProjectsPage::manifest().title,
                 )),
-            PdfPage::manifest()
+            vmux_ecs::page::PageManifestOps(&PdfPage::manifest())
                 .plugin()
                 .hosted(vmux_ecs::page::HostedPage::subtree(
                     PdfPage::url(),

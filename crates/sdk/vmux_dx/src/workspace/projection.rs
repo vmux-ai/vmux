@@ -259,7 +259,10 @@ fn route(
                     }
                     continue;
                 }
-                if argument.flag && invocation.value(&argument.id) != Some("true") {
+                if argument.flag
+                    && vmux_ecs::cli::CliInvocationOps(invocation).value(&argument.id)
+                        != Some("true")
+                {
                     continue;
                 }
                 if let Some(long) = &argument.long {

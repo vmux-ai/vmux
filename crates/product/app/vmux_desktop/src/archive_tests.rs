@@ -38,7 +38,10 @@ impl ArchiveEditorFixture {
                 vmux_job::BlockingPool::new("archive-long", 0, 0),
                 vmux_job::BlockingPool::new("archive-process", 0, 0),
             ))
-            .add_plugins(vmux_layout::LayoutRuntimePlugin::manifest().plugin())
+            .add_plugins(
+                vmux_ecs::page::PageManifestOps(&vmux_layout::LayoutRuntimePlugin::manifest())
+                    .plugin(),
+            )
             .add_plugins(vmux_layout::tool::LayoutToolPlugin)
             .add_plugins(vmux_app::project::ProjectPlugin)
             .add_plugins(vmux_app::lsp::LspPlugin)
@@ -202,11 +205,8 @@ impl ArchiveEditorFixture {
     }
 
     fn text(&self, view: Entity) -> Option<String> {
-        let state = self
-            .app
-            .world()
-            .get::<UiState<FileUiState>>(view)?
-            .current()?;
+        let state =
+            vmux_ecs::UiStateOps(self.app.world().get::<UiState<FileUiState>>(view)?).current()?;
         let content = state.viewport.content.as_ref()?;
         let mut text = String::new();
         for line in &content.lines {
@@ -336,19 +336,21 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
     fixture.edit(view);
     let edited = fixture.text(view).unwrap();
     assert!(edited.starts_with("original\noriginal\n"));
-    let selection = fixture
-        .app
-        .world()
-        .get::<UiState<FileUiState>>(view)
-        .unwrap()
-        .current()
-        .unwrap()
-        .viewport
-        .cursor
-        .as_ref()
-        .unwrap()
-        .source_selections
-        .clone();
+    let selection = vmux_ecs::UiStateOps(
+        fixture
+            .app
+            .world()
+            .get::<UiState<FileUiState>>(view)
+            .unwrap(),
+    )
+    .current()
+    .unwrap()
+    .viewport
+    .cursor
+    .as_ref()
+    .unwrap()
+    .source_selections
+    .clone();
     assert!(!selection.is_empty());
     let archive = fixture.close();
     assert!(fixture.app.world().get::<ArchivedPage>(archive).is_some());
@@ -356,13 +358,15 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
     let reopened = fixture.ready();
     assert!(fixture.app.world().get_entity(archive).is_err());
     assert_eq!(fixture.text(reopened).unwrap(), edited);
-    let restored = fixture
-        .app
-        .world()
-        .get::<UiState<FileUiState>>(reopened)
-        .unwrap()
-        .current()
-        .unwrap();
+    let restored = vmux_ecs::UiStateOps(
+        fixture
+            .app
+            .world()
+            .get::<UiState<FileUiState>>(reopened)
+            .unwrap(),
+    )
+    .current()
+    .unwrap();
     assert_eq!(
         restored.viewport.cursor.as_ref().unwrap().source_selections,
         selection

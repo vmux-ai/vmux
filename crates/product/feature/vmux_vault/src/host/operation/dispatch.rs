@@ -70,7 +70,7 @@ fn connect_github(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value,
@@ -163,7 +163,7 @@ fn generate_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value,
@@ -242,7 +242,7 @@ fn create_recovery_key(
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value,
@@ -322,7 +322,7 @@ fn connect_cloud(
     };
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let wake = JobWake::optional_waker(wake.as_deref());
+        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let (keys, ingress) = KeyNamespacePort(access).open(
             namespace,
             generation.value,

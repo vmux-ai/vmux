@@ -75,7 +75,7 @@ struct CheckpointWriteSlot;
 struct CheckpointRemoveSlot;
 fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-checkpoint") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-checkpoint") {
             continue;
         }
         let workspace = if settings.0.present("INPUT_SNAPSHOT") {
@@ -339,7 +339,7 @@ struct Validating;
 struct ValidationSlot;
 fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-validate") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-validate") {
             continue;
         }
         let mut paths = BTreeSet::from([

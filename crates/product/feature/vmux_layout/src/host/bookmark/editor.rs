@@ -198,10 +198,14 @@ fn menu(
     entries: Query<(&Uuid, Option<&Name>, Option<&PageMetadata>, Has<Folder>)>,
     mut commands: Commands,
 ) {
-    let Some(effect) = trigger.event().update().bookmark_menu.as_ref() else {
+    let Some(effect) = vmux_ecs::UiStateWriteOps(trigger.event())
+        .update()
+        .bookmark_menu
+        .as_ref()
+    else {
         return;
     };
-    let webview = trigger.event().webview();
+    let webview = vmux_ecs::UiStateWriteOps(trigger.event()).webview();
     let current = handled.get(webview).ok();
     let mut revisions = BookmarkMenuRevisions {
         create: current.map_or(0, |value| value.create),

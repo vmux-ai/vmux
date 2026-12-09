@@ -112,10 +112,10 @@ fn reconcile(
             continue;
         };
         if removed.contains(&TransitionOps(transition).incoming()) {
-            if !navigations
-                .get(stack)
-                .is_ok_and(|navigation| navigation.matches(TransitionOps(transition).request()))
-            {
+            if !navigations.get(stack).is_ok_and(|navigation| {
+                vmux_ecs::PageNavigationOps(*navigation)
+                    .matches(TransitionOps(transition).request())
+            }) {
                 continue;
             }
             let mut restore = transition.previous.clone();
@@ -155,9 +155,9 @@ fn discard_superseded(
     mut commands: Commands,
 ) {
     for (stack, transition, navigation) in &changed {
-        if navigation
-            .is_some_and(|navigation| navigation.matches(TransitionOps(transition).request()))
-        {
+        if navigation.is_some_and(|navigation| {
+            vmux_ecs::PageNavigationOps(*navigation).matches(TransitionOps(transition).request())
+        }) {
             continue;
         }
         commands.entity(stack).remove::<Transition>();
@@ -282,10 +282,9 @@ fn apply(
             continue;
         };
         let stack = parent.parent();
-        if !navigations
-            .get(stack)
-            .is_ok_and(|navigation| navigation.matches(acknowledgement.request))
-        {
+        if !navigations.get(stack).is_ok_and(|navigation| {
+            vmux_ecs::PageNavigationOps(*navigation).matches(acknowledgement.request)
+        }) {
             continue;
         }
         let Ok(mut transition) = transitions.get_mut(stack) else {

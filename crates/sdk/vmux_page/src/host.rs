@@ -198,7 +198,7 @@ fn mount(
                 !blocked,
                 next_generation,
                 stylesheet.map(|sheet| sheet.0.clone()),
-                asset_dir.map(|path| path.as_path().to_path_buf()),
+                asset_dir.map(|path| vmux_ecs::FilePathOps(&path).as_path().to_path_buf()),
                 event_proxy,
             ) {
                 Ok((nav_rev, ipc_epoch)) => {
@@ -420,9 +420,10 @@ mod tests {
     struct CapturedEmits(Vec<(&'static str, Vec<u8>)>);
 
     fn capture_emit(trigger: On<UiEmitEvent>, mut captured: ResMut<CapturedEmits>) {
-        captured
-            .0
-            .push((trigger.event().id, trigger.event().payload().to_vec()));
+        captured.0.push((
+            trigger.event().id,
+            vmux_ecs::UiEmitEventOps(trigger.event()).payload().to_vec(),
+        ));
     }
 
     #[component]

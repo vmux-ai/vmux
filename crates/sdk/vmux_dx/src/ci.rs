@@ -311,7 +311,7 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
                 .insert(CliResult(Err("Unknown CI operation".into())));
             continue;
         }
-        let root = invocation
+        let root = vmux_ecs::cli::CliInvocationOps(invocation)
             .value_os("root")
             .map(PathBuf::from)
             .unwrap_or_else(|| input.root.clone());

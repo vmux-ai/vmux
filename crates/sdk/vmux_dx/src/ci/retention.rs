@@ -88,7 +88,7 @@ struct PrintSlot;
 
 fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cache-prune") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cache-prune") {
             continue;
         }
         let apply = match Arguments::values(invocation) {

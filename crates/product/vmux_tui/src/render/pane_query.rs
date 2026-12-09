@@ -1,5 +1,4 @@
 use bevy::prelude::{Entity, RelationshipTarget};
-use vmux_ecs::UiState;
 use vmux_layout::pane::PaneSplitDirection;
 use vmux_terminal::TerminalPlugin;
 
@@ -31,7 +30,7 @@ impl LayoutProjection<'_, '_> {
             {
                 return title.to_owned();
             }
-            if let Some(ui) = ui.and_then(UiState::current)
+            if let Some(ui) = ui.and_then(|state| vmux_ecs::UiStateOps(state).current())
                 && !ui.title.is_empty()
             {
                 return ui.title.clone();

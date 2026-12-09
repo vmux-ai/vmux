@@ -57,7 +57,7 @@ fn simulator_pointer(
                     "simulator_screenshot",
                     Value::Object(args),
                 );
-                if let Some(out) = invocation.value("out") {
+                if let Some(out) = vmux_ecs::cli::CliInvocationOps(invocation).value("out") {
                     responder.commands.entity(request).insert(CliToolRequest {
                         invocation: entity,
                         json,
@@ -67,7 +67,10 @@ fn simulator_pointer(
                 }
             }
             "agent.simulator.tap" => {
-                let (Some(x), Some(y)) = (invocation.value("x"), invocation.value("y")) else {
+                let (Some(x), Some(y)) = (
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("x"),
+                    vmux_ecs::cli::CliInvocationOps(invocation).value("y"),
+                ) else {
                     responder.fail(entity, json, "missing required coordinates".into());
                     continue;
                 };
@@ -105,7 +108,7 @@ fn simulator_swipe(
         let mut args = Map::new();
         let mut valid = true;
         for key in ["start_x", "start_y", "end_x", "end_y"] {
-            let Some(raw) = invocation.value(key) else {
+            let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) else {
                 responder.fail(entity, json, format!("missing required argument: {key}"));
                 valid = false;
                 break;
@@ -124,7 +127,7 @@ fn simulator_swipe(
         if !valid {
             continue;
         }
-        if let Some(raw) = invocation.value("duration_ms") {
+        if let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("duration_ms") {
             match raw.parse::<u64>() {
                 Ok(ms) => {
                     args.insert("duration_ms".into(), json!(ms));
@@ -163,7 +166,7 @@ fn simulator_input(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.simulator.type" => {
-                let Some(text) = invocation.value("text") else {
+                let Some(text) = vmux_ecs::cli::CliInvocationOps(invocation).value("text") else {
                     responder.fail(entity, json, "missing required argument: text".into());
                     continue;
                 };
@@ -178,7 +181,7 @@ fn simulator_input(
                 );
             }
             "agent.simulator.key" => {
-                let Some(raw) = invocation.value("keycode") else {
+                let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("keycode") else {
                     responder.fail(entity, json, "missing required argument: keycode".into());
                     continue;
                 };
@@ -200,7 +203,8 @@ fn simulator_input(
                 }
             }
             "agent.simulator.button" => {
-                let Some(button) = invocation.value("button") else {
+                let Some(button) = vmux_ecs::cli::CliInvocationOps(invocation).value("button")
+                else {
                     responder.fail(entity, json, "missing required argument: button".into());
                     continue;
                 };
@@ -251,7 +255,7 @@ fn ui_and_misc(
                 }
             }
             "agent.ui" => {
-                let Some(command_id) = invocation
+                let Some(command_id) = vmux_ecs::cli::CliInvocationOps(invocation)
                     .value("command_id")
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
@@ -264,7 +268,7 @@ fn ui_and_misc(
                     );
                     continue;
                 };
-                let parsed = match invocation.value("args") {
+                let parsed = match vmux_ecs::cli::CliInvocationOps(invocation).value("args") {
                     Some(raw) => serde_json::from_str::<Value>(raw)
                         .map_err(|error| format!("invalid --args JSON: {error}")),
                     None => Ok(json!({})),
@@ -283,14 +287,14 @@ fn ui_and_misc(
             }
             "agent.notify" => {
                 for key in ["title", "body"] {
-                    if let Some(value) = invocation.value(key) {
+                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
                         args.insert(key.into(), value.into());
                     }
                 }
                 responder.spawn_tool(entity, json, anchor, profile, "notify", Value::Object(args));
             }
             "agent.profile.rename" => {
-                let Some(name) = invocation.value("name") else {
+                let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("name") else {
                     responder.fail(entity, json, "missing required argument: name".into());
                     continue;
                 };

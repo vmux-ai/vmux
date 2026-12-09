@@ -246,11 +246,13 @@ impl HudSession {
     pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
         let silent = HudCommandMeta(invocation).is_silent(has_dispatch);
         let command = HudCommandMeta(invocation).display_command();
-        let branch = invocation
+        let branch = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("branch")
-            .or_else(|| invocation.value("name"))
+            .or_else(|| vmux_ecs::cli::CliInvocationOps(invocation).value("name"))
             .map(str::to_owned);
-        let profile = invocation.value("build-profile").map(str::to_owned);
+        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("build-profile")
+            .map(str::to_owned);
         let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
             command,
@@ -275,8 +277,12 @@ pub(super) struct HudSessionMut<'a>(pub(super) &'a mut HudSession);
 impl HudSessionMut<'_> {
     pub(super) fn retarget(&mut self, invocation: &CliInvocation) {
         self.0.command = HudCommandMeta(invocation).display_command();
-        self.0.branch = invocation.value("branch").map(str::to_owned);
-        self.0.profile = invocation.value("build-profile").map(str::to_owned);
+        self.0.branch = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("branch")
+            .map(str::to_owned);
+        self.0.profile = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("build-profile")
+            .map(str::to_owned);
         self.0.silent = HudCommandMeta(invocation).is_silent(false);
         self.0.started = Instant::now();
     }
@@ -287,16 +293,16 @@ struct HudCommandMeta<'a>(&'a CliInvocation);
 impl HudCommandMeta<'_> {
     fn is_silent(&self, has_dispatch: bool) -> bool {
         has_dispatch
-            || self.0.is("dx.internal")
-            || self.0.is("dx.ci-scope")
-            || self.0.is("dx.ci-native")
-            || self.0.is("dx.example")
-            || self.0.is("dx.new")
-            || self.0.is("dx.bundle")
-            || self.0.is("dx.help")
-            || self.0.is("dx.update")
-            || self.0.is("dx.tui")
-            || self.0.is("dx.workflow.list")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.internal")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.ci-scope")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.ci-native")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.example")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.new")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.bundle")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.help")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.update")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.tui")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.workflow.list")
             || self.0.command.starts_with("dx.ci.")
     }
 

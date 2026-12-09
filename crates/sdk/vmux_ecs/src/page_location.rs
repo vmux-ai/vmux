@@ -73,7 +73,7 @@ fn sync(pages: Locations, permissions: Query<&UiEventPermissions>, mut commands:
             continue;
         }
         let location = PageLocationUiState::from_url(&metadata.url);
-        if state.and_then(crate::UiState::current) == Some(&location) {
+        if state.and_then(|state| crate::UiStateOps(state).current()) == Some(&location) {
             continue;
         }
         commands.trigger(crate::UiStateWrite::<PageLocationUiState>::from_event(
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(
             app.world()
                 .get::<crate::UiState<PageLocationUiState>>(page)
-                .and_then(crate::UiState::current),
+                .and_then(|state| crate::UiStateOps(state).current()),
             Some(&PageLocationUiState {
                 fragment: "appearance".to_string(),
             })
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(
             app.world()
                 .get::<crate::UiState<PageLocationUiState>>(page)
-                .and_then(crate::UiState::current),
+                .and_then(|state| crate::UiStateOps(state).current()),
             Some(&PageLocationUiState {
                 fragment: "shortcuts".to_string(),
             })

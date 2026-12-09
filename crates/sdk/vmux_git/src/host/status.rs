@@ -405,7 +405,7 @@ mod tests {
             let frame = rkyv::from_bytes::<
                 UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
                 rkyv::rancor::Error,
-            >(trigger.event().payload())
+            >(vmux_ecs::UiEmitEventOps(trigger.event()).payload())
             .unwrap();
             let previous = emitted.0.pop();
             let state = match frame {

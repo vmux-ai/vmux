@@ -194,7 +194,7 @@ fn update(manifests: Query<&PageManifest>, mut snapshot: Single<&mut CommandBarP
         }
         pages.push(RegisteredPage {
             page: CommandBarPage {
-                url: manifest.url(),
+                url: vmux_ecs::page::PageManifestOps(manifest).url(),
                 title: manifest.title.to_string(),
                 keywords: manifest.keywords.iter().map(|k| k.to_string()).collect(),
                 icon: manifest

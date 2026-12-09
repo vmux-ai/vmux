@@ -148,7 +148,7 @@ fn rollback(
                 commands
                     .entity(entity)
                     .insert(PhaseState(Phase::RestoreCredential));
-                vmux_ecs::JobWake::wake_if(wake.as_deref());
+                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             } else if pending.is_none() {
                 commands.entity(entity).insert(WriteRequest {
                     manifest: original.0.as_ref().unwrap().clone(),

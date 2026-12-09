@@ -115,7 +115,7 @@ fn start_project(
     };
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
-    let wake = JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = IoTaskPool::get().spawn(async move {
         let output = scanner.run(&worker_cancel);
         if let Some(wake) = wake {

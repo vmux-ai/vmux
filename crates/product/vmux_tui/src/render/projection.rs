@@ -1,5 +1,4 @@
 use bevy::prelude::Entity;
-use vmux_ecs::UiState;
 
 use crate::world::{Divider, LayoutProjection, PaneView, Rect};
 
@@ -38,7 +37,7 @@ impl LayoutProjection<'_, '_> {
                 .get(t)
                 .ok()
                 .and_then(|(_, ui, _, _, _, _)| ui)
-                .and_then(UiState::current)
+                .and_then(|state| vmux_ecs::UiStateOps(state).current())
                 .map(|ui| ui.viewport.clone())
         });
         let title = self.terminal_title(terminal, stack);

@@ -119,7 +119,7 @@ fn request(requests: Incoming, mut commands: Commands) {
         {
             continue;
         }
-        let path = match invocation.value_os("root") {
+        let path = match vmux_ecs::cli::CliInvocationOps(invocation).value_os("root") {
             Some(path) => PathBuf::from(path),
             None => match std::env::current_dir() {
                 Ok(path) => path,
@@ -131,7 +131,9 @@ fn request(requests: Incoming, mut commands: Commands) {
                 }
             },
         };
-        let branch = invocation.value_os("branch").map(OsString::from);
+        let branch = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value_os("branch")
+            .map(OsString::from);
         let allow_external = branch.is_none()
             && !matches!(invocation.command.as_str(), "dx.ci-scope" | "dx.ci-native");
         commands.entity(entity).insert(Input {

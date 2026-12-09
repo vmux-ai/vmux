@@ -32,7 +32,10 @@ fn page_manifest_canonicalizes_its_url() {
         reports_title: false,
         placement: PagePlacement::DEFAULT,
     };
-    assert_eq!(manifest.url(), "vmux://settings/");
+    assert_eq!(
+        crate::page::PageManifestOps(&manifest).url(),
+        "vmux://settings/"
+    );
 }
 
 #[test]
@@ -53,12 +56,17 @@ fn page_manifest_answers_for_its_url_subtree() {
         placement: PagePlacement::DEFAULT,
     };
 
-    assert!(manifest.answers_for("vmux://simulator/"));
-    assert!(manifest.answers_for("vmux://simulator/ios/27.0/iPhone%2017%20Pro"));
-    assert!(!manifest.answers_for("vmux://simulators/"));
-    assert!(!manifest.answers_for("https://simulator/"));
+    assert!(crate::page::PageManifestOps(&manifest).answers_for("vmux://simulator/"));
+    assert!(
+        crate::page::PageManifestOps(&manifest)
+            .answers_for("vmux://simulator/ios/27.0/iPhone%2017%20Pro")
+    );
+    assert!(!crate::page::PageManifestOps(&manifest).answers_for("vmux://simulators/"));
+    assert!(!crate::page::PageManifestOps(&manifest).answers_for("https://simulator/"));
     assert_eq!(
-        manifest.metadata_for("vmux://simulator/ios/27.0").icon,
+        crate::page::PageManifestOps(&manifest)
+            .metadata_for("vmux://simulator/ios/27.0")
+            .icon,
         vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Smartphone)
     );
 }
@@ -66,24 +74,25 @@ fn page_manifest_answers_for_its_url_subtree() {
 #[test]
 fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
     let mut app = App::new();
+    let manifest = PageManifest {
+        route: "vmux://tools/",
+        url: "vmux://tools/",
+        asset_host: "tools",
+        owns_subtree: false,
+        title: "Tools",
+        title_message_id: None,
+        replaces_command: None,
+        keywords: &[],
+        icon: None,
+        command_bar: true,
+        startup: false,
+        reports_title: false,
+        placement: PagePlacement::DEFAULT,
+    };
     app.add_plugins(
-        PageManifest {
-            route: "vmux://tools/",
-            url: "vmux://tools/",
-            asset_host: "tools",
-            owns_subtree: false,
-            title: "Tools",
-            title_message_id: None,
-            replaces_command: None,
-            keywords: &[],
-            icon: None,
-            command_bar: true,
-            startup: false,
-            reports_title: false,
-            placement: PagePlacement::DEFAULT,
-        }
-        .plugin()
-        .hosted(HostedPage::subtree("vmux://tools/", "Tools")),
+        crate::page::PageManifestOps(&manifest)
+            .plugin()
+            .hosted(HostedPage::subtree("vmux://tools/", "Tools")),
     );
     let mut pages = app.world_mut().query::<(&PageManifest, &HostedPage)>();
     let (metadata, hosted) = pages.single(app.world()).unwrap();
@@ -93,8 +102,8 @@ fn hosted_subtree_registration_exposes_the_same_routes_to_page_metadata() {
         "vmux://tools/lsp",
         "vmux://tools/mcp",
     ] {
-        assert!(hosted.answers_for(url));
-        assert!(metadata.answers_for(url));
+        assert!(crate::page::HostedPageOps(hosted).answers_for(url));
+        assert!(crate::page::PageManifestOps(metadata).answers_for(url));
     }
 }
 
@@ -166,10 +175,10 @@ fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
 fn scheme_page_answers_for_every_path_in_that_scheme() {
     let hosted = HostedPage::subtree("git://", "Git");
 
-    assert!(hosted.answers_for("git://Users/me/repo"));
-    assert!(hosted.answers_for("git:///Users/me/repo"));
-    assert!(hosted.answers_for("GIT://Users/me/repo"));
-    assert!(!hosted.answers_for("https://example.com"));
+    assert!(crate::page::HostedPageOps(&hosted).answers_for("git://Users/me/repo"));
+    assert!(crate::page::HostedPageOps(&hosted).answers_for("git:///Users/me/repo"));
+    assert!(crate::page::HostedPageOps(&hosted).answers_for("GIT://Users/me/repo"));
+    assert!(!crate::page::HostedPageOps(&hosted).answers_for("https://example.com"));
 }
 
 #[test]
@@ -248,14 +257,19 @@ fn page_manifest_registers_host() {
         placement: PagePlacement::DEFAULT,
     };
     app.add_plugins(
-        manifest
+        crate::page::PageManifestOps(&manifest)
             .plugin()
             .hosted(HostedPage::page(manifest.url, manifest.title)),
     );
     let mut query = app.world_mut().query::<&PageManifest>();
     let registered_hosts: Vec<_> = query
         .iter(app.world())
-        .map(|entry| (entry.asset_host, entry.default_document()))
+        .map(|entry| {
+            (
+                entry.asset_host,
+                crate::page::PageManifestOps(entry).default_document(),
+            )
+        })
         .collect();
 
     assert_eq!(registered_hosts.len(), 1);

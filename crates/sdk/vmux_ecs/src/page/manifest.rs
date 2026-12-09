@@ -21,40 +21,46 @@ pub struct PageManifest {
     pub placement: PagePlacement,
 }
 
-impl PageManifest {
+#[derive(Clone, Copy)]
+pub struct PageManifestOps<'a>(pub &'a PageManifest);
+
+impl PageManifestOps<'_> {
     pub const fn plugin(self) -> PageManifestPlugin {
         PageManifestPlugin {
-            manifest: self,
+            manifest: *self.0,
             hosted: None,
             route: None,
             alias: None,
         }
     }
 
-    pub fn answers_for(&self, url: &str) -> bool {
+    pub fn answers_for(self, url: &str) -> bool {
         let permissions = vmux_api::UiEventPermissions {
-            url: self.url,
-            owns_subtree: self.owns_subtree,
+            url: self.0.url,
+            owns_subtree: self.0.owns_subtree,
             permissions: &[],
         };
         vmux_api::page::UiPermissionCheck(&permissions).answers_for(url)
     }
 
-    pub fn routes(&self, url: &str) -> bool {
+    pub fn routes(self, url: &str) -> bool {
         self.route_specificity(url).is_some()
     }
 
-    pub fn route_specificity(&self, url: &str) -> Option<(bool, usize)> {
-        let primary = vmux_api::RoutePattern::new(self.route, self.owns_subtree).specificity(url);
-        let secondary = vmux_api::RoutePattern::new(self.url, self.owns_subtree).specificity(url);
+    pub fn route_specificity(self, url: &str) -> Option<(bool, usize)> {
+        let primary =
+            vmux_api::RoutePattern::new(self.0.route, self.0.owns_subtree).specificity(url);
+        let secondary =
+            vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(url);
         primary.max(secondary)
     }
 
-    pub fn metadata_for(&self, url: impl Into<String>) -> crate::PageMetadata {
+    pub fn metadata_for(self, url: impl Into<String>) -> crate::PageMetadata {
         crate::PageMetadata {
-            title: self.title.to_string(),
+            title: self.0.title.to_string(),
             url: url.into(),
             icon: self
+                .0
                 .icon
                 .map(vmux_api::PageIcon::Builtin)
                 .unwrap_or_default(),
@@ -62,12 +68,12 @@ impl PageManifest {
         }
     }
 
-    pub fn default_document(&self) -> String {
-        PageAssets::default_document(self.asset_host, "index.html")
+    pub fn default_document(self) -> String {
+        PageAssets::default_document(self.0.asset_host, "index.html")
     }
 
-    pub fn url(&self) -> String {
-        vmux_api::VmuxRoute::canonical(self.url).unwrap_or_else(|| self.url.to_string())
+    pub fn url(self) -> String {
+        vmux_api::VmuxRoute::canonical(self.0.url).unwrap_or_else(|| self.0.url.to_string())
     }
 }
 
@@ -149,13 +155,19 @@ pub struct PagePlacementCatalog<'w, 's> {
 
 impl PagePlacementCatalog<'_, '_> {
     pub fn registered(&self, url: &str) -> bool {
-        self.pages.iter().any(|page| page.routes(url))
+        self.pages
+            .iter()
+            .any(|page| crate::page::PageManifestOps(page).routes(url))
     }
 
     pub fn resolve(&self, url: &str) -> PagePlacement {
         self.pages
             .iter()
-            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .filter_map(|page| {
+                crate::page::PageManifestOps(page)
+                    .route_specificity(url)
+                    .map(|spec| (spec, page))
+            })
             .max_by_key(|(spec, _)| *spec)
             .map(|(_, page)| page.placement)
             .unwrap_or_default()
@@ -179,7 +191,11 @@ impl PagePlacementCatalog<'_, '_> {
     pub fn reports_title(&self, url: &str) -> bool {
         self.pages
             .iter()
-            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .filter_map(|page| {
+                crate::page::PageManifestOps(page)
+                    .route_specificity(url)
+                    .map(|spec| (spec, page))
+            })
             .max_by_key(|(spec, _)| *spec)
             .is_some_and(|(_, page)| page.reports_title)
     }
@@ -195,11 +211,15 @@ impl PageMetadataCatalog<'_, '_> {
         let manifest = self
             .pages
             .iter()
-            .filter_map(|page| page.route_specificity(url).map(|spec| (spec, page)))
+            .filter_map(|page| {
+                crate::page::PageManifestOps(page)
+                    .route_specificity(url)
+                    .map(|spec| (spec, page))
+            })
             .max_by_key(|(spec, _)| *spec)
             .map(|(_, page)| page);
         match manifest {
-            Some(manifest) => manifest.metadata_for(url),
+            Some(manifest) => crate::page::PageManifestOps(manifest).metadata_for(url),
             None => crate::PageMetadata {
                 title: fallback_title.to_string(),
                 url: url.to_string(),
@@ -346,13 +366,18 @@ impl HostedPage {
             owns_subtree: true,
         }
     }
+}
 
-    pub fn answers_for(&self, url: &str) -> bool {
-        vmux_api::RoutePattern::new(self.url, self.owns_subtree).matches(url)
+#[derive(Clone, Copy)]
+pub struct HostedPageOps<'a>(pub &'a HostedPage);
+
+impl HostedPageOps<'_> {
+    pub fn answers_for(self, url: &str) -> bool {
+        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).matches(url)
     }
 
-    pub fn specificity(&self, url: &str) -> Option<(bool, usize)> {
-        vmux_api::RoutePattern::new(self.url, self.owns_subtree).specificity(url)
+    pub fn specificity(self, url: &str) -> Option<(bool, usize)> {
+        vmux_api::RoutePattern::new(self.0.url, self.0.owns_subtree).specificity(url)
     }
 }
 

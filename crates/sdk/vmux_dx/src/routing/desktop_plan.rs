@@ -57,7 +57,7 @@ impl DesktopBundleArgs<'_> {
         if desktop.is_some_and(|d| d.no_default_features_in_dev) {
             args.push("--no-default-features".into());
         }
-        if let Some(features) = invocation.value_os("features") {
+        if let Some(features) = vmux_ecs::cli::CliInvocationOps(invocation).value_os("features") {
             args.extend(["--features".into(), features.to_owned()]);
         } else if let Some(default_features) = desktop.and_then(|d| d.dev_features.as_deref()) {
             args.extend(["--features".into(), OsString::from(default_features)]);

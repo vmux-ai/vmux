@@ -17,7 +17,7 @@ impl Plugin for GitPlugin {
         #[cfg(ui)]
         app.add_plugins(GitPage::plugin());
         app.add_systems(PreStartup, prewarm).add_plugins(
-            Self::manifest()
+            vmux_ecs::page::PageManifestOps(&Self::manifest())
                 .plugin()
                 .hosted(HostedPage::subtree(crate::GIT_PAGE_URL, "Git"))
                 .alias(HostedPage::subtree(crate::GitUrl::LEGACY_PAGE_URL, "Git")),

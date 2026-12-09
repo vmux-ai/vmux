@@ -145,7 +145,7 @@ fn term_key(
     if let Some(id) = command {
         let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         return;
     }
     if consumed {

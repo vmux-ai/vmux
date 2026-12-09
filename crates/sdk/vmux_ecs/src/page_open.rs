@@ -27,13 +27,18 @@ impl PageNavigation {
     pub fn new(id: PageOpenId) -> Self {
         Self(id)
     }
+}
 
-    pub fn matches(&self, id: PageOpenId) -> bool {
-        self.0 == id
+#[derive(Clone, Copy)]
+pub struct PageNavigationOps(pub PageNavigation);
+
+impl PageNavigationOps {
+    pub fn matches(self, id: PageOpenId) -> bool {
+        self.0.0 == id
     }
 
-    pub fn id(&self) -> PageOpenId {
-        self.0
+    pub fn id(self) -> PageOpenId {
+        self.0.0
     }
 }
 

@@ -331,10 +331,11 @@ fn retire(
     receipts: Query<&StopReceipt>,
     mut commands: Commands,
 ) {
-    let current = current
-        .single()
-        .ok()
-        .and_then(|current| current.0.map(|target| target.entity()));
+    let current = current.single().ok().and_then(|current| {
+        current
+            .0
+            .map(|target| vmux_ecs::EntityTargetOps(target).entity())
+    });
     for (entity, phase) in &attempts {
         if matches!(phase, Phase::Complete | Phase::Failed)
             && Some(entity) != current

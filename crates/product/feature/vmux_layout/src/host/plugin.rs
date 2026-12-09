@@ -81,8 +81,8 @@ impl Plugin for LayoutRuntimePlugin {
                 WorktreePlugin,
             ))
             .add_plugins((
-                Self::manifest().plugin(),
-                ErrorPage::manifest().plugin(),
+                vmux_ecs::page::PageManifestOps(&Self::manifest()).plugin(),
+                vmux_ecs::page::PageManifestOps(&ErrorPage::manifest()).plugin(),
                 LayoutStorePlugin,
                 PageContextPlugin,
                 crate::page_slot::PageSlotPlugin,

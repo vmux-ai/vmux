@@ -89,9 +89,11 @@ impl NativeRenderer {
         let Some(mounted) = self.pages.get(&entity) else {
             return false;
         };
-        let delivered = match event.typed_payload() {
+        let delivered = match vmux_ecs::UiEmitEventOps(&event).typed_payload() {
             Some(typed) if mounted.webview.deliver_typed(event.id, typed.as_ref()) => true,
-            _ => mounted.webview.deliver(event.id, event.payload()),
+            _ => mounted
+                .webview
+                .deliver(event.id, vmux_ecs::UiEmitEventOps(&event).payload()),
         };
         if delivered {
             mounted.webview.render();

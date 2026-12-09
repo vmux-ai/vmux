@@ -35,7 +35,7 @@ fn open(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if invocation.is("app.open") {
+        if vmux_ecs::cli::CliInvocationOps(invocation).is("app.open") {
             #[cfg(target_os = "macos")]
             let result = match std::process::Command::new("open")
                 .arg("-a")
@@ -63,7 +63,7 @@ fn browse(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        if !invocation.is("browser.open") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("browser.open") {
             continue;
         }
         let result = Open::try_from(invocation)

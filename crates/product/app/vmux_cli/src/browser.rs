@@ -15,9 +15,13 @@ impl TryFrom<&CliInvocation> for Open {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
-        let url = invocation.value("url").ok_or("browser URL is missing")?;
-        let source = invocation.value("source").map(str::to_string);
-        let anchor = invocation
+        let url = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("url")
+            .ok_or("browser URL is missing")?;
+        let source = vmux_ecs::cli::CliInvocationOps(invocation)
+            .value("source")
+            .map(str::to_string);
+        let anchor = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("anchor")
             .map(str::parse)
             .transpose()

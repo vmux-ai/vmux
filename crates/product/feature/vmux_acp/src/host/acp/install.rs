@@ -158,7 +158,7 @@ fn environment(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
+    let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     for (entity, key, mut job, ready) in &mut jobs {
         if job.task.is_some() || job.outcome.is_some() {
             continue;

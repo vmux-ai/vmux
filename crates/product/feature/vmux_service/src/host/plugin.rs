@@ -201,7 +201,7 @@ fn shutdown(
 
 fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
     let wake = wake.map(|wake| {
-        let waker = wake.waker();
+        let waker = vmux_ecs::JobWakeOps(&wake).waker();
         Arc::new(move || {
             waker.wake_by_ref();
         }) as ServiceWake
@@ -521,7 +521,7 @@ fn reconnect_disconnected(
             .remove::<ServiceUnavailable>()
             .remove::<ServiceDisconnected>()
             .insert(ServiceConnectRetry::default());
-        JobWake::wake_if(job_wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(job_wake.as_deref());
     }
 }
 

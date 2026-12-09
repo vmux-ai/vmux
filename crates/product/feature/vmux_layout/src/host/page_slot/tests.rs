@@ -418,7 +418,7 @@ fn removed_superseded_surface_cannot_rollback_the_latest_navigation() {
     assert!(
         app.world()
             .get::<PageNavigation>(stack)
-            .is_some_and(|navigation| navigation.matches(latest))
+            .is_some_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(latest))
     );
     assert!(app.world().get::<SurfaceBlocked>(previous).is_some());
     assert!(

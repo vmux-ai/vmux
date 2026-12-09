@@ -166,7 +166,7 @@ fn start(
         .entity(entity)
         .remove::<PendingVaultOperation>()
         .insert(ReadyVaultOperation);
-    JobWake::wake_if(wake.as_deref());
+    vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
 }
 
 fn drain(
@@ -216,7 +216,7 @@ fn drain(
             continue;
         };
         commands.entity(entity).despawn();
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         if !valid {
             continue;
         }
@@ -280,7 +280,7 @@ fn drain_outcomes(
 ) {
     for (entity, context, target, accepted, outcome, canceled, is_sync) in &operations {
         commands.entity(entity).despawn();
-        JobWake::wake_if(wake.as_deref());
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
             continue;
         }

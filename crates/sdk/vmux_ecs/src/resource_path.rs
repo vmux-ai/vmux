@@ -26,7 +26,7 @@ impl FilePath {
         if let Ok(canonical) = path.canonicalize() {
             return Self(canonical);
         }
-        let normalized = Self::normalize_lexical(path);
+        let normalized = FilePathOps::normalize_lexical(path);
         if let Ok(canonical) = normalized.canonicalize() {
             return Self(canonical);
         }
@@ -45,15 +45,20 @@ impl FilePath {
 
     #[cfg(not(feature = "headless-host"))]
     pub fn lexical(path: impl AsRef<Path>) -> Self {
-        Self(Self::normalize_lexical(path.as_ref()))
+        Self(FilePathOps::normalize_lexical(path.as_ref()))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct FilePathOps<'a>(pub &'a FilePath);
+
+impl<'a> FilePathOps<'a> {
+    pub fn as_path(self) -> &'a Path {
+        &self.0.0
     }
 
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-
-    pub fn into_path_buf(self) -> PathBuf {
-        self.0
+    pub fn into_path_buf(path: FilePath) -> PathBuf {
+        path.0
     }
 
     #[cfg(not(feature = "headless-host"))]
@@ -80,7 +85,7 @@ impl FilePath {
 
 impl AsRef<Path> for FilePath {
     fn as_ref(&self) -> &Path {
-        self.as_path()
+        FilePathOps(self).as_path()
     }
 }
 
@@ -169,8 +174,14 @@ mod tests {
 
     #[test]
     fn file_path_normalizes_lexical_and_existing_filesystem_paths() {
-        assert_eq!(FilePath::lexical("a/./b/../c").as_path(), Path::new("a/c"));
-        assert_eq!(FilePath::lexical("../../a").as_path(), Path::new("../../a"));
+        assert_eq!(
+            FilePathOps(&FilePath::lexical("a/./b/../c")).as_path(),
+            Path::new("a/c")
+        );
+        assert_eq!(
+            FilePathOps(&FilePath::lexical("../../a")).as_path(),
+            Path::new("../../a")
+        );
 
         let directory = tempfile::tempdir().unwrap();
         let canonical_dir = directory.path().canonicalize().unwrap();
@@ -178,11 +189,11 @@ mod tests {
         std::fs::write(&existing, b"hello").unwrap();
 
         assert_eq!(
-            FilePath::resolve(&existing).as_path(),
+            FilePathOps(&FilePath::resolve(&existing)).as_path(),
             canonical_dir.join("note.md")
         );
         assert_eq!(
-            FilePath::resolve(directory.path().join("missing.md")).as_path(),
+            FilePathOps(&FilePath::resolve(directory.path().join("missing.md"))).as_path(),
             canonical_dir.join("missing.md")
         );
     }

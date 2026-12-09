@@ -59,10 +59,10 @@ fn start(
         return;
     }
     for (entity, invocation) in &requests {
-        if !invocation.is("dx.tui") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.tui") {
             continue;
         }
-        if invocation.flag("list-themes") {
+        if vmux_ecs::cli::CliInvocationOps(invocation).flag("list-themes") {
             let output = crate::tui_render::TerminalModeOps(*mode)
                 .theme()
                 .theme_list(mode.theme);
@@ -70,7 +70,7 @@ fn start(
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
-        if let Some(name) = invocation.value("theme") {
+        if let Some(name) = vmux_ecs::cli::CliInvocationOps(invocation).value("theme") {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
@@ -98,7 +98,7 @@ fn start(
             )));
             continue;
         }
-        let root = match invocation.value_os("root") {
+        let root = match vmux_ecs::cli::CliInvocationOps(invocation).value_os("root") {
             Some(path) => PathBuf::from(path),
             None => match std::env::current_dir() {
                 Ok(path) => path,

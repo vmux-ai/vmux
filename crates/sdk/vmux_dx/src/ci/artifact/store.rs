@@ -63,7 +63,7 @@ struct ExpectedSlot;
 struct ReusePrintSlot;
 fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cli-reuse") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cli-reuse") {
             continue;
         }
         let values = Arguments::values(invocation);
@@ -197,7 +197,7 @@ struct RepairBinarySlot;
 struct RepairManifestSlot;
 fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: Io) {
     for (entity, invocation, context, mut sequence) in &mut requests {
-        if !invocation.is("dx.ci.cli-publish") {
+        if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.ci.cli-publish") {
             continue;
         }
         let values = Arguments::values(invocation);

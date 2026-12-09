@@ -78,7 +78,7 @@ fn routes(
         if filter.is_empty()
             && pages
                 .iter()
-                .any(|page| page.command_bar && page.url() == url)
+                .any(|page| page.command_bar && vmux_ecs::page::PageManifestOps(page).url() == url)
         {
             continue;
         }

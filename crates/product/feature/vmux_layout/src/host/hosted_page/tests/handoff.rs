@@ -639,7 +639,9 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
     assert!(
         app.world()
             .get::<SurfaceHandoff>(retained)
-            .is_some_and(|handoff| rollback.matches(handoff.navigation))
+            .is_some_and(
+                |handoff| vmux_ecs::PageNavigationOps(*rollback).matches(handoff.navigation)
+            )
     );
 
     app.world_mut().entity_mut(retained).insert((

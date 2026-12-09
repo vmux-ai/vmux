@@ -53,7 +53,7 @@ fn capture(
     mut sources: Query<&mut AddressSource>,
     mut commands: Commands,
 ) {
-    let patch = event.update();
+    let patch = vmux_ecs::UiStateWriteOps(&event).update();
     if patch.meta.is_none()
         && patch.directory.is_none()
         && patch.breadcrumb.is_none()
@@ -67,7 +67,7 @@ fn capture(
     {
         return;
     }
-    let entity = event.webview();
+    let entity = vmux_ecs::UiStateWriteOps(&event).webview();
     if let Ok(mut source) = sources.get_mut(entity) {
         AddressSourceMut(&mut source).apply(patch);
     } else {
@@ -82,17 +82,18 @@ fn capture_projects(
     mut sources: Query<&mut AddressSource>,
     mut commands: Commands,
 ) {
-    let roots = event
+    let roots = vmux_ecs::UiStateWriteOps(&event)
         .update()
         .rows
         .iter()
         .filter(|row| row.depth == 0 && !row.missing)
         .map(|row| row.path.clone())
         .collect::<Vec<_>>();
-    if let Ok(mut source) = sources.get_mut(event.webview()) {
+    let webview = vmux_ecs::UiStateWriteOps(&event).webview();
+    if let Ok(mut source) = sources.get_mut(webview) {
         source.project_roots = roots;
     } else {
-        commands.entity(event.webview()).insert(AddressSource {
+        commands.entity(webview).insert(AddressSource {
             project_roots: roots,
             ..Default::default()
         });

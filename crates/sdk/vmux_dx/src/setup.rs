@@ -74,17 +74,19 @@ type SetupCandidates<'w, 's> = Query<
 fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut commands: Commands) {
     let terminal_mode = mode.as_deref().copied();
     for (entity, invocation, dispatch, mut checkout, mut settings, hud_session) in &mut requests {
-        if dispatch.is_some() || !invocation.is("dx.setup") {
+        if dispatch.is_some() || !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.setup") {
             continue;
         }
         let interactive = terminal_mode.is_some_and(|mode| mode.interactive)
-            && !invocation.flag("non-interactive")
-            && !invocation.flag("yes");
+            && !vmux_ecs::cli::CliInvocationOps(invocation).flag("non-interactive")
+            && !vmux_ecs::cli::CliInvocationOps(invocation).flag("yes");
         if !interactive {
             commands.entity(entity).insert(SetupOnboarding {
                 interactive: false,
                 worktree: checkout.root.clone(),
-                branch: invocation.value("branch").map(str::to_owned),
+                branch: vmux_ecs::cli::CliInvocationOps(invocation)
+                    .value("branch")
+                    .map(str::to_owned),
                 created_worktree: false,
                 switched_worktree: false,
             });
@@ -93,7 +95,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
         let outcome = match driver::setup::SetupPrompt::run_terminal(
             &checkout,
             &settings.0,
-            invocation.value("branch"),
+            vmux_ecs::cli::CliInvocationOps(invocation).value("branch"),
             terminal_mode.unwrap(),
         ) {
             Ok(outcome) => outcome,
