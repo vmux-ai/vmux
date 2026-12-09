@@ -9,6 +9,7 @@ use crate::driver::demo::DemoDriver;
 use crate::host_steps::{NativeReady, NativeRunner};
 
 pub(crate) mod browser_actions;
+pub(crate) mod knowledge_actions;
 pub(crate) mod publish;
 pub(crate) mod quality;
 pub(crate) mod session;

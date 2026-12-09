@@ -47,6 +47,15 @@ impl ScreenshotDriver {
                     )?;
                 }
             }
+            if let Some(mcp_ron) = shot.mcp_ron.as_deref() {
+                let cfg_dir = data_dir.join("test/config");
+                fs::create_dir_all(&cfg_dir)?;
+                vmux_path::AtomicFile::write_with_mode(
+                    cfg_dir.join("mcp.ron"),
+                    mcp_ron.as_bytes(),
+                    0o644,
+                )?;
+            }
             let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
             let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
             thread::sleep(Duration::from_secs(5));
