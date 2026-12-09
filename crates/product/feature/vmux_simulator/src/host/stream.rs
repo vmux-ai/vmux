@@ -197,7 +197,11 @@ impl StreamRequest {
                     io::Error::new(io::ErrorKind::TimedOut, "stream request timed out")
                 })?;
             StreamSocketDriver::set_read_timeout(socket, Some(remaining))?;
-            let count = socket.read(&mut chunk)?;
+            let count = match socket.read(&mut chunk) {
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
             if count == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
