@@ -1,5 +1,6 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
@@ -7,7 +8,7 @@ use crossbeam_channel::Receiver;
 #[cfg(any(target_os = "macos", test))]
 use crossbeam_channel::Sender;
 
-use crate::{CropRect, WakeFn};
+use crate::CropRect;
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
@@ -19,7 +20,7 @@ pub(crate) struct CapturePorts {
 }
 
 impl CapturePorts {
-    pub(crate) fn new(wake: Option<WakeFn>) -> Self {
+    pub(crate) fn new(wake: Option<Waker>) -> Self {
         let (opened_tx, opened) = crossbeam_channel::unbounded();
         let (encoded_tx, encoded) = crossbeam_channel::unbounded();
         #[cfg(target_os = "macos")]
@@ -40,7 +41,7 @@ impl CapturePorts {
                 opened: opened_tx,
                 #[cfg(any(target_os = "macos", test))]
                 encoded: encoded_tx,
-                wake,
+                wake: Arc::new(Mutex::new(wake)),
             },
         }
     }
@@ -80,7 +81,7 @@ pub(crate) struct Completion {
     #[cfg(any(target_os = "macos", test))]
     encoded: Sender<Encoded>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    wake: Option<WakeFn>,
+    wake: Arc<Mutex<Option<Waker>>>,
 }
 
 impl Completion {
@@ -100,9 +101,27 @@ impl Completion {
         self.wake();
     }
 
+    pub(crate) fn set_waker(&self, waker: &Waker) {
+        let mut slot = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot
+            .as_ref()
+            .is_none_or(|current| !current.will_wake(waker))
+        {
+            *slot = Some(waker.clone());
+        }
+    }
+
     pub(crate) fn wake(&self) {
-        if let Some(wake) = &self.wake {
-            wake();
+        let waker = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(waker) = waker {
+            waker.wake_by_ref();
         }
     }
 }

@@ -1,6 +1,6 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
-#[cfg(any(feature = "screenshots", feature = "recording"))]
+#[cfg(feature = "screenshots")]
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Entity;
@@ -14,7 +14,7 @@ pub mod recording;
 pub mod screenshots;
 pub mod studio;
 
-#[cfg(any(feature = "screenshots", feature = "recording"))]
+#[cfg(feature = "screenshots")]
 pub(crate) type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

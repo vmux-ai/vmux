@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -15,7 +14,7 @@ use super::{
     CaptureRecordingStopRequest, CaptureRecordingStopResponse, CapturedRecording,
     RECORDING_MAX_EDGE, RecordingStatus,
 };
-use crate::{CaptureSize, CaptureTarget, CropRect, WakeFn};
+use crate::{CaptureSize, CaptureTarget, CropRect};
 use capture::RecordingCapturePlugin;
 use delivery::RecordingDeliveryPlugin;
 
@@ -281,8 +280,7 @@ struct TerminalResult(Result<CapturedRecording, String>);
 fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Option<Res<TimeWake>>) {
     let wake = time_wake
         .map(|wake| wake.0.clone())
-        .or_else(|| job_wake.map(|wake| wake.0.clone()))
-        .map(|waker| Arc::new(move || waker.wake_by_ref()) as WakeFn);
+        .or_else(|| job_wake.map(|wake| wake.0.clone()));
     commands.spawn((
         Name::new("Recording capture"),
         CurrentAttempt::default(),
@@ -293,29 +291,18 @@ fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Opti
 fn sync_wake(
     job_wake: Option<Res<JobWake>>,
     time_wake: Option<Res<TimeWake>>,
-    runtime: Query<Entity, With<CapturePorts>>,
-    attempts: Query<(), With<Attempt>>,
-    mut commands: Commands,
+    runtime: Query<&CapturePorts>,
 ) {
-    let changed = time_wake.as_ref().is_some_and(|wake| wake.is_changed())
-        || job_wake.as_ref().is_some_and(|wake| wake.is_changed());
-    if !changed || !attempts.is_empty() {
-        return;
-    }
     let Some(waker) = time_wake
-        .map(|wake| wake.0.clone())
-        .or_else(|| job_wake.map(|wake| wake.0.clone()))
+        .as_deref()
+        .map(|wake| &wake.0)
+        .or_else(|| job_wake.as_deref().map(|wake| &wake.0))
     else {
         return;
     };
-    let Ok(entity) = runtime.single() else {
-        return;
-    };
-    commands
-        .entity(entity)
-        .insert(CapturePorts::new(Some(Arc::new(move || {
-            waker.wake_by_ref()
-        }))));
+    for ports in &runtime {
+        ports.completion.set_waker(waker);
+    }
 }
 
 fn project(
