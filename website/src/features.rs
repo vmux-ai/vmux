@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::Route;
 use crate::demos;
 use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, StepMedia, all_features};
+use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -200,6 +201,7 @@ fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String
 #[component]
 fn FeatureSection(item: &'static FeatureItem) -> Element {
     let mut active_step = use_signal(|| 0usize);
+    let mut active_client = use_signal(|| 0usize);
     let mut step_progress = use_signal(|| 0.0f64);
     if let FeatureStage::ChapterVideo {
         video_id,
@@ -265,6 +267,31 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
+            if !item.variants.is_empty() {
+                {
+                    let mut clients = vec!["Desktop"];
+                    for variant in &item.variants {
+                        clients.push(variant.client.label());
+                    }
+                    rsx! {
+                        div { class: "mt-5",
+                            ClientSwitcherBar {
+                                clients,
+                                active: active_client(),
+                                onselect: move |idx| active_client.set(idx),
+                            }
+                        }
+                    }
+                }
+            }
+
+            if active_client() > 0
+                && let Some(variant) = item.variants.get(active_client() - 1)
+            {
+                div { class: "mt-4",
+                    ClientVariantStage { variant: variant.clone() }
+                }
+            } else {
             div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
                 div { class: "{stage_tone}",
                     div { class: "media-window",
@@ -422,6 +449,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         }
                     }
                 }
+            }
             }
 
             if !item.extra_blocks.is_empty() {
