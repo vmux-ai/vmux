@@ -70,7 +70,10 @@ impl Clock {
     }
 
     pub fn deadline(&self, duration: Duration) -> Instant {
-        self.now() + duration
+        let now = self.now();
+        now.checked_add(duration)
+            .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+            .unwrap_or(now)
     }
 
     pub fn advance(&self, duration: Duration) {
