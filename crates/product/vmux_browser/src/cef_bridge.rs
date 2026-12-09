@@ -148,8 +148,8 @@ fn forward_emit(
         return;
     }
     let bin_event = match (
-        vmux_ecs::UiEmitEventOps(&event).typed_payload(),
-        vmux_ecs::UiEmitEventOps(&event).typed_encoder(),
+        vmux_ecs::UiEmitEventOps(event).typed_payload(),
+        vmux_ecs::UiEmitEventOps(event).typed_encoder(),
     ) {
         (Some(typed), Some(encode)) => BinHostEmitEvent::from_typed(
             target,
@@ -163,7 +163,7 @@ fn forward_emit(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::clone(vmux_ecs::UiEmitEventOps(&event).payload()),
+            std::sync::Arc::clone(vmux_ecs::UiEmitEventOps(event).payload()),
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
     };
