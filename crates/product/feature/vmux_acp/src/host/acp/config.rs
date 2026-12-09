@@ -493,12 +493,12 @@ fn remove_preference(
         .try_remove::<AppliedPreference>();
     for (child, parent) in &pending {
         if parent.parent() == event.entity {
-            commands.entity(child).despawn();
+            commands.entity(child).try_despawn();
         }
     }
     for (child, parent) in &initial {
         if parent.parent() == event.entity {
-            commands.entity(child).despawn();
+            commands.entity(child).try_despawn();
         }
     }
 }

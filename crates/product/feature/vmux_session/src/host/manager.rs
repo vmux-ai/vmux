@@ -137,7 +137,7 @@ fn retire(
 ) {
     for (entity, parent) in &members {
         if parent.parent() == event.entity {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
     commands.entity(event.entity).try_remove::<(

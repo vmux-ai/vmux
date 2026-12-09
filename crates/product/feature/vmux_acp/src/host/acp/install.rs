@@ -285,14 +285,12 @@ fn poll(
 }
 
 fn cancel(trigger: On<Remove<ProcessAnchor>>, mut commands: Commands) {
-    if let Ok(mut entity) = commands.get_entity(trigger.event_target()) {
-        entity.remove::<(
-            AcpInstallWaiter,
-            AcpLaunchStarted,
-            AcpSpawnQueued,
-            AcpInstallRequest,
-            vmux_tool::McpResolveRequest,
-            vmux_tool::McpResolveResult,
-        )>();
-    }
+    commands.entity(trigger.event_target()).try_remove::<(
+        AcpInstallWaiter,
+        AcpLaunchStarted,
+        AcpSpawnQueued,
+        AcpInstallRequest,
+        vmux_tool::McpResolveRequest,
+        vmux_tool::McpResolveResult,
+    )>();
 }

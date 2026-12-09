@@ -129,7 +129,7 @@ impl BlockingRun {
             .map_err(|_| format!("run: service returned an invalid terminal id: {process_id}"))?;
         let start = Instant::now();
         let baseline_text = Self::read_full_text(&connection, process_id).await;
-        let deadline = start + run_block_timeout;
+        let deadline = start.checked_add(run_block_timeout);
         let materialize_deadline = start + Self::PROCESS_MATERIALIZE_TIMEOUT;
         let mut process_materialized = false;
         loop {
@@ -150,7 +150,7 @@ impl BlockingRun {
                     run_block_timeout,
                 ));
             }
-            if Instant::now() >= deadline {
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 let final_text = Self::read_full_text(&connection, process_id).await;
                 let output = Self::output_since(&baseline_text, &final_text);
                 return Ok(Self::result_json(
