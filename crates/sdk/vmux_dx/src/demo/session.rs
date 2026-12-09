@@ -66,8 +66,10 @@ impl DemoSession {
     }
 
     pub(crate) fn wait_settled(&mut self, timeout_sec: f64) -> Option<Value> {
-        let deadline = std::time::Instant::now() + Duration::from_secs_f64(timeout_sec);
-        while std::time::Instant::now() < deadline {
+        let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
+            .unwrap_or(Duration::from_secs(60));
+        let deadline = std::time::Instant::now().checked_add(timeout);
+        while deadline.is_none_or(|deadline| std::time::Instant::now() < deadline) {
             if let Ok((false, text)) = self.call("read_layout", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&text)
                 && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
@@ -146,9 +148,11 @@ impl DemoPageActions<'_> {
         region: (f32, f32, f32, f32),
         timeout_sec: f64,
     ) -> Result<()> {
-        let deadline = std::time::Instant::now() + Duration::from_secs_f64(timeout_sec);
+        let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
+            .unwrap_or(Duration::from_secs(60));
+        let deadline = std::time::Instant::now().checked_add(timeout);
         let mut last_ratio = 1.0f32;
-        while std::time::Instant::now() < deadline {
+        while deadline.is_none_or(|deadline| std::time::Instant::now() < deadline) {
             if let Ok(bytes) = self.screenshot_bytes()
                 && let Ok(surface) = PngSurface::decode(&bytes)
             {

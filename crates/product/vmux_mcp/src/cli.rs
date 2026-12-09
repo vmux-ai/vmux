@@ -203,7 +203,7 @@ fn receive_stdio(
                     stdio.failed = true;
                     commands
                         .entity(stdio.invocation)
-                        .insert(CliResult(Err(error)));
+                        .try_insert(CliResult(Err(error)));
                     break;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -231,7 +231,8 @@ fn write_stdio(
             stdio.failed = true;
             commands
                 .entity(stdio.invocation)
-                .insert(CliResult(Err(error.to_string())));
+                .try_insert(CliResult(Err(error.to_string())));
+            break;
         }
         stdio.pending = stdio.pending.saturating_sub(1);
     }
@@ -253,7 +254,7 @@ fn finish_stdio(
         if !stdio.failed {
             commands
                 .entity(stdio.invocation)
-                .insert(CliResult::default());
+                .try_insert(CliResult::default());
         }
         commands.entity(server).despawn();
     }

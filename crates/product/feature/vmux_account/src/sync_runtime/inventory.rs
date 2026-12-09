@@ -107,10 +107,14 @@ type ReceiveLoadProfiles<'w, 's> = Query<
 type FinishLoadOutbound<'w, 's> =
     Query<'w, 's, (Entity, &'static ChildOf, Has<Busy>, Option<&'static Seen>), With<Outbound>>;
 
-fn refresh(mut completions: MessageReader<MutationCompleted>, mut commands: Commands) {
+fn refresh(
+    mut completions: MessageReader<MutationCompleted>,
+    roots: Query<(), With<Root>>,
+    mut commands: Commands,
+) {
     for completion in completions.read() {
-        if completion.result.is_ok() {
-            commands.entity(completion.root).insert(Refresh);
+        if completion.result.is_ok() && roots.contains(completion.root) {
+            commands.entity(completion.root).try_insert(Refresh);
         }
     }
 }

@@ -47,8 +47,8 @@ impl ScreenshotSession {
             "start_session",
             wire.args(agent),
         )?)?;
-        let deadline = Instant::now() + Duration::from_millis(stage.timeout_ms);
-        while Instant::now() < deadline {
+        let deadline = Instant::now().checked_add(Duration::from_millis(stage.timeout_ms));
+        while deadline.is_none_or(|deadline| Instant::now() < deadline) {
             let status_raw =
                 McpTransport.call_tool(&mut self.mcp, "session_status", json!({ "sid": sid }))?;
             if wire.is_ready(&sid, &status_raw)?
@@ -72,8 +72,8 @@ impl ScreenshotSession {
                 McpTransport.call_tool(&mut self.mcp, "browser_navigate", json!({ "url": url }))?;
         }
         LayoutStageRetry(self).run(layout)?;
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        while Instant::now() < deadline {
+        let deadline = Instant::now().checked_add(Duration::from_millis(timeout_ms));
+        while deadline.is_none_or(|deadline| Instant::now() < deadline) {
             if !LayoutSnapshot(&self.read_layout()?).is_loading() {
                 return Ok(true);
             }

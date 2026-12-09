@@ -85,8 +85,9 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
                     continue;
                 }
             };
-            let interval = device.interval.unwrap_or(5).max(1);
-            let deadline = Instant::now() + Duration::from_secs(device.expires_in.min(900));
+            let interval = device.interval.unwrap_or(5).clamp(1, 900);
+            let now = Instant::now();
+            let deadline = now + Duration::from_secs(device.expires_in.min(900));
             commands.entity(entity).insert((
                 ClientRegistration {
                     client_id: client_id.clone(),
@@ -103,7 +104,9 @@ fn device_authorize(requests: DeviceAuthorizeRequests<'_, '_>, mut commands: Com
                     client_id,
                     device_code: device.device_code.clone(),
                     deadline,
-                    next_poll: Instant::now() + Duration::from_secs(interval),
+                    next_poll: now
+                        .checked_add(Duration::from_secs(interval))
+                        .unwrap_or(deadline),
                     interval,
                 },
                 PhaseState(Phase::DevicePoll),
@@ -317,7 +320,9 @@ fn device_poll(mut requests: DevicePollRequests<'_, '_>, mut commands: Commands)
                     continue;
                 }
                 Ok(None) => {
-                    polling.next_poll = Instant::now() + Duration::from_secs(polling.interval);
+                    polling.next_poll = Instant::now()
+                        .checked_add(Duration::from_secs(polling.interval.clamp(1, 900)))
+                        .unwrap_or(polling.deadline);
                 }
                 Err(message) => {
                     commands

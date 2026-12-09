@@ -254,7 +254,7 @@ impl ScenarioCatalog {
             if shot.slug.trim().is_empty() || !seen_shots.insert(shot.slug.as_str()) {
                 errors.push(format!("screenshot '{}' is empty or duplicate", shot.slug));
             }
-            if shot.wait_sec <= 0.0 {
+            if !shot.wait_sec.is_finite() || shot.wait_sec <= 0.0 || shot.wait_sec > 3600.0 {
                 errors.push(format!(
                     "screenshot '{}' requires positive wait_sec",
                     shot.slug
@@ -412,7 +412,7 @@ impl StepSpec {
         errors: &mut Vec<String>,
     ) {
         actions.insert(self.action.as_str());
-        if self.hold_sec <= 0.0 {
+        if !self.hold_sec.is_finite() || self.hold_sec <= 0.0 || self.hold_sec > 3600.0 {
             errors.push(format!(
                 "[{slug}] step {step_num} requires positive hold_sec"
             ));
