@@ -52,6 +52,15 @@ impl ExtensionFsIo {
         std::fs::read_to_string(path)
     }
 
+    pub(crate) fn read_regular_utf8(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> std::io::Result<String> {
+        let bytes = Self::read_regular_bounded(path, max_bytes)?;
+        String::from_utf8(bytes)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
     pub(crate) fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
         std::fs::write(path, contents)
     }
