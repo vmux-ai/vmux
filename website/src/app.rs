@@ -661,6 +661,21 @@ mod tests {
             "/features must render opt-in client switcher on multi-client features"
         );
         assert!(
+            features_html.contains("data-interactive-demo=\"address-bar\"")
+                && features_html.contains("data-interactive-demo=\"command-bar-all\"")
+                && features_html.contains("data-interactive-demo=\"knowledge-embeds\"")
+                && features_html.contains("data-interactive-demo=\"tasks-board\"")
+                && features_html.contains("data-interactive-demo=\"http-explorer\"")
+                && features_html.contains("data-interactive-demo=\"compare-sessions\"")
+                && features_html.contains("Interactive UI"),
+            "/features must render live interactive Storybook UI components"
+        );
+        let ja_features = render_route("/ja/features");
+        assert!(
+            ja_features.contains("インタラクティブ UI"),
+            "/ja/features must localize interactive Storybook component chrome"
+        );
+        assert!(
             use_cases_html.contains("role=\"tablist\"") && use_cases_html.contains(">CLI<"),
             "/use-cases must render opt-in client switcher on multi-client demos"
         );
@@ -722,7 +737,7 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
-            ("/features", "data-feature", 22usize),
+            ("/features", "data-feature", 25usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/framework", "data-framework", 11usize),
         ] {

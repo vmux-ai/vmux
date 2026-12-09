@@ -22,7 +22,7 @@ pub(super) struct CoreSimulatorPlugin;
 
 impl Plugin for CoreSimulatorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(clear_hardware_keyboard).add_systems(
             Update,
             (
                 initialize_hardware_keyboard,
@@ -236,16 +236,15 @@ struct HardwareKeyboardTask {
     task: Task<Result<(), String>>,
 }
 
+fn clear_hardware_keyboard(trigger: On<Remove<SimulatorDevice>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event_target())
+        .try_remove::<HardwareKeyboardState>();
+}
+
 #[allow(clippy::type_complexity)]
 fn initialize_hardware_keyboard(
-    devices: Query<
-        Entity,
-        (
-            Added<SimulatorDevice>,
-            Without<HardwareKeyboardState>,
-            Without<Attempt>,
-        ),
-    >,
+    devices: Query<Entity, (Added<SimulatorDevice>, Without<Attempt>)>,
     mut commands: Commands,
 ) {
     for entity in &devices {
@@ -329,5 +328,48 @@ impl HardwareKeyboardState {
             requested: VecDeque::from([false]),
             pending: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reattaching_simulator_device_resets_hardware_keyboard_state() {
+        let mut app = App::new();
+        app.add_observer(clear_hardware_keyboard)
+            .add_systems(Update, initialize_hardware_keyboard);
+        let view = app
+            .world_mut()
+            .spawn(SimulatorDevice {
+                udid: "device-a".into(),
+                name: "iPhone A".into(),
+                version: None,
+            })
+            .id();
+        app.update();
+        {
+            let mut state = app
+                .world_mut()
+                .get_mut::<HardwareKeyboardState>(view)
+                .unwrap();
+            state.enabled = false;
+            state.requested.clear();
+        }
+
+        app.world_mut().entity_mut(view).remove::<SimulatorDevice>();
+        assert!(app.world().get::<HardwareKeyboardState>(view).is_none());
+
+        app.world_mut().entity_mut(view).insert(SimulatorDevice {
+            udid: "device-b".into(),
+            name: "iPhone B".into(),
+            version: None,
+        });
+        app.update();
+
+        let state = app.world().get::<HardwareKeyboardState>(view).unwrap();
+        assert!(state.enabled);
+        assert_eq!(state.requested, VecDeque::from([false]));
     }
 }

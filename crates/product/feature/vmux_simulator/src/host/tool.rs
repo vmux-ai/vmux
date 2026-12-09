@@ -270,6 +270,17 @@ pub(super) struct SimulatorPathCheck<'a>(pub(super) &'a str);
 
 impl SimulatorPathCheck<'_> {
     pub(super) fn validate(&self, field: &str) -> Result<String, String> {
+        let temp_root = std::env::temp_dir();
+        let cwd = std::env::current_dir().ok();
+        self.validate_with_roots(field, &temp_root, cwd.as_deref())
+    }
+
+    fn validate_with_roots(
+        &self,
+        field: &str,
+        temp_root: &std::path::Path,
+        cwd: Option<&std::path::Path>,
+    ) -> Result<String, String> {
         let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('-')
@@ -281,10 +292,11 @@ impl SimulatorPathCheck<'_> {
         {
             return Err(format!("invalid {field} path"));
         }
+        let usable_cwd = cwd.filter(|path| path.parent().is_some());
         let requested = std::path::Path::new(trimmed);
         if !requested.is_absolute() {
-            if let Ok(cwd) = std::env::current_dir()
-                && let Ok(scoped) = vmux_path::ScopedPath::resolve(&cwd, requested)
+            if let Some(cwd) = usable_cwd
+                && let Ok(scoped) = vmux_path::ScopedPath::resolve(cwd, requested)
             {
                 return Ok(scoped.as_path().to_string_lossy().into_owned());
             }
@@ -292,12 +304,13 @@ impl SimulatorPathCheck<'_> {
                 "invalid {field} path: must be inside the workspace directory"
             ));
         }
-        let temp_root = std::env::temp_dir();
-        if let Ok(scoped) = vmux_path::ScopedPath::resolve(&temp_root, requested) {
+        if temp_root.parent().is_some()
+            && let Ok(scoped) = vmux_path::ScopedPath::resolve(temp_root, requested)
+        {
             return Ok(scoped.as_path().to_string_lossy().into_owned());
         }
-        if let Ok(cwd) = std::env::current_dir()
-            && let Ok(scoped) = vmux_path::ScopedPath::resolve(&cwd, requested)
+        if let Some(cwd) = usable_cwd
+            && let Ok(scoped) = vmux_path::ScopedPath::resolve(cwd, requested)
         {
             return Ok(scoped.as_path().to_string_lossy().into_owned());
         }
@@ -566,5 +579,34 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn path_check_rejects_filesystem_root_cwd_bypass() {
+        let base = std::env::temp_dir().join(format!("vmux-sim-path-{}", uuid::Uuid::new_v4()));
+        let temp_root = base.join("temp");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&temp_root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let outside_file = outside.join("secret.txt");
+        let root = std::path::Path::new("/");
+
+        assert!(
+            SimulatorPathCheck(outside_file.to_str().unwrap())
+                .validate_with_roots("output", &temp_root, Some(root))
+                .is_err()
+        );
+        assert!(
+            SimulatorPathCheck("relative.png")
+                .validate_with_roots("output", &temp_root, Some(root))
+                .is_err()
+        );
+        let inside_temp = temp_root.join("recording.mp4");
+        assert!(
+            SimulatorPathCheck(inside_temp.to_str().unwrap())
+                .validate_with_roots("output", &temp_root, Some(root))
+                .is_ok()
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

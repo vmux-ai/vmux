@@ -7,6 +7,7 @@ use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::interactive_demos::InteractiveDemoStage;
 use crate::lightbox::ExpandableImage;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::site::{
@@ -173,6 +174,9 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
             run_prompt_deep_link("Open the repository files and show git status and diffs")
         }
         "terminal-vm" => "vmux://vm/docker/containers".to_string(),
+        "tasks" => "vmux://tasks/".to_string(),
+        "http-sql" => "vmux://http/".to_string(),
+        "compare-offline" => "vmux://start/".to_string(),
         "simulator" => "vmux://simulator/".to_string(),
         "vault" => "vmux://vault/".to_string(),
         "inspector" => "vmux://debug/".to_string(),
@@ -345,6 +349,15 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 src: src.clone(),
                                                 alt: alt.clone(),
                                                 class: "animate-panel-reveal block h-auto w-full".to_string(),
+                                            }
+                                        }
+                                    }
+                                    Some(StepMedia::Component { kind, alt }) => {
+                                        rsx! {
+                                            InteractiveDemoStage {
+                                                key: "{kind.slug()}",
+                                                kind: *kind,
+                                                alt: alt.clone(),
                                             }
                                         }
                                     }

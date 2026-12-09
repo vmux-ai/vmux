@@ -590,3 +590,38 @@ fn huge_digit_counts_saturate_and_clamp_in_normal_and_visual_modes() {
             .all(|cmd| *cmd == EditCommand::Select(Motion::Down))
     );
 }
+
+#[test]
+fn dot_repeat_works_after_missed_multi_key_mapping_prefix() {
+    let mut km = Fixture::mapped(&[("n", "jk", "<Esc>")]);
+    assert_eq!(
+        km.run(&["x"]),
+        vec![Fixture::op(
+            Operator::Delete,
+            Target::Motion(Motion::Right, 1),
+        )]
+    );
+    assert_eq!(
+        km.run(&["j", "."]),
+        vec![
+            EditCommand::Move(Motion::Down),
+            Fixture::op(Operator::Delete, Target::Motion(Motion::Right, 1)),
+        ]
+    );
+}
+
+#[test]
+fn dot_repeat_emits_overtype_text_for_replace_mode_changes() {
+    let mut km = Fixture::default();
+    assert_eq!(
+        km.run(&["R"]),
+        vec![EditCommand::SetMode(EditMode::Replace)]
+    );
+    km.record_text("XY");
+    km.run(&["Escape"]);
+    assert_eq!(km.mode(), EditMode::Normal);
+
+    let replayed = km.run(&["."]);
+    assert!(replayed.contains(&EditCommand::OvertypeText("XY".to_string())));
+    assert!(!replayed.contains(&EditCommand::InsertText("XY".to_string())));
+}

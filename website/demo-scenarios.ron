@@ -56,14 +56,13 @@
                 filename: "kyoto-guide.md",
                 content: "---\ntitle: Kyoto Historic Districts\ntags: [browser, travel, research]\n---\n\n# Kyoto Historic Districts\n\n- **Higashiyama**: Preserved wooden machiya streets around Kiyomizu-dera.\n- **Arashiyama**: Morning bamboo grove walk and Tenryu-ji garden.\n- **Next step**: Pin transit links and map routes before departure.\n",
             )),
-            bookmarks: [
-                (url: "https://en.wikipedia.org/wiki/Kyoto", title: "Kyoto — Wikipedia", pinned: true),
-                (url: "vmux://knowledge/", title: "Knowledge Notes"),
-            ],
+            bookmarks: [],
             steps: [
-                (action: "hold", hold_sec: 1.8),
-                (action: "navigate", url: Some("https://duckduckgo.com/?q=Kyoto+historic+districts"), hold_sec: 3.0),
-                (action: "navigate", mark: true, url: Some("https://en.wikipedia.org/wiki/Kyoto"), hold_sec: 3.0),
+                (action: "hold", hold_sec: 1.5),
+                (action: "browser_fill", value: Some("Kyoto historic districts"), submit: false, hold_sec: 1.8),
+                (action: "browser_click", match_text: Some("DuckDuckGo"), hold_sec: 3.0),
+                (action: "browser_click", mark: true, match_text: Some("Wikipedia"), role: Some("link"), hold_sec: 2.4),
+                (action: "browser_scroll", scroll_delta: Some(360), hold_sec: 1.5),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://knowledge/", kind: "knowledge")], hold_sec: 3.2),
             ],
         ),
@@ -77,10 +76,7 @@
                 filename: "workspace-checklist.md",
                 content: "---\ntitle: Release Checklist\ntags: [layout, workspace, notes]\n---\n\n# Release Checklist\n\n- **Window**: Spread independent Spaces across displays.\n- **Space**: Keep product work separate from personal browsing.\n- **Tab**: Group Git diff, Knowledge notes, and Terminal into one saved layout.\n- **Stack**: Cycle related docs inside the same pane without losing scroll position.\n",
             )),
-            bookmarks: [
-                (url: "vmux://git/", title: "Git Status", pinned: true),
-                (url: "vmux://knowledge/", title: "Release Checklist"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "hold", hold_sec: 1.8),
                 (action: "create_space", mark: true, space_name: Some("Product Release"), url: Some("vmux://knowledge/"), hold_sec: 2.6),
@@ -112,11 +108,7 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
-            bookmarks: [
-                (url: "vmux://debug/", title: "ECS Inspector", pinned: true),
-                (url: "vmux://ui/", title: "UI Gallery", pinned: true),
-                (url: "vmux://workflows/", title: "Workflows"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "navigate", url: Some("file://{repo}/examples/apps/desktop/counter.rs"), kind: Some("editor"), hold_sec: 3.0),
                 (
@@ -151,10 +143,7 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
-            bookmarks: [
-                (url: "https://docs.rs/bevy_ecs/latest/bevy_ecs/", title: "bevy_ecs — docs.rs", pinned: true),
-                (url: "vmux://git/", title: "Git Status"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Inspect this Rust workspace, explain the ECS plugin layout, and verify the website test suite."), max_wait_sec: 85.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "file://{repo}/examples/apps/desktop/counter.rs", kind: "editor")], hold_sec: 3.2),
@@ -184,10 +173,7 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
-            bookmarks: [
-                (url: "https://github.com/vmux-ai/vmux/pull/1182", title: "PR #1182 — vmux", pinned: true),
-                (url: "vmux://git/", title: "Git Diff"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Review the counter example in an isolated git worktree, check inline diffs, and run the website unit tests."), max_wait_sec: 65.0, hold_sec: 1.8),
                 (
@@ -230,10 +216,7 @@
             use_repo_cwd: true,
             boot_vm: true,
             seed_note: None,
-            bookmarks: [
-                (url: "vmux://vm/docker/containers", title: "Docker Containers", pinned: true),
-                (url: "http://127.0.0.1:8080/", title: "Localhost :8080"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Check the local Docker Compose nginx service in the Linux VM and verify port 8080 on localhost."), max_wait_sec: 75.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://vm/docker/containers", kind: "vm")], hold_sec: 3.2),
@@ -263,10 +246,7 @@
             use_repo_cwd: true,
             boot_vm: false,
             seed_note: None,
-            bookmarks: [
-                (url: "vmux://workflows/", title: "Workflows", pinned: true),
-                (url: "vmux://debug/", title: "ECS Inspector"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 80.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
@@ -300,10 +280,7 @@
                 filename: "macbook-ai-shortlist.md",
                 content: "---\ntitle: MacBook Pro 14-inch Shortlist for AI Development\ntags: [shopping, macbook, ai]\n---\n\n# MacBook Pro 14-inch — AI Development Shortlist\n\nConstraints: Local LLMs + coding, high memory bandwidth, 24GB–64GB unified memory, portable 14-inch chassis.\n\n| Configuration | Unified Memory | Bandwidth | GPU Cores | Price |\n| --- | --- | --- | --- | --- |\n| MacBook Pro 14 (M4) | 24 GB | 120 GB/s | 10-core | $1,799 |\n| MacBook Pro 14 (M4 Pro) | 48 GB | 273 GB/s | 20-core | $2,399 |\n| MacBook Pro 14 (M4 Max) | 64 GB | 546 GB/s | 40-core | $3,599 |\n\n## Before Checkout\n- Pick 48GB+ unified memory if running 30B+ quantized local models.\n- Verify keyboard layout and delivery date directly on Apple Store.\n",
             )),
-            bookmarks: [
-                (url: "https://www.apple.com/mac/compare/", title: "Compare Mac Models", pinned: true),
-                (url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", title: "Buy MacBook Pro 14"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Compare MacBook Pro 14-inch configurations (M4, M4 Pro, and M4 Max) for local AI development. Compare unified memory, GPU cores, and price, and recommend the best value."), max_wait_sec: 75.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.apple.com/mac/compare/", kind: "browser")], hold_sec: 3.2),
@@ -336,10 +313,7 @@
                 filename: "lisbon-weekend.md",
                 content: "---\ntitle: Lisbon Weekend Flight Shortlist\ntags: [travel, flights, lisbon]\n---\n\n# Lisbon Weekend — Flight Shortlist\n\nDates: Fri after 18:00 -> Sun evening · Carry-on included · Budget: <= 260 EUR\n\n| Airline | Outbound | Return | Carry-on | Total |\n| --- | --- | --- | --- | --- |\n| TAP Air Portugal | ORY 18:45 -> LIS 20:20 | LIS 19:10 -> ORY 22:40 | 10 kg included | 238 EUR |\n| Transavia | ORY 19:20 -> LIS 20:55 | LIS 20:15 -> ORY 23:45 | +28 EUR priority | 254 EUR |\n| Air France | CDG 18:35 -> LIS 20:10 | LIS 18:50 -> CDG 22:25 | 12 kg included | 259 EUR |\n\n## Before Checkout\n- Confirm ORY departure terminal and cabin bag dimensions.\n- Complete booking directly on the airline page.\n",
             )),
-            bookmarks: [
-                (url: "https://www.google.com/travel/flights?q=Nonstop+flights+from+Paris+ORY+to+Lisbon+LIS&curr=EUR", title: "Google Flights — ORY to LIS", pinned: true),
-                (url: "https://www.flytap.com/", title: "TAP Air Portugal"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Compare nonstop weekend round-trip flight options from Paris (ORY/CDG) to Lisbon (LIS) under 260 EUR with carry-on included — airlines, typical schedules, baggage rules, and booking checklist."), max_wait_sec: 70.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.google.com/travel/flights?q=Nonstop+flights+from+Paris+ORY+to+Lisbon+LIS&curr=EUR", kind: "browser")], hold_sec: 3.4),
@@ -372,10 +346,7 @@
                 filename: "chickpea-spinach-rice.md",
                 content: "---\ntitle: 25-Minute Chickpea & Spinach Rice\ntags: [cooking, dinner, vegetarian]\n---\n\n## Missing Items\n- 1 lemon (zest + juice)\n- Fresh ginger (2 cm)\n- Ground cumin & garam masala\n\n## Timed Cooking Order\n1. **00:00** — Rinse basmati rice and start simmering (15 min).\n2. **04:00** — Saute onion, garlic, ginger, and cumin in olive oil.\n3. **10:00** — Add drained chickpeas and tomatoes; simmer 8 min.\n4. **18:00** — Fold in fresh spinach until wilted; finish with lemon.\n5. **22:00** — Fluff rice, plate, and serve.\n",
             )),
-            bookmarks: [
-                (url: "https://www.youtube.com/watch?v=23SfKGCepYU", title: "Chickpea & Spinach Curry — YouTube", pinned: true),
-                (url: "vmux://knowledge/", title: "Dinner Notes"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 70.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser")], hold_sec: 3.4),
@@ -408,10 +379,7 @@
                 filename: "custom-bike-build.md",
                 content: "---\ntitle: Relaxed City Cruiser Build Sheet (Blue Lug Style)\ntags: [bike, custom, bluelug, nitto]\n---\n\n# Relaxed City Cruiser — Build Sheet\n\nVibe: Upright steel commuter with swept-back bars, front basket, and supple wide tires (~$2,000).\n\n| Part | Spec | Compatibility Check | Est. Price |\n| --- | --- | --- | --- |\n| Frame | Rivendell Clem Smith Jr / Surly Cross-Check | 1-1/8\" steerer · fits up to 48mm tires | $850 |\n| Handlebar | Nitto B352 Albatross | 25.4 mm clamp · 22.2 mm grip | $75 |\n| Stem | Nitto Technomic Quill / UI-12 | 25.4 mm clamp (matches B352) | $70 |\n| Rack & Basket | Nitto M-1B Front Rack + Wald 137 | Fork mid-blade eyelet + crown mount | $165 |\n| Tires | SimWorks Volummy 650B x 48 | Clears fenders on 650B rims | $120 |\n\n## Next Steps\n- Confirm frame size & standover height before ordering.\n- Double-check brake lever clamp (22.2 mm) and cable pull.\n",
             )),
-            bookmarks: [
-                (url: "https://bluelug.com/bike-catalog/model/rivendell-bicycle-works-clem-smith-jr/", title: "Blue Lug Bike Catalog", pinned: true),
-                (url: "https://global.bluelug.com/brands/nitto.html", title: "Blue Lug — Nitto Parts"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Plan a relaxed, stylish everyday city cruiser bike build (Blue Lug style: steel frame, swept-back Nitto bars, front basket, wide tires) under $2,000. Check part compatibility like clamp diameters and tire clearance."), max_wait_sec: 95.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://bluelug.com/bike-catalog/model/rivendell-bicycle-works-clem-smith-jr/", kind: "browser")], hold_sec: 4.5),
@@ -444,10 +412,7 @@
                 filename: "weekend-snow-report.md",
                 content: "---\ntitle: Weekend Powder Scorecard\ntags: [snowboard, powder, weather, weekend]\n---\n\n# Weekend Powder Scorecard\n\nCriteria: Best 48h snowfall, cold freezing level, manageable wind, and open alpine lifts.\n\n| Resort | 48h Snow | Base Depth | Mid Wind | Freezing Level | Verdict |\n| --- | --- | --- | --- | --- | --- |\n| Niseko United | 42 cm | 265 cm | 18 km/h | 300 m | Top pick — deep cold pow |\n| Hakuba Valley | 31 cm | 210 cm | 22 km/h | 550 m | Strong backup — sunny Sun |\n| Chamonix | 24 cm | 185 cm | 30 km/h | 1,350 m | Good upper bowls |\n| Zermatt | 16 cm | 160 cm | 25 km/h | 1,600 m | Groomers & views |\n\n## Weekend Plan\n- First chair Saturday on upper tree runs while wind stays below 25 km/h.\n- Re-check morning avalanche & lift status directly on the resort forecast page.\n",
             )),
-            bookmarks: [
-                (url: "https://www.niseko.ne.jp/en/niseko-snow-report/", title: "Niseko Official Snow Report", pinned: true),
-                (url: "https://www.j2ski.com/snow_forecast/Japan/Niseko_snow.html", title: "J2Ski Snow Forecast"),
-            ],
+            bookmarks: [],
             steps: [
                 (action: "start_session", prompt: Some("Compare Niseko, Hakuba, Chamonix, and Zermatt for a weekend snowboarding trip: snowfall reliability, elevation, wind exposure, and what 48-hour forecast signals make one the top pick."), max_wait_sec: 85.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [0.95, 1.35], panes: [(url: "https://www.niseko.ne.jp/en/niseko-snow-report/", kind: "browser")], hold_sec: 3.4),

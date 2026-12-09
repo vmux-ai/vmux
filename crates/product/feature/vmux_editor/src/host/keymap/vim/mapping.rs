@@ -55,11 +55,7 @@ impl VimInput<'_> {
     }
 
     pub(super) fn handle_unmapped(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        let was_replaying = self.parser.replaying;
-        self.parser.replaying = true;
-        let cmds = self.record_and_dispatch(k);
-        self.parser.replaying = was_replaying;
-        cmds
+        self.record_and_dispatch(k)
     }
 
     pub(super) fn replay(&mut self, inputs: &[Recorded], times: usize) -> Vec<EditCommand> {
@@ -73,7 +69,11 @@ impl VimInput<'_> {
                 if let Some(k) = &input.key {
                     out.extend(self.dispatch(k));
                 } else if let Some(t) = &input.text {
-                    out.push(EditCommand::InsertText(t.clone()));
+                    if self.mode == EditMode::Replace {
+                        out.push(EditCommand::OvertypeText(t.clone()));
+                    } else {
+                        out.push(EditCommand::InsertText(t.clone()));
+                    }
                 }
             }
         }

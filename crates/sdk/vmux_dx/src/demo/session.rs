@@ -188,10 +188,17 @@ pub(crate) struct SinglePaneNav<'a>(pub &'a mut DemoSession);
 
 impl SinglePaneNav<'_> {
     pub(crate) fn open_only(&mut self, url: &str) -> Result<()> {
-        let (err, _) = self.0.call("open_in_new_stack", json!({ "url": url }))?;
-        if err {
-            let _ = self.0.call("browser_navigate", json!({ "url": url }))?;
-            return Ok(());
+        let navigated = if url.starts_with("file://") {
+            false
+        } else {
+            let (nav_err, _) = self.0.call("browser_navigate", json!({ "url": url }))?;
+            !nav_err
+        };
+        if !navigated {
+            let (err, _) = self.0.call("open_in_new_stack", json!({ "url": url }))?;
+            if err {
+                return Ok(());
+            }
         }
         thread::sleep(Duration::from_millis(500));
         let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {

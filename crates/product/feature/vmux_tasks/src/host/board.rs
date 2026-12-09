@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::prelude::{Add, App, Commands, Component, Entity, EntityEvent, On, Plugin, Query};
+use bevy::prelude::{Add, App, Commands, Component, Entity, EntityEvent, On, Plugin, Query, Res};
+use bevy::time::Time;
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::{UiState, UiStatePlugin};
@@ -43,6 +45,7 @@ pub(crate) struct TasksBoard {
     pub(super) active_cycle: Option<String>,
     pub(super) selected_id: Option<String>,
     pub(super) tasks: Vec<TaskItem>,
+    pub(super) starting_since: HashMap<String, f64>,
     pub(super) form: TaskFormState,
     pub(super) error: Option<String>,
     pub(super) dirty: bool,
@@ -56,6 +59,7 @@ impl Default for TasksBoard {
             active_cycle: None,
             selected_id: None,
             tasks: Vec::new(),
+            starting_since: HashMap::new(),
             form: TaskFormState::default(),
             error: None,
             dirty: true,
@@ -318,6 +322,7 @@ fn on_delete(trigger: On<UiInput<TasksDeleteRequest>>, mut boards: Query<&mut Ta
 fn on_launch_session(
     trigger: On<UiInput<TasksLaunchSessionRequest>>,
     mut boards: Query<&mut TasksBoard>,
+    time: Option<Res<Time>>,
     mut commands: Commands,
 ) {
     let entity: Entity = trigger.event().webview;
@@ -334,8 +339,11 @@ fn on_launch_session(
     if board.tasks[index].branch.is_empty() {
         board.tasks[index].branch = board.tasks[index].id.to_ascii_lowercase();
     }
+    board.tasks[index].session_id.clear();
     board.tasks[index].session_status = "starting".to_string();
     let task = board.tasks[index].clone();
+    let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
+    board.starting_since.insert(task.id.clone(), now);
     let _ = TasksIo::write(&board.root, &task);
     board.dirty = true;
     let prompt = if task.description.is_empty() {

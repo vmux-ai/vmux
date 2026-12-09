@@ -46,13 +46,6 @@ impl RetryBackoff<'_> {
         message
     }
 
-    pub(super) fn rearm(&mut self, job_wake: Option<&JobWake>) {
-        let delay = std::time::Duration::from_millis(self.0.next_delay_ms);
-        self.0.timer = Timer::new(delay, TimerMode::Once);
-        self.0.wake_timer = async_io::Timer::after(delay);
-        self.poll_wake(job_wake);
-    }
-
     pub(super) fn poll_wake(&mut self, job_wake: Option<&JobWake>) {
         if let Some(wake) = job_wake {
             let mut context = Context::from_waker(&wake.0);

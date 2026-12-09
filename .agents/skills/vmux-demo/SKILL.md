@@ -80,7 +80,7 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
    - Cookie consent walls (`"Before you continue to YouTube/Google"`) or error modals
    - Failed/red agent session cards or spurious LSP/runtime error toasts
    - Blank/unpainted pane or missing checkout/action screen when the chapter claims `"Verify & check out yourself"`
-   - Leftover accumulated tabs in screenshot Stack 1 (each `feature-*.png` capture MUST reset to a single clean pane) or mismatched screenshot content (e.g. a blurry VM screen for `remote-iphone.png`)
+   - Leftover accumulated tabs in screenshot Stack 1 or a scrolled Side Sheet that clips/hides the top Space header card (every `feature-*.png` capture MUST run in its own clean isolated `VMUX_DATA_DIR`, keep Stack 1 to 1–2 tabs, preserve the default `vmux://` icon pins, and never leak bookmarks from another capture) or mismatched screenshot content (e.g. a blurry VM screen for `remote-iphone.png`)
    - Unstyled Side Sheet, dark-mode fallback, black transparent voids, clipped controls, or unreadable text
 3. **Explicit Disposition Per Demo**:
    - **`PASS`**: Relevant, crystal-clear to a first-time visitor, faithful to metadata, visually clean across all chapters -> eligible for R2 upload and `--sync-manifest`.

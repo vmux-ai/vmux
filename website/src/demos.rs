@@ -400,6 +400,8 @@ mod tests {
         agent: Option<String>,
         #[serde(default)]
         boot_vm: bool,
+        #[serde(default)]
+        bookmarks: Vec<ron::Value>,
         steps: Vec<ScenarioStep>,
     }
 
@@ -583,6 +585,21 @@ mod tests {
                 for req in ["create_space", "add_tab", "open_in_new_stack"] {
                     assert!(actions.contains(req), "layout demo must include '{req}'");
                 }
+            }
+            if demo.slug == "browser" {
+                for req in ["browser_fill", "browser_click"] {
+                    assert!(
+                        actions.contains(req),
+                        "browser demo must use real interactive '{req}' step"
+                    );
+                }
+            }
+            if demo.slug != "bookmarks" {
+                assert!(
+                    demo.bookmarks.is_empty(),
+                    "demo '{}' must not seed arbitrary bookmarks over default vmux:// pins",
+                    demo.slug
+                );
             }
             if demo.slug == "framework" {
                 assert!(urls.iter().any(|u| u.contains("vmux://debug/")));

@@ -413,3 +413,14 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         proc_state_label(pid)
     );
 }
+
+#[test]
+fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        ServiceDaemonPlugin,
+    ));
+    app.update();
+}

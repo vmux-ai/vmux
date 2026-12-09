@@ -150,12 +150,24 @@ fn classify_unclaimed(
 
 fn spawn_cef(
     attachments: Query<(Entity, &CefPageAttachment, Option<&PageOpenTask>)>,
+    stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,
     time: Res<Time>,
     mut commands: Commands,
 ) {
     for (entity, attachment, task) in &attachments {
+        if !stacks.contains(attachment.stack) {
+            if task.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<CefPageAttachment>()
+                    .insert(PageOpenHandled);
+            } else {
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
         let navigation = task.map(|task| task.id).unwrap_or_default();
         let previous = children
             .get(attachment.stack)
@@ -182,9 +194,11 @@ fn spawn_cef(
         if task.is_none() {
             commands
                 .entity(attachment.stack)
-                .insert(PageNavigation::new(navigation));
+                .try_insert(PageNavigation::new(navigation));
         }
-        commands.entity(attachment.stack).insert(metadata.clone());
+        commands
+            .entity(attachment.stack)
+            .try_insert(metadata.clone());
         let browser = commands
             .spawn((
                 Browser::new_with_title(&attachment.url, &metadata.title),
@@ -210,12 +224,24 @@ fn spawn_cef(
 
 fn spawn_error(
     attachments: Query<(Entity, &ErrorPageAttachment, Option<&PageOpenTask>)>,
+    stacks: Query<(), (With<Stack>, Without<vmux_layout::presentation::Retiring>)>,
     stack_metadata: Query<&PageMetadata, With<Stack>>,
     children: Query<&Children>,
     time: Res<Time>,
     mut commands: Commands,
 ) {
     for (entity, attachment, task) in &attachments {
+        if !stacks.contains(attachment.stack) {
+            if task.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<ErrorPageAttachment>()
+                    .insert(PageOpenHandled);
+            } else {
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
         let title = if attachment.title_message_id.is_empty() {
             translate("error-title")
         } else {
@@ -242,9 +268,11 @@ fn spawn_error(
         if task.is_none() {
             commands
                 .entity(attachment.stack)
-                .insert(PageNavigation::new(navigation));
+                .try_insert(PageNavigation::new(navigation));
         }
-        commands.entity(attachment.stack).insert(metadata.clone());
+        commands
+            .entity(attachment.stack)
+            .try_insert(metadata.clone());
         let browser = commands
             .spawn((
                 Browser::hosted_page(vmux_layout::ErrorPage::url(), &title),

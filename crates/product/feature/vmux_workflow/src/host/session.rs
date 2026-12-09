@@ -107,6 +107,11 @@ impl WorkflowSessions<'_, '_> {
             Self::load_selected_dag(session);
         } else if session.rx.is_none() {
             Self::load_selected_dag(session);
+        } else if session.active_run_workflow.is_some() {
+            session.jobs = session.active_run_jobs.clone();
+            session.logs = session.active_run_logs.clone();
+            session.active_run_status = session.active_run_live_status;
+            session.status_error = None;
         }
         session.dirty = true;
     }
@@ -216,6 +221,7 @@ fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSe
         session.jobs = session.active_run_jobs.clone();
         session.logs = session.active_run_logs.clone();
         session.active_run_status = session.active_run_live_status;
+        session.status_error = None;
     } else {
         session.logs.clear();
         session.active_run_status = WorkflowStatus::Idle;
@@ -275,6 +281,7 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
                 session.jobs = session.active_run_jobs.clone();
                 session.logs = session.active_run_logs.clone();
                 session.active_run_status = session.active_run_live_status;
+                session.status_error = None;
             } else {
                 session.logs.clear();
                 session.active_run_status = WorkflowStatus::Idle;
@@ -587,5 +594,68 @@ mod tests {
         assert_eq!(session.root, second.path());
         assert_eq!(session.active_run_status, WorkflowStatus::Idle);
         assert_eq!(session.jobs[0].status, WorkflowStatus::Pending);
+    }
+
+    #[test]
+    fn refresh_fallback_onto_active_run_restores_live_state_and_clears_error() {
+        let dir = tempfile::tempdir().unwrap();
+        write_two_workflows(dir.path());
+
+        let mut app = App::new();
+        app.add_plugins(SessionPlugin);
+        let entity = app
+            .world_mut()
+            .spawn((
+                PageMetadata {
+                    url: "vmux://workflows/alpha".to_string(),
+                    ..Default::default()
+                },
+                WorkflowSession {
+                    root: dir.path().to_path_buf(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        app.update();
+
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut session = app.world_mut().get_mut::<WorkflowSession>(entity).unwrap();
+            let mut live_jobs = session.jobs.clone();
+            live_jobs[0].status = WorkflowStatus::Running;
+            session.active_run_workflow = Some("alpha".to_string());
+            session.active_run_jobs = live_jobs.clone();
+            session.active_run_logs = vec!["[build] running".to_string()];
+            session.active_run_live_status = WorkflowStatus::Running;
+            session.jobs = live_jobs;
+            session.logs = vec!["[build] running".to_string()];
+            session.active_run_status = WorkflowStatus::Running;
+            session.rx = Some(Mutex::new(rx));
+        }
+
+        app.world_mut().get_mut::<PageMetadata>(entity).unwrap().url =
+            "vmux://workflows/missing".to_string();
+        app.update();
+        assert!(
+            app.world()
+                .get::<WorkflowSession>(entity)
+                .unwrap()
+                .status_error
+                .is_some()
+        );
+
+        app.world_mut().trigger(UiInput {
+            webview: entity,
+            payload: WorkflowRefreshRequest { root: None },
+        });
+        app.update();
+
+        let _keep_tx = tx;
+        let session = app.world().get::<WorkflowSession>(entity).unwrap();
+        assert_eq!(session.selected_workflow.as_deref(), Some("alpha"));
+        assert_eq!(session.active_run_status, WorkflowStatus::Running);
+        assert_eq!(session.jobs[0].status, WorkflowStatus::Running);
+        assert_eq!(session.logs, vec!["[build] running".to_string()]);
+        assert!(session.status_error.is_none());
     }
 }
