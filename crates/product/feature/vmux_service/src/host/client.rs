@@ -115,9 +115,18 @@ impl ServiceNotifier {
         self.wake();
     }
 
-    fn drained(&self) -> bool {
+    fn clear_pending(&self) {
         self.pending.store(false, Ordering::Release);
+    }
+
+    fn take_disconnected(&self) -> bool {
         self.disconnected.swap(false, Ordering::AcqRel)
+    }
+
+    #[cfg(test)]
+    fn drained(&self) -> bool {
+        self.clear_pending();
+        self.take_disconnected()
     }
 
     fn wake(&self) {
@@ -239,7 +248,8 @@ impl ServiceHandle {
 
     pub(super) fn drain_with_status(&self) -> ServiceDrain {
         let mut rx = self.msg_rx.lock().unwrap();
-        ServiceDrain::read(&mut rx, self.notifier.drained())
+        self.notifier.clear_pending();
+        ServiceDrain::read_with(&mut rx, || self.notifier.take_disconnected())
     }
 
     #[cfg(test)]
@@ -257,16 +267,16 @@ impl ServiceHandle {
 }
 
 impl ServiceDrain {
-    fn read(
+    fn read_with(
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>,
-        disconnected: bool,
+        take_disconnected: impl FnOnce() -> bool,
     ) -> Self {
         let mut messages = Vec::with_capacity(ServiceHandle::MAX_MESSAGES_PER_DRAIN);
         for _ in 0..ServiceHandle::MAX_MESSAGES_PER_DRAIN {
             let Ok(message) = rx.try_recv() else {
                 return Self {
                     messages,
-                    disconnected,
+                    disconnected: take_disconnected(),
                     capped: false,
                 };
             };
@@ -274,9 +284,17 @@ impl ServiceDrain {
         }
         Self {
             messages,
-            disconnected,
+            disconnected: false,
             capped: true,
         }
+    }
+
+    #[cfg(test)]
+    fn read(
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>,
+        disconnected: bool,
+    ) -> Self {
+        Self::read_with(rx, || disconnected)
     }
 }
 
@@ -385,5 +403,34 @@ mod tests {
         assert!(drained.messages.is_empty());
         assert!(drained.disconnected);
         assert!(!drained.capped);
+    }
+
+    #[test]
+    fn capped_drain_delivers_all_buffered_messages_before_reporting_disconnect() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let notifier = ServiceNotifier::new(None);
+        let total = ServiceHandle::MAX_MESSAGES_PER_DRAIN + 10;
+        for _ in 0..total {
+            notifier
+                .forward(
+                    &tx,
+                    ServiceMessage::ProcessList {
+                        processes: Vec::new(),
+                    },
+                )
+                .expect("service message should queue");
+        }
+        drop(tx);
+        notifier.disconnect();
+
+        let first = ServiceDrain::read_with(&mut rx, || notifier.take_disconnected());
+        assert_eq!(first.messages.len(), ServiceHandle::MAX_MESSAGES_PER_DRAIN);
+        assert!(first.capped);
+        assert!(!first.disconnected);
+
+        let second = ServiceDrain::read_with(&mut rx, || notifier.take_disconnected());
+        assert_eq!(second.messages.len(), 10);
+        assert!(!second.capped);
+        assert!(second.disconnected);
     }
 }
