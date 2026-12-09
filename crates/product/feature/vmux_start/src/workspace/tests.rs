@@ -678,7 +678,7 @@ fn failed_or_despawned_launcher_checkout_clears_pending_selection() {
         .world_mut()
         .spawn((
             LauncherCheckout,
-            vmux_ecs::Operation::bundle("launcher.checkout").unwrap(),
+            Operation::bundle("launcher.checkout").unwrap(),
             vmux_ecs::OperationRetained,
         ))
         .id();
