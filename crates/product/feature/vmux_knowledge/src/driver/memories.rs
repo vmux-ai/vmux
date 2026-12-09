@@ -222,7 +222,7 @@ impl MemoryTree {
             ));
         }
         let copied = io::copy(
-            &mut std::io::Read::take(input, MAX_IMPORT_MEMORY_BYTES + 1),
+            &mut io::Read::take(input, MAX_IMPORT_MEMORY_BYTES + 1),
             output,
         )?;
         if copied > MAX_IMPORT_MEMORY_BYTES {

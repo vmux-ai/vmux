@@ -175,10 +175,7 @@ impl AgentConfigPaths {
             ));
         }
         let mut bytes = Vec::with_capacity(meta.len() as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, MAX_CONFIG_BYTES + 1),
-            &mut bytes,
-        )?;
+        io::Read::read_to_end(&mut io::Read::take(file, MAX_CONFIG_BYTES + 1), &mut bytes)?;
         if bytes.len() as u64 > MAX_CONFIG_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
