@@ -412,7 +412,9 @@ fn project_http_ui(
             elapsed_ms: state.elapsed_ms,
             error: state.error.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<HttpExplorerUiState>::from_event(
@@ -445,7 +447,9 @@ fn project_sql_ui(
             elapsed_ms: state.elapsed_ms,
             error: state.error.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(
@@ -470,7 +474,9 @@ fn project_log_filter_ui(
         let snapshot = ContainerLogFilterUiState {
             pattern: state.pattern.clone(),
         };
-        if current.is_some_and(|existing| existing.current() == Some(&snapshot)) {
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
             continue;
         }
         commands.trigger(UiStateWrite::<ContainerLogFilterUiState>::from_event(

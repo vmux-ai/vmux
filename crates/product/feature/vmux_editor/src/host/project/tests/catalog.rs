@@ -32,7 +32,7 @@ fn a_late_catalog_result_cannot_revert_committed_archive_state() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .unwrap();
     let ProjectView::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
@@ -76,7 +76,7 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .unwrap();
     assert!(!matches!(state.view, ProjectView::Detail(_)));
 }
@@ -96,7 +96,7 @@ fn the_project_catalog_runs_without_session_contributions() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .unwrap();
     let ProjectView::Catalog(catalog) = &state.view else {
         panic!("expected project catalog");
@@ -124,7 +124,7 @@ fn project_detail_loads_switch_choices_without_replacing_its_target() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .unwrap();
     let ProjectView::Detail(detail) = &state.view else {
         panic!("catalog completion must retain the selected project");
@@ -187,7 +187,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .unwrap();
     let ProjectView::Detail(detail) = &state.view else {
         panic!("catalog completion must retain the selected project");
@@ -214,7 +214,7 @@ fn project_detail_resolves_identity_without_opening_an_editor() {
         .app
         .world()
         .get::<vmux_ecs::UiState<ProjectUiState>>(page.view)
-        .and_then(vmux_ecs::UiState::current)
+        .and_then(|state| vmux_ecs::UiStateOps(state).current())
         .expect("project detail must be published");
     let ProjectView::Detail(detail) = &state.view else {
         panic!("expected project detail");

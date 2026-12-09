@@ -217,7 +217,7 @@ fn begin(
                     task: IoTaskPool::get().spawn(async move {
                         let result = cache.load();
                         if let Some(wake) = wake {
-                            vmux_ecs::JobWakeOps(&wake).wake();
+                            wake.wake();
                         }
                         result
                     }),
@@ -247,7 +247,7 @@ fn begin(
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).list();
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             }),
@@ -284,7 +284,7 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             continue;
         }
         if task.origin == Origin::Cache {
@@ -292,7 +292,7 @@ fn poll(
             commands
                 .entity(entity)
                 .remove::<Deadline<InventoryPollDeadline>>();
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         } else {
             let due = now + Duration::from_secs(2);
             next.0 = due;
@@ -376,7 +376,7 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
             .insert(SaveTask(IoTaskPool::get().spawn(async move {
                 let result = cache.save(containers);
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             })));

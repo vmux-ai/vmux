@@ -296,7 +296,7 @@ fn project(
             snapshot.container_log_error = output.error.clone();
             snapshot.container_logs_ready = output.ready;
         }
-        if published.and_then(vmux_ecs::UiState::current) == Some(&snapshot) {
+        if published.and_then(|state| vmux_ecs::UiStateOps(state).current()) == Some(&snapshot) {
             continue;
         }
         commands.trigger(UiStateWrite::<ContainerUiState>::from_event(

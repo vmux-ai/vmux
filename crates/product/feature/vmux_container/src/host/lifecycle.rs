@@ -86,7 +86,7 @@ fn inspect(
             task: IoTaskPool::get().spawn(async move {
                 let status = EngineClient::new(settings).status();
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 status
             }),

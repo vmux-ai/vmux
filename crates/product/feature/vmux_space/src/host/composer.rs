@@ -193,7 +193,7 @@ fn push_context_to_page(
             continue;
         }
         let pending = ui
-            .and_then(vmux_ecs::UiState::current)
+            .and_then(|state| vmux_ecs::UiStateOps(state).current())
             .is_none_or(|state| !state.composer_ready);
         if !active && !ready.is_changed() && !pending {
             continue;

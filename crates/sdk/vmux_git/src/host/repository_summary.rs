@@ -306,7 +306,7 @@ mod tests {
                     .0
                     .world()
                     .get::<vmux_ecs::UiState<RepositorySummaryUiState>>(owner)
-                    .and_then(vmux_ecs::UiState::current)
+                    .and_then(|state| vmux_ecs::UiStateOps(state).current())
                     && let Some(result) = state.repositories.first()
                     && !result.loading
                 {
@@ -381,7 +381,7 @@ mod tests {
             .0
             .world()
             .get::<vmux_ecs::UiState<RepositorySummaryUiState>>(first)
-            .and_then(vmux_ecs::UiState::current)
+            .and_then(|state| vmux_ecs::UiStateOps(state).current())
             .unwrap();
         assert!(!retained.repositories[0].loading);
         assert_eq!(

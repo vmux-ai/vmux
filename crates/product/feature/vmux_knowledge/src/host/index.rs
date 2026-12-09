@@ -155,7 +155,7 @@ fn finish(
         };
         if task.generation != generation.0 {
             commands.entity(task.owner).insert(KnowledgeIndexDirty);
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             continue;
         }
         match result {

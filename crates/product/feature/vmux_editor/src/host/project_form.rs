@@ -380,7 +380,7 @@ mod tests {
                     .app
                     .world()
                     .get::<vmux_ecs::UiState<ProjectFormUiState>>(self.view)
-                    .and_then(vmux_ecs::UiState::current)
+                    .and_then(|state| vmux_ecs::UiStateOps(state).current())
                     && state.request_id == "form"
                     && !state.pending
                 {

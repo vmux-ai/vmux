@@ -116,7 +116,7 @@ fn begin(
             task: IoTaskPool::get().spawn(async move {
                 let result = DockerClient::new(&socket).logs(&request_id);
                 if let Some(wake) = wake {
-                    vmux_ecs::JobWakeOps(&wake).wake();
+                    wake.wake();
                 }
                 result
             }),
@@ -141,7 +141,7 @@ fn poll(
         if selection.id != task.id {
             selection.next = now;
             commands.entity(page).remove::<Deadline<LogPollDeadline>>();
-            JobWake::wake_if(wake.as_deref());
+            vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             continue;
         }
         let due = now + Duration::from_secs(2);

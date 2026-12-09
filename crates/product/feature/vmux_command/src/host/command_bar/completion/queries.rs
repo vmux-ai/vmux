@@ -217,7 +217,7 @@ fn answer_index(
                     request_id: waiting.request_id,
                     query: waiting.query.clone(),
                 });
-                JobWake::wake_if(wake.as_deref());
+                vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             }
             continue;
         };
