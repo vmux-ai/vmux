@@ -75,6 +75,11 @@ impl AccountCredentialsFsDriver {
         loop {
             match held.try_lock() {
                 Ok(()) => break,
+                Err(std::fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
