@@ -93,7 +93,7 @@ impl Completion<'_, '_> {
         let now = self
             .clock
             .as_deref()
-            .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
         self.commands
             .entity(event.entity)
             .remove::<(

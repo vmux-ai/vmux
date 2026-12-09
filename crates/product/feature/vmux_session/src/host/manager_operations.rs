@@ -189,7 +189,10 @@ impl MutationViews<'_, '_> {
         latest.map(|(_, operation)| operation)
     }
     pub(super) fn leaving(&self, target: Entity, view: Entity) -> bool {
-        let now = self.clock.as_deref().map_or_else(Instant::now, Clock::now);
+        let now = self
+            .clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
         for (owner, operation, _, state, deadline, expired) in &self.archives {
             if !expired
                 && owner.entity() == target
@@ -267,7 +270,7 @@ fn arm_presentation(
     let Some(clock) = clock.as_deref() else {
         return;
     };
-    let now = clock.now();
+    let now = vmux_ecs::time::ClockOps(&clock).now();
     for (entity, until) in &operations {
         commands
             .entity(entity)
@@ -300,7 +303,9 @@ fn expire_presentation(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let mut views = std::collections::HashSet::new();
     for (entity, deadline, operation) in &operations {
         if deadline.0 > now {

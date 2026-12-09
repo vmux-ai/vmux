@@ -165,7 +165,9 @@ fn queue_results(
     mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>,
     clock: Option<Res<Clock>>,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (opened, mut input) in &mut palettes {
         if input.open_id != opened.0.open_id {
             continue;

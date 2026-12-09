@@ -173,7 +173,7 @@ fn poll(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, phase, mut grant, waiting, slowed, ready) in &mut pending {
         if *phase != Phase::AwaitingApproval {
             continue;

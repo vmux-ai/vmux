@@ -291,7 +291,9 @@ fn detach(pages: DetachedPalettePages, mut commands: Commands) {
 struct PendingPaletteRequest;
 
 fn settle_results(mut palettes: Query<&mut PaletteDraftInput>, clock: Option<Res<Clock>>) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for mut input in &mut palettes {
         PaletteDraftControl(&mut input).settle_results(now);
     }

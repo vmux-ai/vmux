@@ -289,7 +289,9 @@ fn poll_enable(
         }
         match result {
             Ok(mut registration) => {
-                let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+                let now = clock
+                    .as_deref()
+                    .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
                 registration.deadline = now + Duration::from_secs(20);
                 commands
                     .entity(operation.target)
@@ -326,7 +328,9 @@ fn poll_registration(
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut state, registration, mut visibility, service, poll_deadline) in &mut states {
         if let Some(clock) = clock.as_deref()
             && poll_deadline.is_some_and(|deadline| !DeadlineOps(deadline).is_due(clock))

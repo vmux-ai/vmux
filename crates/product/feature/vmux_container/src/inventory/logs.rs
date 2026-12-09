@@ -69,7 +69,9 @@ fn select(
     if !event.payload.id.is_empty() && !catalog.contains(engine, &event.payload.id) {
         return;
     }
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     commands
         .entity(event.webview)
         .remove::<Deadline<LogPollDeadline>>()
@@ -102,7 +104,9 @@ fn begin(
     if !observed.0.docker_ready {
         return;
     }
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (page, selection, task) in &pages {
         if !selection.logs || selection.id.is_empty() || task.is_some() || now < selection.next {
             continue;
@@ -130,7 +134,9 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
     let mut context = Context::from_waker(waker);
     for (page, mut selection, mut output, mut task) in &mut pages {

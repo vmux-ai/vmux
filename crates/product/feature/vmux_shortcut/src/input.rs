@@ -263,7 +263,9 @@ fn dispatch(
         return;
     }
     let caller = user.single().unwrap_or(Entity::PLACEHOLDER);
-    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     let timeout = Duration::from_millis(bindings.chord_timeout_ms);
     if state
         .accepted

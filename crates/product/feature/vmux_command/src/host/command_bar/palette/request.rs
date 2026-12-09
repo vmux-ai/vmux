@@ -74,7 +74,7 @@ impl RequestDelay {
         clock: Option<&vmux_ecs::time::Clock>,
         delay: Duration,
     ) -> Self {
-        let now = clock.map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        let now = clock.map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
         Self {
             target,
             generation,
@@ -84,7 +84,7 @@ impl RequestDelay {
     }
 
     pub(super) fn remaining(&self, clock: Option<&vmux_ecs::time::Clock>) -> Option<Duration> {
-        let now = clock.map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        let now = clock.map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
         (now < self.due).then(|| self.due.saturating_duration_since(now))
     }
 }

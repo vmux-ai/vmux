@@ -75,7 +75,7 @@ fn configure(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(Instant::now, vmux_ecs::time::Clock::now);
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (broker, root, declaration, next) in &brokers {
         if next.is_some_and(|next| next.0 > now)
             || peers.iter().any(|owner| owner.parent() == broker)
