@@ -335,20 +335,6 @@ impl Viewport {
         col >= span.col && col < end_col
     }
 
-    fn span_char_offset_for_col(span: &TermSpan, col: u16) -> usize {
-        let target_grid_col = col.saturating_sub(span.col);
-        let mut offset = 0usize;
-        let mut grid_col_acc = 0u16;
-        for (i, ch) in span.text.chars().enumerate() {
-            if grid_col_acc >= target_grid_col {
-                return i;
-            }
-            grid_col_acc += ch.width().unwrap_or(1) as u16;
-            offset = i + 1;
-        }
-        offset
-    }
-
     fn row_selection_cols(
         selection: &Option<TermSelectionRange>,
         doc_row: u32,
@@ -386,6 +372,31 @@ impl Viewport {
             (0, total_cols as usize)
         };
         (end_exclusive > start).then_some((start, end_exclusive))
+    }
+}
+
+pub(super) struct SpanCursorRange<'a>(pub(super) &'a TermSpan);
+
+impl SpanCursorRange<'_> {
+    pub(super) fn range(self, col: u16) -> (usize, usize) {
+        let target_grid_col = col.saturating_sub(self.0.col);
+        let chars: Vec<char> = self.0.text.chars().collect();
+        let mut i = 0usize;
+        let mut grid_col_acc = 0u16;
+        while i < chars.len() {
+            let w = chars[i].width().unwrap_or(1) as u16;
+            if grid_col_acc >= target_grid_col && (w > 0 || i == 0) {
+                break;
+            }
+            grid_col_acc += w;
+            i += 1;
+        }
+        let start = i;
+        let mut end = (start + 1).min(chars.len());
+        while end < chars.len() && chars[end].width().unwrap_or(1) == 0 {
+            end += 1;
+        }
+        (start, end)
     }
 }
 
@@ -532,5 +543,27 @@ mod tests {
         let custom_style = Viewport::theme_style(Some(theme));
         assert!(custom_style.contains("--term-bg:rgb(255,255,255);"));
         assert!(custom_style.contains("--term-fg:rgb(31,35,40);"));
+    }
+
+    #[test]
+    fn cursor_char_range_keeps_combining_marks_and_variation_selectors_with_base_cell() {
+        let combining = TermSpan {
+            col: 0,
+            text: "e\u{0301}ab".to_string(),
+            grid_cols: 3,
+            ..Default::default()
+        };
+        assert_eq!(SpanCursorRange(&combining).range(0), (0, 2));
+        assert_eq!(SpanCursorRange(&combining).range(1), (2, 3));
+        assert_eq!(SpanCursorRange(&combining).range(2), (3, 4));
+
+        let emoji = TermSpan {
+            col: 0,
+            text: "\u{263A}\u{FE0F}x".to_string(),
+            grid_cols: 2,
+            ..Default::default()
+        };
+        assert_eq!(SpanCursorRange(&emoji).range(0), (0, 2));
+        assert_eq!(SpanCursorRange(&emoji).range(1), (2, 3));
     }
 }
