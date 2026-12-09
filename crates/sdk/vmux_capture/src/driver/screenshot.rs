@@ -62,6 +62,7 @@ Privacy & Security > Screen Recording, then call screenshot again.";
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn capture(
+        &self,
         window_entity: Entity,
         img_w: u32,
         img_h: u32,
@@ -85,17 +86,14 @@ Privacy & Security > Screen Recording, then call screenshot again.";
         #[cfg(not(target_os = "macos"))]
         {
             let _ = (window_entity, img_w, img_h, crop, base_dir);
-            let _ = tx.send(Self::err_response(
-                request_id,
-                "screenshots are only supported on macOS",
-            ));
-            if let Some(w) = wake {
-                w();
-            }
+            Self::finish(
+                &tx,
+                &wake,
+                Self::err_response(request_id, "screenshots are only supported on macOS"),
+            );
         }
     }
 
-    #[cfg(target_os = "macos")]
     fn finish(
         tx: &Sender<CaptureScreenshotResponse>,
         wake: &Option<WakeFn>,
