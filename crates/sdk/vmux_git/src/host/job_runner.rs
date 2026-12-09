@@ -209,7 +209,9 @@ impl DiffOutputReader<'_> {
 
     fn read(&self, job: DiffJob) -> DiffOutput {
         let repository = self.0;
-        if !GitRepository::has_repository(repository.path()) {
+        if !crate::core::repository::GitRepositoryOps::has_repository(
+            crate::core::repository::GitRepositoryOps(repository).path(),
+        ) {
             return DiffOutput {
                 viewport: GitDiffViewport {
                     generation: job.generation,
@@ -277,25 +279,35 @@ impl DiffSourceLoader<'_> {
         let repository = self.0;
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
-                Some(content) => repository.diff_source_with_content(&job.path, content),
-                None => repository.diff_source(&job.path),
+                Some(content) => crate::core::repository::GitRepositoryOps(repository)
+                    .diff_source_with_content(&job.path, content),
+                None => {
+                    crate::core::repository::GitRepositoryOps(repository).diff_source(&job.path)
+                }
             },
             super::job::DiffScopeKind::Branch => {
                 if !job.branch_source.as_os_str().is_empty() && !job.branch_merge_base.is_empty() {
-                    GitRepository::at(job.branch_source.clone())
-                        .branch_diff_source_for_paths_against(
-                            &job.scope.reference,
-                            &job.branch_merge_base,
-                            &job.branch_paths,
-                        )
+                    crate::core::repository::GitRepositoryOps(&GitRepository::at(
+                        job.branch_source.clone(),
+                    ))
+                    .branch_diff_source_for_paths_against(
+                        &job.scope.reference,
+                        &job.branch_merge_base,
+                        &job.branch_paths,
+                    )
                 } else {
-                    repository.branch_diff_source_for_paths(&job.scope.reference, &job.branch_paths)
+                    crate::core::repository::GitRepositoryOps(repository)
+                        .branch_diff_source_for_paths(&job.scope.reference, &job.branch_paths)
                 }
             }
             super::job::DiffScopeKind::Commit => {
-                repository.commit_diff_source(&job.scope.reference)
+                crate::core::repository::GitRepositoryOps(repository)
+                    .commit_diff_source(&job.scope.reference)
             }
-            super::job::DiffScopeKind::Stash => repository.stash_diff_source(&job.scope.reference),
+            super::job::DiffScopeKind::Stash => {
+                crate::core::repository::GitRepositoryOps(repository)
+                    .stash_diff_source(&job.scope.reference)
+            }
         }
     }
 
@@ -441,14 +453,16 @@ impl OperationOutput {
         message: &str,
     ) -> Self {
         Self {
-            repository: repository.path().to_path_buf(),
+            repository: crate::core::repository::GitRepositoryOps(repository)
+                .path()
+                .to_path_buf(),
             result: GitOperationResult {
                 operation: operation.to_string(),
                 ok: true,
                 message: message.to_string(),
             },
             status: Some(
-                repository
+                crate::core::repository::GitRepositoryOps(repository)
                     .status(path)
                     .map_err(|error| GitOperationError { message: error.0 }),
             ),
@@ -462,7 +476,9 @@ impl OperationOutput {
     ) -> Self {
         match result {
             Ok(message) => Self {
-                repository: repository.path().to_path_buf(),
+                repository: crate::core::repository::GitRepositoryOps(repository)
+                    .path()
+                    .to_path_buf(),
                 result: GitOperationResult {
                     operation: operation.to_string(),
                     ok: true,
@@ -470,7 +486,11 @@ impl OperationOutput {
                 },
                 status: None,
             },
-            Err(error) => Self::failure(repository.path(), operation, error),
+            Err(error) => Self::failure(
+                crate::core::repository::GitRepositoryOps(repository).path(),
+                operation,
+                error,
+            ),
         }
     }
 

@@ -56,7 +56,7 @@ impl AddressRoots<'_, '_> {
             true => path,
             false => path.parent()?,
         };
-        self.repos.as_mut()?.bypass_change_detection().snapshot(dir)
+        vmux_git::RepoInfoCacheMut(self.repos.as_mut()?.bypass_change_detection()).snapshot(dir)
     }
 
     fn row(

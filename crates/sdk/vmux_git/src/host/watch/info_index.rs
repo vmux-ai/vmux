@@ -6,9 +6,9 @@ use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
 use super::super::worktree::RepoInfo;
-use super::info::{RepoInfoCache, RepoInfoCacheEntry, RepoInfoLease};
+use super::info::{RepoInfoCache, RepoInfoCacheEntry, RepoInfoCacheMut, RepoInfoLease};
 
-impl RepoInfoCache {
+impl RepoInfoCacheMut<'_> {
     pub(super) fn observe_with(
         &mut self,
         owner: Entity,
@@ -18,22 +18,24 @@ impl RepoInfoCache {
         let path = self.entry_path(path);
         let paths = HashSet::from([path.clone()]);
         let lease = RepoInfoLease { paths, active_only };
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
+        if self.0.leases.get(&owner) != Some(&lease) {
+            self.0.maintenance_dirty = true;
         }
-        self.leases.insert(owner, lease);
+        self.0.leases.insert(owner, lease);
         self.request(path)
     }
 
     pub(super) fn request(&mut self, path: PathBuf) -> Option<RepoInfo> {
-        if !self.entries.contains_key(&path) {
-            if self.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
+        if !self.0.entries.contains_key(&path) {
+            if self.0.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
                 let leased = self
+                    .0
                     .leases
                     .values()
                     .flat_map(|lease| lease.paths.iter())
                     .collect::<HashSet<_>>();
                 let expired = self
+                    .0
                     .entries
                     .iter()
                     .filter(|(candidate, entry)| {
@@ -45,12 +47,12 @@ impl RepoInfoCache {
                     self.remove(&expired);
                 }
             }
-            if self.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
+            if self.0.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
                 return None;
             }
-            self.maintenance_dirty = true;
-            self.dirty.insert(path.clone());
-            self.entries.insert(
+            self.0.maintenance_dirty = true;
+            self.0.dirty.insert(path.clone());
+            self.0.entries.insert(
                 path.clone(),
                 RepoInfoCacheEntry {
                     info: None,
@@ -63,9 +65,9 @@ impl RepoInfoCache {
                 },
             );
         }
-        let entry = self.entries.get_mut(&path)?;
+        let entry = self.0.entries.get_mut(&path)?;
         if entry.dirty && entry.pending.is_none() {
-            self.dirty.insert(path);
+            self.0.dirty.insert(path);
         }
         entry.last_accessed = Instant::now();
         entry.info.clone()
@@ -74,35 +76,37 @@ impl RepoInfoCache {
     pub(super) fn entry_path(&mut self, path: &Path) -> PathBuf {
         let requested = path.to_path_buf();
         let path = PathIdentity::resolve(path).into_path_buf();
-        if self.canonical.len() >= RepoInfoCache::CANONICAL_CAP
-            && !self.canonical.contains_key(&requested)
+        if self.0.canonical.len() >= RepoInfoCache::CANONICAL_CAP
+            && !self.0.canonical.contains_key(&requested)
         {
-            self.canonical.clear();
+            self.0.canonical.clear();
         }
-        self.canonical.insert(requested, path.clone());
-        self.repositories.get(&path).cloned().unwrap_or(path)
+        self.0.canonical.insert(requested, path.clone());
+        self.0.repositories.get(&path).cloned().unwrap_or(path)
     }
 
     pub(super) fn remember_repository(&mut self, path: PathBuf, info: &RepoInfo) {
         let root = info.repo_root.clone();
         let entry = self
+            .0
             .repositories
             .get(&root)
             .cloned()
             .unwrap_or_else(|| path.clone());
         if entry != path {
-            for lease in self.leases.values_mut() {
+            for lease in self.0.leases.values_mut() {
                 if lease.paths.remove(&path) {
                     lease.paths.insert(entry.clone());
-                    self.maintenance_dirty = true;
+                    self.0.maintenance_dirty = true;
                 }
             }
             self.remove(&path);
         }
-        self.canonical.insert(path.clone(), info.identity.clone());
-        self.repositories.insert(path, entry.clone());
-        self.repositories
+        self.0.canonical.insert(path.clone(), info.identity.clone());
+        self.0.repositories.insert(path, entry.clone());
+        self.0
+            .repositories
             .insert(info.identity.clone(), entry.clone());
-        self.repositories.entry(root).or_insert(entry);
+        self.0.repositories.entry(root).or_insert(entry);
     }
 }

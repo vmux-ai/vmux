@@ -390,7 +390,10 @@ fn failure_outputs(
             }
         } else if states.contains(job.webview) {
             let current = authority.is_some_and(|repository| {
-                states.repository_matches(job.webview, repository.path())
+                states.repository_matches(
+                    job.webview,
+                    crate::core::repository::GitRepositoryOps(repository).path(),
+                )
             });
             if !current {
                 if !operation {
@@ -417,8 +420,12 @@ fn failure_outputs(
                 states.apply_error(job.webview, &output.0);
             }
         } else if files.contains(job.webview) {
-            let current = authority
-                .is_some_and(|repository| files.repository_matches(job.webview, repository.path()));
+            let current = authority.is_some_and(|repository| {
+                files.repository_matches(
+                    job.webview,
+                    crate::core::repository::GitRepositoryOps(repository).path(),
+                )
+            });
             if !current {
                 if !operation {
                     commands.entity(entity).despawn();

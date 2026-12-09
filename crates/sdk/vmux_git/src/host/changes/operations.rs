@@ -47,7 +47,10 @@ fn amend_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository().filter(|_| controller.operations.amend) else {
+    let Some(repository) = crate::host::state::GitStateOps(state)
+        .repository()
+        .filter(|_| controller.operations.amend)
+    else {
         return;
     };
     commands.spawn((
@@ -67,7 +70,7 @@ fn checkout_commit_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.checkout_commit || controller.selected_commit != request.commit {
@@ -92,7 +95,7 @@ fn cherry_pick_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.cherry_pick || controller.selected_commit != request.commit {
@@ -118,7 +121,7 @@ fn create_branch_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     let branch = request.branch.trim();
@@ -162,7 +165,7 @@ fn delete_branch_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if controller.selected_branch != request.branch || !controller.operations.delete_branch {
@@ -187,7 +190,7 @@ fn fast_forward_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.fast_forward || controller.selected_branch != request.branch {
@@ -212,7 +215,7 @@ fn merge_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.merge || controller.selected_branch != request.branch {
@@ -237,7 +240,7 @@ fn rebase_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.rebase || controller.selected_branch != request.branch {
@@ -262,7 +265,7 @@ fn revert_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if controller.selected_commit != request.commit || !controller.operations.revert_commit {
@@ -287,7 +290,7 @@ fn stash_drop_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if controller.selected_stash != request.reference || !controller.operations.stash_drop {
@@ -312,7 +315,7 @@ fn stash_pop_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository() else {
+    let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
         return;
     };
     if !controller.operations.stash_pop || controller.selected_stash != request.reference {
@@ -336,7 +339,10 @@ fn stash_push_request(
     let Some((state, controller)) = authority.page(entity) else {
         return;
     };
-    let Some(repository) = state.repository().filter(|_| controller.operations.stash) else {
+    let Some(repository) = crate::host::state::GitStateOps(state)
+        .repository()
+        .filter(|_| controller.operations.stash)
+    else {
         return;
     };
     commands.spawn((

@@ -143,28 +143,29 @@ impl ResumeCatalog<'_, '_> {
         sessions: &mut Vec<(i64, ResumableSessionEntry)>,
     ) {
         for (id, name, description, cwd, activated, agent, profile) in &self.sessions {
-            let path = cwd.0.as_path();
-            let info = self.cache.as_mut().and_then(|cache| cache.cached(path));
-            let subtitle = path
+            let info = self
+                .cache
+                .as_mut()
+                .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(cwd.0.as_path()));
+            let subtitle = cwd
+                .0
                 .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| cwd.0.to_string_lossy().into_owned());
+                .unwrap_or(cwd.0.as_os_str())
+                .to_string_lossy()
+                .into_owned();
             let project = info
                 .as_ref()
                 .map(vmux_git::worktree::RepoInfo::main_worktree_name)
-                .filter(|project| !project.is_empty())
+                .filter(|p| !p.is_empty())
                 .unwrap_or_else(|| subtitle.clone());
-            let branch = info.map(|info| info.branch).unwrap_or_default();
+            let branch = info.map_or_else(String::new, |i| i.branch);
             let agent_name = agent
-                .map(|agent| {
-                    let fallback = profile
-                        .map(|profile| profile.name.as_str())
-                        .unwrap_or(agent.0.as_str());
-                    AgentFamily::of(&agent.0).name(fallback)
+                .map(|a| {
+                    AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str()))
                 })
                 .filter(|agent| !agent.is_empty())
                 .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
-            let cwd = path.to_string_lossy().into_owned();
+            let cwd = cwd.0.to_string_lossy().into_owned();
             if !query_lower.is_empty()
                 && ![
                     name.as_str(),
@@ -181,9 +182,8 @@ impl ResumeCatalog<'_, '_> {
             }
             let age_seconds = now.saturating_sub(activated.0.max(0)).max(0) as u64 / 1_000;
             let updated_at = chrono::DateTime::from_timestamp_millis(activated.0)
-                .map(|timestamp| {
-                    timestamp
-                        .with_timezone(&chrono::Local)
+                .map(|t| {
+                    t.with_timezone(&chrono::Local)
                         .format("%Y-%m-%d")
                         .to_string()
                 })
@@ -203,7 +203,6 @@ impl ResumeCatalog<'_, '_> {
                     agent_name,
                     project,
                     branch,
-                    cross_runtime: false,
                     ..Default::default()
                 },
             ));

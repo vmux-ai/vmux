@@ -15,7 +15,7 @@ use deadline::{
     GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline, SharedWake,
     SubscriptionDeadline, SubscriptionRetryDeadline,
 };
-pub use info::RepoInfoCache;
+pub use info::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
 pub(crate) use targets::GitWatchSubscription;
@@ -272,7 +272,9 @@ impl GitWatch {
         path: &Path,
     ) -> Result<PathBuf, super::repository::GitError> {
         let repository = super::repository::GitRepository::discover(path)?;
-        let prepared = GitWatchSubscription::read(repository.path())?;
+        let prepared = GitWatchSubscription::read(
+            crate::core::repository::GitRepositoryOps(&repository).path(),
+        )?;
         self.subscribe_file(entity, path, prepared)
     }
 

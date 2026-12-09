@@ -96,7 +96,7 @@ type Sources<'w, 's> = Query<
 
 fn reconcile(mut pages: Sources) {
     for (state, _, mut controller) in &mut pages {
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
             continue;
         };
         let mut next = controller.clone();
@@ -170,7 +170,7 @@ fn select_default(mut pages: DefaultCommitPages) {
         if state.snapshot.loading || !state.snapshot.commits.loaded {
             continue;
         }
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
             continue;
         };
         let Some(commit) = super::ControllerView(&controller).default_commit(repository) else {
@@ -217,7 +217,7 @@ fn operations(mut pages: OperationPages) {
             }
             continue;
         }
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
             if controller.operations != GitOperationEligibility::default() {
                 controller.operations = GitOperationEligibility::default();
             }
@@ -296,7 +296,7 @@ fn sync_url(
         if !crate::GitUrl::is_page(&page.url) {
             continue;
         }
-        let Some(repository) = state.repository() else {
+        let Some(repository) = crate::host::state::GitStateOps(state).repository() else {
             continue;
         };
         let selection = match controller.focused_panel {

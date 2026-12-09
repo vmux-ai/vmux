@@ -118,11 +118,11 @@ fn sync(
         if controller.focused_panel != GitPanel::Branches || controller.selected_branch.is_empty() {
             continue;
         }
-        let repo_root = PathBuf::from(state.workspace());
+        let repo_root = PathBuf::from(crate::host::state::GitStateOps(&state).workspace());
         if repo_root.as_os_str().is_empty() {
             continue;
         }
-        let page_revision = state.diff_revision();
+        let page_revision = crate::host::state::GitStateOps(&state).diff_revision();
         if current.is_some_and(|current| {
             GitBranchFilesQueryOps(current).current(
                 &repo_root,

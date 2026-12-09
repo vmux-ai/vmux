@@ -7,9 +7,9 @@ use crate::driver::GitCommand;
 
 use super::branch_diff::BranchDiffContext;
 use super::review_diff::{DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepository};
+use super::{GitError, GitRepositoryOps};
 
-impl GitRepository {
+impl GitRepositoryOps<'_> {
     pub(super) fn branch_diff_text_with(
         &self,
         branch: &BranchDiffContext,
@@ -31,7 +31,11 @@ impl GitRepository {
         }
         for (path, repository, reference) in &branch.submodules {
             let nested_prefix = prefix.join(path);
-            let nested = repository.branch_diff_text(reference, context, &nested_prefix)?;
+            let nested = GitRepositoryOps(repository).branch_diff_text(
+                reference,
+                context,
+                &nested_prefix,
+            )?;
             if nested.trim().is_empty() {
                 continue;
             }
@@ -51,7 +55,7 @@ impl GitRepository {
         targets: &[PathBuf],
     ) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::command(&self.0.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")

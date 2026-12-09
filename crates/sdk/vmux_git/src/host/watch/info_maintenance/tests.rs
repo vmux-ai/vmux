@@ -13,7 +13,7 @@ use crate::host::repository::test_repo;
 use crate::host::runtime::GitRuntime;
 use crate::host::worktree::RepoInfo;
 
-use super::super::info::{RepoInfoCache, RepoInfoCacheEntry};
+use super::super::info::{RepoInfoCache, RepoInfoCacheEntry, RepoInfoCacheMut};
 use super::super::targets::GitWatchTarget;
 use super::super::{GitWatch, WatchPlugin};
 use super::{poll_loads, start_loads, sync_leases};
@@ -29,7 +29,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
     symlink(first.path(), &alias).unwrap();
 
     assert_eq!(
-        cache.entry_path(&alias),
+        RepoInfoCacheMut(&mut cache).entry_path(&alias),
         first.path().canonicalize().unwrap()
     );
 
@@ -37,7 +37,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
     symlink(second.path(), &alias).unwrap();
 
     assert_eq!(
-        cache.entry_path(&alias),
+        RepoInfoCacheMut(&mut cache).entry_path(&alias),
         second.path().canonicalize().unwrap()
     );
 }
@@ -74,9 +74,7 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
             },
         );
     for _ in 0..3 {
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
+        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
             .observe_active(owner, &path);
         app.update();
         assert!(
@@ -148,7 +146,7 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     assert!(watch.subscribe_repo_info(&stale_path, Some(&stale_info)));
 
     let active = HashSet::from([active_path.clone()]);
-    cache.evict_inactive(&mut watch, &active);
+    RepoInfoCacheMut(&mut cache).evict_inactive(&mut watch, &active);
 
     assert!(cache.entries.contains_key(&active_path));
     assert!(!cache.entries.contains_key(&stale_path));
@@ -201,7 +199,8 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
         ]),
         ..RepoInfoCache::new(None)
     };
-    cache.observe_active_paths(owner, [first_path.clone(), second_path.clone()]);
+    RepoInfoCacheMut(&mut cache)
+        .observe_active_paths(owner, [first_path.clone(), second_path.clone()]);
     app.world_mut().spawn(cache);
 
     app.update();
@@ -228,7 +227,7 @@ fn active_owner_repository_paths_are_bounded() {
             .map(|index| PathBuf::from(format!("/tmp/vmux-repository-{index}"))),
     );
 
-    cache.observe_active_paths(owner, paths);
+    RepoInfoCacheMut(&mut cache).observe_active_paths(owner, paths);
 
     assert_eq!(
         cache.leases[&owner].paths.len(),
@@ -242,7 +241,7 @@ fn repository_info_cache_capacity_is_bounded() {
     let mut cache = RepoInfoCache::new(None);
     for index in 0..RepoInfoCache::CACHE_CAPACITY + 32 {
         let path = PathBuf::from(format!("/tmp/vmux-cache-{index}"));
-        let _ = cache.snapshot(&path);
+        let _ = RepoInfoCacheMut(&mut cache).snapshot(&path);
     }
     assert_eq!(cache.entries.len(), RepoInfoCache::CACHE_CAPACITY);
 }
@@ -256,14 +255,14 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     std::fs::create_dir_all(&second).unwrap();
     let mut cache = RepoInfoCache::new(None);
 
-    assert!(cache.snapshot(&first).is_none());
+    assert!(RepoInfoCacheMut(&mut cache).snapshot(&first).is_none());
     let info = RepoInfo::read(&first).unwrap();
     let first_key = PathIdentity::resolve(&first).into_path_buf();
     let first_entry = cache.entries.get_mut(&first_key).unwrap();
     first_entry.info = Some(info.clone());
     first_entry.loaded = true;
-    cache.remember_repository(first_key, &info);
-    assert!(cache.snapshot(&second).is_none());
+    RepoInfoCacheMut(&mut cache).remember_repository(first_key, &info);
+    assert!(RepoInfoCacheMut(&mut cache).snapshot(&second).is_none());
     assert_eq!(cache.entries.len(), 2);
 
     let info = RepoInfo::read(&second).unwrap();
@@ -271,10 +270,10 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     let second_entry = cache.entries.get_mut(&second_key).unwrap();
     second_entry.info = Some(info.clone());
     second_entry.loaded = true;
-    cache.remember_repository(second_key, &info);
+    RepoInfoCacheMut(&mut cache).remember_repository(second_key, &info);
 
     assert_eq!(cache.entries.len(), 1);
-    assert!(cache.snapshot(&second).is_some());
+    assert!(RepoInfoCacheMut(&mut cache).snapshot(&second).is_some());
 }
 
 #[test]
@@ -285,14 +284,18 @@ fn nested_repository_gets_its_own_cache_entry() {
     test_repo::run(&nested, &["init", "-q", "-b", "main"]);
     let mut cache = RepoInfoCache::new(None);
 
-    assert!(cache.snapshot(parent.path()).is_none());
+    assert!(
+        RepoInfoCacheMut(&mut cache)
+            .snapshot(parent.path())
+            .is_none()
+    );
     let parent_info = RepoInfo::read(parent.path()).unwrap();
-    cache.remember_repository(
+    RepoInfoCacheMut(&mut cache).remember_repository(
         PathIdentity::resolve(parent.path()).into_path_buf(),
         &parent_info,
     );
 
-    assert!(cache.snapshot(&nested).is_none());
+    assert!(RepoInfoCacheMut(&mut cache).snapshot(&nested).is_none());
     assert_eq!(cache.entries.len(), 2);
     assert_eq!(
         RepoInfo::read(&nested).unwrap().repo_root,
@@ -314,11 +317,9 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     let cache = app.world_mut().spawn(cache).id();
     let wait_for = |app: &mut App, expected| {
         for _ in 0..500 {
-            let info = app
-                .world_mut()
-                .get_mut::<RepoInfoCache>(cache)
-                .unwrap()
-                .snapshot(&path);
+            let info =
+                RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+                    .snapshot(&path);
             app.update();
             if let Some(info) = info
                 && info.uncommitted == expected
@@ -333,17 +334,13 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     assert_eq!(wait_for(&mut app, 0).uncommitted, 0);
     test_repo::write(repo.path(), "a.txt", "two\n");
     assert_eq!(
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
+        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
             .snapshot(&path)
             .unwrap()
             .uncommitted,
         0
     );
-    app.world_mut()
-        .get_mut::<RepoInfoCache>(cache)
-        .unwrap()
+    RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
         .invalidate(&path, false);
     assert_eq!(wait_for(&mut app, 1).uncommitted, 1);
 }
@@ -364,12 +361,10 @@ fn snapshot_requests_do_not_register_watch_targets() {
     let cache = app.world_mut().spawn(cache).id();
 
     for _ in 0..500 {
-        let loaded = app
-            .world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
-            .snapshot(&path)
-            .is_some();
+        let loaded =
+            RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
+                .snapshot(&path)
+                .is_some();
         app.update();
         if loaded {
             break;
@@ -378,9 +373,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     }
 
     assert!(
-        app.world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
+        RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
             .snapshot(&path)
             .is_some()
     );
@@ -425,16 +418,11 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     app.insert_resource(runtime)
         .add_systems(Update, (start_loads, poll_loads).chain());
     let cache = app.world_mut().spawn(cache).id();
-    app.world_mut()
-        .get_mut::<RepoInfoCache>(cache)
-        .unwrap()
+    RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
         .invalidate(&path, false);
     for _ in 0..500 {
         app.update();
-        if app
-            .world_mut()
-            .get_mut::<RepoInfoCache>(cache)
-            .unwrap()
+        if RepoInfoCacheMut(&mut app.world_mut().get_mut::<RepoInfoCache>(cache).unwrap())
             .snapshot(&path)
             .is_some_and(|info| info.uncommitted == 1)
         {

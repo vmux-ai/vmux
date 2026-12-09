@@ -307,7 +307,7 @@ fn sync_pages(
             && !prompt_context.changed(e, tab)
         {
             if let Some(cache) = repo_info.as_mut() {
-                cache.bypass_change_detection().release(e);
+                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).release(e);
             }
             continue;
         }
@@ -315,14 +315,14 @@ fn sync_pages(
         let git_info = repo_info.as_mut().and_then(|cache| {
             let cache = cache.bypass_change_detection();
             if cwd.is_empty() {
-                cache.release(e);
+                vmux_git::RepoInfoCacheMut(cache).release(e);
                 return None;
             }
             if keyboard_target {
-                cache.observe_active(e, Path::new(&cwd))
+                vmux_git::RepoInfoCacheMut(cache).observe_active(e, Path::new(&cwd))
             } else {
-                cache.release(e);
-                cache.snapshot(Path::new(&cwd))
+                vmux_git::RepoInfoCacheMut(cache).release(e);
+                vmux_git::RepoInfoCacheMut(cache).snapshot(Path::new(&cwd))
             }
         });
         let git_changed = last_git.is_none_or(|projection| projection.0 != git_info);

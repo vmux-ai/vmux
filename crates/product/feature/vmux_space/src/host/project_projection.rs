@@ -103,18 +103,16 @@ impl ProjectRows<'_, '_> {
         let mut branches = Vec::new();
         if let Some(cache) = self.repos.as_mut() {
             let cache = cache.bypass_change_detection();
-            cache.release(layout);
-            for row in &mut projects {
-                if row.missing || row.kind != ProjectRowKind::Project || !row.is_active {
-                    continue;
-                }
-                let path = Path::new(&row.path);
-                let Some(info) = cache.observe_active(layout, path) else {
-                    continue;
-                };
-                row.branch.clone_from(&info.branch);
-                if let Some(project_boundary) = Self::git_boundary(&info, row, &mut branches) {
-                    boundary = Some(project_boundary);
+            vmux_git::RepoInfoCacheMut(cache).release(layout);
+            for row in projects
+                .iter_mut()
+                .filter(|r| !r.missing && r.kind == ProjectRowKind::Project && r.is_active)
+            {
+                if let Some(info) =
+                    vmux_git::RepoInfoCacheMut(cache).observe_active(layout, Path::new(&row.path))
+                {
+                    row.branch.clone_from(&info.branch);
+                    boundary = Self::git_boundary(&info, row, &mut branches).or(boundary);
                 }
             }
         }
@@ -172,13 +170,12 @@ impl ProjectRows<'_, '_> {
         let mut next_branch = self.worktrees.get(tab).ok().map(|w| w.branch.as_str());
         if let Ok(pending) = self.pending.get(tab) {
             let ops = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending);
-            let branch = ops.branch();
-            if !branch.is_empty()
+            if !ops.branch().is_empty()
                 && boundary
                     .as_ref()
                     .is_some_and(|b| ops.matches_project_dir(&b.project_dir))
             {
-                next_branch = Some(branch);
+                next_branch = Some(ops.branch());
             }
         }
         if let Some(branch) = next_branch {

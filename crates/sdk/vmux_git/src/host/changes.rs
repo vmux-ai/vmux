@@ -35,7 +35,7 @@ impl MutationAuthority<'_, '_> {
             if state.snapshot.loading {
                 return None;
             }
-            return state
+            return super::state::GitStateOps(state)
                 .repository()
                 .map(|repository| PathBuf::from(&repository.repo_root));
         }
@@ -87,7 +87,7 @@ impl MutationAuthority<'_, '_> {
         if !eligible(controller) {
             return None;
         }
-        let repository = state.repository()?;
+        let repository = crate::host::state::GitStateOps(state).repository()?;
         let selected = !controller.selected_abs_path.is_empty()
             && RepoEntryPath(&root)
                 .resolve(Path::new(&controller.selected_abs_path))
@@ -203,7 +203,7 @@ mod tests {
             .query_filtered::<(&GitRepository, &StageJob), With<GitJob>>();
         let (job_repository, job) = jobs.single(app.world()).unwrap();
         assert_eq!(
-            PathIdentity::resolve(job_repository.path()),
+            PathIdentity::resolve(crate::core::repository::GitRepositoryOps(job_repository).path()),
             PathIdentity::resolve(root)
         );
         assert_eq!(

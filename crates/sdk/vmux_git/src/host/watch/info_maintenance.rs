@@ -12,7 +12,7 @@ use vmux_path::PathIdentity;
 use super::super::runtime::GitRuntime;
 use super::super::worktree::RepoInfo;
 use super::deadline::RepoInfoMaintenanceDeadline;
-use super::info::RepoInfoCache;
+use super::info::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
 use super::{GitWatch, WatchPhaseSet};
 
 pub(super) struct RepoInfoPlugin;
@@ -34,7 +34,7 @@ type ActivatedOwner = Or<(Added<PagePresented>, Added<vmux_ecs::KeyboardOwner>)>
 
 const REPO_INFO_WATCH_BUDGET: usize = 4;
 
-impl RepoInfoCache {
+impl RepoInfoCacheMut<'_> {
     pub(super) fn evict_inactive(&mut self, watch: &mut GitWatch, active: &HashSet<PathBuf>) {
         for path in self.inactive_paths(active) {
             if let Some(targets) = watch.repo_info_subscriptions.remove(&path) {
@@ -46,30 +46,32 @@ impl RepoInfoCache {
     }
 
     pub(super) fn canonical_path(&mut self, path: &Path) -> PathBuf {
-        if let Some(known) = self.canonical.get(path) {
+        if let Some(known) = self.0.canonical.get(path) {
             return known.clone();
         }
-        if self.canonical.len() >= RepoInfoCache::CANONICAL_CAP {
-            self.canonical.clear();
+        if self.0.canonical.len() >= RepoInfoCache::CANONICAL_CAP {
+            self.0.canonical.clear();
         }
         let resolved = PathIdentity::lexical(path).into_path_buf();
-        self.canonical.insert(path.to_path_buf(), resolved.clone());
+        self.0
+            .canonical
+            .insert(path.to_path_buf(), resolved.clone());
         resolved
     }
 
     pub(super) fn invalidate(&mut self, path: &Path, branches_dirty: bool) {
-        if let Some(entry) = self.entries.get_mut(path) {
+        if let Some(entry) = self.0.entries.get_mut(path) {
             entry.dirty = true;
             entry.branches_dirty |= branches_dirty;
             if entry.pending.is_none() {
-                self.dirty.insert(path.to_path_buf());
+                self.0.dirty.insert(path.to_path_buf());
             }
         }
     }
 
     fn inactive_paths(&mut self, active: &HashSet<PathBuf>) -> Vec<PathBuf> {
         let mut inactive = Vec::new();
-        for (path, entry) in &mut self.entries {
+        for (path, entry) in &mut self.0.entries {
             if entry.pending.is_some() || active.contains(path) {
                 continue;
             }
@@ -81,19 +83,16 @@ impl RepoInfoCache {
     }
 
     pub(super) fn remove(&mut self, path: &Path) {
-        self.entries.remove(path);
-        self.dirty.remove(path);
-        self.pending.remove(path);
-        self.canonical.retain(|_, canonical| canonical != path);
-        self.repositories.retain(|_, entry| entry != path);
-    }
-
-    fn maintenance_needed(&self, now: Instant) -> bool {
-        self.maintenance_dirty || now >= self.next_gc
+        self.0.entries.remove(path);
+        self.0.dirty.remove(path);
+        self.0.pending.remove(path);
+        self.0.canonical.retain(|_, canonical| canonical != path);
+        self.0.repositories.retain(|_, entry| entry != path);
     }
 
     fn schedule_next_gc(&mut self, active: &HashSet<PathBuf>, now: Instant) {
-        self.next_gc = self
+        self.0.next_gc = self
+            .0
             .entries
             .iter()
             .filter(|(path, entry)| !active.contains(*path) && entry.pending.is_none())
@@ -109,7 +108,7 @@ fn maintenance_needed(
     mut removed_presented: RemovedComponents<PagePresented>,
     mut removed_focused: RemovedComponents<vmux_ecs::KeyboardOwner>,
 ) -> bool {
-    repo_info.maintenance_needed(Instant::now())
+    RepoInfoCacheOps(&repo_info).maintenance_needed(Instant::now())
         || !active.is_empty()
         || removed_presented.read().next().is_some()
         || removed_focused.read().next().is_some()
@@ -190,7 +189,7 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
         (changed, repositories, completed)
     };
     for (path, info) in repositories {
-        repo_info.remember_repository(path, &info);
+        RepoInfoCacheMut(&mut repo_info).remember_repository(path, &info);
     }
     if changed {
         repo_info.set_changed();
@@ -240,16 +239,16 @@ fn sync_leases(
         .flat_map(|lease| lease.paths.iter().cloned())
         .collect::<HashSet<_>>();
     let Some(mut watch) = watch else {
-        for path in repo_info.inactive_paths(&active) {
-            repo_info.remove(&path);
+        for path in RepoInfoCacheMut(repo_info).inactive_paths(&active) {
+            RepoInfoCacheMut(repo_info).remove(&path);
         }
-        repo_info.schedule_next_gc(&active, now);
+        RepoInfoCacheMut(repo_info).schedule_next_gc(&active, now);
         repo_info.maintenance_dirty = false;
         deadline.schedule(cache_entity, repo_info);
         return;
     };
     watch.release_inactive_repo_info(repo_info, &active);
-    repo_info.evict_inactive(&mut watch, &active);
+    RepoInfoCacheMut(repo_info).evict_inactive(&mut watch, &active);
     let mut paths: Vec<PathBuf> = repo_info
         .entries
         .iter()
@@ -276,7 +275,7 @@ fn sync_leases(
         }
         retry_watch |= !subscribed;
     }
-    repo_info.schedule_next_gc(&active, now);
+    RepoInfoCacheMut(repo_info).schedule_next_gc(&active, now);
     if retry_watch {
         repo_info.next_gc = repo_info
             .next_gc

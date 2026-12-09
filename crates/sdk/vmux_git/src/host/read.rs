@@ -92,9 +92,11 @@ fn request(
     let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
         wake.as_deref().map(|wake| wake.0.clone()),
         move || {
-            GitRepository::discover_with_worktree(&path)
+            crate::core::repository::GitRepositoryOps::discover_with_worktree(&path)
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
-                    source: SourceIdentity::capture(repository.path()),
+                    source: SourceIdentity::capture(
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
+                    ),
                     repository,
                     is_worktree,
                 })
@@ -194,7 +196,12 @@ fn join(
                 selected = Some(read_entity);
                 break;
             }
-            if running && read.source.path == PathIdentity::resolve(discovery.repository.path()) {
+            if running
+                && read.source.path
+                    == PathIdentity::resolve(
+                        crate::core::repository::GitRepositoryOps(&discovery.repository).path(),
+                    )
+            {
                 waiting = true;
             }
         }
@@ -220,7 +227,7 @@ fn join(
             move || {
                 RepositoryOutput(
                     GitRepositorySnapshot::load_discovered_summary(
-                        repository.path(),
+                        crate::core::repository::GitRepositoryOps(&repository).path(),
                         &repository,
                         is_worktree,
                     )
