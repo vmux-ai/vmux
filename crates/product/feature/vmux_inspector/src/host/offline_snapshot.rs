@@ -28,6 +28,7 @@ impl OfflineSnapshotProjector<'_> {
             trace_sequence: self.0.snapshot.trace_sequence,
         }];
         session.remote_refresh_needed = false;
+        session.dirty = true;
     }
 }
 

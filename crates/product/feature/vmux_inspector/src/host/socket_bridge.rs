@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use bevy_cef::prelude::{UiEventSystems, UiInput};
 use vmux_api::inspect::{
     ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
     PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, RuntimeKind, RuntimeTargetRow,
@@ -33,6 +33,7 @@ impl Plugin for SocketInspectPlugin {
                 Update,
                 (discover_local_sockets, sync_external_sessions)
                     .chain()
+                    .after(UiEventSystems::Flush)
                     .before(JobSet::Submit),
             )
             .add_systems(
@@ -318,7 +319,7 @@ fn sync_external_sessions(
 ) {
     for (page, mut session) in &mut sessions {
         if let Some(offline) = catalog.offline.get(&session.active_runtime) {
-            if !session.dirty {
+            if !session.remote_refresh_needed && !session.dirty {
                 continue;
             }
             OfflineSnapshotProjector(offline).apply(&mut session);

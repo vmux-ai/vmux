@@ -68,13 +68,17 @@ struct PendingPageDiff {
     correlation_id: u64,
     page: Entity,
     runtime_generation: u64,
+    diff_generation: u64,
     before_id: String,
     after_id: Option<String>,
     live: bool,
 }
 
 #[derive(Component, Clone, Copy)]
-struct DiffRuntimeGeneration(u64);
+struct DiffRuntimeGeneration {
+    runtime_generation: u64,
+    diff_generation: u64,
+}
 
 #[derive(Clone)]
 struct SnapshotDiffJob {
@@ -201,6 +205,7 @@ fn on_diff(
 ) {
     let page = event.event_target();
     let mut runtime_generation = 0;
+    let mut diff_generation = 0;
     if let Ok(mut session) = sessions.get_mut(page) {
         if scope.is_external(&session) {
             let message = "Snapshots are only supported for the local runtime";
@@ -209,6 +214,8 @@ fn on_diff(
             return;
         }
         runtime_generation = session.runtime_generation;
+        session.diff_generation = session.diff_generation.wrapping_add(1).max(1);
+        diff_generation = session.diff_generation;
     }
     seq.0 = seq.0.wrapping_add(1);
     let correlation_id = seq.0;
@@ -216,6 +223,7 @@ fn on_diff(
         correlation_id,
         page,
         runtime_generation,
+        diff_generation,
         before_id: event.payload.before_id.clone(),
         after_id: event.payload.after_id.clone(),
         live: event.payload.live,
@@ -344,6 +352,7 @@ fn collect_prepared_diffs(
         };
         let page = item.page;
         let runtime_generation = item.runtime_generation;
+        let diff_generation = item.diff_generation;
         let before_id = item.before_id.clone();
         let after_id = item.after_id.clone();
         let live = item.live;
@@ -351,7 +360,9 @@ fn collect_prepared_diffs(
         let Ok(mut session) = sessions.get_mut(page) else {
             continue;
         };
-        if session.runtime_generation != runtime_generation {
+        if session.runtime_generation != runtime_generation
+            || session.diff_generation != diff_generation
+        {
             continue;
         }
         match &event.result {
@@ -366,7 +377,10 @@ fn collect_prepared_diffs(
                     commands.spawn((
                         bundle,
                         OperationTarget::new(page),
-                        DiffRuntimeGeneration(runtime_generation),
+                        DiffRuntimeGeneration {
+                            runtime_generation,
+                            diff_generation,
+                        },
                         JobRequest(SnapshotDiffJob {
                             before: Arc::clone(before),
                             after: Arc::clone(after),
@@ -375,6 +389,7 @@ fn collect_prepared_diffs(
                 }
             }
             Err(error) => {
+                session.diff_pending = false;
                 session.status_error = Some(error.clone());
                 session.dirty = true;
             }
@@ -401,7 +416,9 @@ fn collect_diff_jobs(
         let Ok(mut session) = sessions.get_mut(target.entity()) else {
             continue;
         };
-        if session.runtime_generation != generation.0 {
+        if session.runtime_generation != generation.runtime_generation
+            || session.diff_generation != generation.diff_generation
+        {
             continue;
         }
         session.diff_pending = false;
