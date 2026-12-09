@@ -96,6 +96,7 @@ impl Future for Measurement {
             Some(Slot::Answered(measured)) => {
                 let measured = measured.take();
                 slots.remove(&self.token);
+                drop(slots);
                 self.reads
                     .lifecycle
                     .update(LifecycleUpdate::MeasurementFinished);
@@ -205,5 +206,31 @@ mod tests {
 
         assert_eq!(wakes.0.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert!(matches!(poll_once(&mut measurement), Poll::Ready(Err(_))));
+    }
+
+    #[test]
+    fn poll_drops_slots_borrow_before_notifying_lifecycle_sink() {
+        struct ReentrantSink(RefCell<Option<PendingReads>>);
+
+        impl LifecycleSink for ReentrantSink {
+            fn update(&self, update: LifecycleUpdate) {
+                if matches!(update, LifecycleUpdate::MeasurementFinished)
+                    && let Some(reads) = self.0.borrow().as_ref()
+                {
+                    reads.clear();
+                }
+            }
+        }
+
+        let sink = Rc::new(ReentrantSink(RefCell::new(None)));
+        let reads = PendingReads::new(sink.clone());
+        *sink.0.borrow_mut() = Some(reads.clone());
+
+        let mut measurement = reads.ask();
+        reads.answer(measurement.token(), Some([1.0, 2.0, 3.0, 4.0]));
+        assert!(matches!(
+            poll_once(&mut measurement),
+            Poll::Ready(Ok([1.0, 2.0, 3.0, 4.0]))
+        ));
     }
 }

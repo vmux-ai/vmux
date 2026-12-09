@@ -63,7 +63,7 @@ impl Plugin for PageHostPlugin {
             .add_systems(PreUpdate, drain_events.in_set(PageHostSet::Drain))
             .add_systems(
                 Update,
-                (ensure_metadata, sync_permissions, mount, unmount_retired)
+                (ensure_metadata, sync_permissions, unmount_retired, mount)
                     .chain()
                     .in_set(PageHostSet::Manage),
             )
@@ -198,7 +198,7 @@ fn mount(
                 !blocked,
                 next_generation,
                 stylesheet.map(|sheet| sheet.0.clone()),
-                asset_dir.map(|path| vmux_ecs::FilePathOps(&path).as_path().to_path_buf()),
+                asset_dir.map(|path| vmux_ecs::FilePathOps(path).as_path().to_path_buf()),
                 event_proxy,
             ) {
                 Ok((nav_rev, ipc_epoch)) => {
@@ -230,8 +230,12 @@ fn mount(
 }
 
 #[cfg(native_host)]
+#[allow(clippy::type_complexity)]
 fn unmount_retired(
-    live: Query<(Option<&ChildOf>, Has<PageRoot>), With<HostedPage>>,
+    mut live: Query<
+        (Option<&ChildOf>, Has<PageRoot>, Option<&mut PageLifecycle>),
+        With<HostedPage>,
+    >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
     mut renderer: NonSendMut<crate::driver::NativeRenderer>,
@@ -243,7 +247,7 @@ fn unmount_retired(
     for entity in renderer.mounted_entities() {
         let should_unmount = match live.get(entity) {
             Err(_) => true,
-            Ok((child_of, is_root)) => {
+            Ok((child_of, is_root, _)) => {
                 let target = windows.target(child_of, is_root);
                 let mounted_window = renderer.window_of(entity);
                 let window_missing = mounted_window.is_some_and(|window| !windows.contains(window));
@@ -251,11 +255,13 @@ fn unmount_retired(
                 window_missing || target_changed
             }
         };
-        if should_unmount
-            && crate::driver::unmount_page(&mut renderer, entity)
-            && let Ok(mut entity_commands) = commands.get_entity(entity)
-        {
-            entity_commands.try_remove::<UiIpcReady>();
+        if should_unmount && crate::driver::unmount_page(&mut renderer, entity) {
+            if let Ok((_, _, Some(mut lifecycle))) = live.get_mut(entity) {
+                lifecycle.mounted = false;
+            }
+            if let Ok(mut entity_commands) = commands.get_entity(entity) {
+                entity_commands.try_remove::<UiIpcReady>();
+            }
         }
     }
 }

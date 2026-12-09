@@ -379,11 +379,11 @@ fn change(
     let mut ordered = Vec::new();
     let mut newest = HashMap::new();
     for request in requests.read() {
-        newest.insert(request.owner, ordered.len());
+        newest.insert((request.owner, request.path.as_path()), ordered.len());
         ordered.push(request);
     }
     for (index, request) in ordered.into_iter().enumerate() {
-        if newest.get(&request.owner) != Some(&index) {
+        if newest.get(&(request.owner, request.path.as_path())) != Some(&index) {
             continue;
         }
         let Ok(binding) = bindings.get(request.owner) else {
