@@ -45,9 +45,12 @@ fn read(
         } else {
             let path = request.0.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                std::fs::read_to_string(path)
-                    .map(FileBytes)
-                    .map_err(|error| error.to_string())
+                crate::driver::fs::LocalFs::read_bounded_regular_to_string(
+                    &path,
+                    crate::driver::fs::LocalFs::MAX_CONFIG_READ_BYTES,
+                )
+                .map(FileBytes)
+                .map_err(|error| error.to_string())
             }));
         }
     }

@@ -77,7 +77,7 @@ impl EditorFsIo {
     }
 
     pub(crate) fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        std::fs::write(path, contents)
+        vmux_path::AtomicFile::write(path.as_ref(), contents.as_ref())
     }
 
     pub(crate) fn create_dir(path: impl AsRef<Path>) -> std::io::Result<()> {

@@ -232,11 +232,13 @@ fn load_file_preview(
         let requested_path = request.path.clone();
         let wake = vmux_ecs::JobWake::optional_waker(wake.as_deref());
         let task = IoTaskPool::get().spawn(async move {
-            let result = std::fs::read(&path)
-                .map_err(|error| error.to_string())
-                .and_then(|bytes| {
-                    PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE)
-                });
+            let result = crate::driver::fs::EditorFsIo::read_bounded_regular(
+                &path,
+                PreviewBuilder::IMAGE_BYTES_CAP,
+            )
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
+            .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE));
             if let Some(wake) = wake {
                 wake.wake();
             }
