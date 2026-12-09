@@ -161,8 +161,7 @@ impl ExplorerTreeActions<'_, '_> {
                         .insert(ExplorerDirectoryExpanded);
                     changed = true;
                 }
-                let should_load = force || (!is_loading && !has_entries);
-                if should_load && (!is_loading || force) {
+                if force || (!is_loading && !has_entries) {
                     let generation = super::ExplorerTreeMut(&mut tree).next_generation();
                     self.commands
                         .entity(dir_entity)
