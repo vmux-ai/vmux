@@ -25,7 +25,7 @@ fn term_open(
     wake: Option<Res<JobWake>>,
 ) {
     let url = trigger.payload.url.clone();
-    if url.is_empty() {
+    if url.is_empty() || !LinkResolver::is_allowed_url(&url) {
         return;
     }
     stack_requests.write(OpenRequest {
@@ -138,10 +138,26 @@ impl LinkDetector {
 struct LinkResolver<'a>(Option<&'a Path>);
 
 impl LinkResolver<'_> {
+    fn is_allowed_url(token: &str) -> bool {
+        if NavigationText::new(token).is_data_uri() {
+            return true;
+        }
+        let Some((scheme, _)) = token.split_once("://") else {
+            return false;
+        };
+        scheme.eq_ignore_ascii_case("http")
+            || scheme.eq_ignore_ascii_case("https")
+            || scheme.eq_ignore_ascii_case("file")
+            || scheme.eq_ignore_ascii_case("vmux")
+    }
+
     fn resolve(&self, token: &str) -> Option<String> {
         let query = NavigationText::new(token);
-        if query.is_data_uri() || token.contains("://") {
+        if Self::is_allowed_url(token) {
             return Some(token.to_string());
+        }
+        if token.contains("://") {
+            return None;
         }
         if query.looks_like_path() && Self::path_has_name(token) {
             return self.resolve_path(token);
@@ -322,5 +338,38 @@ mod tests {
         LinkDetector::new(None).annotate(&mut l);
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].start_col, 3);
+    }
+
+    #[test]
+    fn ignores_disallowed_schemes_in_terminal_output_and_open_requests() {
+        let mut line = line_of("bad javascript://%0aalert(1) and chrome://settings");
+        LinkDetector::new(None).annotate(&mut line);
+        assert!(line.links.is_empty());
+
+        #[derive(Resource, Default)]
+        struct Captured(Vec<OpenRequest>);
+
+        fn capture(mut requests: MessageReader<OpenRequest>, mut captured: ResMut<Captured>) {
+            for request in requests.read() {
+                captured.0.push(request.clone());
+            }
+        }
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<OpenRequest>()
+            .init_resource::<Captured>()
+            .add_observer(term_open)
+            .add_systems(Update, capture);
+        let webview = app.world_mut().spawn(vmux_ecs::team::User).id();
+
+        app.world_mut().trigger(UiInput::<TermLinkOpenRequest> {
+            webview,
+            payload: TermLinkOpenRequest {
+                url: "javascript:alert(1)".into(),
+            },
+        });
+        app.update();
+        assert!(app.world().resource::<Captured>().0.is_empty());
     }
 }
