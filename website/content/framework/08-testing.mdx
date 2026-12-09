@@ -51,3 +51,14 @@ vmux bundle --platform macos
 vmux dx test sdk
 vmux dx demo --validate-only
 ```
+
+## t:fw-review-title
+
+| t:fw-review-col-rule | t:fw-review-col-expect | t:fw-review-col-avoid |
+| --- | --- | --- |
+| Pure-data ECS | t:fw-review-r1-expect | t:fw-review-r1-avoid |
+| Systems & phases | t:fw-review-r2-expect | t:fw-review-r2-avoid |
+| Stateless drivers | t:fw-review-r3-expect | t:fw-review-r3-avoid |
+| Typed UI boundary | t:fw-review-r4-expect | t:fw-review-r4-avoid |
+| Reactive & Clock | t:fw-review-r5-expect | t:fw-review-r5-avoid |
+| Plugin tests | t:fw-review-r6-expect | t:fw-review-r6-avoid |

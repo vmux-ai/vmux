@@ -20,9 +20,9 @@ try_url: vmux://debug/
 | --- | --- | --- |
 | Entity | Stable identity for a pane, document, session, or async operation | Record ID / tree node |
 | Component | Pure canonical domain data attached to an entity | Normalized store slice |
-| Resource | Truly global runtime facts (Clock, Settings, TokioRuntime) | App-level context |
-| System / Observer | Private Bevy function owning transitions, queues, and retries | Reducer / command handler |
+| Resource | Truly global runtime facts (`Clock`, `Settings`, `TokioRuntime`) | App-level context |
+| System / Observer | Private Bevy `fn` owning transitions, queues, and retries | Reducer / command handler |
 | Message / EntityEvent | Typed domain intent or lifecycle notification across plugins | Dispatched action |
-| #[ui_state] | Read-only rkyv snapshot or delta patch projected Host → UI | Selector / view props |
+| #[ui_state] | Read-only `rkyv` snapshot or delta patch projected Host → UI | Selector / view props |
 | #[ui_event] | Permission-gated user intent sent UI → Host | Mutation callback |
-| src/driver/ | Stateless Input → Output IO/FFI boundary woken via Waker | Isolated side-effect service |
+| src/driver/ | Stateless `Input -> Output` IO/FFI boundary woken via `Waker` | Isolated side-effect service |
