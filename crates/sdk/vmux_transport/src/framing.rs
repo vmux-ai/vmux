@@ -11,6 +11,84 @@ pub struct LengthPrefixed {
 #[derive(Clone, Copy, Debug)]
 struct FrameLimit(usize);
 
+struct RetryIo<'a, T>(&'a mut T);
+
+impl<R: AsyncReadExt + Unpin> RetryIo<'_, R> {
+    async fn read_exact(&mut self, buf: &mut [u8]) -> std::io::Result<()> {
+        let mut offset = 0;
+        while offset < buf.len() {
+            match self.0.read(&mut buf[offset..]).await {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "truncated frame",
+                    ));
+                }
+                Ok(n) => offset += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    async fn read_exact_into(
+        &mut self,
+        body: &mut Vec<u8>,
+        expected: usize,
+    ) -> std::io::Result<()> {
+        let mut chunk = [0u8; 8192];
+        let mut remaining = expected;
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            match self.0.read(&mut chunk[..want]).await {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "truncated frame",
+                    ));
+                }
+                Ok(n) => {
+                    body.extend_from_slice(&chunk[..n]);
+                    remaining -= n;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<W: AsyncWriteExt + Unpin> RetryIo<'_, W> {
+    async fn write_all(&mut self, mut buf: &[u8]) -> std::io::Result<()> {
+        while !buf.is_empty() {
+            match self.0.write(buf).await {
+                Ok(0) => {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::WriteZero,
+                        "failed to write whole buffer",
+                    ));
+                }
+                Ok(n) => buf = &buf[n..],
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    async fn flush(&mut self) -> std::io::Result<()> {
+        loop {
+            match self.0.flush().await {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
 impl FrameLimit {
     fn encode(self, length: usize) -> std::io::Result<[u8; 4]> {
         if length > self.0 {
@@ -61,7 +139,7 @@ impl FrameLimit {
                 Err(error) => return Err(error),
             }
         }
-        reader.read_exact(&mut buffer[1..]).await?;
+        RetryIo(reader).read_exact(&mut buffer[1..]).await?;
         Ok(true)
     }
 
@@ -96,6 +174,7 @@ impl LengthPrefixed {
         body: &[u8],
     ) -> std::io::Result<()> {
         let prefix = FrameLimit(self.max_frame_bytes).encode(body.len())?;
+        let mut writer = RetryIo(writer);
         writer.write_all(&prefix).await?;
         writer.write_all(body).await?;
         writer.flush().await
@@ -111,13 +190,7 @@ impl LengthPrefixed {
         }
         let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
         let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
-        reader.take(expected as u64).read_to_end(&mut body).await?;
-        if body.len() != expected {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "truncated frame",
-            ));
-        }
+        RetryIo(reader).read_exact_into(&mut body, expected).await?;
         Ok(Some(body))
     }
 
@@ -133,13 +206,7 @@ impl LengthPrefixed {
         let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
         body.clear();
         body.reserve(expected.min(Self::INITIAL_CAPACITY_CAP));
-        reader.take(expected as u64).read_to_end(body).await?;
-        if body.len() != expected {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "truncated frame",
-            ));
-        }
+        RetryIo(reader).read_exact_into(body, expected).await?;
         Ok(true)
     }
 
@@ -306,7 +373,7 @@ impl FrameStream {
         W: AsyncWriteExt + Unpin,
     {
         FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
-        writer.write_all(&[FRAME_VERSION]).await?;
+        RetryIo(writer).write_all(&[FRAME_VERSION]).await?;
         self.send(writer, frame).await
     }
 
@@ -315,7 +382,7 @@ impl FrameStream {
         W: AsyncWriteExt + Unpin,
     {
         FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
-        writer
+        RetryIo(writer)
             .write_all(&frame.message_type.0.to_le_bytes())
             .await?;
         self.codec.write(writer, &frame.body).await
@@ -326,7 +393,7 @@ impl FrameStream {
         R: AsyncReadExt + Unpin,
     {
         let mut version = [0u8; 1];
-        reader.read_exact(&mut version).await?;
+        RetryIo(reader).read_exact(&mut version).await?;
         if version[0] != FRAME_VERSION {
             return Err(FrameError::UnsupportedVersion(version[0]));
         }
