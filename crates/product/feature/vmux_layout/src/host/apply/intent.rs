@@ -80,10 +80,10 @@ impl LayoutNodeValidator<'_> {
     }
 }
 
-struct ReconcileOps<'a>(&'a Reconcile);
+pub(super) struct ReconcileOps<'a>(pub(super) &'a Reconcile);
 
 impl ReconcileOps<'_> {
-    fn validate(&self) -> Result<HashSet<Entity>, String> {
+    pub(super) fn validate(&self) -> Result<HashSet<Entity>, String> {
         if self.0.snapshot.tabs.is_empty() {
             return Err("update_layout: snapshot must contain at least one tab".into());
         }
