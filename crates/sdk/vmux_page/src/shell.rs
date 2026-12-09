@@ -92,6 +92,11 @@ impl InterpreterShell {
             .filter(|nonce| !nonce.is_empty())
             .map(|nonce| format!(" nonce=\"{nonce}\""))
             .unwrap_or_default();
+        let start_nonce_arg = script_nonce
+            .as_deref()
+            .filter(|nonce| !nonce.is_empty())
+            .map(|nonce| format!("\"{nonce}\""))
+            .unwrap_or_default();
 
         format!(
             r#"<!DOCTYPE html>
@@ -113,7 +118,7 @@ window.interpreter = window.vmuxCreateInterpreter();
 const vmuxRoot = window.document.getElementById("{root_id}");
 if (vmuxRoot != null) {{
   window.interpreter.initialize(vmuxRoot);
-  window.vmuxWry.start();
+  window.vmuxWry.start({start_nonce_arg});
 }}
 </script>
 </body>
@@ -195,5 +200,35 @@ mod tests {
             shell.contains(r#"<div id="main" class="flex flex-1"></div>"#),
             "the root carries the page's own layout classes, or nothing it renders has a size"
         );
+    }
+
+    #[test]
+    fn script_nonce_is_passed_to_wry_start_for_csp_safe_run_script() {
+        let mut shell = InterpreterShell::new("main", "vmux://layout");
+        shell.script_nonce = Some("abc123nonce".to_string());
+        let html = shell.html();
+
+        assert!(html.contains(r#"<script type="module" nonce="abc123nonce">"#));
+        assert!(html.contains(r#"window.vmuxWry.start("abc123nonce");"#));
+    }
+
+    #[cfg(native_webview)]
+    #[test]
+    fn into_response_emits_matching_nonce_in_csp_and_start_call_without_unsafe_eval() {
+        let response = InterpreterShell::new("main", "vmux://layout").into_response();
+        let csp = response
+            .headers()
+            .get("content-security-policy")
+            .expect("CSP header present")
+            .to_str()
+            .unwrap();
+        assert!(!csp.contains("unsafe-eval"));
+        let nonce = csp
+            .split("'nonce-")
+            .nth(1)
+            .and_then(|rest| rest.split('\'').next())
+            .expect("nonce in CSP");
+        let html = String::from_utf8(response.body().clone()).unwrap();
+        assert!(html.contains(&format!("window.vmuxWry.start(\"{nonce}\");")));
     }
 }

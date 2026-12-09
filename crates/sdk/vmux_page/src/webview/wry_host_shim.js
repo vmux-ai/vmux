@@ -828,9 +828,14 @@
           container.scrollTo({ top: Math.max(0, top), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : request.behavior });
         });
         return;
-      case 'runScript':
-        Function(request.script)();
+      case 'runScript': {
+        const scriptEl = document.createElement('script');
+        if (pageNonce) scriptEl.setAttribute('nonce', pageNonce);
+        scriptEl.textContent = '(()=>{' + request.script + '\n})();';
+        (document.head || document.documentElement).appendChild(scriptEl);
+        scriptEl.remove();
         return;
+      }
     }
     const el = document.getElementById(request.element);
     if (!el) return;
@@ -1152,10 +1157,12 @@
     });
   };
   let started = false;
+  let pageNonce = '';
   window.vmuxWry = {
-    start() {
+    start(nonce) {
       if (started) return;
       started = true;
+      if (typeof nonce === 'string' && nonce.length > 0) pageNonce = nonce;
       const initialFrame = globalThis.__vmuxInitialFrame;
       delete globalThis.__vmuxInitialFrame;
       if (initialFrame) {
