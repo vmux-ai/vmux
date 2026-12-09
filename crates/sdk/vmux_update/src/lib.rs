@@ -55,6 +55,22 @@ pub struct UpdateConfig {
     pub current_version: String,
 }
 
+pub(crate) struct UpdateEndpoint(pub(crate) url::Url);
+
+impl TryFrom<&str> for UpdateEndpoint {
+    type Error = String;
+
+    fn try_from(endpoint: &str) -> Result<Self, Self::Error> {
+        let url: url::Url = endpoint
+            .parse()
+            .map_err(|error| format!("bad endpoint URL: {error}"))?;
+        if url.scheme() != "https" {
+            return Err("update endpoint URL must use https".to_string());
+        }
+        Ok(Self(url))
+    }
+}
+
 impl Default for UpdateConfig {
     fn default() -> Self {
         Self {

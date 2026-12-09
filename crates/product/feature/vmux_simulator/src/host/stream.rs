@@ -223,31 +223,22 @@ impl StreamRequest {
     }
 
     fn parse(request: &[u8], capability: &str) -> Option<Self> {
-        let expected_path = format!("/{capability}");
-        let text = std::str::from_utf8(request).ok()?;
-        let mut lines = text.lines();
-        let line = lines.next()?.trim_end_matches('\r');
-        let mut parts = line.split_whitespace();
-        let method = parts.next()?;
-        let target = parts.next()?;
+        let mut lines = std::str::from_utf8(request).ok()?.lines();
+        let mut parts = lines.next()?.trim_end_matches('\r').split_whitespace();
+        let (method, target) = (parts.next()?, parts.next()?);
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        if path != expected_path {
+        if path.strip_prefix('/') != Some(capability) {
             return None;
         }
-        for header in lines {
-            let trimmed = header.trim_end_matches('\r');
-            if trimmed.is_empty() {
-                break;
-            }
-            if let Some((name, value)) = trimmed.split_once(':')
+        for header in lines.take_while(|line| !line.trim().is_empty()) {
+            if let Some((name, value)) = header.split_once(':')
                 && name.trim().eq_ignore_ascii_case("host")
             {
                 let value = value.trim();
-                let host = if let Some(rest) = value.strip_prefix('[') {
-                    rest.split_once(']').map(|(ipv6, _)| ipv6).unwrap_or("")
-                } else {
-                    value.split_once(':').map(|(h, _)| h).unwrap_or(value)
-                };
+                let host = value
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.split_once(']').map(|(ip, _)| ip))
+                    .unwrap_or_else(|| value.split_once(':').map(|(h, _)| h).unwrap_or(value));
                 if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" && host != "::1" {
                     return None;
                 }
@@ -256,7 +247,10 @@ impl StreamRequest {
         match method {
             "GET" => Some(Self {
                 preflight: false,
-                after: Self::after_generation(query),
+                after: query
+                    .split('&')
+                    .find_map(|field| field.strip_prefix("after=")?.parse().ok())
+                    .unwrap_or(0),
             }),
             "OPTIONS" => Some(Self {
                 preflight: true,
@@ -264,18 +258,6 @@ impl StreamRequest {
             }),
             _ => None,
         }
-    }
-
-    fn after_generation(query: &str) -> u64 {
-        for field in query.split('&') {
-            let Some(value) = field.strip_prefix("after=") else {
-                continue;
-            };
-            if let Ok(generation) = value.parse() {
-                return generation;
-            }
-        }
-        0
     }
 
     fn write_preflight(socket: &mut TcpStream) -> io::Result<()> {

@@ -135,30 +135,17 @@ impl Page {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             self.html_attributes
         );
-        let nonce = uuid::Uuid::new_v4().simple().to_string();
-        let csp = format!(
-            "default-src 'self' vmux: git: data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-        );
-        let html = crate::InterpreterShell::new(self.root_id, self.document_url())
+        crate::InterpreterShell::new(self.root_id, self.document_url())
             .with_head(head)
             .with_html_attributes(html_attributes)
             .with_body_class(self.body_class)
             .with_root_class(self.root_class)
-            .with_script_nonce(&nonce)
             .with_initial_frame(
                 initial_frame
                     .map(|frame| frame.script())
                     .unwrap_or_default(),
             )
-            .html();
-
-        wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "text/html")
-            .header(wry::http::header::CACHE_CONTROL, "no-store")
-            .header("content-security-policy", csp)
-            .header("x-content-type-options", "nosniff")
-            .body(html.into_bytes())
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
+            .into_response()
     }
 }
 

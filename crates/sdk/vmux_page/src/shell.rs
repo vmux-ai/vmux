@@ -60,9 +60,20 @@ impl InterpreterShell {
         self
     }
 
-    pub fn with_script_nonce(mut self, nonce: impl Into<String>) -> Self {
-        self.script_nonce = Some(nonce.into());
-        self
+    #[cfg(native_webview)]
+    pub(crate) fn into_response(mut self) -> wry::http::Response<Vec<u8>> {
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let csp = format!(
+            "default-src 'self' vmux: git: data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        );
+        self.script_nonce = Some(nonce);
+        wry::http::Response::builder()
+            .header(wry::http::header::CONTENT_TYPE, "text/html")
+            .header(wry::http::header::CACHE_CONTROL, "no-store")
+            .header("content-security-policy", csp)
+            .header("x-content-type-options", "nosniff")
+            .body(self.html().into_bytes())
+            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
     }
 
     pub fn html(&self) -> String {

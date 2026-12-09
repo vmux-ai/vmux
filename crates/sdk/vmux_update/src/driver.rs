@@ -41,16 +41,6 @@ impl UpdateDriver {
         }
     }
 
-    fn parse_https_endpoint(endpoint: &str) -> Result<url::Url, String> {
-        let url: url::Url = endpoint
-            .parse()
-            .map_err(|error| format!("bad endpoint URL: {error}"))?;
-        if url.scheme() != "https" {
-            return Err("update endpoint URL must use https".to_string());
-        }
-        Ok(url)
-    }
-
     fn run(
         current_version: &str,
         endpoint: &str,
@@ -68,8 +58,8 @@ impl UpdateDriver {
                 return;
             }
         };
-        let url: url::Url = match Self::parse_https_endpoint(endpoint) {
-            Ok(url) => url,
+        let url = match crate::UpdateEndpoint::try_from(endpoint) {
+            Ok(endpoint) => endpoint.0,
             Err(error) => {
                 let _ = sender.send(UpdateEvent::Done(Err(error)));
                 Self::wake(waker);
@@ -169,8 +159,8 @@ mod tests {
 
     #[test]
     fn parse_https_endpoint_rejects_cleartext_http() {
-        assert!(UpdateDriver::parse_https_endpoint("https://releases.vmux.ai/latest.json").is_ok());
-        assert!(UpdateDriver::parse_https_endpoint("http://releases.vmux.ai/latest.json").is_err());
-        assert!(UpdateDriver::parse_https_endpoint("file:///tmp/latest.json").is_err());
+        assert!(crate::UpdateEndpoint::try_from("https://releases.vmux.ai/latest.json").is_ok());
+        assert!(crate::UpdateEndpoint::try_from("http://releases.vmux.ai/latest.json").is_err());
+        assert!(crate::UpdateEndpoint::try_from("file:///tmp/latest.json").is_err());
     }
 }
