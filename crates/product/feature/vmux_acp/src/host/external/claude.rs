@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
@@ -22,7 +21,7 @@ impl Reader {
 
 impl ProviderReader for Reader {
     fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let file = match File::open(&self.history) {
+        let file = match crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.history) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),

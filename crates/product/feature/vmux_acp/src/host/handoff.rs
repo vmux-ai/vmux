@@ -111,7 +111,7 @@ impl Job for LoadHandoffJob {
         if vmux_job::BlockingCancellation::canceled() {
             return None;
         }
-        let source = std::fs::File::open(&self.0).ok()?;
+        let source = crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.0).ok()?;
         let mut bytes = Vec::new();
         source
             .take(HandoffRecord::LIMIT as u64 + 1)

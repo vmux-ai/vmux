@@ -365,11 +365,11 @@ impl VaultRepositoryPath {
         &self,
         key: &[u8],
     ) -> Result<(RemoteManifest, BTreeMap<String, LocalEntry>), String> {
-        let repository = self.path();
         let crypto = VaultCrypto::new(key)?;
         let manifest = self.manifest()?;
-        let encrypted_index = std::fs::read(repository.join(&manifest.index))
-            .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
+        let encrypted_index =
+            crate::driver::VaultFileIo::read_regular_bounded(&self.path().join(&manifest.index))
+                .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
         let index_source = crypto.decrypt(VaultCrypto::INDEX_AAD, &encrypted_index)?;
         let index_source = std::str::from_utf8(&index_source)
             .map_err(|error| format!("invalid encrypted Vault index: {error}"))?;
@@ -384,37 +384,32 @@ impl VaultRepositoryPath {
         let mut files = BTreeMap::new();
         for file in index.files {
             SnapshotPath(&file.path).validate()?;
-            let expected_object = crypto.object_id(&file.path);
-            if file.object != expected_object {
+            if file.object != crypto.object_id(&file.path) {
                 return Err(format!("encrypted Vault object mismatch for {}", file.path));
             }
-            let encrypted = std::fs::read(repository.join(OBJECTS_DIR).join(&file.object))
-                .map_err(|error| format!("missing encrypted Vault object: {error}"))?;
+            let encrypted = crate::driver::VaultFileIo::read_regular_bounded(
+                &self.path().join(OBJECTS_DIR).join(&file.object),
+            )
+            .map_err(|error| format!("missing encrypted Vault object: {error}"))?;
             let data = crypto
                 .decrypt(&VaultCrypto::object_aad(&file.path), &encrypted)?
                 .to_vec();
-            let actual_digest = file.kind.digest(file.mode, &data);
-            if actual_digest != file.digest {
+            if file.kind.digest(file.mode, &data) != file.digest {
                 return Err(format!(
                     "encrypted Vault object failed integrity check: {}",
                     file.path
                 ));
             }
-            if files
-                .insert(
-                    file.path.clone(),
-                    LocalEntry {
-                        kind: file.kind,
-                        mode: file.mode,
-                        size: data.len() as u64,
-                        modified_secs: 0,
-                        modified_nanos: 0,
-                        data,
-                        digest: file.digest,
-                    },
-                )
-                .is_some()
-            {
+            let entry = LocalEntry {
+                kind: file.kind,
+                mode: file.mode,
+                size: data.len() as u64,
+                modified_secs: 0,
+                modified_nanos: 0,
+                data,
+                digest: file.digest,
+            };
+            if files.insert(file.path.clone(), entry).is_some() {
                 return Err(format!("duplicate encrypted Vault path: {}", file.path));
             }
         }

@@ -290,8 +290,9 @@ impl VaultLocalState {
     }
 
     fn read_local_state(repository: &Path) -> Result<BTreeMap<String, LocalStateEntry>, String> {
-        let source = std::fs::read(VaultRepositoryPath::at(repository).state_path())
-            .map_err(|error| error.to_string())?;
+        let source = crate::driver::VaultFileIo::read_regular_bounded(
+            &VaultRepositoryPath::at(repository).state_path(),
+        )?;
         let source = std::str::from_utf8(&source).map_err(|error| error.to_string())?;
         let state = ron::from_str::<LocalState>(source).map_err(|error| error.to_string())?;
         if state.version != Self::FORMAT_VERSION {

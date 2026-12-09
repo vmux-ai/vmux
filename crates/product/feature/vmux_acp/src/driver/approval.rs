@@ -44,13 +44,10 @@ impl FileJob {
             .file_name()
             .ok_or("approval file has no name")?
             .to_string_lossy();
-        let lock = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(parent.join(format!(".{name}.lock")))
-            .map_err(|error| error.to_string())?;
+        let lock = crate::driver::fs::ExternalFsIo::open_regular_lock(
+            &parent.join(format!(".{name}.lock")),
+        )
+        .map_err(|error| error.to_string())?;
         let deadline = deadline.min(Instant::now() + Duration::from_secs(2));
         loop {
             if vmux_job::BlockingCancellation::canceled() {
@@ -89,7 +86,7 @@ impl FileJob {
     }
 
     fn read_bytes(&self) -> Result<Option<Vec<u8>>, String> {
-        let source = match std::fs::File::open(&self.path) {
+        let source = match crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.path) {
             Ok(source) => source,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
