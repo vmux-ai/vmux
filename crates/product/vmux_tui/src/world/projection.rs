@@ -68,7 +68,7 @@ impl LayoutProjection<'_, '_> {
     pub(crate) fn layout_ui(&self) -> Option<LayoutUiState> {
         self.layouts
             .iter()
-            .find_map(|(_, state)| vmux_ecs::UiStateOps(&state).current().cloned())
+            .find_map(|(_, state)| vmux_ecs::UiStateOps(state).current().cloned())
     }
 
     pub(crate) fn layout_entity(&self) -> Option<Entity> {
