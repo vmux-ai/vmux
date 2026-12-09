@@ -47,7 +47,8 @@ impl Plugin for AttentionPlugin {
                 (mark_done, clear_done)
                     .chain()
                     .after(ComputeFocusSet)
-                    .after(super::tidy::TidySet),
+                    .after(super::tidy::TidySet)
+                    .after(TurnEndedSet),
             );
     }
 }
@@ -85,6 +86,7 @@ fn mark_done(
     mut reader: MessageReader<AgentAttention>,
     mut notify: MessageWriter<OsNotify>,
     context: AttentionContext,
+    entities: Query<()>,
     meta: Query<(&Profile, Option<&SessionId>, Option<&Agent>)>,
     last_notified: Query<&LastAttentionNotified>,
     real_time: Option<Res<Time<Real>>>,
@@ -98,11 +100,14 @@ fn mark_done(
         .unwrap_or(0.0);
     let mut notified_this_frame = HashSet::new();
     for att in reader.read() {
-        if context.viewed(att.entity) {
-            commands.entity(att.entity).remove::<AgentDoneUnseen>();
+        if !entities.contains(att.entity) {
             continue;
         }
-        commands.entity(att.entity).insert(AgentDoneUnseen);
+        if context.viewed(att.entity) {
+            commands.entity(att.entity).try_remove::<AgentDoneUnseen>();
+            continue;
+        }
+        commands.entity(att.entity).try_insert(AgentDoneUnseen);
         let recently_notified = !notified_this_frame.insert(att.entity)
             || last_notified
                 .get(att.entity)
@@ -112,7 +117,7 @@ fn mark_done(
         }
         commands
             .entity(att.entity)
-            .insert(LastAttentionNotified(now));
+            .try_insert(LastAttentionNotified(now));
         let (name, sid) = match meta.get(att.entity) {
             Ok((profile, session, agent)) => {
                 let sid = session
@@ -411,5 +416,16 @@ mod tests {
         fixture.focus_stack(stack);
         fixture.0.update();
         assert!(fixture.0.world().get::<AgentDoneUnseen>(stack).is_none());
+    }
+
+    #[test]
+    fn mark_done_ignores_despawned_agent_without_panicking_or_notifying() {
+        let mut fixture = AttentionFixture::new();
+        let (agent, _stack) = fixture.spawn_agent_in_stack();
+        fixture.set_window(false);
+        fixture.send_attention(agent);
+        fixture.0.world_mut().entity_mut(agent).despawn();
+        fixture.0.update();
+        assert_eq!(fixture.os_notify_count(), 0);
     }
 }

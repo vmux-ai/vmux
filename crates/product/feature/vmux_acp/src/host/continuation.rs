@@ -33,7 +33,7 @@ fn queue_continuations(
     for request in requests.read() {
         commands
             .entity(request.session)
-            .insert(PendingAgentContinuation(request.context.clone()));
+            .try_insert(PendingAgentContinuation(request.context.clone()));
     }
 }
 
@@ -99,5 +99,18 @@ mod tests {
                 && text.is_empty()
                 && context.as_deref() == Some("continue original request")
         ));
+    }
+
+    #[test]
+    fn queue_continuations_ignores_despawned_session_without_panicking() {
+        let mut app = App::new();
+        app.add_plugins(ContinuationPlugin);
+        let session = app.world_mut().spawn_empty().id();
+        app.world_mut().entity_mut(session).despawn();
+        app.world_mut().write_message(AgentContinuationRequest {
+            session,
+            context: "continue".into(),
+        });
+        app.update();
     }
 }
