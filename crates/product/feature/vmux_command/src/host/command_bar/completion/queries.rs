@@ -247,7 +247,7 @@ fn start_paths(
                 CompletionRanker::MAX_RESULTS,
             );
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         });

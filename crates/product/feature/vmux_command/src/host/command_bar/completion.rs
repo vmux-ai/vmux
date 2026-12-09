@@ -195,7 +195,7 @@ impl RootWalkTask {
         Self(IoTaskPool::get().spawn(async move {
             let result = RootWalkScanner::scan(&walked);
             if let Some(wake) = wake {
-                vmux_ecs::JobWakeOps(&wake).wake();
+                wake.wake();
             }
             result
         }))
