@@ -89,6 +89,7 @@ impl GitWatchSender {
             Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => {}
             Err(mpsc::TrySendError::Full(_)) => {
                 self.overflow.store(true, Ordering::Release);
+                let _ = self.sender.try_send(Vec::new());
             }
         }
     }
