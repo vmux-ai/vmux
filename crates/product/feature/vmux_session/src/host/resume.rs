@@ -302,10 +302,8 @@ impl ResumeCatalog<'_, '_> {
                     runtime = state.map_or("inactive", |state| crate::RunStateOps(state).status());
                 }
             } else if let Some(provider) = self.providers.get(&entry.kind, &entry.sid) {
-                for (kind, id, current, changed_at, source_updated_at) in &self.provider_stages {
-                    let effective = (source_updated_at.0 != 0)
-                        .then_some(source_updated_at.0)
-                        .unwrap_or(changed_at.0);
+                for (kind, id, current, changed, source) in &self.provider_stages {
+                    let effective = if source.0 == 0 { changed.0 } else { source.0 };
                     if kind == provider.kind
                         && id == provider.id
                         && effective >= provider.source_updated_at()
