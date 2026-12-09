@@ -385,21 +385,16 @@ impl HeadlessTokioRunner {
 
     fn finish(&mut self, app: &mut App, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
-        let deadline = Instant::now() + timeout;
-        while Self::has_pending_shutdown(app.main_mut()) {
-            if Instant::now() >= deadline {
-                tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
-                break;
-            }
+        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
+        while Self::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
             if !Self::has_pending_shutdown(app.main_mut()) {
                 break;
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
                 break;
-            }
-            self.park_drain(remaining.min(Self::DRAIN_POLL_INTERVAL));
+            };
+            self.park_drain(wait);
         }
         Self::complete_shutdown(app.main_mut());
         exit
@@ -407,22 +402,16 @@ impl HeadlessTokioRunner {
 
     async fn finish_async(&mut self, app: &mut App, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
-        let deadline = Instant::now() + timeout;
-        while Self::has_pending_shutdown(app.main_mut()) {
-            if Instant::now() >= deadline {
-                tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
-                break;
-            }
+        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
+        while Self::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
             if !Self::has_pending_shutdown(app.main_mut()) {
                 break;
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
                 break;
-            }
-            self.park_drain_async(remaining.min(Self::DRAIN_POLL_INTERVAL))
-                .await;
+            };
+            self.park_drain_async(wait).await;
         }
         Self::complete_shutdown(app.main_mut());
         exit
@@ -430,22 +419,16 @@ impl HeadlessTokioRunner {
 
     async fn finish_sub_app_async(&mut self, sub_app: &mut SubApp, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(sub_app, exit);
-        let deadline = Instant::now() + timeout;
-        while Self::has_pending_shutdown(sub_app) {
-            if Instant::now() >= deadline {
-                tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
-                break;
-            }
+        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
+        while Self::has_pending_shutdown(sub_app) && !deadline.expired() {
             sub_app.update();
             if !Self::has_pending_shutdown(sub_app) {
                 break;
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
+            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
                 break;
-            }
-            self.park_drain_async(remaining.min(Self::DRAIN_POLL_INTERVAL))
-                .await;
+            };
+            self.park_drain_async(wait).await;
         }
         Self::complete_shutdown(sub_app);
         exit
@@ -497,5 +480,30 @@ impl HeadlessTokioRunner {
             Some(rx) => rx.recv().await,
             None => pending().await,
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DrainDeadline(Option<Instant>);
+
+impl DrainDeadline {
+    fn expired(self) -> bool {
+        if self.0.is_some_and(|limit| Instant::now() >= limit) {
+            tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
+            return true;
+        }
+        false
+    }
+
+    fn next_wait(self, poll_interval: Duration) -> Option<Duration> {
+        let Some(limit) = self.0 else {
+            return Some(poll_interval);
+        };
+        let remaining = limit.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            tracing::warn!("shutdown drain timed out before all barriers and tasks completed");
+            return None;
+        }
+        Some(remaining.min(poll_interval))
     }
 }
