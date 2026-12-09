@@ -259,16 +259,28 @@ impl SegmentDelimiterEdit<'_> {
             .map(|segment| segment.value.clone())
             .collect::<Vec<_>>();
         let replacement: Vec<String> = path_part.split('/').map(str::to_string).collect();
-        parts.splice(self.index..=self.index, replacement);
+        if extra_suffix.is_empty() {
+            parts.splice(self.index..=self.index, replacement);
+            if let Ok(mut target) = url.path_segments_mut() {
+                target.clear().extend(parts);
+            }
+            return url.to_string();
+        }
+        let trailing_path =
+            self.segments[self.index + 1..]
+                .iter()
+                .fold(String::new(), |mut acc, segment| {
+                    acc.push('/');
+                    acc.push_str(&segment.value);
+                    acc
+                });
+        parts.splice(self.index.., replacement);
         if let Ok(mut target) = url.path_segments_mut() {
             target.clear().extend(parts);
         }
-        if extra_suffix.is_empty() {
-            return url.to_string();
-        }
         let existing_suffix = &url[url::Position::AfterPath..];
         url::Url::parse(&format!(
-            "{}{extra_suffix}{existing_suffix}",
+            "{}{extra_suffix}{trailing_path}{existing_suffix}",
             &url[..url::Position::AfterPath]
         ))
         .map(|url| url.to_string())
@@ -279,6 +291,20 @@ impl SegmentDelimiterEdit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inserting_query_or_fragment_into_middle_segment_preserves_trailing_segments() {
+        assert_eq!(
+            UrlPresentation::new("https://example.com/a%20b/c/d")
+                .edit("https://example.com/a b/c?q=1/d"),
+            "https://example.com/a%20b/c?q=1/d"
+        );
+        assert_eq!(
+            UrlPresentation::new("https://example.com/a%20b/c/d?x=1")
+                .edit("https://example.com/a b/c#frag/d?x=1"),
+            "https://example.com/a%20b/c#frag/d?x=1"
+        );
+    }
 
     #[test]
     fn incremental_url_entry_and_deletion_preserve_the_draft() {
