@@ -48,15 +48,11 @@ impl EditorFsIo {
         path: impl AsRef<Path>,
         max_bytes: u64,
     ) -> std::io::Result<String> {
-        let path = path.as_ref();
-        let meta = std::fs::metadata(path)?;
-        if !meta.file_type().is_file() || meta.len() > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "file is not a regular file within size limit",
-            ));
-        }
-        let file = OpenOptions::new().read(true).open(path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options.open(path.as_ref())?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() || opened.len() > max_bytes {
             return Err(std::io::Error::new(
@@ -65,7 +61,43 @@ impl EditorFsIo {
             ));
         }
         let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    }
+
+    pub(crate) fn read_bounded_regular_utf8(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> std::io::Result<String> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path.as_ref())?;
+        let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "path is not a regular file",
+            ));
+        }
+        if metadata.len() > max_bytes {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "file exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > max_bytes {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -173,5 +205,32 @@ impl EditorFsIo {
         link: impl AsRef<Path>,
     ) -> std::io::Result<()> {
         std::os::unix::fs::symlink(original, link)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_reads_reject_fifo_symlink_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe.txt");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(EditorFsIo::read_bounded_utf8(&fifo, 1024).is_err());
+        assert!(EditorFsIo::read_bounded_regular_utf8(&fifo, 1024).is_err());
+
+        let regular = dir.path().join("ok.txt");
+        std::fs::write(&regular, "hello").unwrap();
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        assert!(EditorFsIo::read_bounded_regular_utf8(&link, 1024).is_err());
+        assert!(EditorFsIo::read_bounded_utf8(&regular, 4).is_err());
+        assert!(EditorFsIo::read_bounded_regular_utf8(&regular, 4).is_err());
+        assert_eq!(
+            EditorFsIo::read_bounded_regular_utf8(&regular, 5).unwrap(),
+            "hello"
+        );
     }
 }
