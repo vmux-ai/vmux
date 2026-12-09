@@ -597,3 +597,38 @@ fn stalled_request_times_out_via_deadline_clock_without_wall_clock_sleep() {
         Some(&OperationState::Failed)
     );
 }
+
+#[test]
+fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake_clock_advances() {
+    let mut harness = Harness::new();
+    let clock = Clock::fake(1_000);
+    harness.app.insert_resource(clock.clone());
+    harness.app.insert_resource(RequestPolicy {
+        timeout: Duration::from_millis(5),
+    });
+    let request = harness.request_from(harness.owners[0]);
+    harness.app.update();
+
+    std::thread::sleep(Duration::from_millis(20));
+    harness.app.update();
+    assert!(harness.app.world().get::<Request>(request).is_some());
+    assert!(matches!(
+        harness.app.world().get::<OperationState>(request),
+        Some(OperationState::Pending | OperationState::Running)
+    ));
+
+    clock.advance(Duration::from_millis(5));
+    harness.app.update();
+    assert!(harness.app.world().get::<Request>(request).is_none());
+    assert!(
+        harness
+            .app
+            .world()
+            .get::<Deadline<RequestTimeout>>(request)
+            .is_none()
+    );
+    assert_eq!(
+        harness.app.world().get::<OperationState>(request),
+        Some(&OperationState::Failed)
+    );
+}
