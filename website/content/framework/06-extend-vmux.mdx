@@ -10,12 +10,12 @@ try_url: vmux://workflows/
 <ExtendWorkflowSteps />
 
 ```rust label="src/lib.rs" toast="toast-code-copied"
-pub struct NotesPlugin;
+pub struct TodoPlugin;
 
-impl Plugin for NotesPlugin {
+impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<NotesState, NotesEvent>::default())
-            .add_observer(on_notes_event);
+        app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
+            .add_observer(on_add_todo);
     }
 }
 ```

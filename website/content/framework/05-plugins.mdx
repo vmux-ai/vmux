@@ -13,28 +13,28 @@ try_url: vmux://debug/
   <Card title_key="fw-plug-feature-title" body_key="fw-plug-feature-body" mono="true" />
 </Cards>
 
-```rust label="src/workspace_plugin.rs" toast="toast-code-copied" try_prompt="Create a composable Vmux Plugin with chained SystemSet phases, child plugins, a platform-gated plugin, and DefaultPlugins.set(...)"
+```rust label="src/todo_plugin.rs" toast="toast-code-copied" try_prompt="Compose TodoPlugin with chained SystemSet phases, child plugins, a platform-gated plugin, and DefaultPlugins.set(...)"
 use vmux_sdk::prelude::*;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SyncPhase {
-    Ingest,
-    Reconcile,
+pub enum TodoPhase {
+    Intake,
+    Sync,
     Project,
 }
 
-pub struct WorkspacePlugin;
+pub struct TodoPlugin;
 
-impl Plugin for WorkspacePlugin {
+impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
-            (SyncPhase::Ingest, SyncPhase::Reconcile, SyncPhase::Project).chain(),
+            (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
         )
         .add_plugins((
-            FeaturePlugin::<WorkspaceFeature>::default(),
-            StoragePlugin,
-            SyncPlugin,
+            FeaturePlugin::<TodoFeature>::default(),
+            TodoStoragePlugin,
+            TodoSyncPlugin,
             PlatformPlugin,
         ));
     }
@@ -44,8 +44,8 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins
-                .set(WindowHostPlugin::new(WindowHostConfig::new("My App"))),
-            WorkspacePlugin,
+                .set(WindowHostPlugin::new(WindowHostConfig::new("Todo").page(&TODO_PAGE))),
+            TodoPlugin,
         ))
         .run();
 }

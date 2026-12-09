@@ -310,10 +310,13 @@ mod tests {
         assert!(framework_html.contains("player-shell-framework"));
         assert!(framework_html.contains("vmux example mobile"));
         assert!(framework_html.contains("vmux_tui_dom"));
-        assert!(framework_html.contains("tests/headless_counter.rs"));
+        assert!(framework_html.contains("tests/headless_todo.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("/screenshots/code-and-git.png"));
-        assert!(framework_html.contains("vmux new my_app"));
+        assert!(framework_html.contains("vmux new todo_app"));
+        assert!(framework_html.contains("TodoPlugin"));
+        assert!(framework_html.contains("TodoUiState"));
+        assert!(framework_html.contains("AddTodo"));
         assert!(framework_html.contains("vmux build -p release"));
         assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
         assert!(framework_html.contains("WindowHostPlugin"));
