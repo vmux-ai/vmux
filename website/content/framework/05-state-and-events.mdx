@@ -16,8 +16,6 @@ try_url: vmux://debug/
   <Card title_key="fw-ipc-effects-title" body_key="fw-ipc-effects-body" mono="true" />
 </Cards>
 
-<Figure src="/screenshots/feature-inspector.png" alt="Live Bevy ECS Inspector showing active plugins, entities, timeline, and snapshots at vmux://debug/" caption_key="fw-state-caption" />
-
 ```rust label="src/todo/ui.rs" toast="toast-code-copied" try_prompt="Show how TodoUiState and AddTodo flow through UiPlugin and TodoPageView"
 #[ui_state(Default, Eq, patch = TodoPatch)]
 struct TodoUiState {

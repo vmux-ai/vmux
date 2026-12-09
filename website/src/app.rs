@@ -363,6 +363,18 @@ mod tests {
             !licensing_html.contains("Inspect crates/sdk/vmux_sdk/Cargo.toml"),
             "licensing footer links must not render a hover-only Try in Vmux button"
         );
+        let state_start = framework_html
+            .find("id=\"state-and-events\"")
+            .expect("/framework missing state-and-events section");
+        let plugins_start = framework_html[state_start..]
+            .find("id=\"plugins\"")
+            .map(|rel| state_start + rel)
+            .expect("/framework missing plugins section");
+        let state_html = &framework_html[state_start..plugins_start];
+        assert!(
+            !state_html.contains("/screenshots/feature-inspector.png"),
+            "state-and-events must not embed unrelated ECS Inspector figure"
+        );
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");
