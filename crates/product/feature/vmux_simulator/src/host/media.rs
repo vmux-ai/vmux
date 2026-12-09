@@ -1,9 +1,12 @@
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, UiEvent, UiIpcEventPlugin};
 
 use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
@@ -363,10 +366,13 @@ fn poll_ui_tasks(
     mut tasks: Query<(Entity, &mut PendingMediaUiTask)>,
     devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (task_entity, mut pending) in &mut tasks {
-        let Some(outcome) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Poll::Ready(outcome) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         commands.entity(task_entity).despawn();
@@ -413,10 +419,13 @@ fn poll_ui_tasks(
 fn poll_logs_ui_tasks(
     mut tasks: Query<(Entity, Option<&SimulatorDevice>, &mut PendingLogsUiTask)>,
     mut logs: Query<&mut SimulatorConsoleLogsState>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, device, mut pending) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<PendingLogsUiTask>();

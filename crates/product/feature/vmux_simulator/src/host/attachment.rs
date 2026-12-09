@@ -7,17 +7,18 @@ use crate::event::SimulatorUiState;
 use crate::url::{IosVersion, SimulatorRoute};
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::Output;
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    EntityTarget, Operation, OperationCompleted, OperationPlugin, OperationRetained,
+    EntityTarget, JobWake, Operation, OperationCompleted, OperationPlugin, OperationRetained,
     OperationState, OperationTarget, PageMetadata, UiState,
 };
 
@@ -406,10 +407,13 @@ fn cancel(
 
 fn poll<T: Component>(
     mut tasks: Query<(Entity, &mut NativeTask<T>, &OperationState), With<Attempt>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task, state) in &mut tasks {
-        let Some(output) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(output) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<(NativeTask<T>, Busy)>();

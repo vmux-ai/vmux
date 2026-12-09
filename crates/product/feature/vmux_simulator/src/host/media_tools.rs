@@ -1,10 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use image::{ImageFormat, Rgba, RgbaImage};
 use vmux_ecs::JobWake;
 
@@ -440,10 +443,13 @@ fn handle_ui_config_tool(
 fn poll_tasks(
     mut tasks: Query<(Entity, &mut PendingMediaToolTask)>,
     mut responses: MessageWriter<SimulatorControlResponse>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut pending) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut pending.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
             continue;
         };
         responses.write(SimulatorControlResponse {
