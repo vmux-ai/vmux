@@ -1,5 +1,7 @@
 use bevy::prelude::*;
-use bevy::tasks::{block_on, futures_lite::future};
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 use vmux_ecs::JobWake;
 
@@ -66,10 +68,13 @@ fn sync_roots(
 fn poll_walks(
     mut tasks: Query<(Entity, &mut RootWalkTask)>,
     mut index: Single<&mut CompletionIndex>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut tasks {
-        let Some(walk) = block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(walk) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands
@@ -77,5 +82,79 @@ fn poll_walks(
             .remove::<RootWalkTask>()
             .insert((walk, RootWalkBuiltAt(Instant::now())));
         index.generation += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::Wake;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::host::command_bar::completion::RootWalkResult;
+
+    struct CountWake(AtomicUsize);
+
+    impl Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
+
+    impl Future for Gate {
+        type Output = ();
+
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+            let mut state = self.0.lock().unwrap();
+            if state.0 {
+                Poll::Ready(())
+            } else {
+                state.1 = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        }
+    }
+
+    #[test]
+    fn poll_walks_registers_job_wake_on_pending_task() {
+        bevy::tasks::IoTaskPool::get_or_init(|| {
+            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        });
+        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.add_plugins(IndexPlugin)
+            .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        let gate = Arc::new(Mutex::new((false, None::<Waker>)));
+        let gate_task = Arc::clone(&gate);
+        let root = app
+            .world_mut()
+            .spawn((
+                CompletionRoot(std::path::PathBuf::from("/tmp/vmux-walk-test")),
+                RootWalkTask(bevy::tasks::IoTaskPool::get().spawn(async move {
+                    Gate(gate_task).await;
+                    RootWalkResult::default()
+                })),
+            ))
+            .id();
+        app.update();
+        wakes.0.store(0, Ordering::SeqCst);
+        {
+            let mut state = gate.lock().unwrap();
+            state.0 = true;
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while wakes.0.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(wakes.0.load(Ordering::SeqCst) > 0);
+        app.update();
+        assert!(app.world().get::<RootWalkTask>(root).is_none());
     }
 }

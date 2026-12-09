@@ -452,11 +452,11 @@ fn dismiss_requested(
     }
 }
 
-fn reveal(mut commands: Commands, mut query: RevealBars) {
+fn reveal(mut commands: Commands, clock: Option<Res<Clock>>, mut query: RevealBars) {
+    let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
     for (entity, mut vis, mut pending, rendered, native_size, native_windowed, native_overlay) in
         &mut query
     {
-        let now = Instant::now();
         let rendered_open_id = rendered.map(|rendered| rendered.0);
         if CommandBarRevealState(&pending).timed_out(
             now,
