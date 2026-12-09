@@ -7,6 +7,7 @@ use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::interactive_demos::InteractiveDemoStage;
 use crate::lightbox::ExpandableImage;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::site::{
@@ -345,6 +346,15 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 src: src.clone(),
                                                 alt: alt.clone(),
                                                 class: "animate-panel-reveal block h-auto w-full".to_string(),
+                                            }
+                                        }
+                                    }
+                                    Some(StepMedia::Component { kind, alt }) => {
+                                        rsx! {
+                                            InteractiveDemoStage {
+                                                key: "{kind.slug()}",
+                                                kind: *kind,
+                                                alt: alt.clone(),
                                             }
                                         }
                                     }
