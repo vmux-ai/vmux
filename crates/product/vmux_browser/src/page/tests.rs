@@ -246,7 +246,7 @@ fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
         .id();
 
     for _ in 0..4 {
-        tx.send_blocking(bevy_cef::prelude::WebviewRendererTerminatedEvent {
+        tx.send_blocking(bevy_cef_core::prelude::WebviewRendererTerminatedEvent {
             webview,
             status: 1,
             error_code: 9,
