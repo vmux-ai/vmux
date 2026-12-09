@@ -1853,6 +1853,7 @@ version = "0.0.35"
 dependencies = [
  "chrono",
  "inventory",
+ "libc",
  "ron",
  "semver",
  "serde",

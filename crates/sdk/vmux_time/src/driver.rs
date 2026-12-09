@@ -217,7 +217,7 @@ impl WakeWorker {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 continue;
             };
-            let wake_at = deadline + COALESCE_WINDOW;
+            let wake_at = deadline.checked_add(COALESCE_WINDOW).unwrap_or(deadline);
             let delay = wake_at.saturating_duration_since(Instant::now());
             if !delay.is_zero() {
                 let (next, timeout) = wake
@@ -235,6 +235,7 @@ impl WakeWorker {
                 }
             }
             let now = Instant::now();
+            let mut fired = false;
             while state
                 .deadlines
                 .first_key_value()
@@ -243,11 +244,15 @@ impl WakeWorker {
                 let Some((at, keys)) = state.deadlines.pop_first() else {
                     break;
                 };
+                fired = true;
                 for key in keys {
                     if state.owners.get(&key) == Some(&at) {
                         state.owners.remove(&key);
                     }
                 }
+            }
+            if !fired {
+                continue;
             }
             let waker = state.waker.clone();
             drop(state);

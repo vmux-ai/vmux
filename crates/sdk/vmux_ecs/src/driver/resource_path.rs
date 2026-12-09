@@ -1,6 +1,8 @@
 use std::fmt::Write;
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use crate::resource_path::ContentDigest;
@@ -34,7 +36,11 @@ impl ContentDigestIo {
                 "content digest requires a regular file",
             ));
         }
-        let file = File::open(path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -56,7 +62,13 @@ impl ContentDigestIo {
         let mut total_bytes = 0u64;
         let mut eof = false;
         while !eof {
-            let read = reader.read(&mut buf)?;
+            let read = loop {
+                match reader.read(&mut buf) {
+                    Ok(count) => break count,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            };
             let slice = if read == 0 {
                 eof = true;
                 let bit_len = total_bytes.wrapping_mul(8);

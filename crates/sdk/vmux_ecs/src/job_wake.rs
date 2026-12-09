@@ -53,7 +53,9 @@ fn sync_wake(mut world: DeferredWorld, context: HookContext) {
 }
 
 fn clear_task_wake(mut world: DeferredWorld, _context: HookContext) {
+    world.commands().remove_resource::<ChannelWake>();
     world.commands().remove_resource::<TaskWake>();
+    world.commands().remove_resource::<vmux_time::TimeWake>();
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]

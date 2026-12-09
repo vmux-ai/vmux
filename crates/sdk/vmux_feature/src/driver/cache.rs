@@ -50,17 +50,51 @@ impl Open {
             .parent()
             .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
         std::fs::create_dir_all(parent)?;
-        let lock = OpenOptions::new()
+        let mut lock_options = OpenOptions::new();
+        lock_options
             .read(true)
             .write(true)
             .create(true)
-            .truncate(false)
-            .open(self.path.with_extension("lock"))?;
-        lock.try_lock()
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
+            .truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut lock_options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let lock = lock_options.open(self.path.with_extension("lock"))?;
+        if !lock.metadata()?.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "feature cache lock must be a regular file",
+            ));
+        }
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::Error(error))
+                    if error.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(error) => return Err(std::io::Error::other(error.to_string())),
+            }
+        }
         self.cleanup_temporaries(parent)?;
-        let bytes = match File::open(&self.path) {
+        let mut cache_options = OpenOptions::new();
+        cache_options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut cache_options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let bytes = match cache_options.open(&self.path) {
             Ok(file) => {
+                if !file.metadata()?.file_type().is_file() {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "feature cache must be a regular file",
+                    ));
+                }
                 let mut bytes = Vec::new();
                 (&file).take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
                 if bytes.len() > 16 * 1024 * 1024 {
@@ -233,7 +267,20 @@ impl Confirm {
             .lock
             .lock()
             .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-        let file = File::open(&self.writer.path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let file = options.open(&self.writer.path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "feature cache must be a regular file",
+            ));
+        }
         let mut bytes = Vec::new();
         (&file).take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
         if bytes.len() > 16 * 1024 * 1024
