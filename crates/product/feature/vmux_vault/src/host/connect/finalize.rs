@@ -21,7 +21,7 @@ use crate::driver::vault::{
 };
 use crate::storage::VaultLocalState;
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct FinalizePlugin;
 
@@ -87,9 +87,10 @@ fn drain_push(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -144,9 +145,10 @@ fn drain_local_state(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, result_message, url, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -216,9 +218,10 @@ fn drain_restore_origin_check(
         With<ConnectRestoreOriginCheck>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, mutation, failure, wake, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -282,9 +285,10 @@ fn drain_restore_origin_apply(
         With<ConnectRestoreOriginApply>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, failure, wake, mut task) in &mut ops {
-        if future::block_on(future::poll_once(&mut task.0)).is_none() {
+        if TaskPoll(job_wake.as_deref()).poll(&mut task.0).is_none() {
             continue;
         }
         let error = failure.0.clone();

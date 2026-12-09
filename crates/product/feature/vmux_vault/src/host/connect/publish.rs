@@ -12,7 +12,7 @@ use crate::driver::vault::{
 };
 use crate::storage::RepositoryVisibility;
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct PublishPlugin;
 
@@ -74,9 +74,10 @@ fn drain_git_add(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -131,9 +132,10 @@ fn drain_git_status(
         With<ConnectGitStatus>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, gh_create, init_push, init_only, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -210,10 +212,11 @@ fn drain_git_commit(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, gh_create, init_push, init_only, has_origin, wake, canceling, mut task) in &mut ops
     {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -279,9 +282,10 @@ fn drain_check_create_origin(
         With<ConnectCheckCreateOrigin>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -367,9 +371,10 @@ fn drain_gh_repo_create(
         With<ConnectGhRepoCreate>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -428,9 +433,10 @@ fn drain_read_current_branch(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands

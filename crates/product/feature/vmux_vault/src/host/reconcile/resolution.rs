@@ -8,10 +8,10 @@ use crate::driver::reconcile::ReconcileIo;
 use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath};
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vmux_ecs::OperationTarget;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct ResolutionPlugin;
 
@@ -87,9 +87,10 @@ fn drain_text_merge(
     )>,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, target, local, require_ron, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -154,9 +155,10 @@ fn request_conflict_label(
 fn drain_conflict_label(
     mut sessions: Query<(Entity, &VaultWake, &mut HostnameTask), With<ReconcileSession>>,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (session, wake, mut task) in &mut sessions {
-        let Some(label) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(label) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands

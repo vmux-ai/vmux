@@ -9,10 +9,10 @@ use crate::driver::reconcile::ReconcileIo;
 use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{LocalEntry, LocalFingerprint, SnapshotPath};
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vmux_ecs::OperationTarget;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct CommitPlugin;
 
@@ -198,9 +198,10 @@ fn drain_verify_fingerprints(
         With<ReconcileSession>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (session, wake, canceling, mut task) in &mut sessions {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -276,9 +277,10 @@ fn drain_apply_mutation(
     mut tasks: Query<(Entity, &OperationTarget, &mut ApplyMutationTask), With<ReconcileEntry>>,
     sessions: Query<(&VaultWake, Has<ReconcileCanceling>), With<ReconcileSession>>,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, target, mut task) in &mut tasks {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<ApplyMutationTask>();

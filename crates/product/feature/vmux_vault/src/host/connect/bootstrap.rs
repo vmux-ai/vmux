@@ -11,8 +11,7 @@ use super::{
 use crate::driver::vault::VaultWake;
 use crate::storage::{Hex, RecoveryEnvelope, VaultRepositoryPath};
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{JobWake, Operation, OperationRetained, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct BootstrapPlugin;
@@ -78,9 +77,10 @@ fn drain_init_check(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -235,9 +235,10 @@ fn drain_init_recovery_check(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, error, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(has_recovery) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(has_recovery) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -294,9 +295,10 @@ fn drain_init_load_previous(
         With<ConnectInitLoadPrevious>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -366,9 +368,10 @@ fn drain_write_snapshot(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands

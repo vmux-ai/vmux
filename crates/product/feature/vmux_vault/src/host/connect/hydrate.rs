@@ -14,8 +14,8 @@ use crate::driver::vault::{
 };
 use crate::storage::{VaultRepositoryPath, VaultSync};
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use std::collections::BTreeMap;
+use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;
 
 pub(super) struct HydratePlugin;
@@ -112,9 +112,10 @@ fn drain_checkout_branch(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -175,9 +176,10 @@ fn drain_set_upstream(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, result_message, url, locked, has_origin, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -248,9 +250,10 @@ fn drain_decode_remote(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -307,9 +310,10 @@ fn drain_collect_before(
     mut reconcile: ReconcileLauncher,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, storage, remote, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -405,9 +409,10 @@ fn drain_collect_after(
     >,
     mut failures: FailureRouter,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, has_origin, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands

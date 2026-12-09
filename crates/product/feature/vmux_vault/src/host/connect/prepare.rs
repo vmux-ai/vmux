@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
-use vmux_ecs::OperationState;
+use vmux_ecs::{JobWake, OperationState, TaskPoll};
 use vmux_window::dialog::FolderPickResult;
 
 use crate::driver::vault::{
@@ -232,9 +231,10 @@ fn drain_folder_bare_check(
         With<ConnectFolderCheckBare>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -318,9 +318,10 @@ fn drain_folder_init_bare(
         With<ConnectFolderInitBare>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, remote, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -382,9 +383,10 @@ fn drain_ensure_repo(
         With<ConnectEnsureRepo>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, is_create, init_only, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -451,9 +453,8 @@ fn submit_resolve_url(
         let args = [
             "repo", "view", "--json", "url", "--jq", ".url", "--", repository,
         ]
-        .into_iter()
         .map(str::to_string)
-        .collect();
+        .to_vec();
         let task = GitProcessTask::spawn_gh(wake, None, args);
         commands.entity(entity).insert(task);
     }
@@ -470,9 +471,10 @@ fn drain_resolve_url(
         With<ConnectResolveUrl>,
     >,
     mut commands: Commands,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Some(result) = TaskPoll(job_wake.as_deref()).poll(&mut task.0) else {
             continue;
         };
         commands
@@ -482,23 +484,18 @@ fn drain_resolve_url(
             VaultWakeHandle(wake).notify();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
+            let trimmed = url.trim();
+            let spec = RemoteRepositorySpec(trimmed);
+            (spec.is_valid() && spec.is_direct_url())
+                .then(|| trimmed.to_string())
+                .ok_or_else(|| "invalid Vault repository specification".to_string())
+        });
+        match resolved {
             Ok(url) => {
-                let resolved = url.trim();
-                let spec = RemoteRepositorySpec(resolved);
-                if spec.is_valid() && spec.is_direct_url() {
-                    commands.entity(entity).insert((
-                        ConnectRemoteUrl(resolved.to_string()),
-                        ConnectReadPreviousOrigin,
-                    ));
-                } else {
-                    commands
-                        .entity(entity)
-                        .remove::<(ConnectActive, RepoClaim)>()
-                        .insert(VaultOperationOutcome(Err(
-                            "invalid Vault repository specification".to_string(),
-                        )));
-                }
+                commands
+                    .entity(entity)
+                    .insert((ConnectRemoteUrl(url), ConnectReadPreviousOrigin));
             }
             Err(error) => {
                 commands

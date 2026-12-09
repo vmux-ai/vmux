@@ -1,9 +1,8 @@
 use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
 
 use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
@@ -213,7 +212,7 @@ fn drain(
                 super::SubscriberState(&mut subscriber).authorize(context.operation_id, progress);
             }
         }
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).despawn();
