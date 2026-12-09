@@ -234,6 +234,7 @@ fn deliver(
                             AcpInstallWaiter,
                             vmux_tool::McpResolveRequest,
                             vmux_tool::McpResolveResult,
+                            vmux_session::TranscriptLoading,
                         )>();
                 }
             }
@@ -327,5 +328,53 @@ mod tests {
             .map(|server| server.name.as_str())
             .collect();
         assert_eq!(names, vec!["linear"]);
+    }
+
+    #[test]
+    fn install_failure_clears_transcript_loading_on_waiting_session() {
+        let mut app = App::new();
+        app.add_message::<ServiceRequest>()
+            .add_message::<AcpPackageChanged>()
+            .add_plugins(DeliveryPlugin);
+        app.world_mut().spawn(ServiceConnected);
+        let job = app
+            .world_mut()
+            .spawn(AcpInstallJob {
+                package: None,
+                task: None,
+                outcome: Some(AcpInstallOutcome {
+                    launch: Err("download failed".into()),
+                }),
+            })
+            .id();
+        let session = app
+            .world_mut()
+            .spawn((
+                Session,
+                SessionId("s2".into()),
+                AgentId("claude-acp".into()),
+                Cwd(PathBuf::from("/tmp")),
+                ProcessAnchor(ProcessId::new()),
+                RunState::Idle,
+                vmux_session::TranscriptLoading,
+                AcpInstallWaiter {
+                    job,
+                    sid: "s2".into(),
+                    agent_id: "claude-acp".into(),
+                },
+            ))
+            .id();
+
+        app.update();
+
+        assert!(
+            app.world()
+                .get::<vmux_session::TranscriptLoading>(session)
+                .is_none()
+        );
+        assert_eq!(
+            app.world().get::<RunState>(session),
+            Some(&RunState::Errored)
+        );
     }
 }
