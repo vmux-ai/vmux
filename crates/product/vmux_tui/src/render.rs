@@ -30,13 +30,15 @@ use crate::theme::{BarPosition, Theme, ThemePreset};
 use crate::world::SplitAxis;
 use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
 
+#[cfg(test)]
+use layout::SIDEBAR_MIN_WIDTH;
 pub(crate) use sidebar::SanitizedTerminalText;
 
 mod bars;
 mod boxed_pane;
 mod command_prompt;
 mod dividers;
-mod frame;
+pub(crate) mod frame;
 mod layout;
 mod pane_query;
 mod pane_tree;
@@ -89,6 +91,8 @@ pub(crate) struct RenderedFrame {
     pub pending_flush: bool,
 }
 
+pub(crate) struct FrameRenderer<'a>(pub(crate) &'a mut RenderedFrame);
+
 type SurfaceWindow<'w, 's> = Query<
     'w,
     's,
@@ -128,7 +132,7 @@ fn compose(
     let ui = projection.layout_ui().unwrap_or_default();
     let workspace = TuiDisplayLayout(&display).workspace_rect(&ui);
     let pane_gap = app_settings.layout.pane.gap > 0.0;
-    let (panes, dividers) = if RenderedFrame::is_too_small(display.cols, display.rows) {
+    let (panes, dividers) = if FrameRenderer::is_too_small(display.cols, display.rows) {
         (Vec::new(), Vec::new())
     } else {
         let (views, divs, _) = projection.pane_views(workspace, pane_gap);
@@ -173,7 +177,7 @@ fn compose(
         .next()
         .and_then(|_| settings_states.iter().find_map(|s| s.current().cloned()));
     let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
-    let (frame, hits) = RenderedFrame::build(
+    let (frame, hits) = FrameRenderer::build(
         &ui,
         &panes,
         &dividers,
@@ -195,7 +199,7 @@ fn compose(
         navigators.iter().next(),
     );
     *hit_map = hits;
-    rendered.commit(&mut display, frame);
+    FrameRenderer(&mut rendered).commit(&mut display, frame);
 }
 
 fn flush(
@@ -223,7 +227,7 @@ mod tests {
     #[test]
     fn small_terminal_fits_physical_bounds_and_shows_resize_message_when_tiny() {
         let (side, bar, ws) =
-            RenderedFrame::layout_rects(50, 13, true, true, BarPosition::Bottom, None);
+            FrameRenderer::layout_rects(50, 13, true, true, BarPosition::Bottom, None);
         assert!(side.is_none());
         let bar = bar.unwrap();
         assert!(bar.x + bar.w - 1 <= 50);
@@ -231,7 +235,7 @@ mod tests {
         assert!(ws.y + ws.h - 1 <= 13);
         assert!(bar.y < 13);
         let ui = LayoutUiState::default();
-        let (frame, _) = RenderedFrame::build(
+        let (frame, _) = FrameRenderer::build(
             &ui,
             &[],
             &[],
@@ -279,14 +283,14 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            RenderedFrame::visible_line(&viewport, 0, 2, None)
+            FrameRenderer::visible_line(&viewport, 0, 2, None)
                 .unwrap()
                 .spans[0]
                 .text,
             "tail-98"
         );
         assert_eq!(
-            RenderedFrame::visible_line(&viewport, 0, 2, Some(12))
+            FrameRenderer::visible_line(&viewport, 0, 2, Some(12))
                 .unwrap()
                 .spans[0]
                 .text,
@@ -342,7 +346,7 @@ mod tests {
         });
         let mut out = String::new();
         let theme = Theme::new(ThemePreset::Nord, true);
-        RenderedFrame::draw_dividers(&mut out, ws, &dividers, focused, &[], theme);
+        FrameRenderer::draw_dividers(&mut out, ws, &dividers, focused, &[], theme);
         let p = theme.palette();
         let expected_corner = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "┌"));
         assert!(out.contains(&expected_corner));
@@ -354,7 +358,7 @@ mod tests {
             h: 20,
         });
         let mut left_out = String::new();
-        RenderedFrame::draw_dividers(&mut left_out, ws, &dividers, left_focused, &[], theme);
+        FrameRenderer::draw_dividers(&mut left_out, ws, &dividers, left_focused, &[], theme);
         let expected_straight = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "│"));
         assert!(left_out.contains(&expected_straight));
 
@@ -371,7 +375,7 @@ mod tests {
             next_grow: 1.0,
         }];
         let mut dragged_out = String::new();
-        RenderedFrame::draw_dividers(&mut dragged_out, ws, &dividers, focused, &dragged, theme);
+        FrameRenderer::draw_dividers(&mut dragged_out, ws, &dividers, focused, &dragged, theme);
         let expected_dragged = format!("\x1b[5;20H{}", theme.fg_bg(p.gold, p.bg, "│"));
         assert!(dragged_out.contains(&expected_dragged));
     }
@@ -379,25 +383,25 @@ mod tests {
     #[test]
     fn sidebar_width_respects_custom_clamped_value_and_highlights_drag_edge() {
         let (side, _, ws) =
-            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(40));
+            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(40));
         let side = side.unwrap();
         assert_eq!(side.w, 40);
         assert_eq!(ws.x, 41);
         assert_eq!(ws.w, 80);
 
         let (narrow, _, _) =
-            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(4));
-        assert_eq!(narrow.unwrap().w, RenderedFrame::SIDEBAR_MIN_WIDTH);
+            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(4));
+        assert_eq!(narrow.unwrap().w, SIDEBAR_MIN_WIDTH);
 
         let (wide, _, ws_wide) =
-            RenderedFrame::layout_rects(120, 30, true, true, BarPosition::Top, Some(110));
+            FrameRenderer::layout_rects(120, 30, true, true, BarPosition::Top, Some(110));
         assert_eq!(wide.unwrap().w, 60);
         assert_eq!(ws_wide.w, 60);
 
         let ui = LayoutUiState::default();
         let theme = Theme::new(ThemePreset::Nord, true);
         let p = theme.palette();
-        let (frame, hits) = RenderedFrame::build(
+        let (frame, hits) = FrameRenderer::build(
             &ui,
             &[],
             &[],
@@ -436,7 +440,7 @@ mod tests {
                 ..Default::default()
             })
             .collect();
-        let (_, hits) = RenderedFrame::build(
+        let (_, hits) = FrameRenderer::build(
             &ui,
             &[],
             &[],

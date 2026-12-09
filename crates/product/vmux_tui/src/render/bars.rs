@@ -5,9 +5,9 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{HitMap, RenderedFrame, SanitizedTerminalText};
+use super::{FrameRenderer, HitMap, SanitizedTerminalText};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_tab_bar(
         out: &mut String,
         rect: Rect,

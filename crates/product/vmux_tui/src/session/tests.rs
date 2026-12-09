@@ -56,7 +56,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         let ui = projection.layout_ui().unwrap_or_default();
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-        let (_, _, ws) = RenderedFrame::layout_rects(
+        let (_, _, ws) = crate::render::FrameRenderer::layout_rects(
             cols,
             rows,
             sidebar_open,
@@ -69,7 +69,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
     };
     let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
     let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-    let (side, _, _) = RenderedFrame::layout_rects(
+    let (side, _, _) = crate::render::FrameRenderer::layout_rects(
         cols,
         rows,
         sidebar_open,
@@ -77,7 +77,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         bar_position,
         sidebar_width,
     );
-    let (_, hits) = RenderedFrame::build(
+    let (_, hits) = crate::render::FrameRenderer::build(
         &ui,
         &panes,
         &dividers,
@@ -470,7 +470,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             h: 20,
         };
         let (panes, dividers, _) = projection.pane_views(ws, false);
-        let (frame, _) = RenderedFrame::build(
+        let (frame, _) = crate::render::FrameRenderer::build(
             &ui,
             &panes,
             &dividers,

@@ -6,9 +6,9 @@ use crate::session::{SpacePickerModal, SpacePickerMode};
 use crate::theme::Theme;
 use crate::world::Rect;
 
-use super::{RenderedFrame, SanitizedTerminalText};
+use super::{FrameRenderer, SanitizedTerminalText};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_space_switcher(
         out: &mut String,
         ws: Rect,

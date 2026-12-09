@@ -1,8 +1,8 @@
 use crate::theme::{Theme, ThemePreset};
 
-use super::{SettingsModal, SettingsRow};
+use super::{SettingsKeys, SettingsRenderer, SettingsRow};
 
-impl SettingsModal {
+impl SettingsRenderer<'_> {
     pub(super) fn row_badge(
         &self,
         row: &SettingsRow,
@@ -74,7 +74,7 @@ impl SettingsModal {
                     let ph = placeholder.as_deref().unwrap_or("(empty)");
                     return theme.muted(&Theme::truncate_ellipsis(ph, budget));
                 }
-                if !self.is_editing(path) && Self::is_path_field(path, value) {
+                if !self.is_editing(path) && SettingsKeys::is_path_field(path, value) {
                     let fitted = Theme::fit_title(&shown, budget.saturating_sub(2));
                     return format!("{} {}", theme.fg_bold(p.cyan, &fitted), theme.muted("▸"));
                 }

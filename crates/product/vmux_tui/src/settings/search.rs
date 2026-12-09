@@ -1,8 +1,8 @@
 use crate::input::CsiInput;
 
-use super::{SettingsModal, SettingsMutation};
+use super::{SettingsKeys, SettingsMutation};
 
-impl SettingsModal {
+impl SettingsKeys<'_> {
     pub(super) fn handle_search_key(
         &mut self,
         bytes: &[u8],
@@ -20,14 +20,14 @@ impl SettingsModal {
         };
         match byte {
             0x1b => {
-                self.searching = false;
-                if self.search_query.is_empty() {
+                self.0.searching = false;
+                if self.0.search_query.is_empty() {
                     return (consumed, false, None);
                 }
-                self.search_query.clear();
-                self.section_index = 0;
-                self.row_index = 0;
-                self.row_scroll = 0;
+                self.0.search_query.clear();
+                self.0.section_index = 0;
+                self.0.row_index = 0;
+                self.0.row_scroll = 0;
                 (
                     consumed,
                     false,
@@ -37,14 +37,14 @@ impl SettingsModal {
                 )
             }
             b'\r' | b'\n' => {
-                self.searching = false;
+                self.0.searching = false;
                 (consumed, false, None)
             }
             0x15 => {
-                self.search_query.clear();
-                self.section_index = 0;
-                self.row_index = 0;
-                self.row_scroll = 0;
+                self.0.search_query.clear();
+                self.0.section_index = 0;
+                self.0.row_index = 0;
+                self.0.row_scroll = 0;
                 (
                     consumed,
                     false,
@@ -54,28 +54,28 @@ impl SettingsModal {
                 )
             }
             0x7f | 0x08 => {
-                self.search_query.pop();
-                self.section_index = 0;
-                self.row_index = 0;
-                self.row_scroll = 0;
+                self.0.search_query.pop();
+                self.0.section_index = 0;
+                self.0.row_index = 0;
+                self.0.row_scroll = 0;
                 (
                     consumed,
                     false,
                     Some(SettingsMutation::Filter {
-                        query: self.search_query.clone(),
+                        query: self.0.search_query.clone(),
                     }),
                 )
             }
             0x20..=0x7e => {
-                self.search_query.push(byte as char);
-                self.section_index = 0;
-                self.row_index = 0;
-                self.row_scroll = 0;
+                self.0.search_query.push(byte as char);
+                self.0.section_index = 0;
+                self.0.row_index = 0;
+                self.0.row_scroll = 0;
                 (
                     consumed,
                     false,
                     Some(SettingsMutation::Filter {
-                        query: self.search_query.clone(),
+                        query: self.0.search_query.clone(),
                     }),
                 )
             }

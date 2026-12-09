@@ -3,9 +3,9 @@ use vmux_layout::state::LayoutUiState;
 
 use crate::theme::Theme;
 
-use super::{HitMap, RenderedFrame, SanitizedTerminalText};
+use super::{FrameRenderer, HitMap, SanitizedTerminalText};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn push_sidebar_projects(
         rows: &mut Vec<String>,
         base_y: u16,

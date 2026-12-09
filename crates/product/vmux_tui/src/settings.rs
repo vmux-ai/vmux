@@ -1,6 +1,10 @@
 use bevy::prelude::Component;
 use vmux_setting::state::SettingsSelectOption;
 
+pub use input::SettingsKeys;
+pub use mouse::SettingsMouse;
+pub use render::SettingsRenderer;
+
 mod activate;
 mod badge;
 mod body;
@@ -121,6 +125,21 @@ pub struct SettingsModal {
     pub(crate) searching: bool,
     pub(crate) search_query: String,
     pub(crate) editing: Option<(String, String)>,
+}
+
+impl SettingsModal {
+    pub fn open() -> Self {
+        Self {
+            section_index: 0,
+            row_index: 0,
+            row_scroll: 0,
+            focus: FocusColumn::Sections,
+            adjusting: false,
+            searching: false,
+            search_query: String::new(),
+            editing: None,
+        }
+    }
 }
 
 #[cfg(test)]

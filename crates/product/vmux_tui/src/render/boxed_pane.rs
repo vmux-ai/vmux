@@ -4,9 +4,9 @@ use crate::theme::Theme;
 use crate::world::PaneView;
 
 use super::panes::PaneOverlay;
-use super::{RenderedFrame, SanitizedTerminalText};
+use super::{FrameRenderer, SanitizedTerminalText};
 
-impl RenderedFrame {
+impl FrameRenderer<'_> {
     pub(super) fn draw_boxed_pane(out: &mut String, pane: &PaneView, theme: Theme) {
         let p = theme.palette();
         let border = if pane.focused {
@@ -83,8 +83,8 @@ impl RenderedFrame {
         let h = rows.max(1);
         let msg = format!(
             "Resize terminal ({cols}x{rows}; need {}x{})",
-            Self::MIN_COLS,
-            Self::MIN_ROWS
+            super::layout::MIN_COLS,
+            super::layout::MIN_ROWS
         );
         let mid = (h / 2).max(1);
         for y in 1..=h {

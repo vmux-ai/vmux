@@ -1,6 +1,6 @@
 use bevy::prelude::MessageWriter;
 
-use crate::render::RenderedFrame;
+use crate::render::FrameRenderer;
 use crate::session::{
     PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals,
 };
@@ -30,7 +30,7 @@ impl TuiModals<'_, '_> {
         if released {
             if let Some(current) = sidebar_drag.active.take() {
                 let width = if !mouse.pressed {
-                    RenderedFrame::clamp_sidebar_width(display.cols, mouse.col)
+                    FrameRenderer::clamp_sidebar_width(display.cols, mouse.col)
                 } else {
                     current
                 };
@@ -55,7 +55,7 @@ impl TuiModals<'_, '_> {
         }
         if is_motion && (mouse.button & 3) == 0 {
             if sidebar_drag.active.is_some() {
-                let width = RenderedFrame::clamp_sidebar_width(display.cols, mouse.col);
+                let width = FrameRenderer::clamp_sidebar_width(display.cols, mouse.col);
                 sidebar_drag.active = Some(width);
                 display.sidebar_width = Some(width);
             }

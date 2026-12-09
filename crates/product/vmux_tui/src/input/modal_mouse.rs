@@ -52,10 +52,12 @@ impl TuiModals<'_, '_> {
             sidebar_drag.active = None;
             pane_drag.targets.clear();
             if mouse.button == 64 || mouse.button == 65 {
-                modal.handle_scroll(if mouse.button == 64 { -1 } else { 1 }, &state);
+                crate::settings::SettingsMouse(&mut modal)
+                    .handle_scroll(if mouse.button == 64 { -1 } else { 1 }, &state);
                 display.full_clear = true;
             } else if mouse.pressed && mouse.button == 0 {
-                let (close, mutation) = modal.handle_click(mouse.col, mouse.row, hits, &state);
+                let (close, mutation) = crate::settings::SettingsMouse(&mut modal)
+                    .handle_click(mouse.col, mouse.row, hits, &state);
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }
