@@ -725,8 +725,8 @@ mod tests {
         app.insert_resource(clock.clone())
             .add_plugins(DeadlinePlugin::<Alpha>::default());
         let entity = app.world_mut().spawn_empty().id();
-        let first = clock.deadline(Duration::from_millis(100));
-        let shifted = clock.deadline(Duration::from_millis(250));
+        let first = crate::ClockOps(&clock).deadline(Duration::from_millis(100));
+        let shifted = crate::ClockOps(&clock).deadline(Duration::from_millis(250));
 
         app.world_mut()
             .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
