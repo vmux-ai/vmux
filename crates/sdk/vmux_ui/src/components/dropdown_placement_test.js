@@ -41,6 +41,7 @@ class Element {
 
 const root = new Element();
 root.id = 'test-dropdown-root';
+root.setAttribute('data-vmux-dropdown-open', 'true');
 root.scrollLeft = 37;
 const anchor = new Element(root);
 anchor.getBoundingClientRect = () => ({ left: 200, right: 320, top: 40, bottom: 64, width: 120, height: 24 });

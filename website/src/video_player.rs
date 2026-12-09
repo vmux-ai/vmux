@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::demos::{DemoChapter, DemoEntry};
+use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::i18n::{t, t_or};
 use crate::video_hooks::{
     seek_to, set_rate, toggle_play, use_player_sync, use_viewport_activation,
@@ -49,6 +50,7 @@ pub fn ChapterVideoPlayer(
     let poster_src = entry.poster_url(&media_base_url);
 
     let in_viewport = use_signal(|| always_mounted);
+    let mut active_client = use_signal(|| 0usize);
     let mut user_activated = use_signal(|| always_mounted);
     let mut current_time = use_signal(|| 0.0f64);
     let duration = use_signal(|| entry.duration_sec.max(1.0));
@@ -97,6 +99,27 @@ pub fn ChapterVideoPlayer(
     };
 
     rsx! {
+        div { class: "space-y-4",
+            if !entry.variants.is_empty() {
+                {
+                    let mut clients = vec!["Desktop"];
+                    for variant in &entry.variants {
+                        clients.push(variant.client.label());
+                    }
+                    rsx! {
+                        ClientSwitcherBar {
+                            clients,
+                            active: active_client(),
+                            onselect: move |idx| active_client.set(idx),
+                        }
+                    }
+                }
+            }
+            if active_client() > 0
+                && let Some(variant) = entry.variants.get(active_client() - 1)
+            {
+                ClientVariantStage { variant: variant.clone() }
+            } else {
         div {
             id: "{container_id}",
             tabindex: "0",
@@ -374,6 +397,8 @@ pub fn ChapterVideoPlayer(
                         }
                     }
                 }
+            }
+        }
             }
         }
     }

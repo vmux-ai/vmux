@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 
+use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
 use crate::{features, framework, landing, legal, use_cases};
 
@@ -12,12 +13,6 @@ const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
 const FEATURES_DESCRIPTION: &str = "Window-Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
-const SITE_URL: &str = "https://vmux.ai/";
-const USE_CASES_URL: &str = "https://vmux.ai/use-cases";
-const FEATURES_URL: &str = "https://vmux.ai/features";
-const FRAMEWORK_URL: &str = "https://vmux.ai/framework";
-const PRIVACY_URL: &str = "https://vmux.ai/privacy";
-const SUPPORT_URL: &str = "https://vmux.ai/support";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
 
 #[component]
@@ -58,11 +53,129 @@ pub enum Route {
     PrivacyPage {},
     #[route("/support")]
     SupportPage {},
+    #[route("/:lang")]
+    LocaleHome { lang: String },
+    #[route("/:lang/use-cases")]
+    LocaleUseCasesPage { lang: String },
+    #[route("/:lang/features")]
+    LocaleFeaturesPage { lang: String },
+    #[route("/:lang/dx")]
+    LocaleDxPage { lang: String },
+    #[route("/:lang/framework")]
+    LocaleFrameworkPage { lang: String },
+    #[route("/:lang/privacy")]
+    LocalePrivacyPage { lang: String },
+    #[route("/:lang/support")]
+    LocaleSupportPage { lang: String },
 }
 
-#[server(endpoint = "static_routes", output = server_fn::codec::Json)]
-async fn static_routes() -> Result<Vec<String>, ServerFnError> {
-    Ok(vec![
+impl Route {
+    pub fn home(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleHome {
+                lang: prefix.to_string(),
+            },
+            None => Self::Home {},
+        }
+    }
+
+    pub fn use_cases(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleUseCasesPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::UseCasesPage {},
+        }
+    }
+
+    pub fn features(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleFeaturesPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::FeaturesPage {},
+        }
+    }
+
+    pub fn framework(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleFrameworkPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::FrameworkPage {},
+        }
+    }
+
+    pub fn privacy(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocalePrivacyPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::PrivacyPage {},
+        }
+    }
+
+    pub fn support(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleSupportPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::SupportPage {},
+        }
+    }
+
+    pub fn base_path(&self) -> &'static str {
+        match self {
+            Self::Home {} | Self::HomeStatic {} | Self::LocaleHome { .. } => "/",
+            Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. } => "/use-cases",
+            Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => "/features",
+            Self::DxPage {}
+            | Self::FrameworkPage {}
+            | Self::LocaleDxPage { .. }
+            | Self::LocaleFrameworkPage { .. } => "/framework",
+            Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy",
+            Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support",
+        }
+    }
+
+    pub fn for_locale(&self, target: Locale) -> Self {
+        match self.base_path() {
+            "/use-cases" => Self::use_cases(target),
+            "/features" => Self::features(target),
+            "/framework" => Self::framework(target),
+            "/privacy" => Self::privacy(target),
+            "/support" => Self::support(target),
+            _ => Self::home(target),
+        }
+    }
+
+    pub fn is_use_cases(&self) -> bool {
+        matches!(
+            self,
+            Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. }
+        )
+    }
+
+    pub fn is_features(&self) -> bool {
+        matches!(
+            self,
+            Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. }
+        )
+    }
+
+    pub fn is_framework(&self) -> bool {
+        matches!(
+            self,
+            Self::FrameworkPage {}
+                | Self::DxPage {}
+                | Self::LocaleFrameworkPage { .. }
+                | Self::LocaleDxPage { .. }
+        )
+    }
+}
+
+pub fn all_static_paths() -> Vec<String> {
+    let mut routes = vec![
         "/".to_string(),
         "/_home".to_string(),
         "/use-cases".to_string(),
@@ -71,14 +184,46 @@ async fn static_routes() -> Result<Vec<String>, ServerFnError> {
         "/framework".to_string(),
         "/privacy".to_string(),
         "/support".to_string(),
-    ])
+    ];
+    for &locale in Locale::ALL {
+        if let Some(prefix) = locale.url_prefix() {
+            routes.push(format!("/{prefix}"));
+            routes.push(format!("/{prefix}/use-cases"));
+            routes.push(format!("/{prefix}/features"));
+            routes.push(format!("/{prefix}/framework"));
+            routes.push(format!("/{prefix}/privacy"));
+            routes.push(format!("/{prefix}/support"));
+        }
+    }
+    routes
+}
+
+#[server(endpoint = "static_routes", output = server_fn::codec::Json)]
+async fn static_routes() -> Result<Vec<String>, ServerFnError> {
+    Ok(all_static_paths())
 }
 
 #[component]
-fn Metadata(title: String, description: String, keywords: String, url: String) -> Element {
+fn Metadata(
+    title: String,
+    description: String,
+    keywords: String,
+    base_path: &'static str,
+    locale: Locale,
+) -> Element {
+    let url = locale.canonical_url(base_path);
+    let default_url = Locale::EnUs.canonical_url(base_path);
     rsx! {
         document::Title { "{title}" }
         document::Link { rel: "canonical", href: "{url}" }
+        document::Link { rel: "alternate", hreflang: "x-default", href: "{default_url}" }
+        for alt_locale in Locale::ALL {
+            document::Link {
+                rel: "alternate",
+                hreflang: "{alt_locale.code()}",
+                href: "{alt_locale.canonical_url(base_path)}",
+            }
+        }
         document::Meta { name: "description", content: "{description}" }
         document::Meta { name: "keywords", content: "{keywords}" }
         document::Meta { property: "og:type", content: "website" }
@@ -98,69 +243,162 @@ fn Metadata(title: String, description: String, keywords: String, url: String) -
     }
 }
 
+fn resolve_locale(lang: Option<&str>) -> Locale {
+    let resolved = lang
+        .and_then(Locale::from_url_prefix)
+        .unwrap_or(Locale::EnUs);
+    crate::i18n::sync_route_locale(resolved);
+    resolved
+}
+
 #[component]
-fn Home() -> Element {
+fn HomeView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        PRODUCT_TITLE.to_string()
+    } else {
+        format!("Vmux — {}", locale.lookup("hero-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        PRODUCT_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("hero-subtitle").to_string()
+    };
     rsx! {
         Metadata {
-            title: PRODUCT_TITLE.to_string(),
-            description: PRODUCT_DESCRIPTION.to_string(),
+            title,
+            description,
             keywords: "vmux, browser, agent, harness, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
-            url: SITE_URL.to_string(),
+            base_path: "/",
+            locale,
         }
         landing::Landing {}
     }
+}
+
+#[component]
+fn Home() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { HomeView { locale } }
 }
 
 #[component]
 fn HomeStatic() -> Element {
-    rsx! {
-        Metadata {
-            title: PRODUCT_TITLE.to_string(),
-            description: PRODUCT_DESCRIPTION.to_string(),
-            keywords: "vmux, browser, agent, harness, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
-            url: SITE_URL.to_string(),
-        }
-        landing::Landing {}
-    }
+    let locale = resolve_locale(None);
+    rsx! { HomeView { locale } }
 }
 
 #[component]
-fn UseCasesPage() -> Element {
+fn LocaleHome(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { HomeView { locale } }
+}
+
+#[component]
+fn UseCasesView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        USE_CASES_TITLE.to_string()
+    } else {
+        format!("Vmux — {}", locale.lookup("uc-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        USE_CASES_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("uc-subtitle").to_string()
+    };
     rsx! {
         Metadata {
-            title: USE_CASES_TITLE.to_string(),
-            description: USE_CASES_DESCRIPTION.to_string(),
+            title,
+            description,
             keywords: "vmux use cases, browser, ACP agents, code editor, terminal, workflows".to_string(),
-            url: USE_CASES_URL.to_string(),
+            base_path: "/use-cases",
+            locale,
         }
         use_cases::UseCases {}
     }
 }
 
 #[component]
-fn FeaturesPage() -> Element {
+fn UseCasesPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { UseCasesView { locale } }
+}
+
+#[component]
+fn LocaleUseCasesPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { UseCasesView { locale } }
+}
+
+#[component]
+fn FeaturesView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        FEATURES_TITLE.to_string()
+    } else {
+        format!("Vmux — {}", locale.lookup("features-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        FEATURES_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("features-subtitle").to_string()
+    };
     rsx! {
         Metadata {
-            title: FEATURES_TITLE.to_string(),
-            description: FEATURES_DESCRIPTION.to_string(),
+            title,
+            description,
             keywords: "vmux features, tmux layout, spaces, browser, knowledge notes, ACP agents, code editor, linux vm".to_string(),
-            url: FEATURES_URL.to_string(),
+            base_path: "/features",
+            locale,
         }
         features::Features {}
     }
 }
 
 #[component]
-fn FrameworkPage() -> Element {
+fn FeaturesPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { FeaturesView { locale } }
+}
+
+#[component]
+fn LocaleFeaturesPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { FeaturesView { locale } }
+}
+
+#[component]
+fn FrameworkView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        FRAMEWORK_TITLE.to_string()
+    } else {
+        format!("Vmux Framework — {}", locale.lookup("fw-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        FRAMEWORK_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("fw-subtitle").to_string()
+    };
     rsx! {
         Metadata {
-            title: FRAMEWORK_TITLE.to_string(),
-            description: FRAMEWORK_DESCRIPTION.to_string(),
+            title,
+            description,
             keywords: "vmux framework, rust gui, bevy ecs, dioxus, cross-platform, MIT, Apache-2.0".to_string(),
-            url: FRAMEWORK_URL.to_string(),
+            base_path: "/framework",
+            locale,
         }
         framework::Framework {}
     }
+}
+
+#[component]
+fn FrameworkPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { FrameworkView { locale } }
+}
+
+#[component]
+fn LocaleFrameworkPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { FrameworkView { locale } }
 }
 
 #[component]
@@ -169,29 +407,60 @@ fn DxPage() -> Element {
 }
 
 #[component]
-fn PrivacyPage() -> Element {
+fn LocaleDxPage(lang: String) -> Element {
+    rsx! { LocaleFrameworkPage { lang } }
+}
+
+#[component]
+fn PrivacyView(locale: Locale) -> Element {
     rsx! {
         Metadata {
             title: "Privacy Policy — Vmux".to_string(),
             description: "How Vmux Desktop, the Vmux iOS companion app, and the encrypted QUIC relay handle your data.".to_string(),
             keywords: "Vmux privacy policy, QUIC relay, end-to-end encryption, local-first".to_string(),
-            url: PRIVACY_URL.to_string(),
+            base_path: "/privacy",
+            locale,
         }
         legal::Privacy {}
     }
 }
 
 #[component]
-fn SupportPage() -> Element {
+fn PrivacyPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { PrivacyView { locale } }
+}
+
+#[component]
+fn LocalePrivacyPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { PrivacyView { locale } }
+}
+
+#[component]
+fn SupportView(locale: Locale) -> Element {
     rsx! {
         Metadata {
             title: "Support — Vmux".to_string(),
             description: "Help, guides, issue tracking, and security contact channels for Vmux Desktop and iOS.".to_string(),
             keywords: "Vmux support, help, iOS companion, GitHub issues".to_string(),
-            url: SUPPORT_URL.to_string(),
+            base_path: "/support",
+            locale,
         }
         legal::Support {}
     }
+}
+
+#[component]
+fn SupportPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { SupportView { locale } }
+}
+
+#[component]
+fn LocaleSupportPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { SupportView { locale } }
 }
 
 #[cfg(test)]
@@ -321,6 +590,10 @@ mod tests {
             framework_html.find("id=\"plugins\"").unwrap()
                 < framework_html.find("id=\"host\"").unwrap()
         );
+        assert!(framework_html.contains("Host ECS"));
+        assert!(framework_html.contains("Declarative UI"));
+        assert!(framework_html.contains("External Drivers"));
+        assert!(framework_html.contains("Host ↔ UI"));
         assert!(framework_html.contains("tests/headless_todo.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("vmux new todo_app"));
@@ -375,6 +648,28 @@ mod tests {
             !state_html.contains("/screenshots/feature-inspector.png"),
             "state-and-events must not embed unrelated ECS Inspector figure"
         );
+        assert!(
+            !framework_html.contains("shell-prompt\">$ </span>Created Vmux"),
+            "terminal output lines must not get a fake $ prompt"
+        );
+        assert!(
+            !framework_html.contains("01</span>") || !framework_html.contains(">1. Create an app"),
+            "workflow steps must not double-number (01 1.)"
+        );
+        assert!(
+            features_html.contains("role=\"tablist\"") && features_html.contains(">TUI<"),
+            "/features must render opt-in client switcher on multi-client features"
+        );
+        assert!(
+            use_cases_html.contains("role=\"tablist\"") && use_cases_html.contains(">CLI<"),
+            "/use-cases must render opt-in client switcher on multi-client demos"
+        );
+        assert!(
+            framework_html.contains("role=\"tablist\"")
+                && framework_html.contains(">Service<")
+                && framework_html.contains("vmux release --platform tui"),
+            "/framework#examples must render interactive 5-target client switcher"
+        );
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");
@@ -387,6 +682,26 @@ mod tests {
             !examples_html.contains("tracking-[0.06em] text-text-muted\">Desktop"),
             "ExampleCard must not render redundant client target pill next to example name"
         );
+    }
+
+    #[test]
+    fn localized_routes_render_in_target_language_with_prefixed_links_and_static_paths() {
+        let ja_framework = render_route("/ja/framework");
+        assert!(ja_framework.contains("Rust 1つで、あらゆる環境へ。"));
+        assert!(ja_framework.contains("href=\"/ja/features\""));
+        assert!(ja_framework.contains("href=\"/ja/use-cases\""));
+        assert!(ja_framework.contains("href=\"/ja/framework#quickstart\""));
+
+        let ko_use_cases = render_route("/ko/use-cases");
+        assert!(ko_use_cases.contains("href=\"/ko/features\""));
+
+        let paths = all_static_paths();
+        assert!(paths.contains(&"/framework".to_string()));
+        assert!(paths.contains(&"/ja".to_string()));
+        assert!(paths.contains(&"/ja/framework".to_string()));
+        assert!(paths.contains(&"/zh-hans/features".to_string()));
+        assert!(paths.contains(&"/pt-br/use-cases".to_string()));
+        assert_eq!(paths.len(), 8 + 14 * 6);
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {

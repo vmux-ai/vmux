@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::demos::ClientDemoVariant;
 use crate::i18n::t;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
@@ -14,6 +15,7 @@ use super::TargetIcon;
 struct CuratedExample {
     target: &'static str,
     name: &'static str,
+    release_cmd: &'static str,
     summary_key: &'static str,
     code: &'static str,
 }
@@ -22,30 +24,35 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Desktop",
         name: "desktop_counter",
+        release_cmd: "vmux release --platform macos",
         summary_key: "dx-ex-desktop",
         code: "let config = WindowHostConfig::new(\"Vmux Counter\")\n    .size(480, 320)\n    .page(&COUNTER_PAGE);\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        CounterPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Web",
         name: "web",
+        release_cmd: "vmux release --platform web",
         summary_key: "dx-ex-web",
         code: "App::new()\n    .init_resource::<WebCounter>()\n    .add_plugins((\n        ServerPlugins,\n        WebPagePlugin::bind(addr).title(\"Vmux Web Client\"),\n    ))\n    .add_observer(handle_request)\n    .run();",
     },
     CuratedExample {
         target: "TUI",
         name: "tui",
+        release_cmd: "vmux release --platform tui",
         summary_key: "dx-ex-tui",
         code: "let config = TuiHostConfig::new(\"Vmux TUI\").size(80, 18);\nApp::new()\n    .add_plugins((\n        MinimalPlugins,\n        FlexPlugin,\n        TuiFrameworkPlugin::new(config),\n        WorkspacePlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Mobile",
         name: "mobile",
+        release_cmd: "vmux bundle --platform ios",
         summary_key: "dx-ex-mobile",
         code: "impl Plugin for MobileClientPlugin {\n    fn build(&self, app: &mut App) {\n        app.add_plugins((\n            MinimalPlugins,\n            UiPlugin::<MobileShellUiState, SelectMobileTab>::default(),\n        ))\n        .add_observer(handle_tab_select);\n    }\n}",
     },
     CuratedExample {
         target: "Service",
         name: "service",
+        release_cmd: "vmux release --platform service",
         summary_key: "dx-ex-service",
         code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        DaemonServicePlugin { bind_addr },\n    ))\n    .run();",
     },
@@ -59,7 +66,7 @@ pub fn ArchitectureDiagram() -> Element {
             view_box: "0 0 800 248",
             fill: "none",
             role: "img",
-            "aria-label": "Vmux Framework architecture: Bevy ECS exchanges UiState and UiEvent with Dioxus UI, delegates IO to stateless Drivers, and runs headlessly for CLI, Daemons, and Tests",
+            "aria-label": "Vmux Framework architecture: Host ECS (Bevy) exchanges UiState and UiEvent with Declarative UI (Dioxus), plugs in External Drivers for wake I/O and 3rd-party/FFI adapters, and runs headlessly for CLI, Daemons, and Tests",
             defs {
                 marker {
                     id: "fw-arrow",
@@ -73,14 +80,14 @@ pub fn ArchitectureDiagram() -> Element {
                 }
             }
             rect { x: "24", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Bevy ECS" }
-            text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "App State & Systems" }
+            text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Host ECS" }
+            text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "State & Systems (Bevy)" }
             rect { x: "516", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Dioxus UI" }
-            text { x: "646", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "Desktop · Web · TUI · Mobile" }
+            text { x: "646", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Declarative UI" }
+            text { x: "646", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "Desktop · Web · TUI · Mobile (Dioxus)" }
             rect { x: "24", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "IO Drivers" }
-            text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Files · Network · OS" }
+            text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "External Drivers" }
+            text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Wake I/O · 3rd-Party & FFI Adapters" }
             rect { x: "516", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "646", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "Headless" }
             text { x: "646", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "CLI · Daemon · Tests" }
@@ -162,8 +169,7 @@ struct WorkflowStepSpec {
     detail_key: &'static str,
     command: &'static str,
     preview_label: &'static str,
-    preview_lang: &'static str,
-    preview_code: &'static str,
+    preview_lines: &'static [&'static str],
 }
 
 const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
@@ -172,41 +178,86 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         detail_key: "fw-wf-s1-detail",
         command: "vmux new todo_app --template desktop && cd todo_app",
         preview_label: "todo_app/",
-        preview_lang: "bash",
-        preview_code: "Created Vmux desktop project at ./todo_app\n  Cargo.toml\n  vmux.toml\n  assets/tailwind.css\n  src/main.rs        # WindowHostPlugin + TodoPlugin\n  src/todo.rs        # TodoItem, TodoUiState, AddTodo\n  tests/todo.rs      # Headless Clock::fake() + app.update()",
+        preview_lines: &[
+            "$ vmux new todo_app --template desktop",
+            "Created Vmux desktop project at ./todo_app",
+            "  Cargo.toml",
+            "  vmux.toml",
+            "  assets/tailwind.css",
+            "  src/main.rs      # WindowHostPlugin + TodoPlugin",
+            "  src/todo.rs      # TodoItem, TodoUiState, AddTodo",
+            "  tests/todo.rs    # Clock::fake() + app.update()",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
         command: "vmux serve",
         preview_label: "Terminal · vmux serve",
-        preview_lang: "bash",
-        preview_code: "$ vmux serve\n  Tailwind  assets/tailwind.css -> dist/style.css (94ms)\n  Compile   todo_app (dev) finished in 1.4s\n  Window    Todo (960x640) ready\n  Inspect   vmux://debug/ live · watching src/ and assets/",
+        preview_lines: &[
+            "$ vmux serve",
+            "  Tailwind  assets/tailwind.css -> dist/style.css (94ms)",
+            "  Compile   todo_app (dev) finished in 1.4s",
+            "  Window    Todo (960x640) ready",
+            "  Inspect   vmux://debug/ live · watching src/ & assets/",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
         command: "vmux test && vmux lint",
         preview_label: "Terminal · vmux test && vmux lint",
-        preview_lang: "bash",
-        preview_code: "$ vmux test\nrunning 3 tests\ntest todo::tests::add_todo_spawns_item_headlessly ... ok\ntest todo::tests::toggle_updates_ui_state_patch ... ok\ntest todo::tests::save_todos_runs_driver_task ... ok\ntest result: ok. 3 passed; 0 failed; finished in 0.08s\n\n$ vmux lint\n  fmt       clean\n  clippy    0 warnings",
+        preview_lines: &[
+            "$ vmux test",
+            "running 3 tests",
+            "test todo::add_todo_spawns_item ... ok",
+            "test todo::toggle_updates_ui_state ... ok",
+            "test todo::sync_runs_driver_task ... ok",
+            "test result: ok. 3 passed; 0 failed (0.08s)",
+            "",
+            "$ vmux lint",
+            "  fmt       clean",
+            "  clippy    0 warnings",
+        ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
         command: "vmux release --platform macos",
         preview_label: "Terminal · vmux release --platform macos",
-        preview_lang: "bash",
-        preview_code: "$ vmux release --platform macos\n  [1/4] Check formatting          ok\n  [2/4] Run workspace tests       ok (3 passed)\n  [3/4] Build minified Tailwind   dist/style.css\n  [4/4] Bundle release artifact   target/release/bundle/Todo.app",
+        preview_lines: &[
+            "$ vmux release --platform macos",
+            "  [1/4] Check formatting        ok",
+            "  [2/4] Run workspace tests     ok (3 passed)",
+            "  [3/4] Build minified Tailwind dist/style.css",
+            "  [4/4] Bundle release artifact target/release/Todo.app",
+        ],
     },
 ];
+
+#[component]
+fn TerminalOutputLine(line: &'static str) -> Element {
+    if let Some(cmd) = line.strip_prefix("$ ") {
+        rsx! {
+            span { class: "block",
+                span { class: "select-none text-white/40", "$ " }
+                span { class: "text-[#f0f3f7]", "{cmd}" }
+            }
+        }
+    } else if line.is_empty() {
+        rsx! { span { class: "block h-3" } }
+    } else {
+        rsx! {
+            span { class: "block text-[#9ca3af]", "{line}" }
+        }
+    }
+}
 
 #[component]
 pub fn ExtendWorkflowSteps() -> Element {
     let mut active_step = use_signal(|| 0usize);
     let current = active_step().min(WORKFLOW_STEPS.len().saturating_sub(1));
     let step = &WORKFLOW_STEPS[current];
-    let highlighted = markdown::highlight_code(step.preview_lang, step.preview_code);
 
     rsx! {
         div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
@@ -219,8 +270,10 @@ pub fn ExtendWorkflowSteps() -> Element {
                     pre { class: "m-0 min-h-[12rem] overflow-x-auto p-4",
                         code {
                             key: "wf-preview-{current}",
-                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-sm",
-                            dangerous_inner_html: "{highlighted}",
+                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-[13px]",
+                            for line in step.preview_lines {
+                                TerminalOutputLine { line }
+                            }
                         }
                     }
                 }
@@ -285,11 +338,106 @@ pub fn ExtendWorkflowSteps() -> Element {
 }
 
 #[component]
-pub fn ExamplesGrid() -> Element {
+pub fn ClientSwitcherBar(
+    clients: Vec<&'static str>,
+    active: usize,
+    onselect: EventHandler<usize>,
+) -> Element {
     rsx! {
-        div { class: "mt-6 grid gap-4 sm:grid-cols-2",
-            for example in CURATED_EXAMPLES {
-                ExampleCard { example }
+        div {
+            role: "tablist",
+            aria_label: "Client target",
+            class: "inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-surface/70 p-1",
+            for (idx, label) in clients.into_iter().enumerate() {
+                button {
+                    r#type: "button",
+                    role: "tab",
+                    aria_selected: if idx == active { "true" } else { "false" },
+                    class: if idx == active {
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-bg px-2.5 py-1 text-xs font-medium text-text shadow-xs transition-colors"
+                    } else {
+                        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-text-muted transition-colors hover:text-text"
+                    },
+                    onclick: move |_| onselect.call(idx),
+                    TargetIcon { target: label }
+                    span { "{label}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
+    rsx! {
+        div { class: "space-y-3",
+            if let Some(src) = variant.screenshot.as_deref() {
+                ExpandableImage {
+                    key: "{src}",
+                    src: src.to_string(),
+                    alt: variant.alt.clone(),
+                    class: "animate-panel-reveal block h-auto w-full".to_string(),
+                }
+            } else {
+                div { class: "code-surface overflow-hidden rounded-xl border",
+                    div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
+                        span { "{variant.client.label()} · {variant.alt}" }
+                    }
+                    pre { class: "m-0 min-h-[12rem] overflow-x-auto p-4",
+                        code { class: "block font-mono text-xs leading-relaxed sm:text-[13px]",
+                            for line in variant.preview_lines.iter() {
+                                if let Some(cmd) = line.strip_prefix("$ ") {
+                                    span { class: "block",
+                                        span { class: "select-none text-white/40", "$ " }
+                                        span { class: "text-[#f0f3f7]", "{cmd}" }
+                                    }
+                                } else if line.is_empty() {
+                                    span { class: "block h-3" }
+                                } else {
+                                    span { class: "block text-[#9ca3af]", "{line}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(command) = variant.command.as_deref() {
+                div { class: "code-surface group group/try relative flex items-center gap-2 rounded-xl border px-4 py-2.5",
+                    span { class: "select-none font-mono text-xs text-white/40", "$" }
+                    code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7] sm:text-sm",
+                        "{command}"
+                    }
+                    div { class: "pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                        CopyButton {
+                            text: command.to_string(),
+                            toast_message: t("toast-command-copied").to_string(),
+                            dark_surface: true,
+                        }
+                        TryInVmuxButton { url: run_prompt_deep_link(command) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn ExamplesGrid() -> Element {
+    let mut active_idx = use_signal(|| 0usize);
+    let current = active_idx().min(CURATED_EXAMPLES.len().saturating_sub(1));
+    let labels: Vec<&'static str> = CURATED_EXAMPLES.iter().map(|e| e.target).collect();
+
+    rsx! {
+        div { class: "mt-6 space-y-4",
+            ClientSwitcherBar {
+                clients: labels,
+                active: current,
+                onselect: move |idx| active_idx.set(idx),
+            }
+            for (idx, example) in CURATED_EXAMPLES.iter().enumerate() {
+                div { class: if idx == current { "block" } else { "hidden" },
+                    ExampleCard { example }
+                }
             }
         }
     }
@@ -301,36 +449,54 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
     let highlighted = markdown::highlight_code("rust", example.code);
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-            div { class: "code-surface border-b border-border/80 px-4 py-3",
+            div { class: "code-surface border-b border-border/80 px-4 py-3.5",
+                div { class: "mb-2 flex items-center justify-between font-mono text-[11px] text-[#9ca3af]",
+                    span { "examples/apps/{example.name}.rs" }
+                    CopyButton {
+                        text: example.code.to_string(),
+                        toast_message: t("toast-code-copied").to_string(),
+                        dark_surface: true,
+                    }
+                }
                 pre { class: "m-0 overflow-x-auto",
                     code {
-                        class: "font-mono text-[11px] leading-relaxed",
+                        class: "font-mono text-xs leading-relaxed",
                         dangerous_inner_html: "{highlighted}",
                     }
                 }
             }
             div { class: "flex flex-1 flex-col justify-between gap-3 p-4",
-                div {
-                    div { class: "flex items-center justify-between gap-2",
-                        span { class: "font-mono text-xs font-medium text-text", "{example.name}" }
-                        TargetIcon { target: example.target }
-                    }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
-                        InlineText { text: t(example.summary_key).to_string() }
-                    }
+                p { class: "text-xs leading-relaxed text-text-muted sm:text-sm",
+                    InlineText { text: t(example.summary_key).to_string() }
                 }
-                div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
-                    span { class: "select-none font-mono text-[11px] text-white/40", "$" }
-                    code { class: "min-w-0 flex-1 truncate font-mono text-[11px] text-[#f0f3f7]",
-                        "{command}"
-                    }
-                    div { class: "pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
-                        CopyButton {
-                            text: command.clone(),
-                            toast_message: t("toast-command-copied").to_string(),
-                            dark_surface: true,
+                div { class: "grid gap-2 sm:grid-cols-2",
+                    div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
+                        span { class: "select-none font-mono text-[11px] text-white/40", "$" }
+                        code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7]",
+                            "{command}"
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(&command) }
+                        div { class: "pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                            CopyButton {
+                                text: command.clone(),
+                                toast_message: t("toast-command-copied").to_string(),
+                                dark_surface: true,
+                            }
+                            TryInVmuxButton { url: run_prompt_deep_link(&command) }
+                        }
+                    }
+                    div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
+                        span { class: "select-none font-mono text-[11px] text-white/40", "$" }
+                        code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7]",
+                            "{example.release_cmd}"
+                        }
+                        div { class: "pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                            CopyButton {
+                                text: example.release_cmd.to_string(),
+                                toast_message: t("toast-command-copied").to_string(),
+                                dark_surface: true,
+                            }
+                            TryInVmuxButton { url: run_prompt_deep_link(example.release_cmd) }
+                        }
                     }
                 }
             }

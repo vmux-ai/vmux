@@ -192,7 +192,7 @@ fn Hero() -> Element {
                     InstallCommand {}
                     Link {
                         class: "action-spring group inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]",
-                        to: Route::FeaturesPage {},
+                        to: Route::features(crate::i18n::current_locale()),
                         "{t(\"nav-features\")}"
                         span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                     }
@@ -615,7 +615,7 @@ fn AcpAgentLogos(
                     } else {
                         rsx! {
                             a {
-                                href: "/features#agents",
+                                href: "{crate::i18n::localize_href(\"/features#agents\")}",
                                 class: "action-spring inline-flex items-center gap-2 rounded-full border border-border-strong/70 bg-surface/75 px-3 py-1.5 text-xs font-medium text-text no-underline backdrop-blur-sm hover:-translate-y-0.5 hover:border-link/50 hover:bg-surface",
                                 img {
                                     src: "/agents/{icon}",
@@ -652,7 +652,7 @@ fn UseCases() -> Element {
                 }
                 Link {
                     class: "vmux-primary-action action-spring group inline-flex shrink-0 items-center gap-2 self-start rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] sm:self-auto",
-                    to: Route::UseCasesPage {},
+                    to: Route::use_cases(crate::i18n::current_locale()),
                     "{t(\"usecases-banner-cta\")}"
                     span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                 }
@@ -683,12 +683,12 @@ fn FrameworkSection() -> Element {
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
                             class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
-                            to: Route::FrameworkPage {},
+                            to: Route::framework(crate::i18n::current_locale()),
                             "{t(\"framework-cta\")}"
                         }
                         a {
                             class: "action-spring group inline-flex items-center gap-1.5 px-2 py-2 text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                            href: "/framework#quickstart",
+                            href: "{crate::i18n::localize_href(\"/framework#quickstart\")}",
                             "{t(\"framework-quickstart\")}"
                             span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                         }

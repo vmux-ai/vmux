@@ -26,3 +26,18 @@ Browser navigation, editor edits, Git diffs, and terminal output render live in 
 
 <RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
 <RelatedLink label="Compare purchases" icon="shopping" href="/use-cases#shopping" />
+
+<ClientVariant client="tui" command="vmux tui start --agent claude" alt="Run ACP sessions and approve tool calls in the terminal TUI">
+$ vmux tui start --agent claude
+  Session   claude · worktree main
+  Approve   [1] Allow  [2] Allow always  [3] Deny
+  Command   vmux test --workspace
+</ClientVariant>
+
+<ClientVariant client="cli" command="vmux start --agent codex &quot;Explain this workspace&quot;" alt="Start or resume an ACP session directly from the CLI">
+$ vmux start --agent codex "Explain this workspace"
+  Connected to local Vmux daemon (profile: personal)
+  Streaming transcript · Ctrl+C detaches without stopping
+</ClientVariant>
+
+<ClientVariant client="mobile" screenshot="/screenshots/feature-simulator.png" alt="Resume Mac ACP sessions and approve tool calls from the iOS companion" />

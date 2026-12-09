@@ -92,18 +92,21 @@ fn handle_in(
                 request_id: None,
             });
         } else {
-            commands.entity(target_pane).insert(LastActivatedAt::now());
             match mode {
                 PaneOpenMode::InPlace => {
                     let active_stack = focus
                         .stack(target_pane)
                         .or_else(|| pane_stacks.first(target_pane));
                     if let Some(stack) = active_stack {
-                        commands.entity(stack).insert(LastActivatedAt::now());
+                        commands.trigger(vmux_ecs::ActivateRequest { entity: stack });
                         page_open_requests.write(PageOpenRequest {
                             target: PageOpenTarget::Stack(stack),
                             url: resolved,
                             request_id: None,
+                        });
+                    } else {
+                        commands.trigger(vmux_ecs::ActivateRequest {
+                            entity: target_pane,
                         });
                     }
                 }
@@ -115,6 +118,7 @@ fn handle_in(
                             ChildOf(target_pane),
                         ))
                         .id();
+                    commands.trigger(vmux_ecs::ActivateRequest { entity: new_stack });
                     page_open_requests.write(PageOpenRequest {
                         target: PageOpenTarget::Stack(new_stack),
                         url: resolved,

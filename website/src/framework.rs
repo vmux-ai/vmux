@@ -15,8 +15,8 @@ use crate::site::{
 };
 
 pub use self::sections::{
-    ArchitectureDiagram, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks, HostDiagram,
-    LicenseCards,
+    ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
+    ExtendWorkflowSteps, FooterLinks, HostDiagram, LicenseCards,
 };
 
 mod sections;
@@ -236,12 +236,12 @@ pub fn TutorialFigure(src: String, alt: String, caption: String) -> Element {
 }
 
 #[component]
-pub(super) fn TargetIcon(target: &'static str) -> Element {
+pub(crate) fn TargetIcon(target: &'static str) -> Element {
     rsx! {
         span {
             title: "{target}",
             aria_label: "{target}",
-            class: "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-text-faint",
+            class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
             match target {
                 "Desktop" => rsx! {
                     svg {
@@ -273,7 +273,7 @@ pub(super) fn TargetIcon(target: &'static str) -> Element {
                         path { d: "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" }
                     }
                 },
-                "TUI" => rsx! {
+                "TUI" | "CLI" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",

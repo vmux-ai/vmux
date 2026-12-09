@@ -40,10 +40,18 @@ pub fn ManagerSearch(
     #[props(default = rsx! {})] suffix: Element,
 ) -> Element {
     let mut draft = use_signal(|| value.clone());
+    let mut inflight = use_signal(std::collections::VecDeque::<String>::new);
     let mut pending = use_signal(|| None::<Task>);
     let generated_id = use_hook(|| format!("vmux-manager-search-input-{}", current_scope_id().0));
     let id = id.unwrap_or(generated_id);
     use_effect(use_reactive!(|value| {
+        let mut queue = inflight.write();
+        if let Some(position) = queue.iter().position(|entry| entry == &value) {
+            queue.drain(..=position);
+            return;
+        }
+        queue.clear();
+        drop(queue);
         if *draft.peek() != value {
             draft.set(value);
         }
@@ -89,6 +97,13 @@ pub fn ManagerSearch(
                             return;
                         }
                         let query = event.value();
+                        {
+                            let mut queue = inflight.write();
+                            if queue.len() >= 32 {
+                                queue.pop_front();
+                            }
+                            queue.push_back(query.clone());
+                        }
                         draft.set(query.clone());
                         if let Some(handler) = onsearch {
                             handler.call(query.clone());

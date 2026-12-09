@@ -1,7 +1,7 @@
 const rootId = __VMUX_ROOT_ID__;
 const openAttribute = __VMUX_OPEN_ATTR__;
 const root = document.getElementById(rootId);
-if (!root) {
+if (!root || (openAttribute && root.getAttribute(openAttribute) !== 'true')) {
   dioxus.send(false);
 } else {
   const entries = globalThis.__vmuxOutsideDismissEntries ??= new Map();

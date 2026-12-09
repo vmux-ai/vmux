@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use crate::Route;
 use crate::demos;
 use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, StepMedia, all_features};
+use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -200,6 +201,7 @@ fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String
 #[component]
 fn FeatureSection(item: &'static FeatureItem) -> Element {
     let mut active_step = use_signal(|| 0usize);
+    let mut active_client = use_signal(|| 0usize);
     let mut step_progress = use_signal(|| 0.0f64);
     if let FeatureStage::ChapterVideo {
         video_id,
@@ -265,6 +267,31 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
+            if !item.variants.is_empty() {
+                {
+                    let mut clients = vec!["Desktop"];
+                    for variant in &item.variants {
+                        clients.push(variant.client.label());
+                    }
+                    rsx! {
+                        div { class: "mt-5",
+                            ClientSwitcherBar {
+                                clients,
+                                active: active_client(),
+                                onselect: move |idx| active_client.set(idx),
+                            }
+                        }
+                    }
+                }
+            }
+
+            if active_client() > 0
+                && let Some(variant) = item.variants.get(active_client() - 1)
+            {
+                div { class: "mt-4",
+                    ClientVariantStage { variant: variant.clone() }
+                }
+            } else {
             div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
                 div { class: "{stage_tone}",
                     div { class: "media-window",
@@ -423,6 +450,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                 }
             }
+            }
 
             if !item.extra_blocks.is_empty() {
                 div { class: "mt-4",
@@ -434,7 +462,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 for (label, icon, href) in &item.links {
                     a {
                         class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
-                        href: "{href}",
+                        href: "{crate::i18n::localize_href(href)}",
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: icon.clone() }
                         }
@@ -464,7 +492,7 @@ fn FeaturesClosingCta() -> Element {
                     DownloadButton {}
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                        to: Route::UseCasesPage {},
+                        to: Route::use_cases(crate::i18n::current_locale()),
                         "{t(\"nav-use-cases\")} →"
                     }
                 }

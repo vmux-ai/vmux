@@ -43,7 +43,11 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
         if let Some(task) = dismiss_task.write().take() {
             task.cancel();
         }
-        if observed_status == "errored" && kind == FailureKind::Other {
+        let observed_failure = Failure(&observed_message);
+        if observed_status == "errored"
+            && observed_failure.kind() == FailureKind::Other
+            && !observed_failure.needs_credentials()
+        {
             dismiss_task.set(Some(spawn(async move {
                 vmux_ui::platform::Platform::sleep(5000).await;
                 visible.set(false);
