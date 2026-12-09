@@ -1,16 +1,15 @@
 use dioxus::prelude::*;
 
+use self::address_bar::AddressBarDemo;
+use self::command_bar::{CommandBarDemo, CommandBarMode};
+use self::knowledge_note::{KnowledgeNoteDemo, KnowledgeTab};
+use self::tool_approval::ToolApprovalDemo;
 use crate::i18n::t;
 
 mod address_bar;
 mod command_bar;
 mod knowledge_note;
 mod tool_approval;
-
-use address_bar::AddressBarDemo;
-use command_bar::{CommandBarDemo, CommandBarMode};
-use knowledge_note::{KnowledgeNoteDemo, KnowledgeTab};
-use tool_approval::ToolApprovalDemo;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum InteractiveDemoKind {
