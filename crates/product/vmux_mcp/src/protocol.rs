@@ -17,7 +17,7 @@ use crate::disclosure::{
 use crate::driver::AgentBridge;
 pub(crate) use crate::request::{
     McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
-    McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter,
+    McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter, WakeGuard,
 };
 pub use crate::request::{McpExecution, McpFuture, McpRequest};
 
@@ -447,8 +447,8 @@ fn start_tasks(
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
+            let _wake = WakeGuard(wake);
             let _ = sender.send(future.await);
-            vmux_ecs::cli::CliWakeOps(&wake).wake();
         }));
         commands
             .entity(entity)
