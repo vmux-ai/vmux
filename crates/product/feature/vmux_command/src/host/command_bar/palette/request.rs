@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::Entity;
+use bevy::prelude::{Component, Entity};
 use vmux_api::command_bar::OpenId;
 
 #[derive(Clone, Copy, Default)]
@@ -87,4 +87,14 @@ impl RequestDelay {
         let now = clock.map_or_else(Instant::now, vmux_ecs::time::Clock::now);
         (now < self.due).then(|| self.due.saturating_duration_since(now))
     }
+}
+
+#[derive(Component)]
+pub(super) struct MediaRequestDelay(pub(super) RequestDelay);
+
+#[derive(Component)]
+pub(super) struct MediaResponsePending {
+    pub(super) target: Entity,
+    pub(super) generation: u64,
+    pub(super) query: String,
 }
