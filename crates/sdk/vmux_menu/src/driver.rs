@@ -228,6 +228,7 @@ impl MenuTree<'_, '_> {
         native.menu_bar = Some(menu);
     }
 
+    #[allow(clippy::type_complexity)]
     fn sync_bar(
         &mut self,
         native: &mut NativeMenu,
@@ -243,8 +244,10 @@ impl MenuTree<'_, '_> {
         let Some((bar_entity, children, window, bar)) = bar else {
             removed_children.read().for_each(drop);
             if native.root_entity.is_some() {
-                (native.root_entity, native.menu_bar) = (None, None);
-                (native.submenus.clear(), native.items.clear());
+                native.root_entity = None;
+                native.menu_bar = None;
+                native.submenus.clear();
+                native.items.clear();
             }
             return;
         };

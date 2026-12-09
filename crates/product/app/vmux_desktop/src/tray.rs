@@ -8,10 +8,12 @@ use vmux_capture::recording::{
 };
 use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::MenuSet;
-#[cfg(feature = "recording")]
-use vmux_tray::TrayIconUpdate;
-use vmux_tray::{TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet};
 use vmux_ui::i18n::Locale;
+#[cfg(feature = "recording")]
+use vmux_window::tray::TrayIconUpdate;
+use vmux_window::tray::{
+    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet,
+};
 
 const ITEM_BUILD_INFO: &str = "build_info";
 const ITEM_TOGGLE: &str = "toggle";
@@ -27,7 +29,7 @@ pub(crate) struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_tray::TrayPlugin::default())
+        app.add_plugins(vmux_window::tray::TrayPlugin::default())
             .add_systems(
                 Startup,
                 configure

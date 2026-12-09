@@ -1,6 +1,6 @@
 use bevy_app::{App as BevyApp, Plugin, PreUpdate};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use vmux_nav::NavigationPlugin;
+use vmux_ui::nav::NavigationPlugin;
 
 use crate::client::presentation::MobileScreenRoute;
 use crate::client::{

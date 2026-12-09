@@ -6,7 +6,7 @@ use syntect::highlighting::{
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
 #[cfg(test)]
 use syntect::util::LinesWithEndings;
-use vmux_syntax::Palette;
+use vmux_ui::syntax::Palette;
 
 use crate::event::StyledSpan;
 

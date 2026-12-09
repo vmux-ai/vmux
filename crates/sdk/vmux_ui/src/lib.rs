@@ -32,6 +32,8 @@ pub mod ime;
 #[cfg(feature = "product")]
 pub mod matrix_rain;
 
+#[cfg(feature = "nav")]
+pub mod nav;
 pub mod navigation;
 
 #[cfg(feature = "product")]
@@ -61,9 +63,10 @@ pub mod platform;
 #[cfg(ui)]
 pub mod media;
 
-pub mod scroll;
-
 pub mod script;
+pub mod scroll;
+#[cfg(feature = "syntax")]
+pub mod syntax;
 
 #[cfg(ui)]
 pub mod text_run;

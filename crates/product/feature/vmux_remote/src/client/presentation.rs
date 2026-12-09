@@ -46,7 +46,7 @@ pub enum MobileScreenRoute {
     Team,
 }
 
-impl vmux_nav::Route for MobileScreenRoute {
+impl vmux_ui::nav::Route for MobileScreenRoute {
     fn title(&self) -> String {
         match self {
             Self::Start => "Start".to_string(),

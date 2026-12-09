@@ -246,11 +246,6 @@ dir = "crates/sdk/vmux_markdown"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_syntax"
-dir = "crates/sdk/vmux_syntax"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_spawn"
@@ -276,11 +271,6 @@ dir = "crates/sdk/vmux_menu"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_tray"
-dir = "crates/sdk/vmux_tray"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_store"
@@ -324,11 +314,6 @@ dir = "crates/sdk/vmux_ecs"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_nav"
-dir = "crates/sdk/vmux_nav"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_job"
@@ -378,11 +363,6 @@ dir = "crates/sdk/vmux_ui"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_update"
-dir = "crates/sdk/vmux_update"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_page"
@@ -402,11 +382,6 @@ dir = "crates/sdk/vmux_capture"
 tier = "sdk"
 in_sdk_closure = true
 
-[[publish.crates]]
-name = "vmux_qr"
-dir = "crates/sdk/vmux_qr"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_process"

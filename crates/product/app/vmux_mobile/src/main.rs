@@ -22,9 +22,11 @@ use crate::pair_card::PairCard;
 use crate::qr_scanner::{MobileQrHost, MobileQrPlugin};
 use crate::transition::{MobileSheetHost, MobileTransitionPlugin};
 
+mod driver;
 mod lifecycle;
 mod logs;
 mod pair_card;
+mod qr;
 mod qr_scanner;
 mod transition;
 

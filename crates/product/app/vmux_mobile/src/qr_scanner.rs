@@ -1,15 +1,15 @@
 #[cfg(target_os = "ios")]
 use std::sync::Arc;
 
+#[cfg(any(target_os = "ios", test))]
+use crate::qr::QrScanResult;
+use crate::qr::{QrScannerCopy, QrScannerHost, QrScannerSupport};
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::NonSendMarker;
 #[cfg(target_os = "ios")]
 use dioxus::mobile::tao::platform::ios::WindowExtIOS;
-#[cfg(any(target_os = "ios", test))]
-use vmux_qr::QrScanResult;
-use vmux_qr::{QrScannerCopy, QrScannerHost, QrScannerSupport};
 use vmux_remote::client::{
     AdmitSet, InvalidateSet, RuntimeHandle, ScanCanceled, ScanCompleted, ScanOpened,
 };
@@ -99,7 +99,7 @@ fn open_scan(
     let permitted = vmux_app::host::Product::camera();
     for event in opened.read() {
         let copy = MobileQrCopy::localized().0;
-        if let Err(message) = QrScannerHost::start_scan(event.ticket.pack(), permitted, copy) {
+        if let Err(message) = QrScannerHost.start_scan(event.ticket.pack(), permitted, copy) {
             completed.write(ScanCompleted {
                 ticket: event.ticket,
                 result: Err(message),
@@ -110,7 +110,7 @@ fn open_scan(
 
 fn cancel_scan(_main_thread: NonSendMarker, mut cancels: MessageReader<ScanCanceled>) {
     if cancels.read().count() > 0 {
-        QrScannerHost::cancel_active();
+        QrScannerHost.cancel_active();
     }
 }
 

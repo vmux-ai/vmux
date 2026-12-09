@@ -28,8 +28,8 @@ native-glass = ["vmux_window/macos-glass"]
 native-notifications = ["vmux_window/notify"]
 recording = ["dep:vmux_capture", "vmux_capture/recording"]
 screenshots = ["dep:vmux_capture", "vmux_capture/screenshots"]
-tray = ["vmux_window/dialog", "dep:vmux_terminal", "dep:vmux_tray"]
-updater = ["dep:vmux_update"]
+tray = ["vmux_window/dialog", "vmux_window/tray", "dep:vmux_terminal"]
+updater = ["vmux_window/update"]
 
 [[bin]]
 name = "vmux_desktop"
@@ -61,10 +61,8 @@ vmux_setting = { version = "=0.0.35", path = "../../feature/vmux_setting" }
 vmux_simulator = { version = "=0.0.35", path = "../../feature/vmux_simulator" }
 vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
-vmux_tray = { version = "=0.0.35", path = "../../../sdk/vmux_tray", optional = true }
 vmux_tui = { package = "vmux_tui_core", version = "=0.0.35", path = "../../vmux_tui", features = ["window"] }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
-vmux_update = { version = "=0.0.35", path = "../../../sdk/vmux_update", optional = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["diagnostics", "relaunch", "shutdown-signal", "winit"] }
 
 [target.'cfg(unix)'.dependencies]

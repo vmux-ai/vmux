@@ -12,10 +12,15 @@ categories = ["gui", "internationalization"]
 exclude = ["dist/", "src/**/*.stories.ron", "assets/agent-logos/"]
 [features]
 default = []
-product = ["vmux_api/product", "vmux_ecs/product"]
+product = ["vmux_api/product", "vmux_ecs?/product"]
+nav = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
+syntax = ["dep:syntect"]
+syntaxes = ["syntax", "dep:two-face"]
 
 [dependencies]
 base64 = "0.22"
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
 sys-locale = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard" }
@@ -29,9 +34,12 @@ fluent-bundle = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+syntect = { workspace = true, optional = true }
 tracing = "0.1"
+two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"], optional = true }
 unic-langid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"], optional = true }
 
 [build-dependencies]
 sha2 = { version = "0.10" }
@@ -41,9 +49,6 @@ path = "src/lib.rs"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["contracts"] }
 
 [lints]
 workspace = true

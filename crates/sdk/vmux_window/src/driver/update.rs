@@ -3,7 +3,7 @@ use std::task::Waker;
 
 use vmux_ecs::channel::ChannelSender;
 
-use crate::{UpdateEvent, UpdateSchedule, UpdateStatus};
+use crate::update::{UpdateEvent, UpdateSchedule, UpdateStatus};
 
 pub(crate) struct UpdateDriver;
 
@@ -58,7 +58,7 @@ impl UpdateDriver {
                 return;
             }
         };
-        let url = match crate::UpdateEndpoint::try_from(endpoint) {
+        let url = match crate::update::UpdateEndpoint::try_from(endpoint) {
             Ok(endpoint) => endpoint.0,
             Err(error) => {
                 let _ = sender.send(UpdateEvent::Done(Err(error)));
@@ -159,8 +159,12 @@ mod tests {
 
     #[test]
     fn parse_https_endpoint_rejects_cleartext_http() {
-        assert!(crate::UpdateEndpoint::try_from("https://releases.vmux.ai/latest.json").is_ok());
-        assert!(crate::UpdateEndpoint::try_from("http://releases.vmux.ai/latest.json").is_err());
-        assert!(crate::UpdateEndpoint::try_from("file:///tmp/latest.json").is_err());
+        assert!(
+            crate::update::UpdateEndpoint::try_from("https://releases.vmux.ai/latest.json").is_ok()
+        );
+        assert!(
+            crate::update::UpdateEndpoint::try_from("http://releases.vmux.ai/latest.json").is_err()
+        );
+        assert!(crate::update::UpdateEndpoint::try_from("file:///tmp/latest.json").is_err());
     }
 }
