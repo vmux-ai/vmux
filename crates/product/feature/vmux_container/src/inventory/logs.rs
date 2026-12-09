@@ -1,8 +1,11 @@
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiInput;
 use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
@@ -128,8 +131,10 @@ fn poll(
     mut commands: Commands,
 ) {
     let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (page, mut selection, mut output, mut task) in &mut pages {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         commands.entity(page).remove::<LogTask>();

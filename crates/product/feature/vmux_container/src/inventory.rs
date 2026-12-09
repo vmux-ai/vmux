@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, Revision};
@@ -269,8 +272,10 @@ fn poll(
     mut commands: Commands,
 ) {
     let now = clock.as_deref().map_or_else(Instant::now, Clock::now);
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
-        let Some(result) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<SnapshotTask>();
@@ -380,10 +385,13 @@ fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: C
 
 fn poll_save(
     mut engines: Query<(Entity, &mut SaveTask), With<EngineView>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task) in &mut engines {
-        let Some(result) = future::block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<SaveTask>();
@@ -641,5 +649,77 @@ mod tests {
             app.world().get::<Inventory>(engine).unwrap().revision,
             Revision(1)
         );
+    }
+
+    #[test]
+    fn poll_registers_job_wake_on_pending_snapshot_task() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+        use std::task::Wake;
+
+        struct CountWake(AtomicUsize);
+
+        impl Wake for CountWake {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
+
+        impl Future for Gate {
+            type Output = ();
+
+            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+                let mut state = self.0.lock().unwrap();
+                if state.0 {
+                    Poll::Ready(())
+                } else {
+                    state.1 = Some(cx.waker().clone());
+                    Poll::Pending
+                }
+            }
+        }
+
+        IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
+        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let mut app = App::new();
+        app.add_plugins(InventoryPlugin)
+            .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        let gate = Arc::new(Mutex::new((false, None::<Waker>)));
+        let gate_task = Arc::clone(&gate);
+        let engine = app
+            .world_mut()
+            .spawn((
+                EngineView,
+                Inventory::default(),
+                NextPoll(Instant::now() + Duration::from_secs(60)),
+                Revision(1),
+                SnapshotTask {
+                    revision: Revision(1),
+                    origin: Origin::Daemon,
+                    task: IoTaskPool::get().spawn(async move {
+                        Gate(gate_task).await;
+                        Ok(Vec::new())
+                    }),
+                },
+            ))
+            .id();
+        app.update();
+        wakes.0.store(0, Ordering::SeqCst);
+        {
+            let mut state = gate.lock().unwrap();
+            state.0 = true;
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while wakes.0.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(wakes.0.load(Ordering::SeqCst) > 0);
+        app.update();
+        assert!(app.world().get::<SnapshotTask>(engine).is_none());
     }
 }
