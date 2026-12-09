@@ -171,9 +171,7 @@ impl Topology<'_, '_> {
     fn host_window(&mut self, entity: Entity, root: bool, window: Option<Entity>) {
         if !root {
             self.commands.entity(entity).remove::<HostWindow>();
-            return;
-        }
-        if let Some(window) = window {
+        } else if let Some(window) = window {
             self.commands.entity(entity).insert(HostWindow(window));
         }
     }
@@ -218,11 +216,7 @@ impl Topology<'_, '_> {
     pub(super) fn children(&mut self, parent: Entity, desired: &[Entity]) {
         let mut children = desired.to_vec();
         if let Ok(current) = self.children.get(parent) {
-            for child in current.iter() {
-                if !self.nodes.contains(child) {
-                    children.push(child);
-                }
-            }
+            children.extend(current.iter().filter(|child| !self.nodes.contains(*child)));
         }
         self.commands.entity(parent).replace_children(&children);
     }
