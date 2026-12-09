@@ -128,7 +128,7 @@ fn flush_on_exit(
     debounce.1.due = None;
     commands
         .entity(debounce.0)
-        .remove::<vmux_ecs::time::Deadline<SettingsSaveWake>>();
+        .remove::<Deadline<SettingsSaveWake>>();
     match super::AppSettingsSparse(&settings).sparse_with_defaults(&defaults.0) {
         Ok(ron_bytes) => {
             if let Some(last_hash) = last_hash.as_deref_mut() {
