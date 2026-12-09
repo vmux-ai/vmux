@@ -269,7 +269,7 @@ impl PeerDriver {
                                 write_streams,
                                 max_frame_bytes,
                             ));
-                            tasks.spawn(Self::read_stream(
+                            tasks.spawn(Self.read_stream(
                                 server,
                                 peer,
                                 stream_id,
@@ -341,7 +341,9 @@ impl PeerDriver {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn read_stream(
+        self,
         server: Entity,
         peer: Entity,
         stream_id: u64,
