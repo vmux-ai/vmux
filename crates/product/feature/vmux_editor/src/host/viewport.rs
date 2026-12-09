@@ -339,7 +339,9 @@ fn render_cursor(
             search_index,
             mode: edit.core.mode.value,
             mode_label: match keymap.0 {
-                crate::keymap::KeymapKind::Vim => parser.label(edit.core.mode.value),
+                crate::keymap::KeymapKind::Vim => {
+                    crate::keymap::vim::VimKeymapOps(parser).label(edit.core.mode.value)
+                }
                 crate::keymap::KeymapKind::Vscode => String::new(),
             },
             primary,

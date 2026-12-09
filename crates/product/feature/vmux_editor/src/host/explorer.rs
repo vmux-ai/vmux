@@ -116,33 +116,42 @@ impl ExplorerTree {
             generation: 0,
         }
     }
+}
 
-    pub(super) fn root(&self) -> &Path {
-        &self.root
+pub(super) struct ExplorerTreeOps<'a>(pub(super) &'a ExplorerTree);
+
+impl<'a> ExplorerTreeOps<'a> {
+    pub(super) fn root(&self) -> &'a Path {
+        &self.0.root
     }
 
     fn root_name(&self) -> String {
-        self.root
+        self.0
+            .root
             .file_name()
             .map(|name| name.to_string_lossy().to_uppercase())
-            .unwrap_or_else(|| self.root.to_string_lossy().to_uppercase())
+            .unwrap_or_else(|| self.0.root.to_string_lossy().to_uppercase())
     }
 
     fn answers_for(&self, root: &Path) -> bool {
-        self.root == root
+        self.0.root == root
     }
 
     fn allows(&self, path: &Path) -> bool {
-        vmux_path::ScopedPath::resolve(&self.root, path).is_ok()
+        vmux_path::ScopedPath::resolve(&self.0.root, path).is_ok()
     }
+}
 
+pub(super) struct ExplorerTreeMut<'a>(pub(super) &'a mut ExplorerTree);
+
+impl ExplorerTreeMut<'_> {
     fn use_now(&mut self) {
-        self.used = std::time::Instant::now();
+        self.0.used = std::time::Instant::now();
     }
 
     fn next_generation(&mut self) -> u64 {
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.generation
+        self.0.generation = self.0.generation.wrapping_add(1).max(1);
+        self.0.generation
     }
 }
 
@@ -182,43 +191,12 @@ pub(super) struct ExplorerState {
     active_editor_is_dir: bool,
 }
 
-impl ExplorerState {
-    pub(crate) fn restore_editors(&mut self, paths: Vec<PathBuf>, active: &Path) {
-        self.open_editors = paths;
-        self.note_open(active);
-        self.active_editor = Some(active.to_path_buf());
-        self.active_editor_is_dir = active.is_dir();
-    }
+pub(super) struct ExplorerStateOps<'a>(#[allow(dead_code)] pub(super) &'a ExplorerState);
 
-    fn note_open(&mut self, path: &Path) {
-        if !self.open_editors.iter().any(|open| open == path) {
-            self.open_editors.push(path.to_path_buf());
-        }
-    }
-
-    pub(super) fn focus_effect(
-        &mut self,
-        path: &Path,
-        reveal: vmux_ecs::event::ExplorerReveal,
-    ) -> vmux_ecs::event::ExplorerFocusEvent {
-        self.focus_revision = self.focus_revision.wrapping_add(1).max(1);
-        vmux_ecs::event::ExplorerFocusEvent {
-            revision: self.focus_revision,
-            path: path.to_string_lossy().into_owned(),
-            reveal,
-        }
-    }
-
+impl<'a> ExplorerStateOps<'a> {
     #[cfg(test)]
-    pub(super) fn open_editors(&self) -> &[PathBuf] {
-        &self.open_editors
-    }
-
-    pub(super) fn close_editor(&mut self, path: &Path) -> Option<PathBuf> {
-        let at = self.open_editors.iter().position(|open| open == path)?;
-        self.open_editors.remove(at);
-        let neighbour = at.min(self.open_editors.len().saturating_sub(1));
-        self.open_editors.get(neighbour).cloned()
+    pub(super) fn open_editors(&self) -> &'a [PathBuf] {
+        &self.0.open_editors
     }
 
     pub(super) fn editor_name(path: &Path) -> String {
@@ -236,5 +214,42 @@ impl ExplorerState {
             None if parent.has_root() => "/".to_string(),
             None => String::new(),
         }
+    }
+}
+
+pub(super) struct ExplorerStateMut<'a>(pub(super) &'a mut ExplorerState);
+
+impl ExplorerStateMut<'_> {
+    pub(crate) fn restore_editors(&mut self, paths: Vec<PathBuf>, active: &Path) {
+        self.0.open_editors = paths;
+        self.note_open(active);
+        self.0.active_editor = Some(active.to_path_buf());
+        self.0.active_editor_is_dir = active.is_dir();
+    }
+
+    fn note_open(&mut self, path: &Path) {
+        if !self.0.open_editors.iter().any(|open| open == path) {
+            self.0.open_editors.push(path.to_path_buf());
+        }
+    }
+
+    pub(super) fn focus_effect(
+        &mut self,
+        path: &Path,
+        reveal: vmux_ecs::event::ExplorerReveal,
+    ) -> vmux_ecs::event::ExplorerFocusEvent {
+        self.0.focus_revision = self.0.focus_revision.wrapping_add(1).max(1);
+        vmux_ecs::event::ExplorerFocusEvent {
+            revision: self.0.focus_revision,
+            path: path.to_string_lossy().into_owned(),
+            reveal,
+        }
+    }
+
+    pub(super) fn close_editor(&mut self, path: &Path) -> Option<PathBuf> {
+        let at = self.0.open_editors.iter().position(|open| open == path)?;
+        self.0.open_editors.remove(at);
+        let neighbour = at.min(self.0.open_editors.len().saturating_sub(1));
+        self.0.open_editors.get(neighbour).cloned()
     }
 }

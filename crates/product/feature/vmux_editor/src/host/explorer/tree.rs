@@ -86,7 +86,7 @@ pub(super) struct ExplorerTreeLookup<'w, 's> {
 impl ExplorerTreeLookup<'_, '_> {
     pub(super) fn create_parent(&self, tree: Entity, selected: &Path) -> Option<PathBuf> {
         let tree_state = self.trees.get(tree).ok()?;
-        let root = tree_state.root();
+        let root = super::ExplorerTreeOps(tree_state).root();
         if selected.as_os_str().is_empty() {
             return Some(root.to_path_buf());
         }
@@ -151,7 +151,7 @@ impl ExplorerTreeActions<'_, '_> {
         let Ok((_, mut tree)) = self.trees.get_mut(tree_entity) else {
             return false;
         };
-        tree.use_now();
+        super::ExplorerTreeMut(&mut tree).use_now();
         let mut changed = false;
         match existing {
             Some((dir_entity, expanded, has_entries, is_loading)) => {
@@ -161,9 +161,8 @@ impl ExplorerTreeActions<'_, '_> {
                         .insert(ExplorerDirectoryExpanded);
                     changed = true;
                 }
-                let should_load = force || (!is_loading && !has_entries);
-                if should_load && (!is_loading || force) {
-                    let generation = tree.next_generation();
+                if force || (!is_loading && !has_entries) {
+                    let generation = super::ExplorerTreeMut(&mut tree).next_generation();
                     self.commands
                         .entity(dir_entity)
                         .insert(ExplorerDirectoryLoading { generation });
@@ -177,7 +176,7 @@ impl ExplorerTreeActions<'_, '_> {
                 }
             }
             None => {
-                let generation = tree.next_generation();
+                let generation = super::ExplorerTreeMut(&mut tree).next_generation();
                 let mut spawned = self.commands.spawn((
                     ChildOf(tree_entity),
                     ExplorerDirectory {
@@ -258,7 +257,7 @@ impl ExplorerTreeActions<'_, '_> {
         tree_entity: Entity,
     ) {
         let root = match self.trees.get(tree_entity) {
-            Ok((_, tree)) => tree.root().to_path_buf(),
+            Ok((_, tree)) => super::ExplorerTreeOps(tree).root().to_path_buf(),
             Err(_) => return,
         };
         let current_dir = if current.is_dir() {
@@ -292,7 +291,7 @@ impl ExplorerTreeActions<'_, '_> {
         if !self.browsers.can_emit_to(&entity) {
             return;
         }
-        let effect = state.focus_effect(current, reveal);
+        let effect = super::ExplorerStateMut(state).focus_effect(current, reveal);
         self.commands
             .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &effect));
     }

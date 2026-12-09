@@ -92,11 +92,9 @@ impl Fixture {
 
     pub(crate) fn handle(&mut self, key: &KeyInput) -> Vec<EditCommand> {
         let mode = self.mode();
-        let (commands, next) = self
-            .world
-            .get_mut::<VimKeymap>(self.entity)
-            .unwrap()
-            .decode(mode, key);
+        let (commands, next) =
+            super::VimKeymapMut(&mut self.world.get_mut::<VimKeymap>(self.entity).unwrap())
+                .decode(mode, key);
         self.world
             .get_mut::<crate::edit::document::Mode>(self.entity)
             .unwrap()
@@ -106,19 +104,15 @@ impl Fixture {
 
     pub(crate) fn record_text(&mut self, text: &str) {
         let mode = self.mode();
-        self.world
-            .get_mut::<VimKeymap>(self.entity)
-            .unwrap()
+        super::VimKeymapMut(&mut self.world.get_mut::<VimKeymap>(self.entity).unwrap())
             .record(mode, text);
     }
 
     pub(crate) fn pointer_selection_mode(&mut self, extend: bool) -> Option<EditCommand> {
         let mode = self.mode();
-        let command = self
-            .world
-            .get_mut::<VimKeymap>(self.entity)
-            .unwrap()
-            .pointer(mode, extend);
+        let command =
+            super::VimKeymapMut(&mut self.world.get_mut::<VimKeymap>(self.entity).unwrap())
+                .pointer(mode, extend);
         if let Some(EditCommand::SetMode(next)) = command.as_ref() {
             self.world
                 .get_mut::<crate::edit::document::Mode>(self.entity)

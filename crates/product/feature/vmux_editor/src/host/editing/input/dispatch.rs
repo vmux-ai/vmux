@@ -123,7 +123,7 @@ fn decode<T: SyntaxInput>(
         decoded = input.remapped(decoded, blocks, core.cursor_pos().line);
     }
     if T::KEY && read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
-        parser.reject(core.mode.value);
+        crate::keymap::vim::VimKeymapMut(&mut parser).reject(core.mode.value);
         return;
     }
     if let Some(candidate) = candidate {

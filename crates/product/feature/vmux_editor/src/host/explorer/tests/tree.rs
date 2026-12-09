@@ -57,32 +57,38 @@ fn projects_page_allows_every_shared_editor_action() {
 fn closing_an_editor_hands_back_the_tab_that_takes_its_place() {
     let mut state = ExplorerState::holding(&["/a", "/b", "/c"]);
     assert_eq!(
-        state.close_editor(Path::new("/b")),
+        super::super::ExplorerStateMut(&mut state).close_editor(Path::new("/b")),
         Some(PathBuf::from("/c")),
         "closing a middle tab moves right, as the tab strip reads"
     );
     assert_eq!(
-        state.close_editor(Path::new("/c")),
+        super::super::ExplorerStateMut(&mut state).close_editor(Path::new("/c")),
         Some(PathBuf::from("/a")),
         "closing the last tab falls back to the one on its left"
     );
-    assert_eq!(state.close_editor(Path::new("/a")), None);
+    assert_eq!(
+        super::super::ExplorerStateMut(&mut state).close_editor(Path::new("/a")),
+        None
+    );
     assert!(state.open_editors.is_empty());
 }
 
 #[test]
 fn closing_an_editor_that_was_never_open_changes_nothing() {
     let mut state = ExplorerState::holding(&["/a"]);
-    assert_eq!(state.close_editor(Path::new("/zzz")), None);
+    assert_eq!(
+        super::super::ExplorerStateMut(&mut state).close_editor(Path::new("/zzz")),
+        None
+    );
     assert_eq!(state.open_editors, vec![PathBuf::from("/a")]);
 }
 
 #[test]
 fn noting_an_open_editor_deduplicates_and_preserves_order() {
     let mut state = ExplorerState::default();
-    state.note_open(Path::new("/a"));
-    state.note_open(Path::new("/b"));
-    state.note_open(Path::new("/a"));
+    super::super::ExplorerStateMut(&mut state).note_open(Path::new("/a"));
+    super::super::ExplorerStateMut(&mut state).note_open(Path::new("/b"));
+    super::super::ExplorerStateMut(&mut state).note_open(Path::new("/a"));
     assert_eq!(
         state.open_editors,
         vec![PathBuf::from("/a"), PathBuf::from("/b")]
@@ -192,7 +198,7 @@ fn init_builds_root_listing_and_marks_dirty() {
     ExplorerApp::wait_for_children(&mut app, tmp.path(), tmp.path());
     let tree_of = app.world().get::<UsesExplorerTree>(e).unwrap();
     assert_eq!(
-        app.world().get::<ExplorerTree>(tree_of.0).unwrap().root(),
+        super::super::ExplorerTreeOps(app.world().get::<ExplorerTree>(tree_of.0).unwrap()).root(),
         tmp.path()
     );
     assert!(ExplorerApp::is_expanded(&app, tmp.path(), tmp.path()));
@@ -308,14 +314,14 @@ fn pruning_drops_the_stalest_idle_trees_and_never_a_live_one() {
         app.world()
             .iter_entities()
             .filter_map(|entity| entity.get::<ExplorerTree>())
-            .any(|tree| tree.answers_for(&roots[0])),
+            .any(|tree| super::super::ExplorerTreeOps(tree).answers_for(&roots[0])),
         "a root a page still shows must survive however stale it is"
     );
     assert!(
         !app.world()
             .iter_entities()
             .filter_map(|entity| entity.get::<ExplorerTree>())
-            .any(|tree| tree.answers_for(&roots[1])),
+            .any(|tree| super::super::ExplorerTreeOps(tree).answers_for(&roots[1])),
         "the stalest idle root is the one that goes"
     );
     assert!(
@@ -329,7 +335,7 @@ fn pruning_drops_the_stalest_idle_trees_and_never_a_live_one() {
         app.world()
             .iter_entities()
             .filter_map(|entity| entity.get::<ExplorerTree>())
-            .any(|tree| tree.answers_for(roots.last().unwrap()))
+            .any(|tree| super::super::ExplorerTreeOps(tree).answers_for(roots.last().unwrap()))
     );
     assert_eq!(
         app.world()
