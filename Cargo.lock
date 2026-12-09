@@ -11700,6 +11700,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "bevy_tasks",
+ "libc",
  "percent-encoding",
  "rkyv",
  "ron",

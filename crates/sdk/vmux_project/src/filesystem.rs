@@ -167,6 +167,7 @@ struct LegacyArchive {
 fn read(
     mut requests: MessageReader<LoadRequest>,
     roots: Query<(Entity, &Root)>,
+    wake: Option<Res<FileWake>>,
     mut completed: MessageWriter<LoadCompleted>,
     mut commands: WorldCommands,
 ) {
@@ -186,6 +187,9 @@ fn read(
                 ticket: request.ticket.clone(),
                 result: Err(Error::Duplicate),
             });
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
             continue;
         }
         commands.spawn((
