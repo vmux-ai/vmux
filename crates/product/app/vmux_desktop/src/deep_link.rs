@@ -50,7 +50,7 @@ impl Plugin for DeepLinkPlugin {
             }
             app.add_systems(Startup, attach_macos_proxy).add_systems(
                 Update,
-                (drain_macos, enqueue, dispatch)
+                (drain_macos, enqueue, ApplyDeferred, dispatch)
                     .chain()
                     .before(ReadCommandRequests)
                     .before(ShowAllWindowsSet),
@@ -60,7 +60,7 @@ impl Plugin for DeepLinkPlugin {
         {
             app.add_systems(
                 Update,
-                (enqueue, dispatch)
+                (enqueue, ApplyDeferred, dispatch)
                     .chain()
                     .before(ReadCommandRequests)
                     .before(ShowAllWindowsSet),

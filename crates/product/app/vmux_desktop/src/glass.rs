@@ -54,11 +54,15 @@ struct GlassStateView<'a>(&'a WindowGlassState);
 impl GlassStateView<'_> {
     const ACTIVATION_RETRY_BUDGET: Duration = Duration::from_secs(3);
 
-    fn should_attempt_activation(&self) -> bool {
+    fn should_attempt_activation(&self, now: Instant) -> bool {
         if !self.0.revealed || self.0.active_confirmed {
             return false;
         }
-        match self.0.revealed_at.map(|at| at.elapsed()) {
+        match self
+            .0
+            .revealed_at
+            .map(|at| now.saturating_duration_since(at))
+        {
             Some(elapsed) => elapsed < Self::ACTIVATION_RETRY_BUDGET,
             None => true,
         }
@@ -81,8 +85,12 @@ impl GlassStateView<'_> {
 fn install_window(
     mut handles: NonSendMut<WindowGlassHandles>,
     windows: Query<(Entity, &Window), (Without<WindowGlassState>, Without<vmux_ecs::TuiWindow>)>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, window) in &windows {
         let Some(native) = NativeWindowGlass::install(entity) else {
             continue;
@@ -92,7 +100,7 @@ fn install_window(
                 visible: true,
                 shadowed: false,
                 revealed: window.visible,
-                revealed_at: window.visible.then(Instant::now),
+                revealed_at: window.visible.then_some(now),
                 active_confirmed: window.visible,
             }
         } else {
@@ -109,18 +117,22 @@ fn install_window(
 fn reveal_window(
     mut windows: Query<(&mut Window, &mut WindowGlassState)>,
     status: Single<&crate::boot_status::SplashStatus>,
+    clock: Option<Res<Clock>>,
 ) {
     let background = crate::driver::macos_window::BackgroundWindow::enabled();
     if !background && !status.reveal_ready {
         return;
     }
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (mut window, mut state) in &mut windows {
         if state.revealed {
             continue;
         }
         window.visible = true;
         state.revealed = true;
-        state.revealed_at = Some(Instant::now());
+        state.revealed_at = Some(now);
     }
 }
 
@@ -165,8 +177,11 @@ fn activate_revealed_window(
     proxy: Option<Res<bevy::winit::EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     for (entity, mut state) in &mut windows {
-        if !GlassStateView(&state).should_attempt_activation() {
+        if !GlassStateView(&state).should_attempt_activation(now) {
             continue;
         }
         if crate::macos::MacWindow::ensure_key(entity) {
@@ -354,61 +369,62 @@ mod tests {
     #[test]
     fn no_activation_before_reveal() {
         let state = WindowGlassState::default();
-        assert!(!GlassStateView(&state).should_attempt_activation());
+        assert!(!GlassStateView(&state).should_attempt_activation(Instant::now()));
     }
 
     #[test]
     fn activates_immediately_after_reveal() {
+        let now = Instant::now();
         let immediate = WindowGlassState {
             revealed: true,
             ..default()
         };
         let fresh = WindowGlassState {
             revealed: true,
-            revealed_at: Some(Instant::now()),
+            revealed_at: Some(now),
             ..default()
         };
-        assert!(GlassStateView(&immediate).should_attempt_activation());
-        assert!(GlassStateView(&fresh).should_attempt_activation());
+        assert!(GlassStateView(&immediate).should_attempt_activation(now));
+        assert!(GlassStateView(&fresh).should_attempt_activation(now));
     }
 
     #[test]
     fn stops_once_confirmed() {
+        let now = Instant::now();
         let state = WindowGlassState {
             revealed: true,
-            revealed_at: Some(Instant::now()),
+            revealed_at: Some(now),
             active_confirmed: true,
             ..default()
         };
-        assert!(!GlassStateView(&state).should_attempt_activation());
+        assert!(!GlassStateView(&state).should_attempt_activation(now));
     }
 
     #[test]
     fn retries_within_budget_then_gives_up() {
+        let now = Instant::now();
         let within = WindowGlassState {
             revealed: true,
             revealed_at: Some(
-                Instant::now()
-                    .checked_sub(
-                        GlassStateView::ACTIVATION_RETRY_BUDGET - Duration::from_millis(50),
-                    )
-                    .unwrap(),
+                now.checked_sub(
+                    GlassStateView::ACTIVATION_RETRY_BUDGET - Duration::from_millis(50),
+                )
+                .unwrap(),
             ),
             ..default()
         };
         let expired = WindowGlassState {
             revealed: true,
             revealed_at: Some(
-                Instant::now()
-                    .checked_sub(
-                        GlassStateView::ACTIVATION_RETRY_BUDGET + Duration::from_millis(10),
-                    )
-                    .unwrap(),
+                now.checked_sub(
+                    GlassStateView::ACTIVATION_RETRY_BUDGET + Duration::from_millis(10),
+                )
+                .unwrap(),
             ),
             ..default()
         };
-        assert!(GlassStateView(&within).should_attempt_activation());
-        assert!(!GlassStateView(&expired).should_attempt_activation());
+        assert!(GlassStateView(&within).should_attempt_activation(now));
+        assert!(!GlassStateView(&expired).should_attempt_activation(now));
     }
 
     #[test]

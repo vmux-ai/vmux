@@ -180,8 +180,8 @@ struct WalkFreshness<'a>(&'a RootWalkBuiltAt);
 impl WalkFreshness<'_> {
     const TTL: Duration = Duration::from_secs(60);
 
-    fn expired(&self) -> bool {
-        self.0.0.elapsed() > Self::TTL
+    fn expired(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.0.0) > Self::TTL
     }
 }
 

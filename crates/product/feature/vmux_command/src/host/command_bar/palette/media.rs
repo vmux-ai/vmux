@@ -46,7 +46,7 @@ impl Plugin for PaletteMediaPlugin {
             .add_observer(activate)
             .add_observer(dismiss)
             .add_systems(PreUpdate, attach)
-            .add_systems(Update, (queue, request).chain())
+            .add_systems(Update, (queue, ApplyDeferred, request).chain())
             .add_systems(PostUpdate, project.before(super::PaletteProjection));
     }
 }
