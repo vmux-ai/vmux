@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn service_disconnect_clears_inflight_state_and_stops_animation() {
         let mut app = App::new();
-        app.add_plugins(vmux_ecs::UiPlugin)
+        app.add_plugins(vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default())
             .init_resource::<TuiAnimationActive>()
             .add_systems(Update, project);
         let mut session = StartSession::from_init(&StartInitRequest {
@@ -505,8 +505,8 @@ mod tests {
         session.pending_prompts.push("queued".to_string());
         session.pending_approval = Some(crate::start_tui::PendingApproval {
             call_id: "c1".into(),
-            tool: "bash".into(),
-            summary: "ls".into(),
+            tool_name: "bash".into(),
+            args_preview: "ls".into(),
         });
         let page = app
             .world_mut()
