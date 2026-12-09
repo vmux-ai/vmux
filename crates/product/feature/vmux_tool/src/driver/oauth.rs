@@ -73,7 +73,7 @@ impl DeviceToken {
         match self.error.as_deref() {
             Some("authorization_pending") => Ok(None),
             Some("slow_down") => {
-                *interval = interval.saturating_add(5);
+                *interval = interval.saturating_add(5).min(900);
                 Ok(None)
             }
             Some("access_denied") => Err("Authentication was denied".to_string()),

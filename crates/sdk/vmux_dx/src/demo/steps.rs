@@ -244,11 +244,12 @@ pub(crate) struct DemoStepExecutor<'a> {
 
 impl DemoStepExecutor<'_> {
     pub(crate) fn execute(&mut self, demo: &DemoSpec, step: &StepSpec) -> Result<SegmentKind> {
-        let hold = Duration::from_secs_f64(if step.hold_sec > 0.0 {
-            step.hold_sec
+        let hold = if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
+            Duration::try_from_secs_f64(step.hold_sec.min(3600.0))
+                .unwrap_or_else(|_| Duration::from_secs_f64(2.8))
         } else {
-            2.8
-        });
+            Duration::from_secs_f64(2.8)
+        };
         match step.action.as_str() {
             "hold" => {
                 thread::sleep(hold);
