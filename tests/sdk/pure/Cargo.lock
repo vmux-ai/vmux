@@ -5738,6 +5738,7 @@ name = "vmux_artifact"
 version = "0.0.35"
 dependencies = [
  "flate2",
+ "libc",
  "reqwest",
  "serde",
  "serde_json",
