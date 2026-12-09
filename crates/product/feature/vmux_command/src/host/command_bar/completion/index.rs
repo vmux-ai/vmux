@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
@@ -43,8 +44,9 @@ fn sync_roots(
     for waiting in &pending {
         Sources::include(&mut wanted, &waiting.roots);
     }
+    let mut seen = HashSet::new();
     for (entity, root, _, built_at, walking) in &existing_roots {
-        if !wanted.contains(&root.0) {
+        if !wanted.contains(&root.0) || !seen.insert(root.0.clone()) {
             commands.entity(entity).despawn();
             index.generation += 1;
             continue;
@@ -193,5 +195,36 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         app.update();
         assert!(app.world().get_entity(root).is_err());
+    }
+
+    #[test]
+    fn sync_roots_deduplicates_duplicate_completion_roots() {
+        bevy::tasks::IoTaskPool::get_or_init(|| {
+            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_path_buf();
+        let mut app = App::new();
+        app.add_plugins(IndexPlugin);
+        app.world_mut().spawn((
+            CommandBarWorkspaceSnapshot {
+                project_root: Some(path.to_string_lossy().into_owned()),
+                ..Default::default()
+            },
+            CommandBarProjectRoots::default(),
+            CommandBarWorkSnapshot::default(),
+        ));
+        app.world_mut().spawn(CompletionRoot(path.clone()));
+        app.world_mut().spawn(CompletionRoot(path.clone()));
+
+        app.update();
+
+        let count = app
+            .world_mut()
+            .query::<&CompletionRoot>()
+            .iter(app.world())
+            .filter(|root| root.0 == path)
+            .count();
+        assert_eq!(count, 1);
     }
 }

@@ -105,10 +105,20 @@ fn request(
                 }
             }
         } else {
-            commands.spawn((
-                CompletionRoot(root.clone()),
-                RootWalkTask::spawn(root, wake.as_deref()),
-            ));
+            let root_owned = root.clone();
+            let wake_owned = wake.as_deref().cloned();
+            commands.queue(move |world: &mut World| {
+                let exists = world
+                    .query::<&CompletionRoot>()
+                    .iter(world)
+                    .any(|existing| existing.0 == root_owned);
+                if !exists {
+                    world.spawn((
+                        CompletionRoot(root_owned.clone()),
+                        RootWalkTask::spawn(&root_owned, wake_owned.as_ref()),
+                    ));
+                }
+            });
             if roots.contains(root) {
                 walking_any = true;
             }
@@ -185,13 +195,16 @@ fn answer_index(
         }
         waiting.roots.clone_from(&roots);
         let mut walking_any = false;
+        let mut seen_roots = std::collections::HashSet::new();
         let mut ready: Vec<(&Path, &RootWalkResult)> = Vec::new();
         for (_, root, result, _, walking) in &existing_roots {
             if !roots.contains(&root.0) {
                 continue;
             }
             walking_any |= walking;
-            if let Some(result) = result {
+            if let Some(result) = result
+                && seen_roots.insert(root.0.as_path())
+            {
                 ready.push((root.0.as_path(), result));
             }
         }
