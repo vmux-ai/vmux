@@ -1,7 +1,10 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
 use crate::project::{ProjectId, ProjectView};
 
 use bevy::prelude::*;
-use bevy::tasks::futures_lite::future;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_ecs::JobWake;
 use vmux_session::CatalogSnapshot;
@@ -195,12 +198,15 @@ fn finish_catalogs(
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
     details: Details,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok(root) = projects.path() else {
         return;
     };
     let archived = registrations.snapshot(root).archived;
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
         if !ProjectRoute::is_page(&page.url) || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
@@ -217,7 +223,7 @@ fn finish_catalogs(
                 continue;
             }
         }
-        let Some(branches) = future::block_on(future::poll_once(&mut task.task)) else {
+        let Poll::Ready(branches) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         commands.entity(entity).remove::<ProjectCatalogTask>();

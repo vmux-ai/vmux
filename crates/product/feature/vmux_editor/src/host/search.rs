@@ -1,10 +1,13 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy::tasks::{IoTaskPool, Task, block_on, futures_lite::future};
+use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiEventPlugin;
 use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
@@ -140,10 +143,13 @@ fn start_project(
 fn finish_project(
     mut tasks: Query<(Entity, &SearchRun, &mut SearchTask, &OperationState)>,
     queries: Query<&ExplorerSearchQuery>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
     for (operation, run, mut task, state) in &mut tasks {
-        let Some(output) = block_on(future::poll_once(&mut task.0)) else {
+        let Poll::Ready(output) = Future::poll(Pin::new(&mut task.0), &mut context) else {
             continue;
         };
         commands
