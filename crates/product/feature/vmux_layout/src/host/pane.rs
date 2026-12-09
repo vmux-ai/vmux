@@ -19,7 +19,7 @@ use moonshine_save::prelude::*;
 pub use open::OpenBesideRequest;
 use open::OpenPlugin;
 use resize::ResizePlugin;
-pub use resize::{PaneDrag, PaneSize, PaneSplitGaps, ResizeGrip, ResizeGripMasks};
+pub use resize::{PaneDrag, PaneSize, PaneSplitGaps, ResizeGrip, ResizeGripMasks, ResizeGripOps};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
 pub use tree::{Pane, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
