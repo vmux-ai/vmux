@@ -63,29 +63,28 @@ struct ScheduleState {
     owners: HashMap<Key, Instant>,
     waker: Option<Waker>,
     #[cfg(not(target_family = "wasm"))]
-    worker: Option<std::thread::JoinHandle<()>>,
+    pool: Option<bevy_tasks::TaskPool>,
+    #[cfg(not(target_family = "wasm"))]
+    worker: Option<bevy_tasks::Task<()>>,
     stopped: bool,
-}
-
-impl ScheduleState {
-    fn remove(&mut self, key: Key) {
-        let Some(at) = self.owners.remove(&key) else {
-            return;
-        };
-        let Some(entries) = self.deadlines.get_mut(&at) else {
-            return;
-        };
-        entries.remove(&key);
-        if entries.is_empty() {
-            self.deadlines.remove(&at);
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
 pub struct DeadlineSchedulerOps<'a>(pub &'a DeadlineScheduler);
 
 impl DeadlineSchedulerOps<'_> {
+    fn remove_key(self, state: &mut ScheduleState, key: Key) {
+        let Some(at) = state.owners.remove(&key) else {
+            return;
+        };
+        let Some(entries) = state.deadlines.get_mut(&at) else {
+            return;
+        };
+        entries.remove(&key);
+        if entries.is_empty() {
+            state.deadlines.remove(&at);
+        }
+    }
     pub fn pending_count(self) -> usize {
         self.0
             .0
@@ -148,7 +147,7 @@ impl DeadlineSchedulerOps<'_> {
             return;
         }
         let earliest = state.deadlines.keys().next().copied();
-        state.remove(key);
+        self.remove_key(&mut state, key);
         state.deadlines.entry(at).or_default().insert(key);
         state.owners.insert(key, at);
         if earliest.is_none_or(|earliest| at < earliest) {
@@ -165,7 +164,7 @@ impl DeadlineSchedulerOps<'_> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let earliest = state.deadlines.keys().next().copied();
-        state.remove(key);
+        self.remove_key(&mut state, key);
         if state.deadlines.keys().next().copied() != earliest {
             wake.notify_one();
         }
@@ -179,12 +178,13 @@ impl WakeDriver {
             return;
         }
         let shared = Arc::clone(shared);
-        if let Ok(handle) = std::thread::Builder::new()
-            .name("vmux-time-wake".to_string())
-            .spawn(move || WakeWorker(shared).run())
-        {
-            state.worker = Some(handle);
-        }
+        let pool = bevy_tasks::TaskPoolBuilder::new()
+            .num_threads(1)
+            .thread_name("vmux-time-wake".to_string())
+            .build();
+        let task = pool.spawn(async move { WakeWorker(shared).run() });
+        state.pool = Some(pool);
+        state.worker = Some(task);
     }
 
     #[cfg(target_family = "wasm")]
@@ -270,7 +270,7 @@ impl Drop for WakeDriver {
     fn drop(&mut self) {
         let (mutex, wake) = &*self.shared;
         #[cfg(not(target_family = "wasm"))]
-        let worker = {
+        let (worker, pool) = {
             let mut state = mutex
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -278,7 +278,7 @@ impl Drop for WakeDriver {
             state.deadlines.clear();
             state.owners.clear();
             state.waker = None;
-            state.worker.take()
+            (state.worker.take(), state.pool.take())
         };
         #[cfg(target_family = "wasm")]
         {
@@ -293,7 +293,9 @@ impl Drop for WakeDriver {
         wake.notify_all();
         #[cfg(not(target_family = "wasm"))]
         if let Some(worker) = worker {
-            let _ = worker.join();
+            bevy_tasks::block_on(worker);
         }
+        #[cfg(not(target_family = "wasm"))]
+        drop(pool);
     }
 }
