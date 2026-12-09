@@ -10516,6 +10516,7 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "libc",
  "quinn",
  "ring",
  "rusqlite",

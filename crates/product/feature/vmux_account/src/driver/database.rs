@@ -119,19 +119,7 @@ impl Database {
                     continue;
                 }
                 let path = entry.path().join("display_name");
-                let name = match path.symlink_metadata() {
-                    Ok(metadata) => {
-                        if !metadata.is_file()
-                            || metadata.file_type().is_symlink()
-                            || metadata.len() > 8192
-                        {
-                            return Err("invalid legacy profile name file".into());
-                        }
-                        Some(std::fs::read_to_string(path).map_err(|error| error.to_string())?)
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(error) => return Err(error.to_string()),
-                };
+                let name = Self::read_legacy_display_name(&path)?;
                 directories.push(DirectoryObservation { id, name });
             }
         }
@@ -140,6 +128,49 @@ impl Database {
             records,
             directories,
         })
+    }
+
+    fn read_legacy_display_name(path: &Path) -> Result<Option<String>, String> {
+        const MAX_DISPLAY_NAME_BYTES: u64 = 8192;
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || metadata.len() > MAX_DISPLAY_NAME_BYTES
+        {
+            return Err("invalid legacy profile name file".into());
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::custom_flags(
+            &mut options,
+            libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        );
+        let file = match options.open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        let opened = file.metadata().map_err(|error| error.to_string())?;
+        if !opened.file_type().is_file() || opened.len() > MAX_DISPLAY_NAME_BYTES {
+            return Err("invalid legacy profile name file".into());
+        }
+        let mut bytes = Vec::with_capacity(opened.len() as usize);
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(file, MAX_DISPLAY_NAME_BYTES + 1),
+            &mut bytes,
+        )
+        .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > MAX_DISPLAY_NAME_BYTES {
+            return Err("invalid legacy profile name file".into());
+        }
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     fn replay_operation(
