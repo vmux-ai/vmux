@@ -156,9 +156,6 @@ impl PaneCollapser<'_, '_> {
         }
 
         self.commands.entity(active).despawn();
-        self.commands
-            .entity(new_active_pane)
-            .insert(LastActivatedAt::now());
         let active_stack = preferred_stack
             .or_else(|| self.focus.stack(new_active_pane))
             .or_else(|| self.pane_stacks.first(new_active_pane))
@@ -168,9 +165,9 @@ impl PaneCollapser<'_, '_> {
                     .copied()
                     .find(|&entity| self.stacks.contains(entity))
             });
-        if let Some(stack) = active_stack {
-            self.commands.entity(stack).insert(LastActivatedAt::now());
-        }
+        self.commands.trigger(vmux_ecs::ActivateRequest {
+            entity: active_stack.unwrap_or(new_active_pane),
+        });
     }
 }
 
@@ -275,20 +272,14 @@ fn close(
                 .max_by_key(|&entity| pane_times.get(entity).map(|(_, time)| time.0).unwrap_or(0))
                 .unwrap_or(siblings[0]);
             let leaf = collapser.panes.first_leaf(newest);
-            collapser
-                .commands
-                .entity(leaf)
-                .insert(LastActivatedAt::now());
-            if let Some(stack) = collapser
+            let target = collapser
                 .focus
                 .stack(leaf)
                 .or_else(|| collapser.pane_stacks.first(leaf))
-            {
-                collapser
-                    .commands
-                    .entity(stack)
-                    .insert(LastActivatedAt::now());
-            }
+                .unwrap_or(leaf);
+            collapser
+                .commands
+                .trigger(vmux_ecs::ActivateRequest { entity: target });
             continue;
         }
 
