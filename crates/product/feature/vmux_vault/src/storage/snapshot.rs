@@ -180,11 +180,21 @@ impl SnapshotPath<'_> {
             .parent()
             .map(|p| p.components().count() as isize)
             .unwrap_or(0);
+        let mut seen_normal = false;
         for component in target_path.components() {
             match component {
-                Component::Normal(_) => depth += 1,
+                Component::Normal(_) => {
+                    seen_normal = true;
+                    depth += 1;
+                }
                 Component::CurDir => {}
                 Component::ParentDir => {
+                    if seen_normal {
+                        return Err(
+                            "Vault symlink target cannot traverse parent after path segment"
+                                .to_string(),
+                        );
+                    }
                     depth -= 1;
                     if depth < 0 {
                         return Err("Vault symlink target escapes Vault root".to_string());

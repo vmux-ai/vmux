@@ -70,7 +70,9 @@ impl ReconcileIo {
             Self::write_private_temp(&baseline_path, baseline)?;
             Self::write_private_temp(&local_path, local)?;
             Self::write_private_temp(&remote_path, remote)?;
-            let output = Command::new("git")
+            let mut command = Command::new("git");
+            vmux_spawn::GitEnv.scrub(&mut command);
+            let output = command
                 .arg("merge-file")
                 .arg(strategy_flag)
                 .arg("--stdout")
@@ -190,6 +192,12 @@ impl ReconcileIo {
                     EntryKind::Symlink => {
                         LocalPath(&path).remove()?;
                         FileAttributes::create_symlink(&path, &entry.data)?;
+                        if let Err(error) = vmux_path::ScopedPath::resolve(root, relative) {
+                            let _ = LocalPath(&path).remove();
+                            return Err(format!(
+                                "Vault symlink target escapes Vault root: {error}"
+                            ));
+                        }
                     }
                 }
             }
@@ -208,5 +216,54 @@ impl ReconcileIo {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_symlink_target_rejects_parent_after_normal_segment() {
+        assert!(
+            SnapshotPath("sub/up")
+                .validate_symlink_target(b"..")
+                .is_ok()
+        );
+        assert!(
+            SnapshotPath("sub/escape")
+                .validate_symlink_target(b"up/../outside")
+                .is_err()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_mutation_rejects_chained_symlink_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let up_entry = LocalEntry {
+            kind: EntryKind::Symlink,
+            mode: 0o120000,
+            size: 2,
+            modified_secs: 0,
+            modified_nanos: 0,
+            data: b"..".to_vec(),
+            digest: String::new(),
+        };
+        ReconcileIo::apply_mutation(root.path(), "sub/up", Some(&up_entry)).unwrap();
+
+        let escape_entry = LocalEntry {
+            kind: EntryKind::Symlink,
+            mode: 0o120000,
+            size: 13,
+            modified_secs: 0,
+            modified_nanos: 0,
+            data: b"up/../outside".to_vec(),
+            digest: String::new(),
+        };
+        assert!(
+            ReconcileIo::apply_mutation(root.path(), "sub/escape", Some(&escape_entry)).is_err()
+        );
+        assert!(std::fs::symlink_metadata(root.path().join("sub/escape")).is_err());
     }
 }
