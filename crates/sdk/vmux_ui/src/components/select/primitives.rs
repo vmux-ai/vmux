@@ -423,7 +423,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
     });
     use_effect(move || {
         if (state.open)()
-            && (state.focused_index)() == Some(index)
+            && (state.focused_index)() == Some((props.index)())
             && let Some(item) = item_ref()
         {
             spawn(async move {
