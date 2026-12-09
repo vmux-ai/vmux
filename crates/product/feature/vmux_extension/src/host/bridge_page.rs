@@ -1,3 +1,4 @@
+use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     Added, App, AppExit, Commands, Component, DetectChanges, Entity, IntoScheduleConfigs,
@@ -19,7 +20,7 @@ impl Plugin for ExtensionBridgePagePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (stop_bridge_pages, spawn_bridge_pages)
+            (stop_bridge_pages, ApplyDeferred, spawn_bridge_pages)
                 .chain()
                 .before(bevy_cef::prelude::CefSystems::CreateAndResize),
         );
