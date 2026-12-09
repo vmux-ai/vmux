@@ -26,7 +26,14 @@ impl BrowserProcessHandlerBuilder {
     ) -> BrowserProcessHandler {
         let wake_request_tx =
             wake_proxy.map(|proxy| spawn_wake_throttler(proxy, wake_policy.clone()));
+        Self::build_with_sender(message_loop_working_requester, extensions, wake_request_tx)
+    }
 
+    pub fn build_with_sender(
+        message_loop_working_requester: Sender<MessageLoopTimer>,
+        extensions: CefExtensions,
+        wake_request_tx: Option<Sender<MessageLoopTimer>>,
+    ) -> BrowserProcessHandler {
         BrowserProcessHandler::new(Self {
             object: core::ptr::null_mut(),
             message_loop_working_requester,
@@ -36,7 +43,7 @@ impl BrowserProcessHandlerBuilder {
     }
 }
 
-fn spawn_wake_throttler(
+pub(crate) fn spawn_wake_throttler(
     proxy: WakeProxy,
     policy: MessageLoopWakePolicy,
 ) -> Sender<MessageLoopTimer> {

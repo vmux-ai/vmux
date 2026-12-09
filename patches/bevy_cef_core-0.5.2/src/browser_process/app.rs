@@ -2,8 +2,9 @@ use crate::browser_process::CefExtensions;
 use crate::browser_process::CommandLineConfig;
 use crate::browser_process::MessageLoopTimer;
 use crate::browser_process::MessageLoopWakePolicy;
-use crate::browser_process::browser_process_handler::BrowserProcessHandlerBuilder;
-use crate::browser_process::browser_process_handler::WakeProxy;
+use crate::browser_process::browser_process_handler::{
+    BrowserProcessHandlerBuilder, WakeProxy, spawn_wake_throttler,
+};
 use crate::util::cef_scheme_flags;
 use cef::rc::{Rc, RcImpl};
 use cef::{
@@ -21,8 +22,7 @@ pub struct BrowserProcessAppBuilder {
     message_loop_working_requester: Sender<MessageLoopTimer>,
     config: CommandLineConfig,
     extensions: CefExtensions,
-    wake_proxy: Option<WakeProxy>,
-    wake_policy: MessageLoopWakePolicy,
+    wake_request_tx: Option<Sender<MessageLoopTimer>>,
 }
 
 impl BrowserProcessAppBuilder {
@@ -33,13 +33,13 @@ impl BrowserProcessAppBuilder {
         wake_proxy: Option<WakeProxy>,
         wake_policy: MessageLoopWakePolicy,
     ) -> cef::App {
+        let wake_request_tx = wake_proxy.map(|proxy| spawn_wake_throttler(proxy, wake_policy));
         cef::App::new(Self {
             object: core::ptr::null_mut(),
             message_loop_working_requester,
             config,
             extensions,
-            wake_proxy,
-            wake_policy,
+            wake_request_tx,
         })
     }
 }
@@ -56,8 +56,7 @@ impl Clone for BrowserProcessAppBuilder {
             message_loop_working_requester: self.message_loop_working_requester.clone(),
             config: self.config.clone(),
             extensions: self.extensions.clone(),
-            wake_proxy: self.wake_proxy.clone(),
-            wake_policy: self.wake_policy.clone(),
+            wake_request_tx: self.wake_request_tx.clone(),
         }
     }
 }
@@ -129,11 +128,10 @@ impl ImplApp for BrowserProcessAppBuilder {
     }
 
     fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
-        Some(BrowserProcessHandlerBuilder::build(
+        Some(BrowserProcessHandlerBuilder::build_with_sender(
             self.message_loop_working_requester.clone(),
             self.extensions.clone(),
-            self.wake_proxy.clone(),
-            self.wake_policy.clone(),
+            self.wake_request_tx.clone(),
         ))
     }
 
