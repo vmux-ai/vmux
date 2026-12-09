@@ -6,10 +6,10 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 
-use crate::Terminal;
 use crate::event::TermLoadingEvent;
+use crate::{ProcessExited, Terminal};
 
-use super::plugin::ShellOutputSeen;
+use super::plugin::{ServiceSyncSet, ShellOutputSeen};
 
 struct ShellLoadingDeadline;
 
@@ -26,10 +26,14 @@ impl Plugin for LoadingPlugin {
                 (
                     arm_shell,
                     arm_shell_on_restart,
-                    announce_slow_shell_boot.after(ServiceMessageSet),
-                    clear_shell.after(ServiceMessageSet),
+                    clear_shell,
+                    ApplyDeferred,
+                    announce_slow_shell_boot,
                     set_shell_icon,
-                ),
+                )
+                    .chain()
+                    .after(ServiceMessageSet)
+                    .after(ServiceSyncSet),
             );
     }
 }
@@ -94,7 +98,11 @@ fn announce_slow_shell_boot(
             &mut ShellLoading,
             Has<Deadline<ShellLoadingDeadline>>,
         ),
-        (With<Terminal>, Without<ShellOutputSeen>),
+        (
+            With<Terminal>,
+            Without<ShellOutputSeen>,
+            Without<ProcessExited>,
+        ),
     >,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
@@ -107,6 +115,9 @@ fn announce_slow_shell_boot(
             continue;
         }
         let elapsed = now.saturating_duration_since(loading.since);
+        if elapsed >= ShellLoading::TIMEOUT {
+            continue;
+        }
         if elapsed < ShellLoading::BOOT_GRACE {
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
@@ -169,12 +180,14 @@ fn arm_shell_on_restart(
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn clear_shell(
     loading: Query<
         (
             Entity,
             &ShellLoading,
             Has<ShellOutputSeen>,
+            Has<ProcessExited>,
             Has<Deadline<ShellLoadingDeadline>>,
         ),
         With<Terminal>,
@@ -185,9 +198,9 @@ fn clear_shell(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    for (entity, state, output_seen, has_deadline) in &loading {
+    for (entity, state, output_seen, exited, has_deadline) in &loading {
         let elapsed = now.saturating_duration_since(state.since);
-        if !output_seen && elapsed < ShellLoading::TIMEOUT {
+        if !output_seen && !exited && elapsed < ShellLoading::TIMEOUT {
             if !has_deadline
                 && state.announced
                 && let Some(clock) = clock.as_deref()
@@ -248,5 +261,43 @@ mod tests {
                 .get::<Deadline<ShellLoadingDeadline>>(terminal)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn clear_shell_runs_before_announce_on_timeout_jump_and_clears_on_process_exit() {
+        let mut app = App::new();
+        app.add_plugins(LoadingPlugin);
+        let clock = Clock::fake(1_000);
+        app.insert_resource(clock.clone());
+        let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+        let captured = std::sync::Arc::clone(&events);
+        app.add_observer(
+            move |trigger: On<vmux_ecs::UiStateWrite<vmux_ecs::event::TerminalUiState>>| {
+                if let Some(event) = &vmux_ecs::UiStateWriteOps(trigger.event()).update().loading {
+                    captured.lock().unwrap().push(event.loading);
+                }
+            },
+        );
+
+        let jumped = app.world_mut().spawn((Terminal, PageReady)).id();
+        app.update();
+        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_secs(15));
+        app.update();
+        assert!(app.world().get::<ShellLoading>(jumped).is_none());
+        assert!(events.lock().unwrap().is_empty());
+
+        let exited = app.world_mut().spawn((Terminal, PageReady)).id();
+        app.update();
+        vmux_ecs::time::ClockOps(&clock).advance(Duration::from_millis(300));
+        app.update();
+        app.world_mut().entity_mut(exited).insert(ProcessExited);
+        app.update();
+        assert!(app.world().get::<ShellLoading>(exited).is_none());
+        assert!(
+            app.world()
+                .get::<Deadline<ShellLoadingDeadline>>(exited)
+                .is_none()
+        );
+        assert_eq!(*events.lock().unwrap(), vec![true, false]);
     }
 }

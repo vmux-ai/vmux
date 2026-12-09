@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use bevy::ecs::system::Commands;
 use bevy::window::Window;
 use bevy::{
@@ -11,6 +13,7 @@ use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_ecs::overlay::Overlay;
 use vmux_ecs::overlay::WindowOverlay;
+use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_layout::Browser;
 use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};
 
@@ -20,11 +23,17 @@ use vmux_ecs::KeyboardOwner;
 use vmux_flex::prelude::*;
 use vmux_input::{PointerCapture, PointerSet, PointerState, PointerUpdated};
 
+struct LayoutFrameRateDeadline;
+
 pub(crate) struct FrameRatePlugin;
 
 impl Plugin for FrameRatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PointerUpdated>()
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<LayoutFrameRateDeadline>::default())
+            .add_message::<PointerUpdated>()
             .add_observer(request_layout_frame_burst)
             .add_systems(Update, cap_uncapped_webview)
             .add_systems(
@@ -180,6 +189,7 @@ fn cap_uncapped_webview(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn request_layout_frame_burst(
     trigger: On<BinHostEmitEvent>,
     mut layouts: Query<
@@ -187,6 +197,7 @@ fn request_layout_frame_burst(
         With<LayoutCef>,
     >,
     browsers: NonSend<Browsers>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     wake_policy: Option<Res<MessageLoopWakePolicy>>,
@@ -197,7 +208,9 @@ fn request_layout_frame_burst(
     let Ok((mut cap, state)) = layouts.get_mut(trigger.webview()) else {
         return;
     };
-    let now = std::time::Instant::now();
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
     cap.0 = LayoutFrameRateState::LAYOUT_ACTIVE;
     browsers.set_windowless_frame_rate(&trigger.webview(), LayoutFrameRateState::LAYOUT_ACTIVE);
     match state {
@@ -211,6 +224,14 @@ fn request_layout_frame_burst(
                 });
         }
     }
+    if let Some(clock) = clock.as_deref() {
+        commands
+            .entity(trigger.webview())
+            .insert(Deadline::<LayoutFrameRateDeadline>::after(
+                clock,
+                LayoutFrameRateState::INPUT_BURST,
+            ));
+    }
     if let Some(proxy) = proxy {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
@@ -221,12 +242,12 @@ fn request_layout_frame_burst(
 
 #[derive(Clone, Copy)]
 struct LayoutFrameRatePolicy {
-    last_input: Option<std::time::Instant>,
+    last_input: Option<Instant>,
     dragging: bool,
 }
 
 impl LayoutFrameRatePolicy {
-    fn rate(self, now: std::time::Instant) -> i32 {
+    fn rate(self, now: Instant) -> i32 {
         if self.dragging
             || self.last_input.is_some_and(|last| {
                 now.saturating_duration_since(last) < LayoutFrameRateState::INPUT_BURST
@@ -239,6 +260,7 @@ impl LayoutFrameRatePolicy {
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync_layout_cef(
     mut pointer_events: MessageReader<PointerUpdated>,
     mut wheel_events: MessageReader<MouseWheel>,
@@ -246,14 +268,18 @@ fn sync_layout_cef(
     pointers: Query<(&PointerState, &WindowPointerRegions)>,
     mut layout_q: Query<
         (
+            Entity,
             &HostWindow,
             &mut WebviewMaxFrameRate,
             &mut LayoutFrameRateState,
             Has<KeyboardOwner>,
+            Option<&Deadline<LayoutFrameRateDeadline>>,
         ),
         With<LayoutCef>,
     >,
     focused_window: vmux_layout::window::FocusedWindow,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
     let events = pointer_events.read().copied().collect::<Vec<_>>();
     let wheels = wheel_events
@@ -264,8 +290,10 @@ fn sync_layout_cef(
         .read()
         .map(|event| event.window)
         .collect::<Vec<_>>();
-    let now = std::time::Instant::now();
-    for (host, mut cap, mut state, owns_keyboard) in &mut layout_q {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| ClockOps(clock).now());
+    for (entity, host, mut cap, mut state, owns_keyboard, deadline) in &mut layout_q {
         let focused = Some(host.0) == focused_window.entity();
         let (pointer, regions) = match pointers.get(host.0) {
             Ok(value) => value,
@@ -305,9 +333,10 @@ fn sync_layout_cef(
         } else {
             state.dragging_layout = false;
         }
+        let latest = state.last_input.max(state.last_emit);
         let target = if focused {
             LayoutFrameRatePolicy {
-                last_input: state.last_input.max(state.last_emit),
+                last_input: latest,
                 dragging: state.dragging_layout,
             }
             .rate(now)
@@ -316,6 +345,22 @@ fn sync_layout_cef(
         };
         if cap.0 != target {
             cap.0 = target;
+        }
+        if focused && !state.dragging_layout && target == LayoutFrameRateState::LAYOUT_ACTIVE {
+            if let Some(last) = latest
+                && clock.is_some()
+            {
+                let due = last + LayoutFrameRateState::INPUT_BURST;
+                if deadline.is_none_or(|current| current.at != due) {
+                    commands
+                        .entity(entity)
+                        .insert(Deadline::<LayoutFrameRateDeadline>::at(due));
+                }
+            }
+        } else if deadline.is_some() {
+            commands
+                .entity(entity)
+                .remove::<Deadline<LayoutFrameRateDeadline>>();
         }
     }
 }
@@ -330,7 +375,7 @@ mod tests {
 
     #[test]
     fn layout_frame_rate_bursts_after_input() {
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         assert_eq!(
             LayoutFrameRatePolicy {
                 last_input: None,

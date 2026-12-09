@@ -18,6 +18,7 @@ pub use bundles::{
     TerminalReinputRequest, TerminalRestartRequest, TerminalStackSpawnRequest,
     TerminalStackSpawnSet,
 };
+pub(crate) use update::ServiceSyncSet;
 
 use super::state::{CopyModeInputState, CopyModePendingKey, TerminalCopyMode, TerminalMode};
 use crate::launch::TerminalLaunch;
