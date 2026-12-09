@@ -375,9 +375,9 @@ fn sync_repositories(
             continue;
         }
         let path = Path::new(&session.cwd);
-        let info = cache
-            .as_mut()
-            .and_then(|cache| cache.bypass_change_detection().cached(path));
+        let info = cache.as_mut().and_then(|cache| {
+            vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).cached(path)
+        });
         let repository = match info {
             Some(info) => SessionRepository {
                 project_identity: info.main_worktree_root().to_string_lossy().into_owned(),

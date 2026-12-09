@@ -303,8 +303,12 @@ fn non_utf8_path_round_trips_through_repository_actions() {
     let raw_path = b"invalid-\x80-name.txt".to_vec();
     let file = repo.path().join(OsString::from_vec(raw_path.clone()));
     std::fs::write(&file, "one\n").unwrap();
-    git.stage(&file).unwrap();
-    git.commit("initial").unwrap();
+    crate::core::repository::operations::GitRepositoryActions(&git)
+        .stage(&file)
+        .unwrap();
+    crate::core::repository::operations::GitRepositoryActions(&git)
+        .commit("initial")
+        .unwrap();
     std::fs::write(&file, "two\n").unwrap();
 
     let repository = GitRepositorySnapshot::load(repo.path()).unwrap();
@@ -316,18 +320,35 @@ fn non_utf8_path_round_trips_through_repository_actions() {
     let request_path = RequestPath::new(&entry.path, &entry.path_bytes).resolve(repo.path());
 
     assert_eq!(request_path, file);
-    assert!(!git.diff_lines(&request_path).unwrap().is_empty());
-    git.stage(&request_path).unwrap();
+    assert!(
+        !crate::core::repository::GitRepositoryOps(&git)
+            .diff_lines(&request_path)
+            .unwrap()
+            .is_empty()
+    );
+    crate::core::repository::operations::GitRepositoryActions(&git)
+        .stage(&request_path)
+        .unwrap();
     assert_eq!(
-        git.status(&request_path).unwrap().file_status,
+        crate::core::repository::GitRepositoryOps(&git)
+            .status(&request_path)
+            .unwrap()
+            .file_status,
         FileStatus::Staged
     );
-    git.unstage(&request_path).unwrap();
+    crate::core::repository::operations::GitRepositoryActions(&git)
+        .unstage(&request_path)
+        .unwrap();
     assert_eq!(
-        git.status(&request_path).unwrap().file_status,
+        crate::core::repository::GitRepositoryOps(&git)
+            .status(&request_path)
+            .unwrap()
+            .file_status,
         FileStatus::Modified
     );
-    git.discard(&request_path).unwrap();
+    crate::core::repository::operations::GitRepositoryActions(&git)
+        .discard(&request_path)
+        .unwrap();
     assert_eq!(std::fs::read_to_string(request_path).unwrap(), "one\n");
 }
 

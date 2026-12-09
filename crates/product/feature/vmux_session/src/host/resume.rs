@@ -147,7 +147,7 @@ impl ResumeCatalog<'_, '_> {
             let info = self
                 .cache
                 .as_mut()
-                .and_then(|cache| vmux_git::RepoInfoCacheMut(&mut cache).cached(path));
+                .and_then(|c| vmux_git::RepoInfoCacheMut(c).cached(path));
             let subtitle = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
