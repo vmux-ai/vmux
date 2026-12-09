@@ -1,11 +1,11 @@
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(not(any(unix, windows)))]
 use std::io::{Seek, SeekFrom};
 use std::net::{TcpListener, TcpStream};
 #[cfg(unix)]
-use std::os::unix::fs::FileExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 #[cfg(windows)]
 use std::os::windows::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -32,11 +32,18 @@ static SERVER: OnceLock<Result<Server, String>> = OnceLock::new();
 impl Source {
     pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
         let server = Server::shared()?;
-        let pre_meta = std::fs::symlink_metadata(path)?;
-        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
-            return Err(std::io::Error::other("video source is not a regular file"));
+        #[cfg(not(unix))]
+        {
+            let pre_meta = std::fs::symlink_metadata(path)?;
+            if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
+                return Err(std::io::Error::other("video source is not a regular file"));
+            }
         }
-        let file = File::open(path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path)?;
         let metadata = file.metadata()?;
         if !metadata.file_type().is_file() {
             return Err(std::io::Error::other("video source is not a file"));

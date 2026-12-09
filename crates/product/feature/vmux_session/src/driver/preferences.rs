@@ -52,13 +52,25 @@ impl FileJob {
             .ok_or("preference file has no name")?
             .to_string_lossy();
         let lock_path = parent.join(format!(".{name}.lock"));
-        let lock = std::fs::OpenOptions::new()
+        let mut lock_options = std::fs::OpenOptions::new();
+        lock_options
             .create(true)
             .truncate(false)
             .read(true)
-            .write(true)
+            .write(true);
+        #[cfg(unix)]
+        lock_options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let lock = lock_options
             .open(lock_path)
             .map_err(|error| error.to_string())?;
+        if !lock
+            .metadata()
+            .map_err(|error| error.to_string())?
+            .file_type()
+            .is_file()
+        {
+            return Err("preference lock file must be a regular file".to_string());
+        }
         self.acquire(&lock, deadline.min(Instant::now() + Self::LOCK_TIMEOUT))?;
         if vmux_job::BlockingCancellation::canceled() {
             return Err("preference IO canceled before file access".to_string());
@@ -67,13 +79,25 @@ impl FileJob {
             AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
-        let source = match std::fs::File::open(&self.path) {
+        let mut read_options = std::fs::OpenOptions::new();
+        read_options.read(true);
+        #[cfg(unix)]
+        read_options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let source = match read_options.open(&self.path) {
             Ok(source) => source,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(Content::empty(self.kind));
             }
             Err(error) => return Err(error.to_string()),
         };
+        if !source
+            .metadata()
+            .map_err(|error| error.to_string())?
+            .file_type()
+            .is_file()
+        {
+            return Err("preference file must be a regular file".to_string());
+        }
         let mut bytes = Vec::new();
         source
             .take(Content::MAX_BYTES as u64 + 1)

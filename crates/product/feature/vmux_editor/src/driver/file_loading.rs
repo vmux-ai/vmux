@@ -1,4 +1,7 @@
+use std::fs::OpenOptions;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::event::FileDirEntry;
@@ -66,14 +69,11 @@ impl Job for Bytes {
     type Output = io::Result<Vec<u8>>;
 
     fn run(self) -> Self::Output {
-        let pre_meta = std::fs::metadata(&self.path)?;
-        if !pre_meta.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "not a regular file",
-            ));
-        }
-        let file = std::fs::File::open(self.path)?;
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NONBLOCK);
+        let file = options.open(&self.path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -90,5 +90,39 @@ impl Job for Bytes {
             )));
         }
         Ok(bytes)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bytes_job_rejects_fifo_without_blocking_and_follows_regular_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe");
+        let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
+        let err = Bytes {
+            path: fifo,
+            maximum: 1024,
+        }
+        .run()
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+
+        let target = dir.path().join("target.txt");
+        std::fs::write(&target, b"ok").unwrap();
+        let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(
+            Bytes {
+                path: link,
+                maximum: 1024,
+            }
+            .run()
+            .unwrap(),
+            b"ok"
+        );
     }
 }

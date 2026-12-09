@@ -250,9 +250,13 @@ fn push_to_page(
     for session in world.setup_finished.read() {
         loading_changes.insert(session);
     }
-    let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes);
+    let now = clock
+        .as_deref()
+        .map_or_else(std::time::Instant::now, |clock| {
+            vmux_ecs::time::ClockOps(clock).now()
+        });
+    let updates = world.collect_updates(&mut pushes, &changed_transcripts, &loading_changes, now);
     world.publish_updates(updates, &mut pushes, &mut commands);
-    let now = std::time::Instant::now();
     for (session, _, _, _, _, _, _, _, _, _, _) in &world.sessions {
         let Ok(push) = pushes.get(session) else {
             continue;

@@ -1,4 +1,7 @@
+use std::fs::OpenOptions;
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use base64::Engine;
@@ -17,15 +20,28 @@ impl MediaThumbnail {
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        #[cfg(not(unix))]
+        {
+            let Ok(metadata) = std::fs::symlink_metadata(path) else {
+                return String::new();
+            };
+            if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+                return String::new();
+            }
+        }
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let Ok(file) = options.open(path) else {
             return String::new();
         };
-        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+        if !file
+            .metadata()
+            .is_ok_and(|metadata| metadata.file_type().is_file())
+        {
             return String::new();
         }
-        let Ok(file) = std::fs::File::open(path) else {
-            return String::new();
-        };
         Self::read_from_reader(file, limit, edge)
     }
 
@@ -105,5 +121,22 @@ mod tests {
             MediaThumbnail::MAX_EDGE,
         );
         assert!(encoded.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_fifo_and_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe.png");
+        let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
+        assert!(
+            MediaThumbnail::read(
+                &fifo,
+                MediaThumbnail::SOURCE_LIMIT,
+                MediaThumbnail::MAX_EDGE
+            )
+            .is_empty()
+        );
     }
 }
