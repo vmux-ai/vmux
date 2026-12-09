@@ -45,7 +45,7 @@ impl Topology<'_, '_> {
             .tabs
             .get(entity)
             .ok()
-            .and_then(|tab| tab.startup_dir.clone());
+            .and_then(|t| t.startup_dir.clone());
         self.commands.entity(entity).insert(Tab {
             name: tab.name.clone(),
             startup_dir,

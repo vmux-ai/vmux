@@ -177,21 +177,19 @@ impl ProjectRows<'_, '_> {
                 boundary.branch.clone_from(&worktree.branch);
             }
         }
-        if let Ok(pending) = self.pending.get(tab)
-            && !vmux_layout::page_context::PendingWorkspaceSelectionOps(pending)
-                .branch()
-                .is_empty()
-            && boundary.as_ref().is_some_and(|boundary| {
-                vmux_layout::page_context::PendingWorkspaceSelectionOps(pending)
-                    .matches_project_dir(&boundary.project_dir)
-            })
-        {
-            let branch = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending).branch();
-            if let Some(project) = projects.iter_mut().find(|project| project.is_active) {
-                project.branch = branch.to_string();
-            }
-            if let Some(boundary) = boundary.as_mut() {
-                boundary.branch = branch.to_string();
+        if let Ok(pending) = self.pending.get(tab) {
+            let ops = vmux_layout::page_context::PendingWorkspaceSelectionOps(pending);
+            let branch = ops.branch();
+            let matches = boundary
+                .as_ref()
+                .is_some_and(|b| ops.matches_project_dir(&b.project_dir));
+            if !branch.is_empty() && matches {
+                if let Some(p) = projects.iter_mut().find(|p| p.is_active) {
+                    p.branch = branch.to_string();
+                }
+                if let Some(b) = boundary.as_mut() {
+                    b.branch = branch.to_string();
+                }
             }
         }
     }
