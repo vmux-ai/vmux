@@ -25,58 +25,49 @@ impl ScreenshotDriver {
         wallpaper: &Path,
     ) -> Result<()> {
         let paths = DemoPaths(root);
-        for shot in shots {
-            Self::capture_isolated(shot, catalog, demo_app, root, wallpaper, &paths)?;
-        }
-        Ok(())
-    }
-
-    fn capture_isolated(
-        shot: &ScreenshotSpec,
-        catalog: &ScenarioCatalog,
-        demo_app: &Path,
-        root: &Path,
-        wallpaper: &Path,
-        paths: &DemoPaths<'_>,
-    ) -> Result<()> {
-        let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
-        let _ = fs::remove_dir_all(&data_dir);
-        fs::create_dir_all(&data_dir)?;
-        DemoDriver::seed_config(&data_dir, catalog, None)?;
-        if !shot.seed_notes.is_empty() {
-            let kdir = data_dir.join("test/config/knowledge/projects");
-            fs::create_dir_all(&kdir)?;
-            for note in &shot.seed_notes {
-                vmux_path::AtomicFile::write_with_mode(
-                    kdir.join(&note.filename),
-                    note.content.as_bytes(),
-                    0o644,
-                )?;
-            }
-        }
-        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
         let cli_bin = demo_app
             .join("Contents/MacOS")
             .join(&catalog.defaults.cli_binary);
         let app_bin = demo_app
             .join("Contents/MacOS")
             .join(&catalog.defaults.desktop_binary);
-        let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
-        thread::sleep(Duration::from_secs(5));
-        let outcome = (|| -> Result<()> {
-            let mut session = DemoSession::new(DemoMcp::connect(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-            )?);
-            if session.wait_settled(24.0).is_none() {
-                return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
+        for shot in shots {
+            let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
+            let _ = fs::remove_dir_all(&data_dir);
+            fs::create_dir_all(&data_dir)?;
+            DemoDriver::seed_config(&data_dir, catalog, None)?;
+            if !shot.seed_notes.is_empty() {
+                let kdir = data_dir.join("test/config/knowledge/projects");
+                fs::create_dir_all(&kdir)?;
+                for note in &shot.seed_notes {
+                    vmux_path::AtomicFile::write_with_mode(
+                        kdir.join(&note.filename),
+                        note.content.as_bytes(),
+                        0o644,
+                    )?;
+                }
             }
-            Self::capture_one(&mut session, shot, root, paths)
-        })();
-        ProcessDriver::stop_app(app, demo_app, &data_dir);
-        let _ = fs::remove_dir_all(&data_dir);
-        outcome
+            let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
+            let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
+            thread::sleep(Duration::from_secs(5));
+            let outcome = (|| -> Result<()> {
+                let mut session = DemoSession::new(DemoMcp::connect(
+                    &cli_bin,
+                    &catalog.defaults.profile,
+                    &env_map,
+                )?);
+                if session.wait_settled(24.0).is_none() {
+                    return Err(
+                        format!("desktop never settled for screenshot {}", shot.slug).into(),
+                    );
+                }
+                Self::capture_one(&mut session, shot, root, &paths)
+            })();
+            ProcessDriver::stop_app(app, demo_app, &data_dir);
+            let _ = fs::remove_dir_all(&data_dir);
+            outcome?;
+        }
+        Ok(())
     }
 
     fn capture_one(
