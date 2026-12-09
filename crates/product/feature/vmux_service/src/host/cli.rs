@@ -104,6 +104,13 @@ fn route(
                     vmux_ecs::cli::CliInvocationOps(invocation).value("client_id")
                 {
                     entity.insert(RemoteRevokeRequest(client_id.to_string()));
+                } else {
+                    entity.insert(CliResult::from(Result::<i32, std::io::Error>::Err(
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "client_id must be valid UTF-8",
+                        ),
+                    )));
                 }
             }
             _ => {}
@@ -527,5 +534,36 @@ mod tests {
         assert!(out.contains("uptime      -"));
         assert!(out.contains("identity    -"));
         assert!(out.contains("processes   -"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remote_revoke_rejects_non_utf8_client_id_without_hanging() {
+        use std::collections::BTreeMap;
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+
+        let mut app = App::new();
+        app.add_plugins(ServiceCliPlugin);
+        let mut arguments = BTreeMap::new();
+        arguments.insert(
+            "client_id".to_string(),
+            vec![OsString::from_vec(vec![0xff])],
+        );
+        let entity = app
+            .world_mut()
+            .spawn(CliInvocation {
+                command: "remote.revoke".into(),
+                arguments,
+            })
+            .id();
+
+        app.update();
+
+        let result = app
+            .world()
+            .get::<CliResult>(entity)
+            .expect("non-UTF-8 client_id should produce a CliResult error");
+        assert!(result.0.is_err());
     }
 }

@@ -60,7 +60,7 @@ fn hello(
                     Some(next) => {
                         epoch.0 = next;
                         let nonce = Uuid::new_v4();
-                        commands.entity(client).insert(Session {
+                        commands.entity(client).try_insert(Session {
                             nonce,
                             epoch: next,
                             binding,

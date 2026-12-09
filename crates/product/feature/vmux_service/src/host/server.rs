@@ -96,9 +96,14 @@ impl Plugin for ServiceDaemonPlugin {
                 ApplyDeferred,
                 start_clients,
                 dispatch_clients,
-                reap_clients,
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            reap_clients
+                .after(dispatch_clients)
+                .after(vmux_api::control::ControlCredentialSet),
         );
     }
 }
