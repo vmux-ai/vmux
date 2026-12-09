@@ -353,7 +353,10 @@ fn apply_settings_update_writes_only_changed_section() {
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(&ron)
         .unwrap();
-    assert_eq!(sparse.browser.unwrap().startup_url, "https://x.example");
+    assert_eq!(
+        sparse.browser.unwrap().startup_url.as_deref(),
+        Some("https://x.example")
+    );
     assert!(sparse.shortcuts.is_none());
     assert!(sparse.terminal.is_none());
     let reloaded = AppSettings::test_parse(&ron).unwrap();
@@ -571,4 +574,12 @@ fn sparse_terminal_override_preserves_default_themes_on_reload() {
     assert!(!terminal.confirm_close);
     assert_eq!(terminal.themes.len(), default_themes.len());
     assert_eq!(terminal.themes[0].name, default_themes[0].name);
+}
+
+#[test]
+fn sparse_browser_override_preserves_default_bookmarks_on_reload() {
+    let defaults = AppSettings::test_embedded_defaults();
+    let parsed = AppSettings::test_parse(r#"(browser: (search_engine: "duckduckgo"))"#).unwrap();
+    assert_eq!(parsed.browser.search_engine, "duckduckgo");
+    assert_eq!(parsed.browser.bookmarks, defaults.browser.bookmarks);
 }

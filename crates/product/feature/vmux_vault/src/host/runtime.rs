@@ -115,6 +115,14 @@ impl VaultWatch {
             return false;
         }
         let resolved_root = PathIdentity::resolve(storage.root()).into_path_buf();
+        if event.need_rescan {
+            return event.paths.is_empty()
+                || event.paths.iter().any(|path| {
+                    resolved_root.starts_with(path)
+                        || path.starts_with(&resolved_root)
+                        || storage.manages(path)
+                });
+        }
         event.paths.iter().any(|path| {
             storage.manages(path)
                 || path

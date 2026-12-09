@@ -44,6 +44,55 @@ impl Default for BrowserSettings {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Default)]
+pub(super) struct PartialBrowserSettings {
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) startup_url: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) search_engine: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) auto_reject_cookies: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) bookmarks: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "PartialTerminalSettings::deserialize_present"
+    )]
+    pub(super) bookmark_folders: Option<Vec<BookmarkFolderSettings>>,
+}
+
+impl PartialBrowserSettings {
+    pub(super) fn apply_to(&self, settings: &mut BrowserSettings) {
+        if let Some(startup_url) = &self.startup_url {
+            settings.startup_url.clone_from(startup_url);
+        }
+        if let Some(search_engine) = &self.search_engine {
+            settings.search_engine.clone_from(search_engine);
+        }
+        if let Some(auto_reject_cookies) = self.auto_reject_cookies {
+            settings.auto_reject_cookies = auto_reject_cookies;
+        }
+        if let Some(bookmarks) = &self.bookmarks {
+            settings.bookmarks.clone_from(bookmarks);
+        }
+        if let Some(bookmark_folders) = &self.bookmark_folders {
+            settings.bookmark_folders.clone_from(bookmark_folders);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TerminalSettings {
     #[serde(default)]
