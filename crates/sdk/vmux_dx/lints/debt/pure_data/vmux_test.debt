@@ -1,2 +1,0 @@
-driver_spawn|vmux_test::driver::MockHttpServer::new
-driver_state|vmux_test::driver::MockHttpServer

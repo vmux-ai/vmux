@@ -3907,6 +3907,7 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_profile",
+ "vmux_task",
  "webpki-roots",
  "zeroize",
 ]

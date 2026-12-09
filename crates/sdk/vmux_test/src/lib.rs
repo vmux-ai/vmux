@@ -16,7 +16,7 @@ use vmux_ecs::{
 };
 use vmux_time::Clock;
 
-pub use driver::MockHttpServer;
+pub use driver::{MockHttpRequests, MockHttpServer};
 pub use ui_recorder::{RecordedUiState, RecordedUiStateView, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 

@@ -11629,6 +11629,7 @@ dependencies = [
  "vmux_flex",
  "vmux_macro",
  "vmux_runner",
+ "vmux_task",
  "vmux_ui",
  "vmux_watch",
  "wry",
@@ -12221,6 +12222,7 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "rkyv",
  "serde",
  "vmux_api",
@@ -12301,6 +12303,7 @@ dependencies = [
  "url",
  "vmux_api",
  "vmux_profile",
+ "vmux_task",
  "webpki-roots",
  "zeroize",
 ]
