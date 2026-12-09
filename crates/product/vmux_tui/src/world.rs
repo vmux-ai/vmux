@@ -347,10 +347,16 @@ fn apply_config(
         config.shell_override = DesktopConfig::resolve_shell_override(&settings);
     }
     let store_restored = restores.iter().any(|restore| restore.store_present);
+    let has_named_spaces = settings.spaces.values().any(|overrides| {
+        overrides
+            .name
+            .as_deref()
+            .is_some_and(|name| !name.trim().is_empty())
+    });
     let has_project = vmux_setting::AppSettingsOps(&settings)
         .space(BOOTSTRAP_SPACE_ID)
         .is_some_and(|space| space.active_dir().is_some());
-    if !store_restored && !has_project && !config.cwd.as_os_str().is_empty() {
+    if !store_restored && !has_named_spaces && !has_project && !config.cwd.as_os_str().is_empty() {
         vmux_setting::AppSettingsMut(&mut settings).remember_space_project(
             BOOTSTRAP_SPACE_ID,
             vmux_setting::SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
