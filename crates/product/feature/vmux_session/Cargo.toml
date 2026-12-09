@@ -24,7 +24,7 @@ app = [
     "dep:vmux_markdown",
     "dep:vmux_window",
     "dep:similar",
-    "dep:vmux_clipboard",
+    "vmux_ecs/clipboard",
     "dep:vmux_command",
     "dep:vmux_git",
     "dep:vmux_page",
@@ -78,7 +78,6 @@ futures-lite = { version = "2", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 ignore = "0.4"
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
-vmux_clipboard = { version = "=0.0.35", path = "../../../sdk/vmux_clipboard", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }

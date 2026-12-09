@@ -148,7 +148,7 @@ impl GitProcessIo {
     fn run_in(directory: &Path, args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
         command.current_dir(directory);
-        vmux_spawn::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv.scrub(&mut command);
         command.args([
             "-c",
             "protocol.ext.allow=never",
@@ -187,7 +187,7 @@ impl GitProcessIo {
 
     fn run_global(args: &[String]) -> Result<ProcessOutcome, String> {
         let mut command = Command::new("git");
-        vmux_spawn::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv.scrub(&mut command);
         command.args([
             "-c",
             "protocol.ext.allow=never",

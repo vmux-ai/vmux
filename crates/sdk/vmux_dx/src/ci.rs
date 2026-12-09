@@ -145,7 +145,7 @@ impl ContextOps<'_> {
     }
     fn git(self, environment: &Environment, arguments: &[&str]) -> Capture {
         let mut environment = environment.clone();
-        for key in vmux_spawn::GIT_ISOLATED_ENV_VARS {
+        for key in vmux_job::process::GIT_ISOLATED_ENV_VARS {
             environment.remove(key);
         }
         environment.set("GIT_TERMINAL_PROMPT", "0");

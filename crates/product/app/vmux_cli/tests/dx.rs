@@ -396,7 +396,6 @@ done
             ("sdk", "vmux_channel"),
             ("sdk", "vmux_job"),
             ("sdk", "vmux_store"),
-            ("sdk", "vmux_watch"),
             ("sdk", "vmux_task"),
             ("sdk", "vmux_time"),
             ("sdk", "vmux_macro"),
@@ -521,7 +520,7 @@ struct OwnedGroup(i32);
 impl Drop for OwnedGroup {
     fn drop(&mut self) {
         if let Ok(pid) = u32::try_from(self.0) {
-            vmux_spawn::ProcessGroup::kill_pid(pid);
+            vmux_job::process::ProcessGroup::kill_pid(pid);
         }
     }
 }

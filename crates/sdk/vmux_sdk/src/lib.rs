@@ -13,10 +13,12 @@ pub use vmux_artifact as artifact;
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
 pub use vmux_channel as channel;
-#[cfg(feature = "clipboard")]
-pub use vmux_clipboard as clipboard;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
+#[cfg(feature = "clipboard")]
+pub use vmux_ecs::clipboard;
+#[cfg(feature = "watch")]
+pub use vmux_ecs::watch;
 #[cfg(feature = "feature")]
 pub use vmux_feature as feature;
 #[cfg(feature = "flex")]
@@ -47,8 +49,6 @@ pub use vmux_project as project;
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
 pub use vmux_runner as runner;
-#[cfg(feature = "spawn")]
-pub use vmux_spawn as spawn;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
 #[cfg(feature = "ecs")]
@@ -67,8 +67,6 @@ pub use vmux_ui as ui;
 pub use vmux_ui::nav;
 #[cfg(feature = "syntax")]
 pub use vmux_ui::syntax;
-#[cfg(feature = "watch")]
-pub use vmux_watch as watch;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 #[cfg(feature = "tray")]

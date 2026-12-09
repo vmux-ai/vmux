@@ -1,5 +1,5 @@
 [package]
-name = "vmux_tui_core"
+name = "vmux_tui_app"
 description = "Interactive terminal UI client and ECS TUI framework for Vmux"
 version.workspace = true
 edition.workspace = true

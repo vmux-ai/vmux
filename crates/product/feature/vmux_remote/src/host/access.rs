@@ -86,7 +86,7 @@ fn copy(_trigger: On<UiInput<RemoteCopyEvent>>, state: Query<(&RemoteState, &Rem
         return;
     };
     if state.phase == RemotePhase::Enabled {
-        vmux_clipboard::Clipboard::write(pairing.pairing_url.clone());
+        vmux_ecs::clipboard::Clipboard::write(pairing.pairing_url.clone());
     }
 }
 

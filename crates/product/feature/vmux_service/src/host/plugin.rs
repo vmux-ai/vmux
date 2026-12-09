@@ -143,7 +143,7 @@ impl LifetimeShutdown<'_> {
 impl Drop for Lifetime {
     fn drop(&mut self) {
         if let Some(child) = self.child.take() {
-            let _ = vmux_spawn::Reaper::start(child);
+            let _ = vmux_job::process::Reaper::start(child);
         }
     }
 }
