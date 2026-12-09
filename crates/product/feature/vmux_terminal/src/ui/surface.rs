@@ -335,27 +335,6 @@ impl Viewport {
         col >= span.col && col < end_col
     }
 
-    fn span_char_range_for_col(span: &TermSpan, col: u16) -> (usize, usize) {
-        let target_grid_col = col.saturating_sub(span.col);
-        let chars: Vec<char> = span.text.chars().collect();
-        let mut i = 0usize;
-        let mut grid_col_acc = 0u16;
-        while i < chars.len() {
-            let w = chars[i].width().unwrap_or(1) as u16;
-            if grid_col_acc >= target_grid_col && (w > 0 || i == 0) {
-                break;
-            }
-            grid_col_acc += w;
-            i += 1;
-        }
-        let start = i;
-        let mut end = (start + 1).min(chars.len());
-        while end < chars.len() && chars[end].width().unwrap_or(1) == 0 {
-            end += 1;
-        }
-        (start, end)
-    }
-
     fn row_selection_cols(
         selection: &Option<TermSelectionRange>,
         doc_row: u32,
@@ -393,6 +372,31 @@ impl Viewport {
             (0, total_cols as usize)
         };
         (end_exclusive > start).then_some((start, end_exclusive))
+    }
+}
+
+pub(super) struct SpanCursorRange<'a>(pub(super) &'a TermSpan);
+
+impl SpanCursorRange<'_> {
+    pub(super) fn range(self, col: u16) -> (usize, usize) {
+        let target_grid_col = col.saturating_sub(self.0.col);
+        let chars: Vec<char> = self.0.text.chars().collect();
+        let mut i = 0usize;
+        let mut grid_col_acc = 0u16;
+        while i < chars.len() {
+            let w = chars[i].width().unwrap_or(1) as u16;
+            if grid_col_acc >= target_grid_col && (w > 0 || i == 0) {
+                break;
+            }
+            grid_col_acc += w;
+            i += 1;
+        }
+        let start = i;
+        let mut end = (start + 1).min(chars.len());
+        while end < chars.len() && chars[end].width().unwrap_or(1) == 0 {
+            end += 1;
+        }
+        (start, end)
     }
 }
 
@@ -549,9 +553,9 @@ mod tests {
             grid_cols: 3,
             ..Default::default()
         };
-        assert_eq!(Viewport::span_char_range_for_col(&combining, 0), (0, 2));
-        assert_eq!(Viewport::span_char_range_for_col(&combining, 1), (2, 3));
-        assert_eq!(Viewport::span_char_range_for_col(&combining, 2), (3, 4));
+        assert_eq!(SpanCursorRange(&combining).range(0), (0, 2));
+        assert_eq!(SpanCursorRange(&combining).range(1), (2, 3));
+        assert_eq!(SpanCursorRange(&combining).range(2), (3, 4));
 
         let emoji = TermSpan {
             col: 0,
@@ -559,7 +563,7 @@ mod tests {
             grid_cols: 2,
             ..Default::default()
         };
-        assert_eq!(Viewport::span_char_range_for_col(&emoji, 0), (0, 2));
-        assert_eq!(Viewport::span_char_range_for_col(&emoji, 1), (2, 3));
+        assert_eq!(SpanCursorRange(&emoji).range(0), (0, 2));
+        assert_eq!(SpanCursorRange(&emoji).range(1), (2, 3));
     }
 }
