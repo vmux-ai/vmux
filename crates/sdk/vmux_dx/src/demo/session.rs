@@ -371,7 +371,10 @@ impl DemoAgentTurn<'_> {
             .get("sid")
             .and_then(Value::as_str)
             .ok_or("start_session missing sid")?;
-        let deadline = std::time::Instant::now() + Duration::from_secs_f64(max_wait_sec);
+        let timeout = Duration::try_from_secs_f64(max_wait_sec.clamp(0.0, 3600.0))
+            .unwrap_or(Duration::from_secs(35));
+        let now = std::time::Instant::now();
+        let deadline = now.checked_add(timeout).unwrap_or(now);
         let mut last_status = String::new();
         let mut got_reply = false;
         while std::time::Instant::now() < deadline {

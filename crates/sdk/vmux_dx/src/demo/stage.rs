@@ -286,8 +286,9 @@ impl LayoutBuilder<'_> {
         let mut anchor = StageLayout(&root).find_pane(pane_id)?;
         anchor["is_zoomed"] = json!(false);
         let (existing_top, existing_term) = StageLayout(&root).split_existing(pane_id);
-        let top_url = self.format_tpl(&right_specs[0].url);
-        let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &right_specs[0].kind);
+        let first = right_specs.first()?;
+        let top_url = self.format_tpl(&first.url);
+        let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &first.kind);
         let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
             (None, true, Some(term)) => {
                 json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, term] })

@@ -415,6 +415,16 @@ impl StepSpec {
                 "[{slug}] step {step_num} requires positive hold_sec"
             ));
         }
+        if !self.max_wait_sec.is_finite() || self.max_wait_sec < 0.0 || self.max_wait_sec > 3600.0 {
+            errors.push(format!(
+                "[{slug}] step {step_num} requires finite max_wait_sec in 0..=3600"
+            ));
+        }
+        if self.action == "split_beside" && self.panes.is_empty() {
+            errors.push(format!(
+                "[{slug}] step {step_num} split_beside requires at least one pane"
+            ));
+        }
         if self.action == "start_session"
             && let Some(prompt) = self.prompt.as_deref()
             && !prompt.trim().is_empty()
@@ -575,6 +585,22 @@ mod tests {
             .to_string();
         assert!(err.contains("non-portable personal path"), "{err}");
         assert!(err.contains("orphan-demo"), "{err}");
+    }
+
+    #[test]
+    fn validate_rejects_empty_split_beside_and_non_finite_max_wait_sec() {
+        let mut catalog = sample_catalog("npx", 1);
+        catalog.demos[0].steps[0].action = "split_beside".into();
+        catalog.demos[0].steps[0].panes.clear();
+        catalog.demos[0].steps[0].max_wait_sec = f64::INFINITY;
+        let mut summary = ManifestSummary::default();
+        summary.chapter_counts.insert("demo-a".into(), 2);
+        let err = catalog.validate(&summary).unwrap_err().to_string();
+        assert!(
+            err.contains("split_beside requires at least one pane"),
+            "{err}"
+        );
+        assert!(err.contains("finite max_wait_sec"), "{err}");
     }
 
     #[test]
