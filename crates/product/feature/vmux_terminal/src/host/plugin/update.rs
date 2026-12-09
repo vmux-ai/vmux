@@ -60,7 +60,12 @@ impl Plugin for TerminalUpdatePlugin {
                 publish_service_status,
                 resolve_pending_cwd,
                 (
-                    send_service_requests,
+                    (
+                        recover_on_service_reconnect,
+                        ApplyDeferred,
+                        send_service_requests,
+                    )
+                        .chain(),
                     apply_process_start,
                     apply_viewport_updates,
                     apply_process_exits,
@@ -138,6 +143,42 @@ fn resolve_pending_cwd(
             continue;
         };
         launch.cwd = cwd.to_string_lossy().into_owned();
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn recover_on_service_reconnect(
+    reconnected: Query<(), Added<ServiceConnected>>,
+    mut disconnected: RemovedComponents<ServiceConnected>,
+    awaiting_create: Query<Entity, (With<Terminal>, With<AwaitingProcessCreated>)>,
+    live_terminals: Query<
+        Entity,
+        (
+            With<Terminal>,
+            With<ProcessId>,
+            Without<PendingServiceCreate>,
+            Without<AwaitingProcessCreated>,
+            Without<PendingServiceAttach>,
+            Without<ProcessExited>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    let did_disconnect = disconnected.read().next().is_some();
+    let did_reconnect = !reconnected.is_empty();
+    if !did_disconnect && !did_reconnect {
+        return;
+    }
+    for entity in &awaiting_create {
+        commands
+            .entity(entity)
+            .remove::<AwaitingProcessCreated>()
+            .insert(PendingServiceCreate);
+    }
+    if did_reconnect {
+        for entity in &live_terminals {
+            commands.entity(entity).insert(PendingServiceAttach);
+        }
     }
 }
 
