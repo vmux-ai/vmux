@@ -14,6 +14,9 @@ pub(in crate::host::pane) struct DirectionalOpenPlugin;
 
 impl Plugin for DirectionalOpenPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<vmux_ecs::TimestampPlugin>() {
+            app.add_plugins(vmux_ecs::TimestampPlugin);
+        }
         app.add_message::<OpenRequest>()
             .add_systems(Update, handle_in.in_set(LayoutRequestSet::Handle));
     }
