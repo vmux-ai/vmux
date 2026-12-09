@@ -9,6 +9,7 @@ use crate::driver::demo::process::ProcessDriver;
 
 use super::DemoOptions;
 use super::browser_actions::DemoBrowserActions;
+use super::knowledge_actions::DemoKnowledgeActions;
 use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
@@ -235,6 +236,32 @@ impl DemoNavRunner<'_> {
         thread::sleep(hold);
         Ok(SegmentKind::Action)
     }
+
+    pub(crate) fn run_add_tab(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
+        if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
+            && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+            && let Some(payload) = self.builder.build_add_tab(&snap, step)
+        {
+            let _ = self.session.call("update_layout", payload)?;
+        }
+        let _ = self.session.wait_settled(10.0);
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
+
+    pub(crate) fn run_open_in_new_stack(
+        &mut self,
+        step: &StepSpec,
+        hold: Duration,
+    ) -> Result<SegmentKind> {
+        let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
+        let _ = self
+            .session
+            .call("open_in_new_stack", json!({ "url": url }))?;
+        let _ = self.session.wait_settled(12.0);
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
 }
 
 pub(crate) struct DemoStepExecutor<'a> {
@@ -282,26 +309,18 @@ impl DemoStepExecutor<'_> {
                 internal_scheme: self.internal_scheme,
             }
             .run_create_space(step, hold),
-            "add_tab" => {
-                if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
-                    && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                    && let Some(payload) = self.builder.build_add_tab(&snap, step)
-                {
-                    let _ = self.session.call("update_layout", payload)?;
-                }
-                let _ = self.session.wait_settled(10.0);
-                thread::sleep(hold);
-                Ok(SegmentKind::Action)
+            "add_tab" => DemoNavRunner {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
             }
-            "open_in_new_stack" => {
-                let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
-                let _ = self
-                    .session
-                    .call("open_in_new_stack", json!({ "url": url }))?;
-                let _ = self.session.wait_settled(12.0);
-                thread::sleep(hold);
-                Ok(SegmentKind::Action)
+            .run_add_tab(step, hold),
+            "open_in_new_stack" => DemoNavRunner {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
             }
+            .run_open_in_new_stack(step, hold),
             "start_session" => {
                 let agent = demo
                     .agent
@@ -338,6 +357,10 @@ impl DemoStepExecutor<'_> {
                 Ok(SegmentKind::Action)
             }
             "browser_fill" | "browser_click" | "browser_scroll" => DemoBrowserActions {
+                session: self.session,
+            }
+            .run(step, hold),
+            "write_knowledge" | "patch_knowledge" => DemoKnowledgeActions {
                 session: self.session,
             }
             .run(step, hold),

@@ -440,7 +440,15 @@
         (slug: "feature-onboarding", space_name: Some("Work"), url: "vmux://start/onboarding/agent", kind: "start", output: "website/public/screenshots/feature-onboarding.png", wait_sec: 2.5),
         (slug: "feature-tools-acp", space_name: Some("Work"), url: "vmux://tools/acp", kind: "tools", output: "website/public/screenshots/feature-tools-acp.png", wait_sec: 2.5),
         (slug: "feature-connectors", space_name: Some("Work"), url: "vmux://tools/connectors", kind: "tools", output: "website/public/screenshots/feature-connectors.png", wait_sec: 2.5),
-        (slug: "feature-tools-mcp", space_name: Some("Work"), url: "vmux://tools/mcp", kind: "tools", output: "website/public/screenshots/feature-tools-mcp.png", wait_sec: 2.5),
+        (
+            slug: "feature-tools-mcp",
+            space_name: Some("Work"),
+            url: "vmux://tools/mcp",
+            kind: "tools",
+            output: "website/public/screenshots/feature-tools-mcp.png",
+            wait_sec: 2.5,
+            mcp_ron: Some("(\n    version: 1,\n    servers: {\n        \"context7\": Define(Http(\n            url: \"https://mcp.context7.com/mcp\",\n        )),\n        \"github\": Define(Http(\n            url: \"https://api.githubcopilot.com/mcp/\",\n            bearer_token_env_var: Some(\"GITHUB_TOKEN\"),\n        )),\n        \"linear\": Define(Http(\n            url: \"https://mcp.linear.app/mcp\",\n        )),\n    },\n)\n"),
+        ),
         (slug: "feature-extensions", space_name: Some("Personal"), url: "vmux://tools/extensions", kind: "tools", output: "website/public/screenshots/feature-extensions.png", wait_sec: 2.5),
         (
             slug: "feature-knowledge",

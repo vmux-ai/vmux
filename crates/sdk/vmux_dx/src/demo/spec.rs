@@ -108,6 +108,12 @@ pub(crate) struct StepSpec {
     pub scroll_delta: Option<i32>,
     #[serde(default)]
     pub scroll_to: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub section: Option<String>,
+    #[serde(default)]
+    pub mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -157,6 +163,8 @@ pub(crate) struct ScreenshotSpec {
     pub split_url: Option<String>,
     #[serde(default)]
     pub split_kind: Option<String>,
+    #[serde(default)]
+    pub mcp_ron: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -460,6 +468,7 @@ impl StepSpec {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
         super::browser_actions::BrowserStepValidator(self).validate(slug, step_num, errors);
+        super::knowledge_actions::KnowledgeStepValidator(self).validate(slug, step_num, errors);
         for pane in &self.panes {
             urls.push(pane.url.as_str());
         }
