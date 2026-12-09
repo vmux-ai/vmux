@@ -126,27 +126,32 @@ impl Highlighter {
     }
 
     pub(crate) fn load_file(path: &Path, dark: bool) -> Result<HighlightedFile, LoadError> {
-        let meta = crate::driver::fs::EditorFsIo::metadata(path)
-            .map_err(|e| LoadError::Unreadable(format!("cannot open {}: {e}", path.display())))?;
-        if !meta.is_file() {
-            return Err(LoadError::Unreadable(format!(
-                "not a file: {}",
-                path.display()
-            )));
-        }
-        if meta.len() > Self::MAX_VIEW_BYTES {
-            return Err(LoadError::Unreadable(format!(
-                "file too large ({} bytes, max {})",
-                meta.len(),
-                Self::MAX_VIEW_BYTES
-            )));
-        }
-        let bytes = crate::driver::fs::EditorFsIo::read(path)
-            .map_err(|e| LoadError::Unreadable(format!("cannot read {}: {e}", path.display())))?;
+        let bytes =
+            match crate::driver::fs::EditorFsIo::read_bounded_regular(path, Self::MAX_VIEW_BYTES) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => {
+                    return Err(LoadError::Unreadable(format!(
+                        "file too large (max {} bytes)",
+                        Self::MAX_VIEW_BYTES
+                    )));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => {
+                    return Err(LoadError::Unreadable(format!(
+                        "not a file: {}",
+                        path.display()
+                    )));
+                }
+                Err(error) => {
+                    return Err(LoadError::Unreadable(format!(
+                        "cannot open {}: {error}",
+                        path.display()
+                    )));
+                }
+            };
         let Some(decoded) = crate::encoding::DecodedText::decode(&bytes) else {
             return Err(LoadError::Binary);
         };
-        let mut out = match meta.len() > Self::MAX_HIGHLIGHT_BYTES {
+        let mut out = match bytes.len() as u64 > Self::MAX_HIGHLIGHT_BYTES {
             true => Self::plain(&decoded.text, dark),
             false => Self::highlight(&decoded.text, path, dark),
         };
@@ -297,5 +302,16 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         assert_eq!(Highlighter::syntax(&p).name, "Rust");
         assert_eq!(out.lines.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_rejects_fifo_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("pipe.rs");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let err = Highlighter::load_file(&fifo, true).unwrap_err();
+        assert!(err.to_string().contains("not a file"), "got: {err}");
     }
 }

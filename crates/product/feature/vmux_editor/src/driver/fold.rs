@@ -40,13 +40,14 @@ impl FileStore {
     }
 
     pub fn read(path: &Path) -> Result<Snapshot, String> {
-        let source = match std::fs::read_to_string(path) {
-            Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Snapshot::default());
-            }
-            Err(error) => return Err(error.to_string()),
-        };
+        let source =
+            match crate::driver::fs::EditorFsIo::read_bounded_regular_utf8(path, 2 * 1024 * 1024) {
+                Ok(source) => source,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(Snapshot::default());
+                }
+                Err(error) => return Err(error.to_string()),
+            };
         ron::from_str(&source).map_err(|error| error.to_string())
     }
 
@@ -543,5 +544,21 @@ mod tests {
         );
         assert!(vmux_ecs::store::StateOps(state).error().is_some());
         assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_store_read_rejects_fifo_and_symlink_without_blocking() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target.ron");
+        std::fs::write(&target, r#"(files:{})"#).unwrap();
+        let link = dir.path().join("link.ron");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(FileStore::read(&link).is_err());
+
+        let fifo = dir.path().join("pipe.ron");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(FileStore::read(&fifo).is_err());
     }
 }

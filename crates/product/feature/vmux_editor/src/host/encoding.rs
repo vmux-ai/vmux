@@ -6,6 +6,7 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
 use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
 
+use crate::driver::fs::EditorFsIo;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
 use crate::host::status::FileInitialMetaSent;
@@ -85,8 +86,7 @@ impl DecodedText {
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
 
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        let bytes = crate::driver::fs::EditorFsIo::read(path).ok()?;
-        Self::decode(&bytes)
+        Self::decode(&EditorFsIo::read_bounded_regular(path, 10 * 1024 * 1024).ok()??)
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
