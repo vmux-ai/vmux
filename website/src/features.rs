@@ -48,6 +48,22 @@ fn build_feature_index(features: &'static [FeatureItem]) -> Vec<FeatureGroupBuck
     groups
 }
 
+fn subgroup_icon(label_key: &str) -> &'static str {
+    match label_key {
+        "features-sub-browsing" => "browser",
+        "features-sub-layout" => "layout",
+        "features-sub-env" => "themes-profiles",
+        "features-sub-agents-providers" => "agents",
+        "features-sub-agents-safety" => "vault",
+        "features-sub-agents-tools" => "workflows",
+        "features-sub-code-git" => "code-and-git",
+        "features-sub-dev" => "terminal",
+        "features-sub-security" => "remote",
+        "features-sub-sdk" => "inspector",
+        _ => "layout",
+    }
+}
+
 #[component]
 pub fn Features() -> Element {
     let index = build_feature_index(all_features());
@@ -73,6 +89,7 @@ pub fn Features() -> Element {
                 .iter()
                 .map(|subgroup| SidebarSubgroup {
                     label: Some(t(subgroup.label_key).to_string()),
+                    icon_slug: Some(subgroup_icon(subgroup.label_key).to_string()),
                     rail: true,
                     items: subgroup
                         .items
@@ -80,7 +97,7 @@ pub fn Features() -> Element {
                         .copied()
                         .map(|item| SidebarItem {
                             slug: item.slug.clone(),
-                            icon_slug: item.icon_slug.clone(),
+                            icon_slug: None,
                             label: t_or(&format!("feat-{}-title", item.slug), &item.title),
                             nested: false,
                         })
