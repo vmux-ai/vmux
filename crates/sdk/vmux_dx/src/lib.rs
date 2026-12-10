@@ -128,6 +128,8 @@ mod tests;
 #[cfg(feature = "development")]
 mod tooling;
 #[cfg(feature = "development")]
+pub mod ts_codegen;
+#[cfg(feature = "development")]
 mod tui;
 #[cfg(feature = "development")]
 mod tui_render;
@@ -193,6 +195,7 @@ impl bevy_app::Plugin for DxPlugin {
                 tui::TuiPlugin,
             ),
             version_bump::VersionBumpPlugin,
+            ts_codegen::TsCodegenPlugin,
             intake::IntakePlugin,
             routing::RoutingPlugin,
             workflow::WorkflowPlugin,
