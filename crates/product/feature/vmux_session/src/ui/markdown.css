@@ -28,4 +28,34 @@ html[data-theme="dark"] .agent-code-panel{background:#111317;border-color:var(--
 .chat-code-lang{font-family:var(--font-mono);font-size:10px;line-height:1;text-transform:lowercase;color:rgba(240,243,247,0.65);padding:0.2rem 0.35rem}
 .chat-code-copy{cursor:pointer;border:1px solid rgba(255,255,255,0.14);border-radius:0.375rem;background:rgba(20,22,26,0.85);color:#f0f3f7;padding:0.2rem 0.5rem;font-size:11px;line-height:1.2;backdrop-filter:blur(6px);transition:background-color 120ms ease,border-color 120ms ease}
 .chat-code-copy:hover{background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.28)}
+.chat-map-card{margin:0.75em 0;overflow:hidden;border-radius:0.75rem;border:1px solid color-mix(in srgb,var(--border) 75%,transparent);background:color-mix(in srgb,var(--card) 70%,transparent)}
+.chat-map-head{display:flex;align-items:center;justify-content:space-between;padding:0.4rem 0.75rem;border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent);font-size:11px;font-weight:500;color:var(--muted-foreground)}
+.chat-map-title{color:var(--foreground)}
+.chat-map-count{font-variant-numeric:tabular-nums}
+.chat-map-canvas{position:relative;width:100%;aspect-ratio:560/220;overflow:hidden;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent);background:color-mix(in srgb,var(--foreground) 3%,transparent);background-image:radial-gradient(color-mix(in srgb,var(--border) 55%,transparent) 1px,transparent 1px);background-size:16px 16px}
+.chat-map-tiles{position:absolute;inset:0;pointer-events:none}
+.chat-map-tile{position:absolute;max-width:none;user-select:none;pointer-events:none}
+.chat-map-tile-dark{display:none}
+html[data-theme="dark"] .chat-map-tile-light{display:none}
+html[data-theme="dark"] .chat-map-tile-dark{display:block}
+.chat-map-overlay{position:relative;z-index:1;display:block;width:100%;height:100%}
+.chat-map-route-halo{stroke:color-mix(in srgb,var(--background) 85%,transparent)}
+.chat-map-route{stroke:color-mix(in srgb,var(--agent-accent) 88%,var(--foreground))}
+.chat-map-pin{fill:var(--foreground);stroke:var(--background)}
+.chat-map-pin-label{fill:var(--background);font-family:var(--font-mono);font-size:9.5px;font-weight:600}
+.chat-map-attr{position:absolute;right:0.5rem;bottom:0.35rem;z-index:2;border-radius:0.25rem;background:color-mix(in srgb,var(--background) 78%,transparent);padding:0.1rem 0.35rem;font-size:9px;line-height:1.2;color:var(--muted-foreground);pointer-events:none;backdrop-filter:blur(2px)}
+.chat-map-list{display:flex;flex-direction:column}
+.chat-map-stop{display:flex;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.45rem 0.75rem;font-size:12px;border-top:1px solid color-mix(in srgb,var(--border) 40%,transparent)}
+.chat-map-stop:first-child{border-top:0}
+.chat-map-stop:hover{background:color-mix(in srgb,var(--foreground) 2.5%,transparent)}
+.chat-map-stop-main{display:flex;align-items:center;gap:0.5rem;min-width:0}
+.chat-map-num{display:inline-flex;align-items:center;justify-content:center;width:1.25rem;height:1.25rem;flex-shrink:0;border-radius:9999px;background:color-mix(in srgb,var(--foreground) 8%,transparent);font-family:var(--font-mono);font-size:10px;font-weight:600;color:var(--foreground)}
+.chat-map-day{flex-shrink:0;border-radius:0.25rem;border:1px solid color-mix(in srgb,var(--border) 65%,transparent);background:color-mix(in srgb,var(--foreground) 4%,transparent);padding:0.08rem 0.35rem;font-size:10px;font-weight:500;color:var(--muted-foreground)}
+.chat-map-stop-text{min-width:0}
+.chat-map-name{font-weight:500;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-map-note{font-size:11px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-map-stop-meta{display:flex;align-items:center;gap:0.5rem;flex-shrink:0}
+.chat-map-coords{font-family:var(--font-mono);font-size:10px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.chat-map-open{display:inline-flex;align-items:center;height:1.5rem;border-radius:0.3rem;border:1px solid color-mix(in srgb,var(--border) 65%,transparent);background:var(--background);padding:0 0.45rem;font-size:11px;color:var(--muted-foreground);text-decoration:none}
+.chat-map-open:hover{background:color-mix(in srgb,var(--foreground) 6%,transparent);color:var(--foreground);text-decoration:none}
 @media (prefers-reduced-motion:reduce){.agent-chat-caret,.chat-stream-word{animation:none}.chat-active-shimmer{animation:none;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:inherit}}

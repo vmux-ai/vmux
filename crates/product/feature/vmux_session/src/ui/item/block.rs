@@ -332,15 +332,18 @@ const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[
 pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let previous = use_hook(|| RefCell::new(text.clone()));
     let copy_label = translate("agent-copy");
+    let map_title = translate("knowledge-map-title");
+    let map_open = translate("knowledge-map-open");
+    let rich = RichHtml::new(&text, &copy_label).with_map_labels(&map_title, &map_open);
     let html = if streaming {
         let previous_text = previous.borrow().clone();
         if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
-            RichHtml::new(&text, &copy_label).render()
+            rich.render()
         } else {
-            RichHtml::new(&text, &copy_label).render_streaming(&previous_text)
+            rich.render_streaming(&previous_text)
         }
     } else {
-        RichHtml::new(&text, &copy_label).render()
+        rich.render()
     };
     previous.replace(text);
     rsx! {

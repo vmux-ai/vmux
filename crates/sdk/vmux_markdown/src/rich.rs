@@ -1,15 +1,29 @@
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Parser, Tag, TagEnd, html};
 
+use crate::map::{MapHtmlRenderer, MapStop};
 use crate::{HtmlRenderer, MarkdownParser, MarkdownUrl, RichLinkLabel, TextUrlParts};
 
 pub struct RichHtml<'a> {
     source: &'a str,
     copy_label: &'a str,
+    map_title: &'a str,
+    map_open_label: &'a str,
 }
 
 impl<'a> RichHtml<'a> {
     pub const fn new(source: &'a str, copy_label: &'a str) -> Self {
-        Self { source, copy_label }
+        Self {
+            source,
+            copy_label,
+            map_title: "Route Map",
+            map_open_label: "Map",
+        }
+    }
+
+    pub const fn with_map_labels(mut self, title: &'a str, open_label: &'a str) -> Self {
+        self.map_title = title;
+        self.map_open_label = open_label;
+        self
     }
 
     pub fn render(self) -> String {
@@ -18,6 +32,8 @@ impl<'a> RichHtml<'a> {
             .collect();
         let decorated = RichEventDecorator {
             copy_label: self.copy_label,
+            map_title: self.map_title,
+            map_open_label: self.map_open_label,
         }
         .apply(events);
         let mut out = String::new();
@@ -29,6 +45,8 @@ impl<'a> RichHtml<'a> {
         let events = RichStream(self.source).events(previous);
         let decorated = RichEventDecorator {
             copy_label: self.copy_label,
+            map_title: self.map_title,
+            map_open_label: self.map_open_label,
         }
         .apply(events);
         let mut out = String::new();
@@ -135,6 +153,7 @@ impl<'a> RichStream<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 struct RichAttr<'a>(&'a str);
 
 impl RichAttr<'_> {
@@ -154,23 +173,108 @@ impl RichAttr<'_> {
         );
         out.push(Event::Html(CowStr::Boxed(opening.into_boxed_str())));
     }
+
+    fn push_link_chip<'e>(
+        self,
+        events: &[Event<'e>],
+        start: usize,
+        out: &mut Vec<Event<'e>>,
+    ) -> Option<usize> {
+        let (fav, compact) = (
+            RichLinkLabel(self.0).favicon_url()?,
+            RichLinkLabel(self.0).compact_title()?,
+        );
+        let mut end = start + 1;
+        let mut raw_text = String::new();
+        let mut simple = true;
+        while end < events.len() {
+            match &events[end] {
+                Event::End(TagEnd::Link) => break,
+                Event::Text(t) => raw_text.push_str(t),
+                _ => simple = false,
+            }
+            end += 1;
+        }
+        self.push_chip(out, &fav);
+        let is_raw = simple
+            && (raw_text.trim() == self.0
+                || raw_text.trim().trim_end_matches('/') == self.0.trim_end_matches('/'));
+        if is_raw {
+            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
+        } else {
+            for inner in &events[(start + 1)..end.min(events.len())] {
+                out.push(inner.clone());
+            }
+        }
+        out.push(Event::Html(CowStr::Borrowed("</span></a>")));
+        Some((end + 1).min(events.len()))
+    }
+
+    fn push_text_chips<'e>(self, out: &mut Vec<Event<'e>>) {
+        for (is_url, part) in TextUrlParts(self.0).split() {
+            if is_url
+                && let Some(safe) = MarkdownUrl(part).sanitize_link()
+                && let (Some(fav), Some(compact)) = (
+                    RichLinkLabel(safe).favicon_url(),
+                    RichLinkLabel(safe).compact_title(),
+                )
+            {
+                RichAttr(safe).push_chip(out, &fav);
+                out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
+                out.push(Event::Html(CowStr::Borrowed("</span></a>")));
+            } else {
+                out.push(Event::Text(CowStr::Boxed(
+                    part.to_string().into_boxed_str(),
+                )));
+            }
+        }
+    }
 }
 
 struct RichEventDecorator<'a> {
     copy_label: &'a str,
+    map_title: &'a str,
+    map_open_label: &'a str,
 }
 
 impl RichEventDecorator<'_> {
+    fn try_map_block<'e>(&self, events: &[Event<'e>], start: usize) -> Option<(String, usize)> {
+        let mut body = String::new();
+        for (offset, event) in events.iter().enumerate().skip(start + 1) {
+            match event {
+                Event::End(TagEnd::CodeBlock) => {
+                    let stops = MapStop::parse_block(&body);
+                    if stops.is_empty() {
+                        return None;
+                    }
+                    let renderer = MapHtmlRenderer {
+                        title: self.map_title,
+                        open_label: self.map_open_label,
+                    };
+                    return Some((renderer.render(&stops), offset + 1));
+                }
+                Event::Text(text) => body.push_str(text),
+                _ => {}
+            }
+        }
+        None
+    }
+
     fn apply<'e>(&self, events: Vec<Event<'e>>) -> Vec<Event<'e>> {
         let mut out = Vec::with_capacity(events.len() + 16);
         let copy = RichAttr(self.copy_label).escaped();
-        let mut index = 0;
-        let mut in_fenced = false;
-        let mut in_code = false;
+        let (mut index, mut in_fenced, mut in_code) = (0, false, false);
         while index < events.len() {
             match &events[index] {
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                     let lang = info.split_whitespace().next().unwrap_or_default().trim();
+                    if MapStop::is_map_lang(lang)
+                        && let Some((map_html, next_index)) = self.try_map_block(&events, index)
+                    {
+                        out.push(Event::Html(CowStr::Boxed(map_html.into_boxed_str())));
+                        index = next_index;
+                        continue;
+                    }
                     let lang_html = if lang.is_empty() {
                         String::new()
                     } else {
@@ -184,8 +288,7 @@ impl RichEventDecorator<'_> {
                     );
                     out.push(Event::Html(CowStr::Boxed(header.into_boxed_str())));
                     out.push(events[index].clone());
-                    in_fenced = true;
-                    in_code = true;
+                    (in_fenced, in_code) = (true, true);
                 }
                 Event::Start(Tag::CodeBlock(_)) => {
                     out.push(events[index].clone());
@@ -202,55 +305,13 @@ impl RichEventDecorator<'_> {
                 Event::Text(text)
                     if !in_code && (text.contains("https://") || text.contains("http://")) =>
                 {
-                    for (is_url, part) in TextUrlParts(text.as_ref()).split() {
-                        if is_url
-                            && let Some(safe) = MarkdownUrl(part).sanitize_link()
-                            && let (Some(fav), Some(compact)) = (
-                                RichLinkLabel(safe).favicon_url(),
-                                RichLinkLabel(safe).compact_title(),
-                            )
-                        {
-                            RichAttr(safe).push_chip(&mut out, &fav);
-                            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
-                            out.push(Event::Html(CowStr::Borrowed("</span></a>")));
-                        } else {
-                            out.push(Event::Text(CowStr::Boxed(
-                                part.to_string().into_boxed_str(),
-                            )));
-                        }
-                    }
+                    RichAttr(text.as_ref()).push_text_chips(&mut out);
                 }
                 Event::Start(Tag::Link { dest_url, .. }) => {
-                    let dest = dest_url.as_ref();
-                    if let (Some(fav), Some(compact)) = (
-                        RichLinkLabel(dest).favicon_url(),
-                        RichLinkLabel(dest).compact_title(),
-                    ) {
-                        let mut end = index + 1;
-                        let mut raw_text = String::new();
-                        let mut simple = true;
-                        while end < events.len() {
-                            match &events[end] {
-                                Event::End(TagEnd::Link) => break,
-                                Event::Text(t) => raw_text.push_str(t),
-                                _ => simple = false,
-                            }
-                            end += 1;
-                        }
-                        RichAttr(dest).push_chip(&mut out, &fav);
-                        let is_raw = simple
-                            && (raw_text.trim() == dest
-                                || raw_text.trim().trim_end_matches('/')
-                                    == dest.trim_end_matches('/'));
-                        if is_raw {
-                            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
-                        } else {
-                            for inner in &events[(index + 1)..end.min(events.len())] {
-                                out.push(inner.clone());
-                            }
-                        }
-                        out.push(Event::Html(CowStr::Borrowed("</span></a>")));
-                        index = (end + 1).min(events.len());
+                    if let Some(next_index) =
+                        RichAttr(dest_url.as_ref()).push_link_chip(&events, index, &mut out)
+                    {
+                        index = next_index;
                         continue;
                     }
                     out.push(events[index].clone());
@@ -289,5 +350,20 @@ mod tests {
         let unsafe_html = RichHtml::new("[x](javascript:alert(1))", "Copy").render();
         assert!(!unsafe_html.contains("javascript:"));
         assert!(!unsafe_html.contains("chat-url-chip"));
+    }
+
+    #[test]
+    fn rich_renderer_renders_fenced_map_blocks_and_escapes_html() {
+        let md = "```map\nDay 1 | Baixa <script> | 38.7107, -9.1390 | Walk <b>now</b>\nDay 2 | Belem | 38.6916, -9.2160 | Tower\n```";
+        let html = RichHtml::new(md, "Copy")
+            .with_map_labels("Route Map", "Open")
+            .render();
+        assert!(html.contains("chat-map-card"), "{html}");
+        assert!(html.contains("vmux://map/tiles/light/"), "{html}");
+        assert!(html.contains("vmux://map/tiles/dark/"), "{html}");
+        assert!(html.contains("<polyline"), "{html}");
+        assert!(html.contains("Baixa &lt;script&gt;"), "{html}");
+        assert!(!html.contains("<script>"), "{html}");
+        assert!(html.contains("openstreetmap.org/?mlat=38.71070"), "{html}");
     }
 }

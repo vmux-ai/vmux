@@ -96,11 +96,44 @@ impl Route {
             return true;
         }
         matches!(self, Self::Asset)
-            && (Self::belongs_to(request, page.url) || Self::is_vmux_favicon(request))
+            && (Self::belongs_to(request, page.url)
+                || Self::is_vmux_favicon(request)
+                || Self::is_vmux_map_tile(request))
     }
 
     fn is_vmux_favicon(url: &str) -> bool {
         url.starts_with("vmux://") && Self::path_of(url).starts_with("assets/favicons/")
+    }
+
+    fn is_vmux_map_tile(url: &str) -> bool {
+        if !url.starts_with("vmux://") || !Self::host_of(url).eq_ignore_ascii_case("map") {
+            return false;
+        }
+        let mut parts = Self::path_of(url).split('/');
+        let (Some("tiles"), Some(theme), Some(z_str), Some(x_str), Some(y_png), None) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            return false;
+        };
+        if !matches!(theme, "light" | "dark") {
+            return false;
+        }
+        let Some(y_str) = y_png.strip_suffix(".png") else {
+            return false;
+        };
+        let (Ok(z), Ok(x), Ok(y)) = (
+            z_str.parse::<u8>(),
+            x_str.parse::<u32>(),
+            y_str.parse::<u32>(),
+        ) else {
+            return false;
+        };
+        z <= 18 && x < (1u32 << z) && y < (1u32 << z)
     }
 
     fn belongs_to(request: &str, document: &str) -> bool {
@@ -280,6 +313,19 @@ mod tests {
         assert!(Route::Asset.is_served_by("vmux://settings/assets/favicons/settings.svg", &page));
         assert!(!Route::Asset.is_served_by("vmux://projects/assets/index.css", &page));
         assert!(!Route::Events.is_served_by("vmux://projects/__events", &page));
+    }
+
+    #[test]
+    fn pages_can_load_validated_vmux_map_tiles_only() {
+        let page = Page::pane("vmux://sessions/", || unreachable!());
+
+        assert!(Route::Asset.is_served_by("vmux://map/tiles/light/13/3888/3124.png", &page));
+        assert!(Route::Asset.is_served_by("vmux://map/tiles/dark/0/0/0.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://map/tiles/satellite/13/3888/3124.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://map/tiles/light/19/0/0.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://map/tiles/light/2/4/0.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://map/tiles/light/2/0/0.svg", &page));
+        assert!(!Route::Asset.is_served_by("vmux://map/other/file.png", &page));
     }
 
     #[test]

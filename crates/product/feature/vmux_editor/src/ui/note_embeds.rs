@@ -2,99 +2,12 @@ use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_ecs::event::FileLine;
-use vmux_markdown::MarkdownUrl;
+use vmux_markdown::{MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapViewport, MarkdownUrl};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::note_data::NotePlainCodeBlock;
-
-struct MapStop {
-    day: Option<String>,
-    name: String,
-    coords: Option<(f64, f64)>,
-    note: Option<String>,
-}
-
-impl MapStop {
-    fn parse_coords(raw: &str) -> Option<(f64, f64)> {
-        let trimmed = raw
-            .trim()
-            .trim_matches(|ch| matches!(ch, '(' | ')' | '[' | ']'));
-        let (lat_s, lon_s) = trimmed.split_once(',')?;
-        let (lat, lon) = (
-            lat_s.trim().parse::<f64>().ok()?,
-            lon_s.trim().parse::<f64>().ok()?,
-        );
-        let valid = lat.is_finite()
-            && lon.is_finite()
-            && (-90.0..=90.0).contains(&lat)
-            && (-180.0..=180.0).contains(&lon);
-        valid.then_some((lat, lon))
-    }
-
-    fn parse(line: &str) -> Option<Self> {
-        let trimmed = line.trim().trim_start_matches(['-', '*', '•']).trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
-        }
-        let non_empty = |s: &str| (!s.is_empty()).then(|| s.to_string());
-        let parts: Vec<&str> = trimmed.split('|').map(str::trim).collect();
-        let (day, name, coords, note) = match parts.as_slice() {
-            [day, name, third, fourth, rest @ ..] => {
-                let coords = Self::parse_coords(third);
-                let tail: Vec<&str> = if coords.is_some() {
-                    std::iter::once(*fourth)
-                        .chain(rest.iter().copied())
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                } else {
-                    [*third, *fourth]
-                        .into_iter()
-                        .chain(rest.iter().copied())
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                };
-                (non_empty(day), *name, coords, non_empty(&tail.join(" · ")))
-            }
-            [a, b, c] => match (Self::parse_coords(b), Self::parse_coords(c)) {
-                (Some(coords), _) => (None, *a, Some(coords), non_empty(c)),
-                (None, Some(coords)) => (non_empty(a), *b, Some(coords), None),
-                (None, None) => (non_empty(a), *b, None, non_empty(c)),
-            },
-            [a, b] => match Self::parse_coords(b) {
-                Some(coords) => (None, *a, Some(coords), None),
-                None => (None, *a, None, non_empty(b)),
-            },
-            [single] => match single.split_once(':') {
-                Some((name, right)) if Self::parse_coords(right).is_some() => {
-                    (None, name.trim(), Self::parse_coords(right), None)
-                }
-                _ => (None, *single, None, None),
-            },
-            [] => return None,
-        };
-        if name.is_empty() {
-            return None;
-        }
-        Some(Self {
-            day,
-            name: name.to_string(),
-            coords,
-            note,
-        })
-    }
-
-    fn open_url(&self) -> String {
-        if let Some((lat, lon)) = self.coords {
-            return format!(
-                "https://www.openstreetmap.org/?mlat={lat:.5}&mlon={lon:.5}#map=15/{lat:.5}/{lon:.5}"
-            );
-        }
-        let encoded: String = url::form_urlencoded::byte_serialize(self.name.as_bytes()).collect();
-        format!("https://www.openstreetmap.org/search?query={encoded}")
-    }
-}
 
 struct CalendarEntry {
     date: String,
@@ -197,47 +110,7 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
     if stops.is_empty() {
         return rsx! { NotePlainCodeBlock { lines, class } };
     }
-    let plotted: Vec<(usize, f64, f64)> = stops
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, stop)| stop.coords.map(|(lat, lon)| (idx + 1, lat, lon)))
-        .collect();
-    let projected: Vec<(usize, f64, f64)> = if plotted.is_empty() {
-        Vec::new()
-    } else {
-        let min_lat = plotted.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-        let max_lat = plotted
-            .iter()
-            .map(|p| p.1)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let min_lon = plotted.iter().map(|p| p.2).fold(f64::INFINITY, f64::min);
-        let max_lon = plotted
-            .iter()
-            .map(|p| p.2)
-            .fold(f64::NEG_INFINITY, f64::max);
-        let lat_span = (max_lat - min_lat).max(0.005);
-        let lon_span = (max_lon - min_lon).max(0.005);
-        let mut points = Vec::with_capacity(plotted.len());
-        for (idx, lat, lon) in &plotted {
-            let x = if plotted.len() == 1 {
-                180.0
-            } else {
-                32.0 + ((*lon - min_lon) / lon_span) * 296.0
-            };
-            let y = if plotted.len() == 1 {
-                66.0
-            } else {
-                108.0 - ((*lat - min_lat) / lat_span) * 84.0
-            };
-            points.push((*idx, x, y));
-        }
-        points
-    };
-    let polyline_points: String = projected
-        .iter()
-        .map(|(_, x, y)| format!("{x:.1},{y:.1}"))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let viewport = MapViewport::fit(&stops, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT);
     let stop_count = stops.len();
 
     rsx! {
@@ -251,43 +124,94 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
                     {translate_with("common-items", &[("count", TranslationValue::Number(stop_count as i64))])}
                 }
             }
-            if !projected.is_empty() {
-                div { class: "border-b border-border/40 bg-foreground/[0.02] px-3 py-2",
-                    svg {
-                        view_box: "0 0 360 132",
-                        class: "h-32 w-full",
-                        line { x1: "0", y1: "33", x2: "360", y2: "33", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        line { x1: "0", y1: "66", x2: "360", y2: "66", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        line { x1: "0", y1: "99", x2: "360", y2: "99", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        line { x1: "90", y1: "0", x2: "90", y2: "132", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        line { x1: "180", y1: "0", x2: "180", y2: "132", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        line { x1: "270", y1: "0", x2: "270", y2: "132", class: "stroke-border/40", stroke_width: "1", stroke_dasharray: "3 3" }
-                        if projected.len() > 1 {
-                            polyline {
-                                points: "{polyline_points}",
-                                fill: "none",
-                                class: "stroke-foreground/65",
-                                stroke_width: "2",
-                                stroke_linecap: "round",
-                                stroke_linejoin: "round",
+            if let Some(viewport) = viewport {
+                {
+                    let polyline_points = viewport.polyline_points();
+                    let view_box = format!("0 0 {:.0} {:.0}", viewport.width, viewport.height);
+                    rsx! {
+                        div {
+                            class: "relative w-full aspect-[560/220] overflow-hidden border-b border-border/40 bg-foreground/[0.025]",
+                            div {
+                                class: "pointer-events-none absolute inset-0",
+                                "aria-hidden": "true",
+                                for (t_idx, tile) in viewport.tiles.iter().enumerate() {
+                                    {
+                                        let pos = format!(
+                                            "left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%;",
+                                            tile.left_pct, tile.top_pct, tile.width_pct, tile.height_pct
+                                        );
+                                        rsx! {
+                                            img {
+                                                key: "tile-{t_idx}",
+                                                class: "absolute max-w-none select-none dark:hidden",
+                                                style: "{pos}",
+                                                src: "{tile.light_url}",
+                                                alt: "",
+                                                loading: "lazy",
+                                                decoding: "async",
+                                            }
+                                            img {
+                                                class: "absolute hidden max-w-none select-none dark:block",
+                                                style: "{pos}",
+                                                src: "{tile.dark_url}",
+                                                alt: "",
+                                                loading: "lazy",
+                                                decoding: "async",
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        for (num, x, y) in projected.iter() {
-                            g { key: "pin-{num}",
-                                circle {
-                                    cx: "{x:.1}",
-                                    cy: "{y:.1}",
-                                    r: "9",
-                                    class: "fill-foreground stroke-background",
-                                    stroke_width: "2",
+                            svg {
+                                view_box: "{view_box}",
+                                preserve_aspect_ratio: "none",
+                                class: "relative z-10 h-full w-full",
+                                line { x1: "0", y1: "55", x2: "560", y2: "55", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                line { x1: "0", y1: "110", x2: "560", y2: "110", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                line { x1: "0", y1: "165", x2: "560", y2: "165", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                line { x1: "140", y1: "0", x2: "140", y2: "220", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                line { x1: "280", y1: "0", x2: "280", y2: "220", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                line { x1: "420", y1: "0", x2: "420", y2: "220", class: "stroke-border/25", stroke_width: "1", stroke_dasharray: "3 3" }
+                                if viewport.pins.len() > 1 {
+                                    polyline {
+                                        points: "{polyline_points}",
+                                        fill: "none",
+                                        class: "stroke-background/85",
+                                        stroke_width: "4.5",
+                                        stroke_linecap: "round",
+                                        stroke_linejoin: "round",
+                                    }
+                                    polyline {
+                                        points: "{polyline_points}",
+                                        fill: "none",
+                                        class: "stroke-foreground/80",
+                                        stroke_width: "2.2",
+                                        stroke_linecap: "round",
+                                        stroke_linejoin: "round",
+                                    }
                                 }
-                                text {
-                                    x: "{x:.1}",
-                                    y: "{y + 3.2:.1}",
-                                    text_anchor: "middle",
-                                    class: "fill-background font-mono text-[9px] font-semibold",
-                                    "{num}"
+                                for pin in viewport.pins.iter() {
+                                    g { key: "pin-{pin.number}",
+                                        circle {
+                                            cx: "{pin.x:.1}",
+                                            cy: "{pin.y:.1}",
+                                            r: "10",
+                                            class: "fill-foreground stroke-background",
+                                            stroke_width: "2",
+                                        }
+                                        text {
+                                            x: "{pin.x:.1}",
+                                            y: "{pin.y + 3.4:.1}",
+                                            text_anchor: "middle",
+                                            class: "fill-background font-mono text-[9.5px] font-semibold",
+                                            "{pin.number}"
+                                        }
+                                    }
                                 }
+                            }
+                            span {
+                                class: "pointer-events-none absolute right-2 bottom-1.5 z-20 rounded bg-background/75 px-1.5 py-0.5 text-[9px] text-muted-foreground backdrop-blur-[2px]",
+                                "© OSM · CARTO"
                             }
                         }
                     }
@@ -524,6 +448,8 @@ mod tests {
         );
         map_dom.rebuild_in_place();
         let map_html = dioxus_ssr::render(&map_dom);
+        assert!(map_html.contains("vmux://map/tiles/light/"));
+        assert!(map_html.contains("vmux://map/tiles/dark/"));
         assert!(map_html.contains("<svg"));
         assert!(map_html.contains("<polyline"));
         assert!(map_html.contains("Alfama"));
