@@ -9,10 +9,12 @@ use crate::demo::session::{
 };
 use crate::demo::spec::{ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::DemoPaths;
+use crate::demo::steps::DemoTerminalRunner;
 
 use super::DemoDriver;
 use super::mcp::DemoMcp;
 use super::process::ProcessDriver;
+use super::seed::SeedDriver;
 
 pub(super) struct ScreenshotDriver;
 
@@ -55,8 +57,29 @@ impl ScreenshotDriver {
                 0o644,
             )?;
         }
+        let workspace_dir = data_dir.join("workspace");
+        let app_cwd = if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
+            fs::create_dir_all(&workspace_dir)?;
+            if shot.seed_git_repo {
+                SeedDriver::seed_git_workspace(&workspace_dir)?;
+            }
+            if !shot.seed_tasks.is_empty() {
+                let tasks_dir = workspace_dir.join(".vmux/tasks");
+                fs::create_dir_all(&tasks_dir)?;
+                for task in &shot.seed_tasks {
+                    vmux_path::AtomicFile::write_with_mode(
+                        tasks_dir.join(&task.filename),
+                        task.content.as_bytes(),
+                        0o644,
+                    )?;
+                }
+            }
+            Some(workspace_dir.as_path())
+        } else {
+            None
+        };
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-        let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
+        let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         thread::sleep(Duration::from_secs(5));
         let outcome = (|| -> Result<()> {
             let mut session = DemoSession::new(DemoMcp::connect(
@@ -67,7 +90,7 @@ impl ScreenshotDriver {
             if session.wait_settled(24.0).is_none() {
                 return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
             }
-            Self::capture_one(&mut session, shot, root, &paths)
+            Self::capture_one(&mut session, shot, root, &workspace_dir, &paths)
         })();
         ProcessDriver::stop_app(app, demo_app, &data_dir);
         let _ = fs::remove_dir_all(&data_dir);
@@ -78,8 +101,13 @@ impl ScreenshotDriver {
         session: &mut DemoSession,
         shot: &ScreenshotSpec,
         root: &Path,
+        workspace_dir: &Path,
         paths: &DemoPaths<'_>,
     ) -> Result<()> {
+        let resolve = |raw: &str| {
+            raw.replace("{repo}", &root.display().to_string())
+                .replace("{workspace}", &workspace_dir.display().to_string())
+        };
         SpaceRenamer(session).rename_active(shot.space_name.as_deref());
         if !shot.settings.is_empty() {
             ScreenshotStager(session).apply_settings(&shot.settings);
@@ -91,20 +119,21 @@ impl ScreenshotDriver {
             thread::sleep(Duration::from_millis(400));
         }
         for pre in &shot.pre_urls {
-            let resolved = pre.replace("{repo}", &root.display().to_string());
-            SinglePaneNav(session).open_only(&resolved)?;
+            SinglePaneNav(session).open_only(&resolve(pre))?;
             let _ = session.wait_settled(8.0);
             thread::sleep(Duration::from_millis(900));
         }
-        let url = shot.url.replace("{repo}", &root.display().to_string());
+        let url = resolve(&shot.url);
         println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
         SinglePaneNav(session).open_only(&url)?;
         let _ = session.wait_settled(14.0);
         if let Some(split) = shot.split_url.as_deref() {
-            let split_resolved = split.replace("{repo}", &root.display().to_string());
             let split_kind = shot.split_kind.as_deref().unwrap_or("editor");
-            ScreenshotStager(session).split_beside_url(&split_resolved, split_kind);
+            ScreenshotStager(session).split_beside_url(&resolve(split), split_kind);
             let _ = session.wait_settled(10.0);
+        }
+        if let Some(cmd) = shot.terminal_command.as_deref() {
+            DemoTerminalRunner { session }.run(&resolve(cmd))?;
         }
         let wait = if shot.wait_sec.is_finite() && shot.wait_sec > 0.0 {
             Duration::try_from_secs_f64(shot.wait_sec.min(3600.0))
@@ -114,7 +143,13 @@ impl ScreenshotDriver {
         };
         thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
-            let _ = session.call("open_command_bar", serde_json::json!({ "mode": mode }));
+            let tool = match mode {
+                "commands" => "command_bar_open_commands",
+                "path" => "command_bar_open_path",
+                "edit" => "command_bar_edit_page",
+                _ => "command_bar_open",
+            };
+            let _ = session.call(tool, serde_json::json!({}));
             thread::sleep(Duration::from_millis(900));
         }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;

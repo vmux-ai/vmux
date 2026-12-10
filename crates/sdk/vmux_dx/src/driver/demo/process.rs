@@ -14,11 +14,18 @@ use crate::Result;
 pub(crate) struct ProcessDriver;
 
 impl ProcessDriver {
-    pub(crate) fn spawn_app(app_bin: &Path, env_map: &BTreeMap<String, String>) -> Result<Child> {
+    pub(crate) fn spawn_app_in(
+        app_bin: &Path,
+        env_map: &BTreeMap<String, String>,
+        cwd: Option<&Path>,
+    ) -> Result<Child> {
         let mut cmd = Command::new(app_bin);
         cmd.envs(env_map)
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if let Some(dir) = cwd {
+            cmd.current_dir(dir);
+        }
         #[cfg(unix)]
         cmd.process_group(0);
         Ok(cmd.spawn()?)
