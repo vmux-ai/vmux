@@ -147,7 +147,6 @@ fn ensure_bootstrap(
     restore: Query<&WorkspaceRestore>,
     settings: Option<Res<AppSettings>>,
     profile: CurrentProfile,
-    identity: SpaceIdentity,
     mut layout: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
@@ -160,6 +159,7 @@ fn ensure_bootstrap(
         .map(|current| current.id())
         .unwrap_or("personal");
     let main = mains.single().ok();
+    let mut initial = Vec::new();
     if let Some(settings) = settings.as_deref() {
         let mut named: Vec<_> = settings
             .spaces
@@ -198,41 +198,42 @@ fn ensure_bootstrap(
                     .as_deref()
                     .unwrap_or(space_id.as_str())
                     .to_owned();
-                let order = overrides.order.unwrap_or(index as u32);
-                let mut space = commands.spawn((
-                    Space::bundle(),
+                initial.push((
                     SpaceId(space_id.clone()),
-                    Name::new(display),
-                    Order(order),
-                    Profile {
-                        name: profile_label.clone(),
-                    },
+                    display,
+                    overrides.order.unwrap_or(index as u32),
+                    index == active_index,
                 ));
-                if index == active_index {
-                    space.insert((Active, LastActivatedAt::now()));
-                } else {
-                    space.insert(LastActivatedAt(0));
-                }
-                if let Some(main) = main {
-                    space.insert(ChildOf(main));
-                }
             }
-            layout.write(LayoutRestoreRequest);
-            return;
         }
     }
-    let mut space = commands.spawn((
-        Space::bundle(),
-        SpaceIdentity::bootstrap_id(),
-        Name::new(identity.suggested(&[])),
-        Order(0),
-        Active,
-        Profile {
-            name: profile_label,
-        },
-    ));
-    if let Some(main) = main {
-        space.insert(ChildOf(main));
+    if initial.is_empty() {
+        initial.push((
+            SpaceIdentity::bootstrap_id(),
+            "Personal".to_owned(),
+            0,
+            true,
+        ));
+        initial.push((SpaceId("work".to_owned()), "Work".to_owned(), 1, false));
+    }
+    for (space_id, display, order, is_active) in initial {
+        let mut space = commands.spawn((
+            Space::bundle(),
+            space_id,
+            Name::new(display),
+            Order(order),
+            Profile {
+                name: profile_label.clone(),
+            },
+        ));
+        if is_active {
+            space.insert((Active, LastActivatedAt::now()));
+        } else {
+            space.insert(LastActivatedAt(0));
+        }
+        if let Some(main) = main {
+            space.insert(ChildOf(main));
+        }
     }
     layout.write(LayoutRestoreRequest);
 }

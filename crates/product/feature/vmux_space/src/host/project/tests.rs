@@ -796,3 +796,102 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
         ]
     );
 }
+
+#[test]
+fn configured_space_projects_filter_visible_projects_per_space() {
+    let root = tempfile::tempdir().unwrap();
+    let alpha = root.path().join("alpha");
+    let beta = root.path().join("beta");
+    let gamma = root.path().join("gamma");
+    std::fs::create_dir_all(&alpha).unwrap();
+    std::fs::create_dir_all(&beta).unwrap();
+    std::fs::create_dir_all(&gamma).unwrap();
+    let alpha_path = alpha.to_string_lossy().into_owned();
+    let beta_path = beta.to_string_lossy().into_owned();
+    let gamma_path = gamma.to_string_lossy().into_owned();
+
+    let mut settings = AppSettings::default();
+    settings.spaces.insert(
+        "vmux".into(),
+        SpaceOverrides {
+            projects: vec![
+                SpaceProject::at(alpha_path.clone()),
+                SpaceProject::at(beta_path.clone()),
+            ],
+            active_project: Some(alpha_path.clone()),
+            ..Default::default()
+        },
+    );
+    settings.spaces.insert(
+        "mistral".into(),
+        SpaceOverrides {
+            projects: vec![SpaceProject::at(gamma_path.clone())],
+            active_project: Some(gamma_path.clone()),
+            ..Default::default()
+        },
+    );
+
+    let mut app = App::new();
+    app.insert_resource(settings);
+    let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
+    let owner = app
+        .world_mut()
+        .spawn((
+            ProjectsRoot(directory.clone()),
+            Root(directory.path().to_path_buf()),
+            Ready,
+        ))
+        .id();
+    for (id, name, dir) in [
+        ("vmux://projects/alpha", "Alpha", alpha),
+        ("vmux://projects/beta", "Beta", beta),
+        ("vmux://projects/gamma", "Gamma", gamma),
+    ] {
+        app.world_mut().spawn((
+            Project,
+            Registered,
+            ProjectId(id.to_string()),
+            Name::new(name),
+            Cwd(dir),
+            Repository(None),
+            Revision(1),
+            ChildOf(owner),
+        ));
+    }
+    let vmux_space = app.world_mut().spawn((Space, SpaceId("vmux".into()))).id();
+    let mistral_space = app
+        .world_mut()
+        .spawn((Space, SpaceId("mistral".into())))
+        .id();
+    let fresh_space = app.world_mut().spawn((Space, SpaceId("fresh".into()))).id();
+    let vmux_pane = app.world_mut().spawn(ChildOf(vmux_space)).id();
+    let mistral_pane = app.world_mut().spawn(ChildOf(mistral_space)).id();
+    let fresh_pane = app.world_mut().spawn(ChildOf(fresh_space)).id();
+
+    let (vmux_labels, mistral_labels, fresh_labels): (Vec<String>, Vec<String>, Vec<String>) = app
+        .world_mut()
+        .run_system_once(move |projects: SpaceProjects| {
+            (
+                projects
+                    .selector_rows(vmux_pane)
+                    .into_iter()
+                    .map(|r| r.label)
+                    .collect(),
+                projects
+                    .selector_rows(mistral_pane)
+                    .into_iter()
+                    .map(|r| r.label)
+                    .collect(),
+                projects
+                    .selector_rows(fresh_pane)
+                    .into_iter()
+                    .map(|r| r.label)
+                    .collect(),
+            )
+        })
+        .unwrap();
+
+    assert_eq!(vmux_labels, vec!["Alpha", "Beta"]);
+    assert_eq!(mistral_labels, vec!["Gamma"]);
+    assert_eq!(fresh_labels, vec!["Alpha", "Beta", "Gamma"]);
+}

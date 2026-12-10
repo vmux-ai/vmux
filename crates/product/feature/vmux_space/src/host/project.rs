@@ -262,19 +262,76 @@ impl SpaceProjects<'_, '_> {
             return Vec::new();
         }
         let snapshot = self.registrations.snapshot(root);
-        let active = self
+        let space = self
             .settings
             .as_deref()
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(space_id))
-            .and_then(|space| space.active_dir());
+            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(space_id));
+        let active = space.and_then(|space| space.active_dir());
+        let known = active.and_then(|dir| {
+            self.settings
+                .as_deref()
+                .and_then(|settings| vmux_setting::AppSettingsOps(settings).project(dir))
+        });
+        SpaceProjectFilter::from_space(space, &snapshot).build_rows(snapshot, active, known)
+    }
+
+    fn rows_of(&self, space_id: &str, space: Option<Entity>) -> Vec<ProjectRow> {
+        let expanded = space.and_then(|space| self.expanded.get(space).ok());
+        outline::ProjectOutline(expanded).expand_rows(self.projects_of(space_id))
+    }
+}
+
+struct SpaceProjectFilter<'a>(Option<&'a [vmux_setting::SpaceProject]>);
+
+impl<'a> SpaceProjectFilter<'a> {
+    fn from_space(
+        space: Option<&'a vmux_setting::SpaceOverrides>,
+        snapshot: &vmux_project::Snapshot,
+    ) -> Self {
+        let projects = space
+            .map(|s| s.projects.as_slice())
+            .filter(|p| !p.is_empty())
+            .filter(|projects| {
+                snapshot.projects.iter().any(|(id, record)| {
+                    !snapshot.hidden.contains(id) && Self::matches(projects, id, &record.directory)
+                })
+            });
+        Self(projects)
+    }
+
+    fn matches(
+        projects: &[vmux_setting::SpaceProject],
+        id: &str,
+        directory: &std::path::Path,
+    ) -> bool {
+        let resolved_dir = vmux_path::PathIdentity::resolve(directory);
+        projects.iter().any(|project| {
+            (!project.id.is_empty() && project.id == id)
+                || std::path::Path::new(&project.path) == directory
+                || vmux_path::PathIdentity::resolve(&project.path) == resolved_dir
+        })
+    }
+
+    fn allows(&self, id: &str, directory: &std::path::Path) -> bool {
+        let Some(projects) = self.0 else {
+            return true;
+        };
+        Self::matches(projects, id, directory)
+    }
+
+    fn build_rows(
+        &self,
+        snapshot: vmux_project::Snapshot,
+        active: Option<&str>,
+        known: Option<&vmux_setting::SpaceProject>,
+    ) -> Vec<ProjectRow> {
         let mut selected = None;
         if let Some(active) = active {
             let path = std::path::Path::new(active);
-            let known = self
-                .settings
-                .as_deref()
-                .and_then(|settings| vmux_setting::AppSettingsOps(settings).project(active));
             for (id, record) in &snapshot.projects {
+                if !self.allows(id, &record.directory) {
+                    continue;
+                }
                 if path.starts_with(&record.directory)
                     || known
                         .is_some_and(|known| std::path::Path::new(&known.path) == record.directory)
@@ -291,7 +348,7 @@ impl SpaceProjects<'_, '_> {
         }
         let mut rows = Vec::new();
         for (id, record) in snapshot.projects {
-            if snapshot.hidden.contains(&id) {
+            if snapshot.hidden.contains(&id) || !self.allows(&id, &record.directory) {
                 continue;
             }
             let is_active = selected
@@ -316,10 +373,5 @@ impl SpaceProjects<'_, '_> {
         }
         rows.sort_by_key(|row| row.label.to_lowercase());
         rows
-    }
-
-    fn rows_of(&self, space_id: &str, space: Option<Entity>) -> Vec<ProjectRow> {
-        let expanded = space.and_then(|space| self.expanded.get(space).ok());
-        outline::ProjectOutline(expanded).expand_rows(self.projects_of(space_id))
     }
 }
