@@ -172,7 +172,13 @@ impl ScopeAnalyzer<'_> {
                     || (file.starts_with("patches/cargo-packager")
                         && !self.0.packages.iter().any(|package| {
                             package.directory.starts_with("patches/cargo-packager")
-                        }));
+                        }))
+                    || (file.starts_with("packages/vmux-js")
+                        && !self
+                            .0
+                            .packages
+                            .iter()
+                            .any(|package| package.directory.starts_with("packages/vmux-js")));
             let consumer = file.starts_with("tests/sdk/core") || file.starts_with("tests/sdk/host");
             if Scope::policy(file)
                 || independent

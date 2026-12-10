@@ -679,6 +679,17 @@ fn unknown_owners_report_the_path_without_expanding_pr_validation() {
     assert!(!docs.workspace);
     assert!(docs.packages.is_empty());
     assert!(docs.lint.is_empty());
+    let mut with_dx = Workspace::parse(
+        Path::new("/repo"),
+        "vmux_dx\0/repo/crates/sdk/vmux_dx/Cargo.toml\0\0",
+    )
+    .unwrap();
+    with_dx.config = Workspace::fixture_config();
+    let js_sdk = with_dx
+        .select(&["packages/vmux-js/src/index.js".into()])
+        .unwrap();
+    assert!(!js_sdk.workspace);
+    assert!(js_sdk.packages.is_empty());
 }
 
 #[test]
