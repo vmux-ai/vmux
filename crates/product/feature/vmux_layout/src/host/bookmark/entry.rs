@@ -74,6 +74,23 @@ fn toggle(
     }
 }
 
+pub(super) struct BookmarkUrlCheck<'a>(pub(super) &'a str);
+
+impl BookmarkUrlCheck<'_> {
+    pub(super) fn is_allowed(&self) -> bool {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+            return false;
+        }
+        let Some((scheme, _)) = trimmed.split_once("://") else {
+            return false;
+        };
+        ["http", "https", "vmux", "file", "git"]
+            .iter()
+            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    }
+}
+
 fn add(
     mut reader: MessageReader<AddRequest>,
     entities: BookmarkEntities,
@@ -83,6 +100,9 @@ fn add(
     mut commands: Commands,
 ) {
     for request in reader.read() {
+        if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
+            continue;
+        }
         let folder_entity = request.folder.as_ref().and_then(|folder_uuid| {
             let entity = entities.find(folder_uuid)?;
             folders.get(entity).ok().map(|_| entity)
@@ -291,6 +311,9 @@ fn pin_url(
     mut commands: Commands,
 ) {
     for request in reader.read() {
+        if !BookmarkUrlCheck(&request.metadata.url).is_allowed() {
+            continue;
+        }
         if let Some((entity, _)) = pinned
             .iter()
             .find(|(_, metadata)| metadata.url == request.metadata.url)
