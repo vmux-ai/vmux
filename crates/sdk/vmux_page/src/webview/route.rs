@@ -13,7 +13,64 @@ pub(crate) struct PageRoutes {
 }
 
 impl PageRoutes {
+    pub(crate) fn custom_schemes(page: &Page) -> Vec<&'static str> {
+        let mut schemes = vec!["vmux", "git"];
+        if let Some((scheme, _)) = page.document_url().split_once("://")
+            && !matches!(scheme, "vmux" | "git" | "http" | "https")
+        {
+            schemes.push(scheme);
+        }
+        schemes
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    pub(crate) fn normalize_webview2_url<'a>(
+        url: &'a str,
+        page: &Page,
+    ) -> std::borrow::Cow<'a, str> {
+        let Some((doc_scheme, _)) = page.document_url().split_once("://") else {
+            return std::borrow::Cow::Borrowed(url);
+        };
+        if doc_scheme.eq_ignore_ascii_case("http") || doc_scheme.eq_ignore_ascii_case("https") {
+            return std::borrow::Cow::Borrowed(url);
+        }
+        let rest = url
+            .strip_prefix("http://")
+            .or_else(|| url.strip_prefix("https://"));
+        let Some(rest) = rest else {
+            return std::borrow::Cow::Borrowed(url);
+        };
+        let Some(prefix) = rest.get(..doc_scheme.len()) else {
+            return std::borrow::Cow::Borrowed(url);
+        };
+        if !prefix.eq_ignore_ascii_case(doc_scheme) {
+            return std::borrow::Cow::Borrowed(url);
+        }
+        let Some(after_dot) = rest
+            .get(doc_scheme.len()..)
+            .and_then(|s| s.strip_prefix('.'))
+        else {
+            return std::borrow::Cow::Borrowed(url);
+        };
+        std::borrow::Cow::Owned(format!("{doc_scheme}://{after_dot}"))
+    }
+
+    pub(crate) fn platform_document_url(page: &Page) -> String {
+        #[cfg(target_os = "windows")]
+        if let Some((scheme, rest)) = page.document_url().split_once("://")
+            && !scheme.eq_ignore_ascii_case("http")
+            && !scheme.eq_ignore_ascii_case("https")
+        {
+            return format!("http://{scheme}.{rest}");
+        }
+        page.document_url().to_string()
+    }
+
     pub(crate) fn serves_document(url: &str, page: &Page) -> bool {
+        #[cfg(target_os = "windows")]
+        let normalized = Self::normalize_webview2_url(url, page);
+        #[cfg(target_os = "windows")]
+        let url = normalized.as_ref();
         let route = Route::for_page(url, page);
         matches!(route, Route::Document) && route.is_served_by(url, page)
     }
@@ -361,5 +418,36 @@ mod tests {
         assert!(PageRoutes::serves_document("vmux://layout?tab=1", &page));
         assert!(PageRoutes::serves_document("vmux://layout#active", &page));
         assert!(!PageRoutes::serves_document("vmux://evil@layout/", &page));
+    }
+
+    #[test]
+    fn webview2_rewritten_custom_protocol_urls_normalize_for_their_page_scheme() {
+        let layout = test_page();
+        assert_eq!(
+            PageRoutes::normalize_webview2_url("http://vmux.layout/", &layout),
+            "vmux://layout/"
+        );
+        assert!(PageRoutes::serves_document(
+            &PageRoutes::normalize_webview2_url("http://vmux.layout/", &layout),
+            &layout
+        ));
+        assert!(!PageRoutes::serves_document(
+            &PageRoutes::normalize_webview2_url("http://vmux.evil/", &layout),
+            &layout
+        ));
+        assert!(!PageRoutes::serves_document(
+            &PageRoutes::normalize_webview2_url("http://evil.example/", &layout),
+            &layout
+        ));
+
+        let git = Page::pane("git://", || unreachable!()).served_from("git://git/");
+        assert_eq!(
+            PageRoutes::normalize_webview2_url("http://git.git/", &git),
+            "git://git/"
+        );
+        assert!(PageRoutes::serves_document(
+            &PageRoutes::normalize_webview2_url("http://git.git/", &git),
+            &git
+        ));
     }
 }
