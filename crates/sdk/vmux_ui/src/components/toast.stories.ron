@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "toast-stack",
+    title: "ToastStack",
+    category: "gallery-category-feedback",
+    components: ["ToastStack"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

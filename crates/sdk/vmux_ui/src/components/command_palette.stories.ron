@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "command-palette",
+    title: "CommandPalette",
+    category: "gallery-category-navigation",
+    components: ["CommandPalette"],
+    controls: ["disabled", "text", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)
