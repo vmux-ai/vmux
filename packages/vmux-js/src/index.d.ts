@@ -91,3 +91,81 @@ export function memoryTransport(): MemoryTransport;
 export function detectTransport(options?: VmuxClientOptions): VmuxTransport;
 
 export function createVmuxClient(options?: VmuxClientOptions): VmuxClient;
+
+export type QueryViewStatus = "idle" | "pending" | "refreshing" | "ready" | "error";
+
+export interface QueryViewSnapshot<TData, TError = string> {
+  status?: QueryViewStatus;
+  data?: TData | null;
+  error?: TError | null;
+  revision?: number;
+}
+
+export interface QueryView<TData, TError = string> {
+  readonly status: QueryViewStatus;
+  readonly data: TData | null;
+  readonly error: TError | null;
+  readonly revision: number;
+  readonly isLoading: boolean;
+  readonly isRefreshing: boolean;
+  readonly isReady: boolean;
+  readonly isError: boolean;
+  readonly hasData: boolean;
+}
+
+export interface InfiniteQueryViewSnapshot<TPage, TError = string> {
+  status?: QueryViewStatus;
+  pages?: TPage[];
+  hasNext?: boolean;
+  has_next?: boolean;
+  hasPrev?: boolean;
+  has_prev?: boolean;
+  error?: TError | null;
+  revision?: number;
+}
+
+export interface InfiniteQueryView<TPage, TError = string> {
+  readonly status: QueryViewStatus;
+  readonly pages: readonly TPage[];
+  readonly hasNext: boolean;
+  readonly hasPrev: boolean;
+  readonly error: TError | null;
+  readonly revision: number;
+  readonly isLoading: boolean;
+  readonly isLoadingMore: boolean;
+  readonly isReady: boolean;
+  readonly isError: boolean;
+  readonly pageCount: number;
+}
+
+export interface VirtualRangeOptions {
+  itemCount: number;
+  itemHeight: number;
+  scrollTop: number;
+  viewportHeight: number;
+  overscan?: number;
+  measuredHeights?: Array<number | null | undefined>;
+}
+
+export interface VirtualRange {
+  start: number;
+  end: number;
+  totalHeight: number;
+  offsetTop: number;
+}
+
+export function createQueryView<TData, TError = string>(
+  snapshot?: QueryViewSnapshot<TData, TError>,
+): QueryView<TData, TError>;
+
+export function createInfiniteQueryView<TPage, TError = string>(
+  snapshot?: InfiniteQueryViewSnapshot<TPage, TError>,
+): InfiniteQueryView<TPage, TError>;
+
+export function paginationWindow(
+  currentPage: number,
+  totalPages: number,
+  siblingCount?: number,
+): Array<number | null>;
+
+export function computeVirtualRange(options: VirtualRangeOptions): VirtualRange;

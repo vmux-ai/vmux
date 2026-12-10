@@ -2,6 +2,12 @@
 
 Zero-dependency JavaScript & TypeScript SDK for connecting JS web/desktop UIs (vanilla JS, React, Vite, Next.js) to a Vmux Rust Bevy ECS Host using the same `UiState` and `UiEvent` contracts as Rust Dioxus pages.
 
+## Install
+
+```bash
+npm install @vmux/sdk
+```
+
 ## Architecture
 
 - **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>` with the standard `UiPlugin<States, Events>`. Surfaces opt into JSON wire format via `UiSurface::new(...).json()` (`UiWireFormat::Json`), serializing snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) emitted as `UiEmitJsonEvent` (while Rust Dioxus surfaces stay on `UiWireFormat::Binary` / `UiEmitEvent`).
@@ -69,8 +75,30 @@ cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_tod
 
 Then open `http://127.0.0.1:3030` in Vmux Browser or any browser.
 
-## Testing
+## Query Views, Pagination & Virtualization
+
+`@vmux/sdk` ships zero-dependency primitives aligned with Rust's `vmux_query` and `vmux_ui`:
+
+```tsx
+import { paginationWindow } from "@vmux/sdk";
+import { useInfiniteQueryView, useQueryView, useVirtualRange } from "@vmux/sdk/react";
+
+const items = useQueryView(ItemsUiState, (s) => s.itemsQuery);
+const feed = useInfiniteQueryView(FeedUiState, (s) => s.feedQuery);
+const { start, end, totalHeight, offsetTop, onScroll } = useVirtualRange({
+  itemCount: items.data?.length ?? 0,
+  itemHeight: 40,
+  viewportHeight: 320,
+});
+const pages = paginationWindow(currentPage, totalPages);
+```
+
+## Testing & Packaging
 
 ```bash
-cd packages/vmux-js && npm test
+cd packages/vmux-js && npm test && npm run pack:check
 ```
+
+## License
+
+Dual-licensed under `MIT OR Apache-2.0`.
