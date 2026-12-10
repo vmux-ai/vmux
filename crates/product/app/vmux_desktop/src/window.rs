@@ -104,10 +104,16 @@ impl Plugin for WindowPlugin {
             )
             .add_systems(Update, relocate_to_live_display);
         #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
-        app.add_systems(
-            Update,
-            (fullscreen, restore_fullscreen).in_set(WindowFullscreenSet),
-        );
+        app.add_message::<vmux_layout::window::ToggleFullscreenRequest>()
+            .add_message::<vmux_input::ExitFullscreenShortcut>()
+            .add_systems(
+                Update,
+                toggle_fullscreen.in_set(vmux_command::ReadCommandRequests),
+            )
+            .add_systems(
+                Update,
+                (fullscreen, restore_fullscreen).in_set(WindowFullscreenSet),
+            );
     }
 }
 
@@ -395,6 +401,46 @@ fn capture_geometry(
     }
     if next != *geom {
         *geom = next;
+    }
+}
+
+#[cfg(not(all(target_os = "macos", feature = "native-glass")))]
+fn toggle_fullscreen(
+    mut toggles: MessageReader<vmux_layout::window::ToggleFullscreenRequest>,
+    mut exits: MessageReader<ExitFullscreenRequest>,
+    mut shortcuts: MessageReader<vmux_input::ExitFullscreenShortcut>,
+    mut windows: Query<&mut Window>,
+) {
+    let toggle_count = toggles.read().count();
+    let exit = exits.read().count() > 0 || shortcuts.read().count() > 0;
+    if toggle_count == 0 && !exit {
+        return;
+    }
+    let mut target = None;
+    for window in &mut windows {
+        if window.focused {
+            target = Some(window);
+            break;
+        }
+        if target.is_none() {
+            target = Some(window);
+        }
+    }
+    let Some(mut window) = target else {
+        return;
+    };
+    if exit {
+        window.mode = WindowMode::Windowed;
+    } else if toggle_count % 2 == 1 {
+        let is_fullscreen = matches!(
+            window.mode,
+            WindowMode::BorderlessFullscreen(_) | WindowMode::Fullscreen(..)
+        );
+        window.mode = if is_fullscreen {
+            WindowMode::Windowed
+        } else {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        };
     }
 }
 

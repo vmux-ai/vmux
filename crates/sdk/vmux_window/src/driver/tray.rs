@@ -125,11 +125,20 @@ impl TrayRuntime {
         }
         #[cfg(target_os = "linux")]
         {
-            gtk::is_initialized()
+            gtk::is_initialized() || gtk::init().is_ok()
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
             true
+        }
+    }
+
+    pub(crate) fn pump_events(&self) {
+        #[cfg(target_os = "linux")]
+        if self.handle.is_some() {
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
         }
     }
 

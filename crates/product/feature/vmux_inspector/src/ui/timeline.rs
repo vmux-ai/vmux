@@ -233,7 +233,7 @@ fn TraceDetailPanel(entry: TraceEntry) -> Element {
     properties.push(PropertyEntry {
         key: "bytes".into(),
         label: "Bytes".into(),
-        value: ByteSizeFormat(entry.byte_size as u64).text(),
+        value: ByteSizeFormat(entry.byte_size).text(),
         monospace: true,
     });
     rsx! {
