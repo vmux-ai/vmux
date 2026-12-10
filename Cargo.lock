@@ -11322,6 +11322,7 @@ dependencies = [
  "bevy",
  "bevy_ecs",
  "dioxus",
+ "dioxus-ssr",
  "libc",
  "rkyv",
  "serde",

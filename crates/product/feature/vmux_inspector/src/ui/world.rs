@@ -1,14 +1,15 @@
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::inspect::{
-    AgentPromptKind, ComponentValueRow, ConnectionStatus, EcsSection, EntityDetail,
-    EntitySummaryRow, ResourceDetail, RuntimeKind,
+    AgentPromptKind, ComponentValueRow, ConnectionStatus, EcsSection, EntityDetail, ResourceDetail,
+    RuntimeKind,
 };
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
+use super::entity_matrix::EntityMatrixTable;
 use super::mutation_modal::{ComponentMutationControls, MutationHistoryPanel};
 use crate::{
     InspectorAgentActionRequest, InspectorFilterRequest, InspectorOpenSourceRequest,
@@ -100,14 +101,12 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                     {translate("common-no-results")}
                 }
             } else {
-                div { class: "space-y-1",
-                    for row in state.world.entities.iter().cloned() {
-                        EntityRowButton {
-                            key: "{row.entity}",
-                            row: row.clone(),
-                            selected: state.selected_entity == Some(row.entity),
-                        }
-                    }
+                EntityMatrixTable {
+                    entities: state.world.entities.clone(),
+                    selected_entity: state.selected_entity,
+                    search: state.search.clone(),
+                    component_filter: state.component_filter.clone(),
+                    plugin_owner: state.plugin_owner.clone(),
                 }
             }
             if has_prev || has_next {
@@ -147,42 +146,6 @@ fn EntitiesList(state: InspectorUiState) -> Element {
                                 });
                             },
                             {translate("inspector-next-page")}
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn EntityRowButton(row: EntitySummaryRow, selected: bool) -> Element {
-    let entity_bits = row.entity;
-    let class = if selected {
-        "w-full rounded-lg bg-foreground/[0.08] px-3 py-2 text-left transition-colors"
-    } else {
-        "w-full rounded-lg bg-foreground/[0.025] px-3 py-2 text-left transition-colors hover:bg-foreground/[0.05]"
-    };
-    rsx! {
-        button {
-            r#type: "button",
-            class: "{class}",
-            onclick: move |_| {
-                let _ = send(&InspectorSelectEntityRequest {
-                    entity: Some(entity_bits),
-                });
-            },
-            div { class: "flex items-center justify-between gap-2",
-                span { class: "truncate text-xs font-medium text-foreground", "{row.name}" }
-                span { class: "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground",
-                    "{row.component_count}"
-                }
-            }
-            if !row.components.is_empty() {
-                div { class: "mt-1 flex flex-wrap gap-1",
-                    for comp in row.components.iter().take(6) {
-                        Badge { class: "rounded bg-foreground/[0.04] px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground",
-                            "{comp}"
                         }
                     }
                 }
