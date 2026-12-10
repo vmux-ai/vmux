@@ -42,6 +42,40 @@ impl QueryFetch for ItemQuery {
     }
 }
 
+static SWR_CALLS: AtomicUsize = AtomicUsize::new(0);
+static SWR_GATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> =
+    std::sync::Mutex::new(None);
+
+struct SwrItemQuery;
+
+impl QueryFetch for SwrItemQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        let gate = SWR_GATE.lock().unwrap().take();
+        if let Some(rx) = gate {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+        let count = SWR_CALLS.fetch_add(1, Ordering::AcqRel) + 1;
+        Ok(format!("swr-{key}-v{count}"))
+    }
+
+    fn policy() -> QueryPolicy {
+        QueryPolicy {
+            stale_ms: 1_000,
+            gc_ms: 5_000,
+            retry_max: 0,
+            ..QueryPolicy::default()
+        }
+    }
+
+    fn tags(key: &Self::Key) -> Vec<String> {
+        vec!["swr-items".to_string(), format!("swr:{key}")]
+    }
+}
+
 static FLAKY_CALLS: AtomicUsize = AtomicUsize::new(0);
 
 struct FlakyQuery;
@@ -175,56 +209,61 @@ fn query_phase<Q: QueryFetch>(
 
 #[test]
 fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts_inactive() {
-    ITEM_CALLS.store(0, Ordering::Release);
+    SWR_CALLS.store(0, Ordering::Release);
+    *SWR_GATE.lock().unwrap() = None;
     let mut app = App::new();
-    app.add_plugins(QueryPlugin::<ItemQuery>::default());
+    app.add_plugins(QueryPlugin::<SwrItemQuery>::default());
     app.insert_resource(Clock::fake(10_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<ItemQuery>| client.fetch(42))
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
         .unwrap();
     wait_until(&mut app, |world| {
-        query_phase::<ItemQuery>(world, &42).is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
+        query_phase::<SwrItemQuery>(world, &42)
+            .is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
     });
-    let (entity, phase, first) = query_phase::<ItemQuery>(app.world_mut(), &42).unwrap();
+    let (entity, phase, first) = query_phase::<SwrItemQuery>(app.world_mut(), &42).unwrap();
     assert_eq!(phase, QueryPhase::Ready);
     assert_eq!(first.revision, 1);
-    let calls_after_first = ITEM_CALLS.load(Ordering::Acquire);
+    let calls_after_first = SWR_CALLS.load(Ordering::Acquire);
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<ItemQuery>| client.fetch(42))
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
         .unwrap();
     app.update();
-    assert_eq!(ITEM_CALLS.load(Ordering::Acquire), calls_after_first);
+    assert_eq!(SWR_CALLS.load(Ordering::Acquire), calls_after_first);
 
     ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(1_500));
+    let (swr_tx, swr_rx) = std::sync::mpsc::channel();
+    *SWR_GATE.lock().unwrap() = Some(swr_rx);
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<ItemQuery>| client.fetch(42))
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
         .unwrap();
     app.update();
-    let (_, swr_phase, swr_snapshot) = query_phase::<ItemQuery>(app.world_mut(), &42).unwrap();
+    let (_, swr_phase, swr_snapshot) = query_phase::<SwrItemQuery>(app.world_mut(), &42).unwrap();
     assert_eq!(swr_phase, QueryPhase::Refreshing);
     assert_eq!(swr_snapshot.data, first.data);
+    let _ = swr_tx.send(());
 
     wait_until(&mut app, |world| {
-        query_phase::<ItemQuery>(world, &42)
+        query_phase::<SwrItemQuery>(world, &42)
             .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 2)
     });
 
     app.world_mut()
-        .write_message(QueryInvalidateTag::from("item:42"));
+        .write_message(QueryInvalidateTag::from("swr:42"));
     wait_until(&mut app, |world| {
-        query_phase::<ItemQuery>(world, &42)
+        query_phase::<SwrItemQuery>(world, &42)
             .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 3)
     });
 
     app.world_mut().entity_mut(entity).remove::<Active>();
     app.update();
-    assert!(query_phase::<ItemQuery>(app.world_mut(), &42).is_some());
+    assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_some());
 
     ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
     app.update();
-    assert!(query_phase::<ItemQuery>(app.world_mut(), &42).is_none());
+    assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_none());
 }
 
 #[test]
