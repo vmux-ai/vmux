@@ -1,6 +1,8 @@
 use crate::{GalleryChoiceRequest, GalleryClickRequest, GalleryUiState, Story};
 use dioxus::prelude::*;
-use vmux_ui::components::data_table::{DataTable, DataTableColumn, DataTableRow, SortSpec};
+use vmux_ui::components::data_table::{
+    DataTable, DataTableColumn, DataTableRow, SortDirection, SortSpec,
+};
 use vmux_ui::components::pagination::{InfiniteSentinel, Pagination};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::{
@@ -10,8 +12,6 @@ use vmux_ui::hooks::{
 #[component]
 pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
     let revision = state.revision;
-    let mut sort = use_signal(|| None::<SortSpec>);
-    let mut selected = use_signal(Vec::<String>::new);
     let query_view = use_query_view::<GalleryUiState, Vec<DataTableRow>, String>(|ui| {
         let rows = (0..120)
             .map(|index| DataTableRow {
@@ -56,6 +56,22 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
         "three" => 12,
         _ => 1,
     };
+    let table_sort = match state.choice.as_str() {
+        "two" => Some(SortSpec {
+            column_id: "name".into(),
+            direction: SortDirection::Ascending,
+        }),
+        "three" => Some(SortSpec {
+            column_id: "name".into(),
+            direction: SortDirection::Descending,
+        }),
+        _ => None,
+    };
+    let selected_ids = if state.choice == "two" {
+        vec!["crate-0".to_string(), "crate-2".to_string()]
+    } else {
+        Vec::new()
+    };
     let jump_index = state.checked.then_some(48);
     let current_query = query_view();
     let current_infinite = infinite_view();
@@ -77,20 +93,28 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                     DataTable {
                         columns,
                         rows: table_rows,
-                        sort: sort(),
-                        on_sort_change: move |next| sort.set(next),
+                        sort: table_sort,
+                        on_sort_change: move |next: Option<SortSpec>| {
+                            let choice = match next.map(|spec| spec.direction) {
+                                Some(SortDirection::Ascending) => "two",
+                                Some(SortDirection::Descending) => "three",
+                                None => "one",
+                            };
+                            let _ = send(&GalleryChoiceRequest {
+                                revision,
+                                choice: choice.into(),
+                            });
+                        },
                         filter: state.text.clone(),
-                        selected_ids: selected(),
+                        selected_ids,
                         loading: current_query.is_loading(),
                         has_more: current_infinite.has_next,
                         loading_more: current_infinite.is_loading_more(),
                         on_toggle_select: move |id: String| {
-                            let mut list = selected.write();
-                            if let Some(pos) = list.iter().position(|item| item == &id) {
-                                list.remove(pos);
-                            } else {
-                                list.push(id);
-                            }
+                            let _ = send(&GalleryClickRequest {
+                                revision,
+                                label: format!("DataTable.select:{id}"),
+                            });
                         },
                         on_row_click: move |id| {
                             let _ = send(&GalleryClickRequest {
