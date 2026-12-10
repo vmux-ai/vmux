@@ -5,6 +5,7 @@ use std::process::Command;
 use crate::Result;
 
 const INITIAL_FILES: &[(&str, &str)] = &[
+    (".gitignore", "/target\nCargo.lock\n"),
     (
         "Cargo.toml",
         "[package]\nname = \"pulse-api\"\nversion = \"0.4.0\"\nedition = \"2024\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
