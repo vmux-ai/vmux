@@ -29,7 +29,6 @@ struct FrameworkDoc {
     parent: Option<String>,
     icon_slug: String,
     nav_title: String,
-    title_key: String,
     body_key: String,
     try_url: Option<String>,
     try_prompt: Option<String>,
@@ -91,9 +90,6 @@ fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
         icon_slug: doc.required("icon").map_err(|e| format!("{file}: {e}"))?,
         nav_title: doc
             .required("nav_title")
-            .map_err(|e| format!("{file}: {e}"))?,
-        title_key: doc
-            .required("title_key")
             .map_err(|e| format!("{file}: {e}"))?,
         body_key: doc
             .required("body_key")
@@ -210,6 +206,7 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
         .clone()
         .or_else(|| section.try_prompt.as_deref().map(run_prompt_deep_link));
     let is_subsection = section.parent.is_some();
+    let heading = t_or(&format!("fw-nav-{}", section.slug), &section.nav_title);
     rsx! {
         section {
             id: "{section.slug}",
@@ -223,11 +220,11 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
                 div { class: "min-w-0 flex-1",
                     if is_subsection {
                         h3 { class: "text-xl font-semibold tracking-[-0.02em] text-text sm:text-2xl",
-                            InlineText { text: t(&section.title_key).to_string() }
+                            InlineText { text: heading }
                         }
                     } else {
                         h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                            InlineText { text: t(&section.title_key).to_string() }
+                            InlineText { text: heading }
                         }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
@@ -392,6 +389,11 @@ mod tests {
         assert_eq!(FRAMEWORK_DOCS.len(), 11);
         for section in FRAMEWORK_DOCS.iter() {
             assert!(!section.slug.is_empty());
+            let nav_key = format!("fw-nav-{}", section.slug);
+            assert!(
+                !crate::i18n::Locale::EnUs.lookup(&nav_key).is_empty(),
+                "missing sidebar/section heading key {nav_key}"
+            );
             assert!(
                 !section.doc.blocks.is_empty(),
                 "{} has empty MDX body",
