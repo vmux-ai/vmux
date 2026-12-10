@@ -82,6 +82,15 @@ pub use vmux_page::{
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
+#[cfg(feature = "query")]
+pub use vmux_query::{
+    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
+    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
+    InfiniteQueryPlugin, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
+    MutationPlugin, MutationRecord, MutationRequest, MutationRun, QueryCancelRequest, QueryClient,
+    QueryFetch, QueryFetchRequest, QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase,
+    QueryPlugin, QueryPolicy, QueryRuntimePlugin, QuerySet, QuerySnapshot, QueryTags,
+};
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "store")]

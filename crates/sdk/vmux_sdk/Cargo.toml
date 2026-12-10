@@ -28,6 +28,7 @@ window-shutdown-signal = ["window", "vmux_window/shutdown-signal"]
 window-macos-glass = ["window", "vmux_window/macos-glass"]
 watch = ["ecs", "vmux_ecs/watch"]
 jobs = ["ecs", "dep:vmux_job"]
+query = ["ecs", "jobs", "dep:vmux_query"]
 store = ["ecs", "dep:vmux_store", "vmux_ecs/store"]
 runner = ["ecs", "dep:vmux_runner"]
 http-server = ["ecs", "dep:vmux_http"]
@@ -81,6 +82,7 @@ vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features = false, optional = true }
+vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }

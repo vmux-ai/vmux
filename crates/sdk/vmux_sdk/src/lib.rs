@@ -45,6 +45,8 @@ pub use vmux_path as path;
 pub use vmux_profile as host;
 #[cfg(feature = "project")]
 pub use vmux_project as project;
+#[cfg(feature = "query")]
+pub use vmux_query as query;
 #[cfg(feature = "quic-server")]
 pub use vmux_quic as quic;
 #[cfg(feature = "runner")]
