@@ -65,8 +65,16 @@ fn resize(
             if key.id != request.id {
                 continue;
             }
-            let min = split.min_ratio.clamp(0.05, 0.95);
-            let max = split.max_ratio.clamp(min, 0.95);
+            let min = if split.min_ratio.is_finite() {
+                split.min_ratio.clamp(0.05, 0.95)
+            } else {
+                0.15
+            };
+            let max = if split.max_ratio.is_finite() {
+                split.max_ratio.clamp(min, 0.95)
+            } else {
+                0.85_f32.max(min)
+            };
             split.ratio = request.ratio.clamp(min, max);
         }
     }
@@ -81,9 +89,22 @@ fn reset(
             if key.id != request.id {
                 continue;
             }
-            let min = split.min_ratio.clamp(0.05, 0.95);
-            let max = split.max_ratio.clamp(min, 0.95);
-            split.ratio = split.default_ratio.clamp(min, max);
+            let min = if split.min_ratio.is_finite() {
+                split.min_ratio.clamp(0.05, 0.95)
+            } else {
+                0.15
+            };
+            let max = if split.max_ratio.is_finite() {
+                split.max_ratio.clamp(min, 0.95)
+            } else {
+                0.85_f32.max(min)
+            };
+            let default = if split.default_ratio.is_finite() {
+                split.default_ratio
+            } else {
+                0.5
+            };
+            split.ratio = default.clamp(min, max);
         }
     }
 }

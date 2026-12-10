@@ -1,8 +1,13 @@
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_time::{Clock, ClockOps, TimePlugin};
+use vmux_time::{Clock, ClockOps, Deadline, DeadlinePlugin, TimePlugin};
 
 use crate::Order;
+
+struct ToastExpiry;
 
 pub struct ToastPlugin;
 
@@ -11,7 +16,8 @@ impl Plugin for ToastPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.init_resource::<ToastSequence>()
+        app.add_plugins(DeadlinePlugin::<ToastExpiry>::default())
+            .init_resource::<ToastSequence>()
             .add_message::<ToastPushRequest>()
             .add_message::<ToastDismissRequest>()
             .add_message::<ToastDismissAllRequest>()
@@ -89,6 +95,7 @@ fn push(
     mut commands: Commands,
 ) {
     let now = ClockOps(&clock).unix_millis();
+    let mut spawned = HashMap::<String, (Entity, ToastEntry, u32, Option<(i64, u64)>)>::new();
     for request in requests.read() {
         let id = match &request.id {
             Some(explicit) if !explicit.is_empty() => explicit.clone(),
@@ -97,10 +104,10 @@ fn push(
                 format!("toast-{}", sequence.next)
             }
         };
-        let expires_at = request
+        let ttl_info = request
             .ttl_ms
             .filter(|ttl| *ttl > 0)
-            .map(|ttl| now.saturating_add(ttl));
+            .map(|ttl| (now.saturating_add(ttl), ttl as u64));
 
         let mut updated = false;
         for (entity, mut entry, existing_expiry) in &mut existing {
@@ -111,15 +118,26 @@ fn push(
             entry.detail = request.detail.clone();
             entry.tone = request.tone;
             entry.action_label = request.action_label.clone();
-            match (expires_at, existing_expiry) {
-                (Some(at), Some(mut slot)) => slot.expires_at_ms = at,
-                (Some(at), None) => {
+            match (ttl_info, existing_expiry) {
+                (Some((at, ttl_ms)), Some(mut slot)) => {
+                    slot.expires_at_ms = at;
                     commands
                         .entity(entity)
-                        .insert(ToastExpiresAt { expires_at_ms: at });
+                        .insert(Deadline::<ToastExpiry>::after(
+                            &clock,
+                            Duration::from_millis(ttl_ms),
+                        ));
+                }
+                (Some((at, ttl_ms)), None) => {
+                    commands.entity(entity).insert((
+                        ToastExpiresAt { expires_at_ms: at },
+                        Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+                    ));
                 }
                 (None, Some(_)) => {
-                    commands.entity(entity).remove::<ToastExpiresAt>();
+                    commands
+                        .entity(entity)
+                        .remove::<(ToastExpiresAt, Deadline<ToastExpiry>)>();
                 }
                 (None, None) => {}
             }
@@ -129,25 +147,34 @@ fn push(
         if updated {
             continue;
         }
+        if let Some((_, entry, _, expiry)) = spawned.get_mut(&id) {
+            entry.title = request.title.clone();
+            entry.detail = request.detail.clone();
+            entry.tone = request.tone;
+            entry.action_label = request.action_label.clone();
+            *expiry = ttl_info;
+            continue;
+        }
 
         sequence.next = sequence.next.saturating_add(1);
         let order = u32::try_from(sequence.next).unwrap_or(u32::MAX);
-        let entity = commands
-            .spawn((
-                ToastEntry {
-                    id,
-                    title: request.title.clone(),
-                    detail: request.detail.clone(),
-                    tone: request.tone,
-                    action_label: request.action_label.clone(),
-                },
-                Order(order),
-            ))
-            .id();
-        if let Some(at) = expires_at {
-            commands
-                .entity(entity)
-                .insert(ToastExpiresAt { expires_at_ms: at });
+        let entity = commands.spawn_empty().id();
+        let entry = ToastEntry {
+            id: id.clone(),
+            title: request.title.clone(),
+            detail: request.detail.clone(),
+            tone: request.tone,
+            action_label: request.action_label.clone(),
+        };
+        spawned.insert(id, (entity, entry, order, ttl_info));
+    }
+    for (_, (entity, entry, order, ttl_info)) in spawned {
+        commands.entity(entity).insert((entry, Order(order)));
+        if let Some((at, ttl_ms)) = ttl_info {
+            commands.entity(entity).insert((
+                ToastExpiresAt { expires_at_ms: at },
+                Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+            ));
         }
     }
 }
@@ -157,10 +184,11 @@ fn dismiss(
     toasts: Query<(Entity, &ToastEntry)>,
     mut commands: Commands,
 ) {
+    let mut dismissed = HashSet::new();
     for request in requests.read() {
         for (entity, entry) in &toasts {
-            if entry.id == request.id {
-                commands.entity(entity).despawn();
+            if entry.id == request.id && dismissed.insert(entity) {
+                commands.entity(entity).try_despawn();
             }
         }
     }
@@ -175,7 +203,7 @@ fn dismiss_all(
         return;
     }
     for entity in &toasts {
-        commands.entity(entity).despawn();
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -187,7 +215,7 @@ fn expire(
     let now = ClockOps(&clock).unix_millis();
     for (entity, expires) in &toasts {
         if now >= expires.expires_at_ms {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }

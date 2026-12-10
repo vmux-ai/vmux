@@ -77,45 +77,65 @@ fn open(
     mut existing: Query<(Entity, &mut TabEntry, &Order, Has<Active>)>,
     mut commands: Commands,
 ) {
+    let mut existing_by_id = std::collections::HashMap::<String, Entity>::new();
+    let mut next_order = 0u32;
+    let mut active_existing = Vec::new();
+    for (entity, entry, order, is_active) in &existing {
+        existing_by_id.insert(entry.id.clone(), entity);
+        next_order = next_order.max(order.0.saturating_add(1));
+        if is_active {
+            active_existing.push(entity);
+        }
+    }
+    let mut spawned_by_id = std::collections::HashMap::<String, (Entity, TabEntry, u32)>::new();
+    let mut active_target: Option<Entity> = None;
+
     for request in requests.read() {
-        let mut matched = None;
-        let mut max_order = 0u32;
-        for (entity, mut entry, order, _) in &mut existing {
-            max_order = max_order.max(order.0.saturating_add(1));
-            if entry.id == request.id {
+        if let Some(&entity) = existing_by_id.get(&request.id) {
+            if let Ok((_, mut entry, _, _)) = existing.get_mut(entity) {
                 entry.label = request.label.clone();
                 entry.closable = request.closable;
                 entry.badge = request.badge.clone();
-                matched = Some(entity);
             }
-        }
-        if request.activate {
-            for (entity, _, _, is_active) in &existing {
-                if is_active && matched != Some(entity) {
-                    commands.entity(entity).remove::<Active>();
-                }
-            }
-        }
-        if let Some(entity) = matched {
             if request.activate {
-                commands.entity(entity).insert(Active);
+                active_target = Some(entity);
             }
             continue;
         }
-        let spawned = commands
-            .spawn((
-                TabEntry {
-                    id: request.id.clone(),
-                    label: request.label.clone(),
-                    closable: request.closable,
-                    badge: request.badge.clone(),
-                },
-                Order(max_order),
-            ))
-            .id();
-        if request.activate {
-            commands.entity(spawned).insert(Active);
+        if let Some((entity, entry, _)) = spawned_by_id.get_mut(&request.id) {
+            entry.label = request.label.clone();
+            entry.closable = request.closable;
+            entry.badge = request.badge.clone();
+            if request.activate {
+                active_target = Some(*entity);
+            }
+            continue;
         }
+        let order = next_order;
+        next_order = next_order.saturating_add(1);
+        let entity = commands.spawn_empty().id();
+        let entry = TabEntry {
+            id: request.id.clone(),
+            label: request.label.clone(),
+            closable: request.closable,
+            badge: request.badge.clone(),
+        };
+        spawned_by_id.insert(request.id.clone(), (entity, entry, order));
+        if request.activate {
+            active_target = Some(entity);
+        }
+    }
+
+    for (_, (entity, entry, order)) in spawned_by_id {
+        commands.entity(entity).insert((entry, Order(order)));
+    }
+    if let Some(target) = active_target {
+        for entity in active_existing {
+            if entity != target {
+                commands.entity(entity).try_remove::<Active>();
+            }
+        }
+        commands.entity(target).try_insert(Active);
     }
 }
 
@@ -149,30 +169,43 @@ fn close(
     tabs: Query<(Entity, &TabEntry, &Order, Has<Active>)>,
     mut commands: Commands,
 ) {
+    let mut ordered: Vec<(Entity, String, bool, u32, bool)> = tabs
+        .iter()
+        .map(|(entity, entry, order, active)| {
+            (entity, entry.id.clone(), entry.closable, order.0, active)
+        })
+        .collect();
+    ordered.sort_by_key(|(_, _, _, order, _)| *order);
+    let mut closed = Vec::new();
+    let mut active_changed = false;
+
     for request in requests.read() {
-        let mut ordered: Vec<(Entity, &TabEntry, u32, bool)> = tabs
-            .iter()
-            .map(|(entity, entry, order, active)| (entity, entry, order.0, active))
-            .collect();
-        ordered.sort_by_key(|(_, _, order, _)| *order);
         let Some(pos) = ordered
             .iter()
-            .position(|(_, entry, _, _)| entry.id == request.id)
+            .position(|(_, id, _, _, _)| id == &request.id)
         else {
             continue;
         };
-        let (closing_entity, entry, _, was_active) = ordered[pos];
-        if !entry.closable {
+        if !ordered[pos].2 {
             continue;
         }
-        commands.entity(closing_entity).despawn();
-        if was_active && ordered.len() > 1 {
-            let fallback_idx = if pos + 1 < ordered.len() {
-                pos + 1
-            } else {
-                pos - 1
-            };
-            commands.entity(ordered[fallback_idx].0).insert(Active);
+        let (closing_entity, _, _, _, was_active) = ordered.remove(pos);
+        closed.push(closing_entity);
+        if was_active && !ordered.is_empty() {
+            let fallback_idx = pos.min(ordered.len() - 1);
+            ordered[fallback_idx].4 = true;
+            active_changed = true;
+        }
+    }
+
+    for entity in closed {
+        commands.entity(entity).try_despawn();
+    }
+    if active_changed {
+        for (entity, _, _, _, active) in ordered {
+            if active {
+                commands.entity(entity).try_insert(Active);
+            }
         }
     }
 }
