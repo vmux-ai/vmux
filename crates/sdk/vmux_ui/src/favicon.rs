@@ -127,7 +127,14 @@ impl<'a> FaviconUrl<'a> {
             return Some(favicon);
         }
         self.host()
-            .map(|host| format!("https://www.google.com/s2/favicons?domain={host}&sz=64"))
+            .filter(|host| {
+                !host.starts_with('[')
+                    && host.contains('.')
+                    && host
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+            })
+            .map(|host| format!("vmux://favicon/host/{}.png", host.to_ascii_lowercase()))
     }
 }
 
@@ -373,18 +380,18 @@ mod tests {
     }
 
     #[test]
-    fn favicon_src_falls_back_to_google_s2_for_http_url() {
+    fn favicon_src_falls_back_to_vmux_proxy_for_http_url() {
         assert_eq!(
             FaviconSource::resolve("", "https://mistral.ai/"),
-            Some("https://www.google.com/s2/favicons?domain=mistral.ai&sz=64".to_string())
+            Some("vmux://favicon/host/mistral.ai.png".to_string())
         );
     }
 
     #[test]
-    fn favicon_src_falls_back_to_google_s2_for_google_search() {
+    fn favicon_src_falls_back_to_vmux_proxy_for_google_search() {
         assert_eq!(
             FaviconSource::resolve("", "https://www.google.com/search?q=mistral.ai"),
-            Some("https://www.google.com/s2/favicons?domain=www.google.com&sz=64".to_string())
+            Some("vmux://favicon/host/www.google.com.png".to_string())
         );
     }
 
@@ -434,7 +441,7 @@ mod tests {
         );
         assert_eq!(
             FaviconSource::resolve("", "https://user:pass@example.com:8443/path"),
-            Some("https://www.google.com/s2/favicons?domain=example.com&sz=64".to_string())
+            Some("vmux://favicon/host/example.com.png".to_string())
         );
     }
 

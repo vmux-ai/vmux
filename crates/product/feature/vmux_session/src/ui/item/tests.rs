@@ -810,7 +810,7 @@ mod disclosure_tests {
         assert!(html.contains("chat-url-chip"), "{html}");
         assert!(html.contains("vmux#1671"), "{html}");
         assert!(
-            html.contains("google.com/s2/favicons?domain=github.com"),
+            html.contains("vmux://favicon/host/github.com.png"),
             "{html}"
         );
     }

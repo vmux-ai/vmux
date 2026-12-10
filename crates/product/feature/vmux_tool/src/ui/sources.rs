@@ -11,6 +11,12 @@ use crate::state::{McpDraftState, McpDraftUpdateRequest, McpRegisterRequest, Too
 #[component]
 pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Element {
     let open_path = config_path.clone();
+    let display_path = config_path
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty() && config_path.contains("/tmp/"))
+        .map(str::to_string)
+        .unwrap_or_else(|| config_path.clone());
     let transport = if draft.transport.is_empty() {
         "http".to_string()
     } else {
@@ -31,7 +37,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
             div { class: "flex flex-wrap items-center gap-3",
                 div { class: "min-w-0 flex-1",
                     div { class: "font-medium text-foreground/95", {translate("tools-provider-mcp-servers")} }
-                    div { class: "truncate font-mono text-xs text-muted-foreground/70", "{config_path}" }
+                    div { class: "truncate font-mono text-xs text-muted-foreground/70", title: "{config_path}", "{display_path}" }
                 }
                 ManagerButton {
                     variant: ManagerButtonVariant::Secondary,
@@ -41,7 +47,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                 }
             }
             div { class: "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12",
-                div { class: "min-w-0 lg:col-span-3",
+                div { class: "min-w-0 lg:col-span-2",
                     Input {
                         size: InputSize::Sm,
                         placeholder: "server-id",
@@ -82,7 +88,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                     }
                 }
                 if is_stdio {
-                    div { class: "min-w-0 lg:col-span-2",
+                    div { class: "min-w-0 lg:col-span-3",
                         Input {
                             size: InputSize::Sm,
                             placeholder: "-y @scope/mcp",
@@ -95,7 +101,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         }
                     }
                 } else {
-                    div { class: "min-w-0 lg:col-span-2 flex items-center gap-1.5",
+                    div { class: "min-w-0 lg:col-span-3 flex items-center gap-2",
                         Input {
                             size: InputSize::Sm,
                             class: "min-w-0 flex-1",

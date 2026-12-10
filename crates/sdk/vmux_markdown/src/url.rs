@@ -148,9 +148,7 @@ impl<'a> RichLinkLabel<'a> {
             ));
         }
         let host = self.host()?;
-        Some(format!(
-            "https://www.google.com/s2/favicons?domain={host}&sz=64"
-        ))
+        ExternalHost(host).favicon_url()
     }
 
     pub fn compact_title(self) -> Option<String> {
@@ -205,6 +203,19 @@ impl<'a> RichLinkLabel<'a> {
             let truncated: String = combined.chars().take(35).collect();
             Some(format!("{truncated}\u{2026}"))
         }
+    }
+}
+
+struct ExternalHost<'a>(&'a str);
+
+impl ExternalHost<'_> {
+    fn favicon_url(self) -> Option<String> {
+        let valid = self.0.contains('.')
+            && self
+                .0
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
+        valid.then(|| format!("vmux://favicon/host/{}.png", self.0.to_ascii_lowercase()))
     }
 }
 

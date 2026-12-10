@@ -16,6 +16,7 @@ use vmux_page::{
 };
 use vmux_ui::hooks::EventListenerError;
 
+use super::favicon::FaviconProxyRequest;
 use super::map_tile::MapTileRequest;
 use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::page_mailbox::{
@@ -267,6 +268,18 @@ struct PageAssets {
 
 impl RendererAssets for PageAssets {
     fn fetch(&self, url: &str, reply: AssetReply) {
+        match FaviconProxyRequest::parse(url) {
+            Ok(Some(request)) => {
+                request.fetch(reply);
+                return;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                error!("favicon proxy asset rejected url={url}: {error}");
+                reply.fail(error);
+                return;
+            }
+        }
         match MapTileRequest::parse(url) {
             Ok(Some(request)) => {
                 request.fetch(reply);

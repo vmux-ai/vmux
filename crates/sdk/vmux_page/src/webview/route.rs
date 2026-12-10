@@ -154,43 +154,8 @@ impl Route {
         }
         matches!(self, Self::Asset)
             && (Self::belongs_to(request, page.url)
-                || Self::is_vmux_favicon(request)
-                || Self::is_vmux_map_tile(request))
-    }
-
-    fn is_vmux_favicon(url: &str) -> bool {
-        url.starts_with("vmux://") && Self::path_of(url).starts_with("assets/favicons/")
-    }
-
-    fn is_vmux_map_tile(url: &str) -> bool {
-        if !url.starts_with("vmux://") || !Self::host_of(url).eq_ignore_ascii_case("map") {
-            return false;
-        }
-        let mut parts = Self::path_of(url).split('/');
-        let (Some("tiles"), Some(theme), Some(z_str), Some(x_str), Some(y_png), None) = (
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-        ) else {
-            return false;
-        };
-        if !matches!(theme, "light" | "dark") {
-            return false;
-        }
-        let Some(y_str) = y_png.strip_suffix(".png") else {
-            return false;
-        };
-        let (Ok(z), Ok(x), Ok(y)) = (
-            z_str.parse::<u8>(),
-            x_str.parse::<u32>(),
-            y_str.parse::<u32>(),
-        ) else {
-            return false;
-        };
-        z <= 18 && x < (1u32 << z) && y < (1u32 << z)
+                || VmuxAssetRoute(request).is_favicon()
+                || VmuxAssetRoute(request).is_map_tile())
     }
 
     fn belongs_to(request: &str, document: &str) -> bool {
@@ -222,6 +187,69 @@ impl Route {
         let after_host = path.split_once('/').map(|(_, rest)| rest).unwrap_or("");
 
         after_host.trim_end_matches('/')
+    }
+}
+
+struct VmuxAssetRoute<'a>(&'a str);
+
+impl VmuxAssetRoute<'_> {
+    fn is_favicon(&self) -> bool {
+        if !self.0.starts_with("vmux://") {
+            return false;
+        }
+        let path = Route::path_of(self.0);
+        if path.starts_with("assets/favicons/") {
+            return true;
+        }
+        if !Route::host_of(self.0).eq_ignore_ascii_case("favicon") {
+            return false;
+        }
+        let Some(rest) = path.strip_prefix("host/") else {
+            return false;
+        };
+        let Some(host) = rest.strip_suffix(".png") else {
+            return false;
+        };
+        !host.is_empty()
+            && host.len() <= 253
+            && host.contains('.')
+            && !host.contains("..")
+            && !host.starts_with('.')
+            && !host.ends_with('.')
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+    }
+
+    fn is_map_tile(&self) -> bool {
+        if !self.0.starts_with("vmux://") || !Route::host_of(self.0).eq_ignore_ascii_case("map") {
+            return false;
+        }
+        let mut parts = Route::path_of(self.0).split('/');
+        let (Some("tiles"), Some(theme), Some(z_str), Some(x_str), Some(y_png), None) = (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+        ) else {
+            return false;
+        };
+        if !matches!(theme, "light" | "dark") {
+            return false;
+        }
+        let Some(y_str) = y_png.strip_suffix(".png") else {
+            return false;
+        };
+        let (Ok(z), Ok(x), Ok(y)) = (
+            z_str.parse::<u8>(),
+            x_str.parse::<u32>(),
+            y_str.parse::<u32>(),
+        ) else {
+            return false;
+        };
+        z <= 18 && x < (1u32 << z) && y < (1u32 << z)
     }
 }
 
@@ -368,6 +396,9 @@ mod tests {
 
         assert!(Route::Asset.is_served_by("vmux://projects/assets/favicons/projects.svg", &page));
         assert!(Route::Asset.is_served_by("vmux://settings/assets/favicons/settings.svg", &page));
+        assert!(Route::Asset.is_served_by("vmux://favicon/host/github.com.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://favicon/host/localhost.png", &page));
+        assert!(!Route::Asset.is_served_by("vmux://favicon/host/a..b.com.png", &page));
         assert!(!Route::Asset.is_served_by("vmux://projects/assets/index.css", &page));
         assert!(!Route::Events.is_served_by("vmux://projects/__events", &page));
     }
