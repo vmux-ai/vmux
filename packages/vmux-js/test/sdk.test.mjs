@@ -9,10 +9,14 @@ import * as sdk from "../src/index.js";
 import {
   PAGE_READY_EVENT_ID,
   cefTransport,
+  computeDropPlacement,
+  computeSplitSizes,
   computeVirtualRange,
   createVmuxClient,
   defineUiEvent,
   defineUiState,
+  filterAndSortRows,
+  highlightMatches,
   httpTransport,
   memoryTransport,
   paginationWindow,
@@ -313,4 +317,43 @@ test("JS SDK stays a dumb client without client-side query/mutation orchestratio
       `@vmux/sdk/react must stay a dumb client without ${forbiddenHook}`,
     );
   }
+});
+
+test("stateless UI math helpers cover table filtering/sorting, split clamping, drop placement, and match highlighting", () => {
+  const cols = [{ id: "name" }, { id: "tier" }];
+  const rows = [
+    { cells: ["vmux_ui", "sdk"] },
+    { cells: ["vmux_query", "sdk"] },
+    { cells: ["vmux_desktop", "product"] },
+  ];
+  assert.deepEqual(
+    filterAndSortRows(cols, rows, {
+      filter: "SDK",
+      sort: { columnId: "name", direction: "descending" },
+    }),
+    [0, 1],
+  );
+  assert.deepEqual(
+    filterAndSortRows(cols, rows, {
+      sort: { columnId: "name", direction: "ascending" },
+    }),
+    [2, 1, 0],
+  );
+
+  const clamped = computeSplitSizes(0.9, 0.2, { minRatio: 0.2, maxRatio: 0.8 });
+  assert.equal(clamped.primary, 0.8);
+  assert.ok(Math.abs(clamped.secondary - 0.2) < 1e-9);
+
+  assert.equal(computeDropPlacement(5, 40), "before");
+  assert.equal(computeDropPlacement(25, 40), "after");
+  assert.equal(computeDropPlacement(20, 40, { allowInside: true }), "inside");
+  assert.equal(computeDropPlacement(5, 40, { allowInside: true }), "before");
+  assert.equal(computeDropPlacement(35, 40, { allowInside: true }), "after");
+
+  assert.deepEqual(highlightMatches("Vmux Query Engine", "query"), [
+    { text: "Vmux ", matched: false },
+    { text: "Query", matched: true },
+    { text: " Engine", matched: false },
+  ]);
+  assert.deepEqual(highlightMatches("abc", ""), [{ text: "abc", matched: false }]);
 });
