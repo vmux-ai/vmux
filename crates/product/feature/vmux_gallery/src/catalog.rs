@@ -59,6 +59,8 @@ pub enum Story {
     DataTable,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dialog.stories.ron", component = crate::ui::previews::BasicPreview)]
     Dialog,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/diff_viewer.stories.ron", component = crate::ui::previews::ViewersPreview)]
+    DiffViewer,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dropdown.stories.ron", component = crate::ui::previews::NavigationPreview)]
     Dropdown,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/effort_menu.stories.ron", component = crate::ui::previews::MenuPreview)]
@@ -81,8 +83,12 @@ pub enum Story {
     Kbd,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/live_view_menu.stories.ron", component = crate::ui::previews::SurfacePreview)]
     LiveViewMenu,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/log_viewer.stories.ron", component = crate::ui::previews::ViewersPreview)]
+    LogViewer,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/manager.stories.ron", component = crate::ui::previews::ManagementPreview)]
     Manager,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/markdown_view.stories.ron", component = crate::ui::previews::ViewersPreview)]
+    MarkdownView,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/mcp_menu.stories.ron", component = crate::ui::previews::MenuPreview)]
     McpMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/model_menu.stories.ron", component = crate::ui::previews::MenuPreview)]

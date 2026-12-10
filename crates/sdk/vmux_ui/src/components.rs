@@ -30,6 +30,7 @@ pub mod conversation;
 pub mod copy;
 pub mod data_table;
 pub mod dialog;
+pub mod diff_viewer;
 pub mod dropdown;
 pub mod effort_menu;
 pub mod error_state;
@@ -41,7 +42,9 @@ pub mod input;
 pub mod kanban;
 pub mod kbd;
 pub mod live_view_menu;
+pub mod log_viewer;
 pub mod manager;
+pub mod markdown_view;
 #[cfg(feature = "product")]
 pub mod mcp_menu;
 #[cfg(feature = "product")]
