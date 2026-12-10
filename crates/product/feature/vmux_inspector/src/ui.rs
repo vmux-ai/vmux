@@ -24,7 +24,9 @@ use snapshots::SnapshotsView;
 use timeline::TimelineView;
 use world::WorldView;
 
+mod entity_matrix;
 mod mutation_modal;
+mod plugin_graph;
 mod plugins;
 mod snapshots;
 mod timeline;
