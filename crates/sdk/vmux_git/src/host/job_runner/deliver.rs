@@ -13,7 +13,7 @@ use super::super::controller::PendingBranchCheckout;
 use super::super::diff::{
     BranchDiffs, GitBranchFilesQuery, GitDiffQuery, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, RepositoryJob};
+use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
 use super::super::repository::GitRepository;
 use super::super::state::{
@@ -26,6 +26,9 @@ use super::{
     OperationOutput, RepositoryOutput,
 };
 
+#[derive(Component)]
+struct ClearFetching;
+
 pub(super) struct DeliverPlugin;
 
 impl Plugin for DeliverPlugin {
@@ -33,14 +36,32 @@ impl Plugin for DeliverPlugin {
         app.add_systems(
             Update,
             (
-                repository_outputs,
-                branch_files_outputs,
-                diff_outputs,
-                operation_outputs,
-                failure_outputs,
+                (
+                    repository_outputs,
+                    branch_files_outputs,
+                    diff_outputs,
+                    operation_outputs,
+                    failure_outputs,
+                ),
+                clear_fetching,
             )
+                .chain()
                 .in_set(JobPhaseSet::Deliver),
         );
+    }
+}
+
+fn clear_fetching(
+    mut states: Query<(Entity, &mut GitState, Has<ClearFetching>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut state, forced) in &mut states {
+        if forced {
+            state.snapshot.fetching = false;
+            commands.entity(entity).remove::<ClearFetching>();
+        } else if state.snapshot.fetching && state.snapshot.repository.is_none() {
+            state.snapshot.fetching = false;
+        }
     }
 }
 
@@ -301,6 +322,8 @@ fn operation_outputs(
                     && let Ok(mut controller) = controllers.get_mut(webview)
                 {
                     controller.commit_pending.clear();
+                } else if output.result.operation == "fetch" {
+                    commands.entity(webview).try_insert(ClearFetching);
                 }
                 continue;
             }
@@ -371,6 +394,7 @@ type Failures<'w, 's> = Query<
         Option<&'static BranchFilesJob>,
         Option<&'static DiffJob>,
         Option<&'static CommitJob>,
+        Option<&'static FetchJob>,
         Option<&'static GitRepository>,
     ),
 >;
@@ -386,7 +410,7 @@ fn failure_outputs(
     operations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
-    for (entity, job, output, repository, catalog, branch_files, diff, commit, authority) in
+    for (entity, job, output, repository, catalog, branch_files, diff, commit, fetch, authority) in
         &outputs
     {
         let operation = operations.contains(entity);
@@ -398,6 +422,9 @@ fn failure_outputs(
             commands
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
+        }
+        if fetch.is_some() {
+            commands.entity(job.webview).try_insert(ClearFetching);
         }
         if commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {
