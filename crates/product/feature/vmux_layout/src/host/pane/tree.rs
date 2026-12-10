@@ -333,6 +333,17 @@ mod tests {
         let right_rect = *app.world().get::<ComputedNode>(right).unwrap();
         let expected_area = 1440.0 - 280.0 - crate::event::SIDE_SHEET_GAP_PX;
         let expected_half = (expected_area - crate::event::PANE_GAP_PX) * 0.5;
+        let left_right = vmux_flex::ComputedNodeOps(&left_rect).max().x;
+        let right_left = vmux_flex::ComputedNodeOps(&right_rect).min().x;
+        assert!(
+            ((right_left - left_right) - crate::event::PANE_GAP_PX).abs() <= 1.0,
+            "left_right={left_right} right_left={right_left} expected_gap={}",
+            crate::event::PANE_GAP_PX
+        );
+        assert_eq!(
+            crate::settings::PaneSettings::default().gap,
+            crate::event::PANE_GAP_PX
+        );
         assert!(
             (area_rect.size.x - expected_area).abs() <= 1.0,
             "area={:?} expected_area={expected_area}",
