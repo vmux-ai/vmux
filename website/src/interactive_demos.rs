@@ -11,8 +11,10 @@ use self::tool_approval::ToolApprovalDemo;
 use crate::i18n::t;
 
 mod address_bar;
+mod address_bar_ecs;
 mod command_bar;
 mod compare_offline;
+mod ecs_bridge;
 mod explorers;
 mod knowledge_note;
 mod study_pdf;

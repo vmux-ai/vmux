@@ -1,5 +1,8 @@
+use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 
+use super::ecs_bridge::use_ecs_host;
 use crate::i18n::t;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,7 +95,7 @@ const ENTRIES: &[PaletteEntry] = &[
     PaletteEntry {
         section: "DIRECTORIES",
         title: "website/content/features/",
-        subtitle: "22 localized feature showcase MDX files",
+        subtitle: "28 localized feature showcase MDX files",
         trailing: "Folder",
         mode: CommandBarMode::Path,
     },
@@ -105,19 +108,77 @@ const ENTRIES: &[PaletteEntry] = &[
     },
 ];
 
+#[derive(Resource, Clone, PartialEq, Eq)]
+struct CommandBarUiState {
+    mode: CommandBarMode,
+    query: String,
+    selected_idx: usize,
+    last_opened: Option<String>,
+}
+
+#[derive(Message, Clone)]
+enum CommandBarUiEvent {
+    SwitchMode(CommandBarMode, &'static str),
+    SetQuery(String),
+    Hover(usize),
+    Activate(usize, String),
+    ClearOpened,
+}
+
+fn handle_command_bar(
+    mut events: MessageReader<CommandBarUiEvent>,
+    mut state: ResMut<CommandBarUiState>,
+) {
+    for event in events.read() {
+        match event {
+            CommandBarUiEvent::SwitchMode(mode, default_q) => {
+                state.mode = *mode;
+                state.query = (*default_q).to_string();
+                state.selected_idx = 0;
+                state.last_opened = None;
+            }
+            CommandBarUiEvent::SetQuery(q) => {
+                state.query = q.clone();
+                state.selected_idx = 0;
+            }
+            CommandBarUiEvent::Hover(idx) => state.selected_idx = *idx,
+            CommandBarUiEvent::Activate(idx, opened) => {
+                state.selected_idx = *idx;
+                state.last_opened = Some(opened.clone());
+            }
+            CommandBarUiEvent::ClearOpened => state.last_opened = None,
+        }
+    }
+}
+
+fn setup_command_bar(initial_mode: CommandBarMode, world: &mut World, schedule: &mut Schedule) {
+    let default_q = match initial_mode {
+        CommandBarMode::All => "",
+        CommandBarMode::Url => "Kyoto historic districts",
+        CommandBarMode::Path => "examples/",
+    };
+    world.insert_resource(CommandBarUiState {
+        mode: initial_mode,
+        query: default_q.to_string(),
+        selected_idx: 0,
+        last_opened: None,
+    });
+    schedule.add_systems(handle_command_bar);
+}
+
+fn project_command_bar(world: &mut World) -> CommandBarUiState {
+    world.resource::<CommandBarUiState>().clone()
+}
+
 #[component]
 pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
-    let mut mode = use_signal(move || initial_mode);
-    let mut query = use_signal(move || match initial_mode {
-        CommandBarMode::All => String::new(),
-        CommandBarMode::Url => "Kyoto historic districts".to_string(),
-        CommandBarMode::Path => "examples/".to_string(),
-    });
-    let mut selected_idx = use_signal(|| 0usize);
-    let mut last_opened = use_signal(|| None::<String>);
-
-    let active_mode = mode();
-    let needle = query().trim().to_ascii_lowercase();
+    let host = use_ecs_host::<CommandBarUiState, CommandBarUiEvent>(
+        move |world, schedule| setup_command_bar(initial_mode, world, schedule),
+        project_command_bar,
+    );
+    let state = host.state();
+    let active_mode = state.mode;
+    let needle = state.query.trim().to_ascii_lowercase();
     let filtered: Vec<&PaletteEntry> = ENTRIES
         .iter()
         .filter(|entry| entry.mode == active_mode)
@@ -129,7 +190,7 @@ pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
                 || entry.trailing.to_ascii_lowercase().contains(&needle)
         })
         .collect();
-    let safe_selected = selected_idx().min(filtered.len().saturating_sub(1));
+    let safe_selected = state.selected_idx.min(filtered.len().saturating_sub(1));
 
     let prefix_badge = match active_mode {
         CommandBarMode::All => "⌘K",
@@ -152,11 +213,9 @@ pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
                         } else {
                             "cursor-pointer rounded-full border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-text-muted hover:text-text"
                         },
-                        onclick: move |_| {
-                            mode.set(m);
-                            query.set(default_q.to_string());
-                            selected_idx.set(0);
-                            last_opened.set(None);
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(CommandBarUiEvent::SwitchMode(m, default_q))
                         },
                         "{label}"
                     }
@@ -172,17 +231,20 @@ pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
                         r#type: "text",
                         class: "min-w-0 flex-1 bg-transparent text-sm text-text placeholder:text-text-faint outline-none",
                         placeholder: "{t(\"demo-cmd-placeholder\")}",
-                        value: "{query()}",
-                        oninput: move |ev| {
-                            query.set(ev.value());
-                            selected_idx.set(0);
+                        value: "{state.query}",
+                        oninput: {
+                            let host = host.clone();
+                            move |ev| host.send(CommandBarUiEvent::SetQuery(ev.value()))
                         },
                     }
-                    if !query().is_empty() {
+                    if !state.query.is_empty() {
                         button {
                             r#type: "button",
                             class: "cursor-pointer rounded px-1.5 py-0.5 font-mono text-[10px] text-text-faint hover:bg-surface hover:text-text",
-                            onclick: move |_| query.set(String::new()),
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(CommandBarUiEvent::SetQuery(String::new()))
+                            },
                             "ESC"
                         }
                     }
@@ -208,10 +270,14 @@ pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
                                     } else {
                                         "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-text-muted transition-colors hover:bg-surface/60 hover:text-text"
                                     },
-                                    onmouseenter: move |_| selected_idx.set(idx),
-                                    onclick: move |_| {
-                                        selected_idx.set(idx);
-                                        last_opened.set(Some(opened_label.clone()));
+                                    onmouseenter: {
+                                        let host = host.clone();
+                                        move |_| host.send(CommandBarUiEvent::Hover(idx))
+                                    },
+                                    onclick: {
+                                        let host = host.clone();
+                                        let opened = opened_label.clone();
+                                        move |_| host.send(CommandBarUiEvent::Activate(idx, opened.clone()))
                                     },
                                     div { class: "min-w-0 flex-1",
                                         p { class: "truncate text-xs font-medium text-text", "{entry.title}" }
@@ -226,13 +292,16 @@ pub fn CommandBarDemo(initial_mode: CommandBarMode) -> Element {
                     }
                 }
 
-                if let Some(opened) = last_opened() {
+                if let Some(opened) = state.last_opened {
                     div { class: "flex items-center justify-between gap-2 border-t border-border bg-surface/60 px-3.5 py-2 text-[11px] text-text-muted",
                         span { class: "truncate font-mono", "→ {opened}" }
                         button {
                             r#type: "button",
                             class: "shrink-0 cursor-pointer text-[10px] font-medium text-text underline",
-                            onclick: move |_| last_opened.set(None),
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(CommandBarUiEvent::ClearOpened)
+                            },
                             "{t(\"demo-interactive-reset\")}"
                         }
                     }
