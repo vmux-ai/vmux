@@ -1,8 +1,10 @@
 pub use systems::QueryPlugin;
 pub use types::{
     QueryCancelRequest, QueryClient, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
-    QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot,
+    QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot, QuerySubscription,
+    QuerySubscriptionManaged,
 };
 
+mod subscription;
 mod systems;
 mod types;

@@ -95,3 +95,32 @@ fn signal_counter_detects_use_signal_and_signal_new_in_production_code_only() {
     let prod = sample.split("#[cfg(test)]").next().unwrap_or(sample);
     assert_eq!(count_signals(prod), 2);
 }
+
+#[test]
+fn vmux_ui_hooks_stay_dumb_and_do_not_add_client_query_orchestration() {
+    let root = Workspace::current().0;
+    let hooks_dir = root.join("crates/sdk/vmux_ui/src/hooks");
+    let forbidden = [
+        "pub fn use_query(",
+        "pub fn use_query::<",
+        "pub fn use_infinite_query(",
+        "pub fn use_mutation(",
+        "pub trait QueryBinding",
+        "pub trait InfiniteQueryBinding",
+        "pub trait MutationBinding",
+    ];
+    let mut offenders = Vec::new();
+    walk_rs(&hooks_dir, &mut |path, source| {
+        let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
+        for pattern in forbidden {
+            if prod.contains(pattern) {
+                offenders.push(format!("{}: contains `{pattern}`", path.display()));
+            }
+        }
+    });
+    assert!(
+        offenders.is_empty(),
+        "vmux_ui hooks must stay a dumb UI client; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>`):\n{}",
+        offenders.join("\n")
+    );
+}

@@ -6,7 +6,7 @@ use vmux_time::TimePlugin;
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
     InfinitePageDirection, InfinitePageJob, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
-    InfiniteQueryFetch, InfiniteQueryKey, InfiniteQueryPlugin,
+    InfiniteQueryFetch, InfiniteQueryKey, InfiniteQueryPlugin, InfiniteQuerySubscription,
 };
 pub use mutation::{
     MutationClient, MutationCompleted, MutationFailed, MutationJob, MutationPhase, MutationPlugin,
@@ -15,6 +15,7 @@ pub use mutation::{
 pub use query::{
     QueryCancelRequest, QueryClient, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
     QueryInvalidate, QueryJob, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot,
+    QuerySubscription, QuerySubscriptionManaged,
 };
 
 mod infinite;

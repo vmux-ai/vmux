@@ -8,9 +8,10 @@ use vmux_time::{Clock, ClockOps};
 
 use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet, QueryTags};
 
+use super::subscription::QuerySubscriptionPlugin;
 use super::types::{
     QueryCancelRequest, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
-    QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot,
+    QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot, QuerySubscriptionManaged,
 };
 
 #[vmux_ecs::phantom_default]
@@ -25,7 +26,10 @@ impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
             return;
         }
         app.insert_resource(RegisteredQuery::<Q>(PhantomData))
-            .add_plugins(JobPlugin::<QueryJob<Q>>::default())
+            .add_plugins((
+                JobPlugin::<QueryJob<Q>>::default(),
+                QuerySubscriptionPlugin::<Q>::default(),
+            ))
             .add_message::<QueryFetchRequest<Q>>()
             .add_message::<QueryCancelRequest<Q>>()
             .add_message::<QueryInvalidate<Q>>()
@@ -284,6 +288,11 @@ fn dispatch<Q: QueryFetch>(
                 tags.tags = request.tags.clone();
             }
             commands.entity(entity).remove::<QueryGcDeadline>();
+            if request.managed {
+                commands
+                    .entity(entity)
+                    .insert((Active, QuerySubscriptionManaged));
+            }
             let fresh = snapshot
                 .fetched_at_ms
                 .is_some_and(|fetched_at| now.saturating_sub(fetched_at) < policy.stale_ms);
@@ -335,22 +344,27 @@ fn dispatch<Q: QueryFetch>(
                     }),
                 ))
                 .id();
-            commands.spawn((
-                Active,
-                QueryKey::<Q> {
-                    key: request.key.clone(),
-                    marker: PhantomData,
-                },
-                QuerySnapshot::<Q>::default(),
-                QueryPhase::Pending,
-                policy,
-                QueryTags { tags },
-                QueryInFlight {
-                    job,
-                    attempt: 1,
-                    started_at_ms: now,
-                },
-            ));
+            let spawned = commands
+                .spawn((
+                    Active,
+                    QueryKey::<Q> {
+                        key: request.key.clone(),
+                        marker: PhantomData,
+                    },
+                    QuerySnapshot::<Q>::default(),
+                    QueryPhase::Pending,
+                    policy,
+                    QueryTags { tags },
+                    QueryInFlight {
+                        job,
+                        attempt: 1,
+                        started_at_ms: now,
+                    },
+                ))
+                .id();
+            if request.managed {
+                commands.entity(spawned).insert(QuerySubscriptionManaged);
+            }
         }
     }
 }
