@@ -11,6 +11,7 @@ mod contract;
 mod feature_manifest;
 mod menu;
 mod page;
+mod page_fn;
 mod phantom_default;
 mod plugin;
 mod relation;
@@ -322,8 +323,19 @@ pub fn sdk_ui_state_patch(args: TokenStream, input: TokenStream) -> TokenStream 
 
 #[proc_macro_attribute]
 pub fn page(args: TokenStream, input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    match page::expand(args.into(), input) {
+    let item = parse_macro_input!(input as syn::Item);
+    let expanded = match item {
+        syn::Item::Struct(item_struct) => {
+            let derive_input = DeriveInput::from(item_struct);
+            page::expand(args.into(), derive_input)
+        }
+        syn::Item::Fn(item_fn) => page_fn::expand(args.into(), item_fn),
+        other => Err(syn::Error::new_spanned(
+            other,
+            "page requires a unit struct or component function",
+        )),
+    };
+    match expanded {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
