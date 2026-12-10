@@ -84,17 +84,17 @@ impl WebView {
         let blocked = Rc::new(Cell::new(!interactive));
         let ipc_epoch = embed.ipc_epoch.clone();
         let dom = Dom::mount(page.component, instance, &embed, blocked.clone());
-        let lifecycle = embed.lifecycle.clone();
         let current_page = Rc::new(Cell::new(page));
         let current_appearance = Rc::new(Cell::new(appearance));
         let outbox = embed.outbox.clone();
         let interactive_sync_pending = Rc::new(Cell::new(false));
         let interactive_sync_attempted = Rc::new(Cell::new(false));
-        let loaded_sync = interactive_sync_pending.clone();
-        let loaded_sync_attempted = interactive_sync_attempted.clone();
-        let loaded_waker = embed.waker.clone();
-        let waker = embed.waker.clone();
-        let loaded_page = current_page.clone();
+        let (loaded_sync, loaded_sync_attempted) = (
+            interactive_sync_pending.clone(),
+            interactive_sync_attempted.clone(),
+        );
+        let (waker, loaded_waker) = (embed.waker.clone(), embed.waker.clone());
+        let (loaded_page, navigation_page) = (current_page.clone(), current_page.clone());
         let message = PageMessage::new(
             current_page.clone(),
             outbox.clone(),
@@ -103,7 +103,7 @@ impl WebView {
             blocked.clone(),
             dom.reads(),
             embed.waker,
-            lifecycle,
+            embed.lifecycle,
         );
         let routes = Rc::new(PageRoutes::new(
             current_page.clone(),
@@ -111,15 +111,16 @@ impl WebView {
             dom.clone(),
             embed.assets,
         ));
-        let capability = dom.frame_capability();
-        let frame_capability_script = format!("globalThis.__vmuxFrameCapability='{capability}';");
+        let frame_capability_script = format!(
+            "globalThis.__vmuxFrameCapability='{}';",
+            dom.frame_capability()
+        );
         let builder = wry::WebViewBuilder::new();
         #[cfg(target_os = "macos")]
         let builder = match macos::SharedWebProcess::configuration() {
             Some(config) => builder.with_webview_configuration(config),
             None => builder,
         };
-        let navigation_page = current_page.clone();
         let mut builder = builder
             .with_transparent(page.transparent)
             .with_background_color(appearance.surface_rgba(page.transparent))
@@ -129,14 +130,12 @@ impl WebView {
             .with_navigation_handler(move |url| {
                 PageRoutes::serves_document(&url, navigation_page.get())
             });
-        for scheme in Self::custom_schemes(page) {
+        for scheme in PageRoutes::custom_schemes(page) {
             let routes = routes.clone();
-            builder = builder.with_asynchronous_custom_protocol(
-                scheme.into(),
-                move |_id, request, responder| {
-                    routes.serve(request, responder);
-                },
-            );
+            builder =
+                builder.with_asynchronous_custom_protocol(scheme.into(), move |_, req, res| {
+                    routes.serve(req, res);
+                });
         }
         let webview = builder
             .with_on_page_load_handler(move |event, url| {
@@ -174,16 +173,6 @@ impl WebView {
         Ok(surface)
     }
 
-    fn custom_schemes(page: &Page) -> Vec<&'static str> {
-        let mut schemes = vec!["vmux", "git"];
-        if let Some((scheme, _)) = page.document_url().split_once("://")
-            && !matches!(scheme, "vmux" | "git" | "http" | "https")
-        {
-            schemes.push(scheme);
-        }
-        schemes
-    }
-
     pub fn navigate(&self, page: &'static Page, url: &str, instance: crate::Instance) -> bool {
         let current = self.page.get();
         let document_changed = current.document_url() != page.document_url();
@@ -195,9 +184,11 @@ impl WebView {
             self.dom.update_instance(instance);
         }
         self.outbox.set_page(url);
-        let target_url = PageRoutes::platform_document_url(page);
-        if document_changed && let Err(error) = self.webview.load_url(&target_url) {
-            error!("vmux_page: navigation failed for {}: {error}", page.url);
+        if document_changed {
+            let target = PageRoutes::platform_document_url(page);
+            if let Err(error) = self.webview.load_url(&target) {
+                error!("vmux_page: navigation failed for {}: {error}", page.url);
+            }
         }
         remounted
     }
@@ -207,14 +198,10 @@ impl WebView {
     }
 
     pub fn reload(&self) -> bool {
-        if let Err(error) = self.webview.reload() {
-            error!(
-                "vmux_page: reload failed for {}: {error}",
-                self.page.get().url
-            );
-            return false;
-        }
-        true
+        self.webview
+            .reload()
+            .inspect_err(|e| error!("vmux_page: reload failed for {}: {e}", self.page.get().url))
+            .is_ok()
     }
 
     pub fn set_url(&self, url: &str) {
@@ -222,9 +209,10 @@ impl WebView {
     }
 
     pub fn set_bounds(&self, bounds: wry::Rect) {
-        if let Err(error) = self.webview.set_bounds(bounds) {
-            error!("vmux_page: set_bounds failed: {error}");
-        }
+        let _ = self
+            .webview
+            .set_bounds(bounds)
+            .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
     }
 
     pub fn bounds(&self) -> Option<wry::Rect> {
@@ -235,15 +223,17 @@ impl WebView {
     }
 
     pub fn set_page_scale(&self, scale: f64) {
-        if let Err(error) = self.webview.zoom(scale) {
-            error!("vmux_page: zoom failed: {error}");
-        }
+        let _ = self
+            .webview
+            .zoom(scale)
+            .inspect_err(|e| error!("vmux_page: zoom failed: {e}"));
     }
 
     pub fn set_visible(&self, visible: bool) {
-        if let Err(error) = self.webview.set_visible(visible) {
-            error!("vmux_page: set_visible failed: {error}");
-        }
+        let _ = self
+            .webview
+            .set_visible(visible)
+            .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
     }
 
     pub fn focus(&self) -> bool {

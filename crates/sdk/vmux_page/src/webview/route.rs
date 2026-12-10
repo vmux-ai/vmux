@@ -13,6 +13,16 @@ pub(crate) struct PageRoutes {
 }
 
 impl PageRoutes {
+    pub(crate) fn custom_schemes(page: &Page) -> Vec<&'static str> {
+        let mut schemes = vec!["vmux", "git"];
+        if let Some((scheme, _)) = page.document_url().split_once("://")
+            && !matches!(scheme, "vmux" | "git" | "http" | "https")
+        {
+            schemes.push(scheme);
+        }
+        schemes
+    }
+
     #[cfg(any(target_os = "windows", test))]
     pub(crate) fn normalize_webview2_url<'a>(
         url: &'a str,
