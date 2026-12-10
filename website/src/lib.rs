@@ -11,7 +11,6 @@ pub(crate) mod generated {
 pub mod hooks;
 pub mod i18n;
 pub mod icons;
-pub mod interactive_demos;
 pub mod landing;
 pub mod legal;
 pub mod lightbox;
