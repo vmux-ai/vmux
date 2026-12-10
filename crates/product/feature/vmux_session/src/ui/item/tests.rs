@@ -517,7 +517,7 @@ mod disclosure_tests {
                     _ => None,
                 })
                 .collect::<Vec<_>>();
-            assert_eq!(buttons.len(), 3);
+            assert_eq!(buttons.len(), 4);
             dom.runtime().handle_event(
                 "keydown",
                 UiEvent::new(
@@ -774,5 +774,41 @@ mod disclosure_tests {
             .next()
             .unwrap();
         assert!(!outer.contains(" open"), "{html}");
+    }
+
+    #[component]
+    fn UserUrlFixture() -> Element {
+        rsx! {
+            ChatItemRow {
+                absolute_index: 0,
+                item: ChatItem::User {
+                    event_id: String::new(),
+                    text: "Check https://github.com/vmux-ai/vmux/pull/1671 please.".into(),
+                    context: None,
+                    attachments: Vec::new(),
+                    created_at_ms: 0,
+                },
+                agent_id: String::new(),
+                agent_name: String::new(),
+                agent_avatar: None,
+                agent_color: String::new(),
+                user_name: "Junichi".to_string(),
+                user_color: "#888888".to_string(),
+                on_media_load: move |_| {},
+            }
+        }
+    }
+
+    #[test]
+    fn user_message_parses_urls_into_favicon_chips() {
+        let mut dom = VirtualDom::new(UserUrlFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("chat-url-chip"), "{html}");
+        assert!(html.contains("vmux#1671"), "{html}");
+        assert!(
+            html.contains("google.com/s2/favicons?domain=github.com"),
+            "{html}"
+        );
     }
 }

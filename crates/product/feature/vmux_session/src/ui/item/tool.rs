@@ -253,7 +253,15 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
                     label: "agent-tool-open-in-pane-right",
                 }
                 ToolFileOpenItem { index: 1usize, url: url.clone(), target: OpenTarget::InNewStack, label: "agent-tool-open-in-stack" }
-                ToolFileOpenItem { index: 2usize, url, target: OpenTarget::InNewTab, label: "agent-tool-open-in-tab" }
+                ToolFileOpenItem { index: 2usize, url: url.clone(), target: OpenTarget::InNewTab, label: "agent-tool-open-in-tab" }
+                ContextMenuItem {
+                    index: 3usize,
+                    value: "copy-url".to_string(),
+                    on_select: move |_: String| {
+                        vmux_ui::clipboard::Clipboard::write(&url);
+                    },
+                    {translate("common-copy-url")}
+                }
                 }
             }
         }
@@ -261,10 +269,10 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
 }
 
 #[derive(Clone, Copy)]
-struct FileMenu(Signal<String>);
+pub(super) struct FileMenu(Signal<String>);
 
 impl FileMenu {
-    fn select(mut self, url: String) {
+    pub(super) fn select(mut self, url: String) {
         self.0.set(url);
     }
 }

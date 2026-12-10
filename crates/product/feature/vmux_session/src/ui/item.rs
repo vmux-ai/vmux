@@ -1,15 +1,21 @@
 use dioxus::prelude::*;
 use vmux_api::chat::ChatItem;
+use vmux_api::command_bar::OpenRequest;
+use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_api::prompt_media::ChatAttachment;
+use vmux_markdown::{RichLinkLabel, TextUrlParts};
 use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
+use vmux_ui::components::context_menu::ContextMenuTrigger;
 use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::message::MessageFrame;
+use vmux_ui::favicon::Favicon;
 use vmux_ui::file_icon::FilePath;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::navigation::NavigationGesture;
 
-use tool::ToolFileLink;
 pub(super) use tool::ToolFileMenu;
+use tool::{FileMenu, ToolFileLink};
 use turn::DisclosureIcon;
 pub use turn::TurnView;
 
@@ -178,7 +184,7 @@ pub fn ChatItemRow(
                     }
                 }
                 if !text.is_empty() {
-                    div { class: "whitespace-pre-wrap break-words", "{text}" }
+                    UserMessageText { text: text.clone() }
                 }
                 if !attachments.is_empty() {
                     div { class: "flex w-full flex-col gap-2",
@@ -278,6 +284,78 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
             span { class: "font-mono text-[10px] font-semibold tracking-wide text-muted-foreground", "{FilePath(&attachment.name).extension_label()}" }
             span { class: "truncate text-xs text-muted-foreground", ToolFileLink { path: attachment.path.clone() } }
         }
+    }
+}
+
+#[component]
+fn UserMessageText(text: String) -> Element {
+    let segments: Vec<(bool, String)> = TextUrlParts(&text)
+        .split()
+        .into_iter()
+        .map(|(is_url, part)| (is_url, part.to_string()))
+        .collect();
+    rsx! {
+        div { class: "whitespace-pre-wrap break-words",
+            for (index, (is_url, part)) in segments.into_iter().enumerate() {
+                if is_url {
+                    RichUrlChip { key: "url-{index}", url: part }
+                } else {
+                    span { key: "txt-{index}", "{part}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn RichUrlChip(url: String) -> Element {
+    let menu = try_consume_context::<FileMenu>();
+    let label = RichLinkLabel(&url)
+        .compact_title()
+        .unwrap_or_else(|| url.clone());
+    let clicked_url = url.clone();
+    let context_url = url.clone();
+    let chip = rsx! {
+        a {
+            href: "{url}",
+            title: "{url}",
+            class: "chat-url-chip",
+            onclick: move |event: MouseEvent| {
+                event.prevent_default();
+                event.stop_propagation();
+                let gesture = NavigationGesture::from_mouse(&event).open_target();
+                let target = if gesture == OpenTarget::InPlace {
+                    OpenTarget::InPane {
+                        direction: PaneDirection::Right,
+                        target: PaneTarget::Existing,
+                        mode: PaneOpenMode::NewStack,
+                    }
+                } else {
+                    gesture
+                };
+                let _ = vmux_ui::hooks::send(&OpenRequest {
+                    value: clicked_url.clone(),
+                    open: Some(target),
+                });
+            },
+            oncontextmenu: move |_| {
+                if let Some(menu) = menu {
+                    menu.select(context_url.clone());
+                }
+            },
+            Favicon {
+                favicon_url: String::new(),
+                url: url.clone(),
+                class: Some("chat-url-favicon".to_string()),
+                globe_class: Some("chat-url-favicon text-muted-foreground".to_string()),
+            }
+            span { class: "chat-url-label", "{label}" }
+        }
+    };
+    if menu.is_some() {
+        rsx! { ContextMenuTrigger { {chip} } }
+    } else {
+        chip
     }
 }
 

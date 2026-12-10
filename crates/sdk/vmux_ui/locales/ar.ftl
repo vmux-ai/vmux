@@ -1730,3 +1730,4 @@ knowledge-calendar-title = الجدول الزمني
 knowledge-calendar-open = فتح
 knowledge-watch-title = مراقبة السعر أو التوفر
 knowledge-watch-detail = تتبع أسعار الرحلات والفنادق أو توفر الصفحات في Knowledge وإعادة الفحص عند الطلب
+agent-scroll-to-bottom = الأحدث

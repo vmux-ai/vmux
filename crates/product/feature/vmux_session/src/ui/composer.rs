@@ -13,11 +13,19 @@ use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip};
 use vmux_ui::components::mcp_menu::McpMenu;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 #[component]
 pub(super) fn ChatDock(chat: Chat) -> Element {
+    let show_scroll_bottom = !chat.setup_pending()
+        && !chat.transcript_loading()
+        && !(chat.transcript.at_bottom)()
+        && !chat.transcript.current().items.is_empty();
     rsx! {
         super::surface::Dock {
+            if show_scroll_bottom {
+                ScrollToBottomButton { chat }
+            }
             if chat.setup_pending() {
                 super::setup::Controls { chat }
             } else {
@@ -54,6 +62,22 @@ pub(super) fn ChatDock(chat: Chat) -> Element {
                     ChatComposer { chat }
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn ScrollToBottomButton(chat: Chat) -> Element {
+    let label = translate("agent-scroll-to-bottom");
+    rsx! {
+        button {
+            r#type: "button",
+            class: "absolute -top-10 left-1/2 z-30 flex h-7 -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-border bg-card/95 px-2.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition hover:bg-card hover:text-foreground",
+            title: "{label}",
+            aria_label: "{label}",
+            onclick: move |_| chat.transcript.jump_to_bottom(),
+            LineIconView { icon: LineIcon::ArrowDown, class: "h-3.5 w-3.5".to_string() }
+            span { "{label}" }
         }
     }
 }

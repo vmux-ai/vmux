@@ -1718,3 +1718,4 @@ knowledge-calendar-title = Schedule
 knowledge-calendar-open = Open
 knowledge-watch-title = Watch price or availability
 knowledge-watch-detail = Track fares, rates, or page availability in Knowledge and re-check on demand
+agent-scroll-to-bottom = Latest

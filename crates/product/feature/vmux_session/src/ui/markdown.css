@@ -17,4 +17,15 @@ html[data-theme="dark"] .agent-code-panel{background:#111317;border-color:var(--
 .agent-turn-meta-dot{background:var(--agent-accent)}
 .user-context-panel{border-color:color-mix(in srgb,var(--agent-accent) 14%,transparent);background:color-mix(in srgb,var(--agent-accent) 5%,rgba(127,127,127,0.025))}
 .user-context-panel>summary:hover{color:color-mix(in srgb,currentColor 65%,var(--agent-accent))}
+.chat-url-chip{display:inline-flex;align-items:center;gap:0.35rem;max-width:100%;vertical-align:middle;padding:0.08rem 0.45rem 0.08rem 0.3rem;margin:0 0.06rem;border-radius:0.45rem;background:color-mix(in srgb,var(--foreground) 6%,transparent);border:1px solid color-mix(in srgb,var(--foreground) 10%,transparent);color:var(--foreground);text-decoration:none;font-size:0.84em;line-height:1.45;transition:background-color 120ms ease,border-color 120ms ease}
+.chat-url-chip:hover{background:color-mix(in srgb,var(--foreground) 11%,transparent);border-color:color-mix(in srgb,var(--foreground) 18%,transparent);text-decoration:none}
+.chat-url-favicon{width:0.875rem;height:0.875rem;flex-shrink:0;border-radius:0.18rem;object-fit:contain}
+.chat-url-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.chat-code-block{position:relative;margin:0.6em 0}
+.chat-code-block>pre{margin:0}
+.chat-code-bar{position:absolute;top:0.45rem;right:0.5rem;z-index:2;display:flex;align-items:center;gap:0.4rem;opacity:0;pointer-events:none;transition:opacity 120ms ease}
+.chat-code-block:hover .chat-code-bar,.chat-code-block:focus-within .chat-code-bar{opacity:1;pointer-events:auto}
+.chat-code-lang{font-family:var(--font-mono);font-size:10px;line-height:1;text-transform:lowercase;color:rgba(240,243,247,0.65);padding:0.2rem 0.35rem}
+.chat-code-copy{cursor:pointer;border:1px solid rgba(255,255,255,0.14);border-radius:0.375rem;background:rgba(20,22,26,0.85);color:#f0f3f7;padding:0.2rem 0.5rem;font-size:11px;line-height:1.2;backdrop-filter:blur(6px);transition:background-color 120ms ease,border-color 120ms ease}
+.chat-code-copy:hover{background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.28)}
 @media (prefers-reduced-motion:reduce){.agent-chat-caret,.chat-stream-word{animation:none}.chat-active-shimmer{animation:none;background:none;-webkit-background-clip:border-box;background-clip:border-box;color:inherit}}

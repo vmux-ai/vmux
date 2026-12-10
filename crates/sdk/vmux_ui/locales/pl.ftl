@@ -1730,3 +1730,4 @@ knowledge-calendar-title = Harmonogram
 knowledge-calendar-open = Otwórz
 knowledge-watch-title = Obserwuj cenę lub dostępność
 knowledge-watch-detail = Śledź ceny lotów, hoteli lub dostępność stron w Knowledge i sprawdzaj ponownie na żądanie
+agent-scroll-to-bottom = Najnowsze

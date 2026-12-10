@@ -1710,3 +1710,4 @@ knowledge-calendar-title = スケジュール
 knowledge-calendar-open = 開く
 knowledge-watch-title = 価格・空室をウォッチ
 knowledge-watch-detail = 運賃や宿泊料金、ページの空き状況を Knowledge に記録して随時再確認
+agent-scroll-to-bottom = 最新へ

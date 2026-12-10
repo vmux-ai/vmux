@@ -1727,3 +1727,4 @@ knowledge-calendar-title = 日程表
 knowledge-calendar-open = 打开
 knowledge-watch-title = 追踪价格或可用性
 knowledge-watch-detail = 在 Knowledge 中记录机票、酒店价格或页面状态并按需复查
+agent-scroll-to-bottom = 跳至最新

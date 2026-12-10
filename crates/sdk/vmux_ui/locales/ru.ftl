@@ -1730,3 +1730,4 @@ knowledge-calendar-title = Расписание
 knowledge-calendar-open = Открыть
 knowledge-watch-title = Отслеживать цену или доступность
 knowledge-watch-detail = Фиксируйте тарифы и наличие мест в Knowledge и перепроверяйте по запросу
+agent-scroll-to-bottom = К последнему
