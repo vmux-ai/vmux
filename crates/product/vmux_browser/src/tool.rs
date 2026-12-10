@@ -152,8 +152,11 @@ fn navigate(
     requests: Query<(Entity, &BrowserNavigateTool), AddedTool<BrowserNavigateTool>>,
 ) {
     for (entity, args) in &requests {
-        let command = if args.url.trim().is_empty() {
+        let trimmed = args.url.trim();
+        let command = if trimmed.is_empty() {
             Err("browser_navigate.url is empty".to_string())
+        } else if !crate::page::attach::NavigationUrlPolicy(trimmed).is_allowed() {
+            Err("browser_navigate.url scheme is not allowed".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserNavigate {
                 url: args.url.clone(),

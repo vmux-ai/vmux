@@ -172,6 +172,12 @@ fn navigate(
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
+        if !crate::page::attach::NavigationUrlPolicy(request.payload.url.trim()).is_allowed() {
+            responses.write(request.reply.response(AgentCommandResult::Error(
+                "browser_navigate: url scheme is not allowed".to_string(),
+            )));
+            continue;
+        }
         let mut pane = request.payload.pane.clone();
         let mut new_stack = false;
         let mut profile = None;
