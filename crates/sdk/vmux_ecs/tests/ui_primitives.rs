@@ -255,3 +255,135 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
     app.update();
     assert!(!app.world().resource::<PaletteState>().open);
 }
+
+#[test]
+fn tabs_same_frame_multi_close_and_open_keep_invariants_without_panicking() {
+    let mut app = App::new();
+    app.add_plugins(TabsPlugin);
+
+    app.world_mut().write_message(TabOpenRequest {
+        id: "a".into(),
+        label: "A".into(),
+        closable: true,
+        badge: None,
+        activate: true,
+    });
+    app.world_mut().write_message(TabOpenRequest {
+        id: "a".into(),
+        label: "A2".into(),
+        closable: true,
+        badge: None,
+        activate: true,
+    });
+    app.world_mut().write_message(TabOpenRequest {
+        id: "b".into(),
+        label: "B".into(),
+        closable: true,
+        badge: None,
+        activate: true,
+    });
+    app.world_mut().write_message(TabOpenRequest {
+        id: "c".into(),
+        label: "C".into(),
+        closable: true,
+        badge: None,
+        activate: false,
+    });
+    app.update();
+
+    let count = app
+        .world_mut()
+        .query::<&TabEntry>()
+        .iter(app.world())
+        .count();
+    assert_eq!(count, 3);
+    let active: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&TabEntry, With<Active>>()
+        .iter(app.world())
+        .map(|entry| entry.id.clone())
+        .collect();
+    assert_eq!(active, vec!["b".to_string()]);
+
+    app.world_mut()
+        .write_message(TabCloseRequest { id: "a".into() });
+    app.world_mut()
+        .write_message(TabCloseRequest { id: "b".into() });
+    app.world_mut()
+        .write_message(TabCloseRequest { id: "b".into() });
+    app.update();
+
+    let active_after: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&TabEntry, With<Active>>()
+        .iter(app.world())
+        .map(|entry| entry.id.clone())
+        .collect();
+    assert_eq!(active_after, vec!["c".to_string()]);
+}
+
+#[test]
+fn toast_deduplicates_same_frame_push_and_dismiss_without_panicking() {
+    let mut app = App::new();
+    app.add_plugins(ToastPlugin);
+    for title in ["first", "second"] {
+        app.world_mut().write_message(ToastPushRequest {
+            id: Some("dup".into()),
+            title: title.into(),
+            detail: None,
+            tone: ToastTone::Info,
+            action_label: None,
+            ttl_ms: Some(3_000),
+        });
+    }
+    app.update();
+    let entries: Vec<String> = app
+        .world_mut()
+        .query::<&ToastEntry>()
+        .iter(app.world())
+        .map(|t| t.title.clone())
+        .collect();
+    assert_eq!(entries, vec!["second".to_string()]);
+
+    app.world_mut()
+        .write_message(ToastDismissRequest { id: "dup".into() });
+    app.world_mut()
+        .write_message(ToastDismissRequest { id: "dup".into() });
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&ToastEntry>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn split_handles_nan_bounds_and_default_ratio_without_panicking() {
+    let mut app = App::new();
+    app.add_plugins(SplitPlugin);
+    let pane = app
+        .world_mut()
+        .spawn((
+            SplitPaneKey { id: "main".into() },
+            SplitRatio {
+                ratio: 0.5,
+                min_ratio: f32::NAN,
+                max_ratio: f32::NAN,
+                default_ratio: f32::NAN,
+            },
+        ))
+        .id();
+    app.world_mut().write_message(SplitResizeRequest {
+        id: "main".into(),
+        ratio: 0.6,
+    });
+    app.update();
+    assert!((app.world().get::<SplitRatio>(pane).unwrap().ratio - 0.6).abs() < 1e-4);
+
+    app.world_mut()
+        .write_message(SplitResetRequest { id: "main".into() });
+    app.update();
+    assert!((app.world().get::<SplitRatio>(pane).unwrap().ratio - 0.5).abs() < 1e-4);
+}
