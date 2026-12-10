@@ -6,13 +6,20 @@ use vmux_ui::components::data_table::{
 use vmux_ui::components::pagination::{InfiniteSentinel, Pagination};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::{
-    InfiniteQueryView, QueryView, QueryViewStatus, send, use_infinite_query_view, use_query_view,
+    InfiniteQueryBinding, InfiniteQueryView, MutationBinding, MutationView, MutationViewStatus,
+    QueryBinding, QueryView, QueryViewStatus, send, use_infinite_query, use_mutation, use_query,
 };
 
-#[component]
-pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
-    let revision = state.revision;
-    let query_view = use_query_view::<GalleryUiState, Vec<DataTableRow>, String>(|ui| {
+struct GalleryCratesQuery;
+
+impl QueryBinding for GalleryCratesQuery {
+    type State = GalleryUiState;
+    type Key = u64;
+    type Data = Vec<DataTableRow>;
+    type Error = String;
+    type FetchEvent = GalleryClickRequest;
+
+    fn view(ui: &GalleryUiState) -> QueryView<Vec<DataTableRow>, String> {
         let rows = (0..120)
             .map(|index| DataTableRow {
                 id: format!("crate-{index}"),
@@ -37,9 +44,32 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
             error: None,
             revision: ui.revision,
         }
-    });
-    let infinite_view =
-        use_infinite_query_view::<GalleryUiState, usize, String>(|ui| InfiniteQueryView {
+    }
+
+    fn fetch_event(key: &u64, force: bool) -> GalleryClickRequest {
+        GalleryClickRequest {
+            revision: *key,
+            label: if force {
+                "GalleryCratesQuery.refetch".into()
+            } else {
+                "GalleryCratesQuery.fetch".into()
+            },
+        }
+    }
+}
+
+struct GalleryFeedQuery;
+
+impl InfiniteQueryBinding for GalleryFeedQuery {
+    type State = GalleryUiState;
+    type Key = u64;
+    type Page = usize;
+    type Error = String;
+    type FetchEvent = GalleryClickRequest;
+    type NextPageEvent = GalleryClickRequest;
+
+    fn view(ui: &GalleryUiState) -> InfiniteQueryView<usize, String> {
+        InfiniteQueryView {
             status: if ui.checked {
                 QueryViewStatus::Refreshing
             } else {
@@ -50,7 +80,59 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
             has_prev: false,
             error: None,
             revision: ui.revision,
-        });
+        }
+    }
+
+    fn fetch_event(key: &u64, _force: bool) -> GalleryClickRequest {
+        GalleryClickRequest {
+            revision: *key,
+            label: "GalleryFeedQuery.fetch".into(),
+        }
+    }
+
+    fn next_page_event(key: &u64) -> GalleryClickRequest {
+        GalleryClickRequest {
+            revision: *key,
+            label: "GalleryFeedQuery.next".into(),
+        }
+    }
+}
+
+struct GalleryRowSelectMutation;
+
+impl MutationBinding for GalleryRowSelectMutation {
+    type State = GalleryUiState;
+    type Input = (u64, String);
+    type Output = String;
+    type Error = String;
+    type TriggerEvent = GalleryClickRequest;
+
+    fn view(ui: &GalleryUiState) -> MutationView<String, String> {
+        MutationView {
+            status: if ui.checked {
+                MutationViewStatus::Pending
+            } else {
+                MutationViewStatus::Idle
+            },
+            data: None,
+            error: None,
+        }
+    }
+
+    fn trigger_event((revision, id): (u64, String)) -> GalleryClickRequest {
+        GalleryClickRequest {
+            revision,
+            label: format!("DataTable.select:{id}"),
+        }
+    }
+}
+
+#[component]
+pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
+    let revision = state.revision;
+    let crates_query = use_query::<GalleryCratesQuery>(revision);
+    let feed_query = use_infinite_query::<GalleryFeedQuery>(revision);
+    let select_mutation = use_mutation::<GalleryRowSelectMutation>();
     let active_page = match state.choice.as_str() {
         "two" => 6,
         "three" => 12,
@@ -73,9 +155,7 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
         Vec::new()
     };
     let jump_index = state.checked.then_some(48);
-    let current_query = query_view();
-    let current_infinite = infinite_view();
-    let table_rows = current_query.data.clone().unwrap_or_default();
+    let table_rows = crates_query.data().unwrap_or_default();
     let columns = vec![
         DataTableColumn::new("name", "Crate").sortable(),
         DataTableColumn::new("license", "License")
@@ -107,14 +187,11 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                         },
                         filter: state.text.clone(),
                         selected_ids,
-                        loading: current_query.is_loading(),
-                        has_more: current_infinite.has_next,
-                        loading_more: current_infinite.is_loading_more(),
+                        loading: crates_query.is_loading() || select_mutation.is_pending(),
+                        has_more: feed_query.has_next(),
+                        loading_more: feed_query.is_loading_more(),
                         on_toggle_select: move |id: String| {
-                            let _ = send(&GalleryClickRequest {
-                                revision,
-                                label: format!("DataTable.select:{id}"),
-                            });
+                            select_mutation.mutate((revision, id));
                         },
                         on_row_click: move |id| {
                             let _ = send(&GalleryClickRequest {
@@ -122,12 +199,7 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                                 label: format!("DataTable.row:{id}"),
                             });
                         },
-                        on_load_more: move |_| {
-                            let _ = send(&GalleryClickRequest {
-                                revision,
-                                label: "DataTable.load_more".into(),
-                            });
-                        },
+                        on_load_more: move |_| feed_query.fetch_next(),
                     }
                 },
                 Story::VirtualList => rsx! {
@@ -138,15 +210,10 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                         overscan: 4,
                         scroll_to_index: jump_index,
                         scroll_align: VirtualScrollAlign::Center,
-                        has_more: current_infinite.has_next,
-                        loading_more: current_infinite.is_loading_more(),
+                        has_more: feed_query.has_next(),
+                        loading_more: feed_query.is_loading_more(),
                         class: "rounded-lg bg-card ring-1 ring-border/70",
-                        on_load_more: move |_| {
-                            let _ = send(&GalleryClickRequest {
-                                revision,
-                                label: "VirtualList.load_more".into(),
-                            });
-                        },
+                        on_load_more: move |_| feed_query.fetch_next(),
                         render_row: move |row: VirtualListRow| rsx! {
                             div { class: "flex h-10 items-center justify-between border-b border-border/50 px-3 text-ui-xs text-foreground",
                                 span { class: "font-medium", "Row #{row.index + 1}" }
@@ -174,15 +241,10 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
                             },
                         }
                         InfiniteSentinel {
-                            has_more: current_infinite.has_next,
-                            loading: current_infinite.is_loading_more(),
+                            has_more: feed_query.has_next(),
+                            loading: feed_query.is_loading_more(),
                             disabled: state.disabled,
-                            on_load_more: move |_| {
-                                let _ = send(&GalleryClickRequest {
-                                    revision,
-                                    label: "InfiniteSentinel.load_more".into(),
-                                });
-                            },
+                            on_load_more: move |_| feed_query.fetch_next(),
                         }
                     }
                 },
