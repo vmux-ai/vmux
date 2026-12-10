@@ -60,11 +60,22 @@ impl FreeFn {
                 continue;
             }
             let key = format!("free_fn|{crate_name}::{}", cx.tcx.def_path_str(def_id));
-            if Self::is_debt_allowed(&key) {
+            if Self::is_ui_framework_primitive(&key) || Self::is_debt_allowed(&key) {
                 continue;
             }
             self.emit(cx, def_id, &key);
         }
+    }
+
+    fn is_ui_framework_primitive(key: &str) -> bool {
+        matches!(
+            key,
+            "free_fn|vmux_ui::cn::cn"
+                | "free_fn|vmux_ui::i18n::translate"
+                | "free_fn|vmux_ui::i18n::translate_humanized"
+                | "free_fn|vmux_ui::i18n::translate_with"
+                | "free_fn|vmux_ui::transport::event_listener::send"
+        )
     }
 
     fn is_dioxus_hook(cx: &LateContext<'_>, ownership: &Ownership<'_>, def_id: DefId) -> bool {
