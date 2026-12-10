@@ -269,32 +269,42 @@ impl BridgeResponder<'_, '_> {
         uri: &http::Uri,
         outbox: &UiHttpOutbox,
     ) {
+        let payload = PollPayload(outbox).encode(uri);
+        let body = HttpResponse::json(StatusCode::OK, &payload)
+            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
+        self.reply(entity, origin, body);
+    }
+}
+
+struct PollPayload<'a>(&'a UiHttpOutbox);
+
+impl PollPayload<'_> {
+    fn encode(self, uri: &http::Uri) -> serde_json::Value {
         let since = uri
             .query()
             .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("since=")))
             .and_then(|raw| raw.parse::<u64>().ok())
             .unwrap_or(0);
-        let reset = since > outbox.next_cursor
+        let reset = since > self.0.next_cursor
             || (since > 0
-                && outbox
+                && self
+                    .0
                     .frames
                     .first()
                     .is_some_and(|(oldest, _)| *oldest > since.saturating_add(1)));
-        let values: Vec<serde_json::Value> = outbox
+        let values: Vec<serde_json::Value> = self
+            .0
             .frames
             .iter()
             .filter(|(cursor, _)| *cursor > since)
             .filter_map(|(_, json)| serde_json::from_str::<serde_json::Value>(json).ok())
             .collect();
-        let payload = serde_json::json!({
-            "cursor": outbox.next_cursor,
-            "epoch": outbox.epoch,
+        serde_json::json!({
+            "cursor": self.0.next_cursor,
+            "epoch": self.0.epoch,
             "reset": reset,
             "frames": values,
-        });
-        let body = HttpResponse::json(StatusCode::OK, &payload)
-            .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
-        self.reply(entity, origin, body);
+        })
     }
 }
 
