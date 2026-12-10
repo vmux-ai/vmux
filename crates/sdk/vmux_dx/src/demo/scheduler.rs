@@ -245,7 +245,7 @@ fn collect_load(
                     exclusive: shot._kind == "simulator",
                 };
                 finisher.commands.spawn((
-                    OperationBundle::named("demo.shot"),
+                    OperationBundle::named("demo.shot").retained(),
                     Name::new(format!("demo-shot-{}", shot.slug)),
                     ChildOf(run_entity),
                     task,
@@ -260,7 +260,7 @@ fn collect_load(
                     exclusive: demo.boot_vm,
                 };
                 finisher.commands.spawn((
-                    OperationBundle::named("demo.video"),
+                    OperationBundle::named("demo.video").retained(),
                     Name::new(format!("demo-video-{}", demo.slug)),
                     ChildOf(run_entity),
                     task,
@@ -335,12 +335,26 @@ fn collect_video_tasks(
 
 fn dispatch(
     runs: Query<(Entity, &DemoRunBound, &DemoRunPhase, &DemoRunCatalog)>,
+    root_states: Query<&OperationState>,
     mut tasks: DispatchTasks,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (run_entity, run, run_phase, catalog_res) in &runs {
         if *run_phase != DemoRunPhase::Executing {
+            continue;
+        }
+        let canceled = root_states
+            .get(run.root_op)
+            .is_ok_and(|state| matches!(state, OperationState::Canceled));
+        if canceled {
+            for (task_entity, parent, _, phase, _, _) in &tasks {
+                if parent.parent() == run_entity && *phase == DemoTaskPhase::Running {
+                    commands
+                        .entity(task_entity)
+                        .insert(OperationState::Canceled);
+                }
+            }
             continue;
         }
         let mut running = 0usize;
@@ -420,6 +434,7 @@ fn dispatch(
 
 fn finalize(
     mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
+    root_states: Query<&OperationState>,
     tasks: FinalizeTasks,
     wake: Option<Res<JobWake>>,
     mut finisher: DemoRunFinisher,
@@ -428,8 +443,11 @@ fn finalize(
         if *run_phase != DemoRunPhase::Executing {
             continue;
         }
+        let canceled = root_states
+            .get(run.root_op)
+            .is_ok_and(|state| matches!(state, OperationState::Canceled));
         let mut active = false;
-        let mut first_error = None;
+        let mut first_error = canceled.then(|| "canceled".to_string());
         let mut recorded = Vec::new();
         let mut child_entities = Vec::new();
         for (task_entity, parent, phase, meta) in &tasks {
@@ -463,7 +481,7 @@ fn finalize(
             }
         }
         for child in child_entities {
-            finisher.commands.entity(child).despawn();
+            finisher.commands.entity(child).try_despawn();
         }
         if let Some(err) = first_error {
             *run_phase = DemoRunPhase::Done;
