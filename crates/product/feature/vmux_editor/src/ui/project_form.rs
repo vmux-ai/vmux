@@ -30,7 +30,7 @@ pub(super) fn ProjectEditor(entry: Option<ProjectEntry>, onclose: EventHandler<(
 #[component]
 fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Element {
     let ime = use_ime_guard();
-    let request_id = use_signal(|| uuid::Uuid::new_v4().to_string());
+    let mut request_id = use_signal(|| uuid::Uuid::new_v4().to_string());
     let mut name = use_signal(|| {
         entry
             .as_ref()
@@ -56,6 +56,35 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
     });
     let mut submitted = use_signal(|| false);
     let mut name_edited = use_signal(|| entry.is_some());
+    let sync_entry = entry.clone();
+    use_effect(use_reactive!(|sync_entry| {
+        request_id.set(uuid::Uuid::new_v4().to_string());
+        name.set(
+            sync_entry
+                .as_ref()
+                .map(|entry| entry.name.clone())
+                .unwrap_or_default(),
+        );
+        directory.set(
+            sync_entry
+                .as_ref()
+                .map(|entry| entry.path.clone())
+                .unwrap_or_default(),
+        );
+        repository.set(
+            sync_entry
+                .as_ref()
+                .and_then(|entry| entry.repository.clone())
+                .unwrap_or_default(),
+        );
+        source.set(match &sync_entry {
+            Some(entry) if entry.repository.is_some() => Source::Github,
+            Some(_) => Source::Local,
+            None => Source::New,
+        });
+        submitted.set(false);
+        name_edited.set(sync_entry.is_some());
+    }));
     let feedback = use_ui_state::<ProjectFormUiState>().state;
     let selected = feedback.read().clone();
     let matching = selected.request_id == request_id();

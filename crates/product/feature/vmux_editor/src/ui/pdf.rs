@@ -79,11 +79,7 @@ pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Elem
                             let anchor = format!(
                                 "[{cite_name} p.{page}](vmux://pdf/?path={encoded_path}#page={page})"
                             );
-                            let encoded =
-                                serde_json::to_string(&anchor).unwrap_or_else(|_| "\"\"".to_string());
-                            let _ = dioxus::document::eval(&format!(
-                                "navigator.clipboard && navigator.clipboard.writeText({encoded})"
-                            ));
+                            vmux_ui::clipboard::Clipboard::write(&anchor);
                         },
                         LineIconView {
                             icon: LineIcon::Copy,
