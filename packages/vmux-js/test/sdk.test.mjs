@@ -12,6 +12,9 @@ import {
   createInfiniteQueryView,
   createQueryView,
   createVmuxClient,
+  defineInfiniteQuery,
+  defineMutation,
+  defineQuery,
   defineUiEvent,
   defineUiState,
   httpTransport,
@@ -308,4 +311,46 @@ test("package.json publish metadata and license files stay aligned with workspac
   assert.ok(fs.existsSync(path.join(pkgDir, "LICENSE-APACHE")));
   assert.ok(pkg.files.includes("LICENSE-MIT"));
   assert.ok(pkg.files.includes("LICENSE-APACHE"));
+});
+
+test("defineQuery, defineInfiniteQuery, and defineMutation derive typed state and event contracts", async () => {
+  const ItemsQuery = defineQuery({ id: "items@1", initial: [] });
+  assert.equal(ItemsQuery.state.id, "items@1:state");
+  assert.equal(ItemsQuery.fetchEvent.id, "items@1:fetch");
+  assert.equal(ItemsQuery.invalidateEvent.id, "items@1:invalidate");
+  assert.equal(ItemsQuery.cancelEvent.id, "items@1:cancel");
+  assert.deepEqual(ItemsQuery.state.initial, {
+    status: "idle",
+    data: [],
+    error: null,
+    revision: 0,
+  });
+
+  const FeedQuery = defineInfiniteQuery({ id: "feed@1" });
+  assert.equal(FeedQuery.state.id, "feed@1:state");
+  assert.equal(FeedQuery.nextPageEvent.id, "feed@1:next");
+  assert.equal(FeedQuery.prevPageEvent.id, "feed@1:prev");
+
+  const RenameMutation = defineMutation({ id: "rename@1" });
+  assert.equal(RenameMutation.state.id, "rename@1:state");
+  assert.equal(RenameMutation.triggerEvent.id, "rename@1:trigger");
+
+  const transport = memoryTransport();
+  const client = createVmuxClient({ transport });
+  const unsub = client.subscribe(ItemsQuery.state, () => {});
+  await client.send(ItemsQuery.fetchEvent, { key: "proj-1", force: false });
+  transport.pushSnapshot(ItemsQuery.state.id, {
+    status: "ready",
+    data: ["a", "b"],
+    error: null,
+    revision: 1,
+  });
+  const view = createQueryView(client.getSnapshot(ItemsQuery.state));
+  assert.equal(view.isReady, true);
+  assert.deepEqual(view.data, ["a", "b"]);
+  assert.deepEqual(transport.sent, [
+    { id: "items@1:fetch", payload: { key: "proj-1", force: false } },
+  ]);
+  unsub();
+  client.dispose();
 });

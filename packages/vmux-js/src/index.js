@@ -22,6 +22,72 @@ export function defineUiEvent(spec) {
   return Object.freeze({ id: spec.id });
 }
 
+export function defineQuery(spec) {
+  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
+    throw new Error("defineQuery requires a non-empty id");
+  }
+  const stateId = spec.stateId ?? `${spec.id}:state`;
+  const fetchId = spec.fetchId ?? `${spec.id}:fetch`;
+  const invalidateId = spec.invalidateId ?? `${spec.id}:invalidate`;
+  const cancelId = spec.cancelId ?? `${spec.id}:cancel`;
+  const initial = spec.initial ?? null;
+  return Object.freeze({
+    id: spec.id,
+    state: defineUiState({
+      id: stateId,
+      initial: { status: "idle", data: initial, error: null, revision: 0 },
+    }),
+    fetchEvent: defineUiEvent({ id: fetchId }),
+    invalidateEvent: defineUiEvent({ id: invalidateId }),
+    cancelEvent: defineUiEvent({ id: cancelId }),
+  });
+}
+
+export function defineInfiniteQuery(spec) {
+  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
+    throw new Error("defineInfiniteQuery requires a non-empty id");
+  }
+  const stateId = spec.stateId ?? `${spec.id}:state`;
+  const fetchId = spec.fetchId ?? `${spec.id}:fetch`;
+  const nextId = spec.nextId ?? `${spec.id}:next`;
+  const prevId = spec.prevId ?? `${spec.id}:prev`;
+  const invalidateId = spec.invalidateId ?? `${spec.id}:invalidate`;
+  return Object.freeze({
+    id: spec.id,
+    state: defineUiState({
+      id: stateId,
+      initial: {
+        status: "idle",
+        pages: [],
+        hasNext: false,
+        hasPrev: false,
+        error: null,
+        revision: 0,
+      },
+    }),
+    fetchEvent: defineUiEvent({ id: fetchId }),
+    nextPageEvent: defineUiEvent({ id: nextId }),
+    prevPageEvent: defineUiEvent({ id: prevId }),
+    invalidateEvent: defineUiEvent({ id: invalidateId }),
+  });
+}
+
+export function defineMutation(spec) {
+  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
+    throw new Error("defineMutation requires a non-empty id");
+  }
+  const stateId = spec.stateId ?? `${spec.id}:state`;
+  const triggerId = spec.triggerId ?? `${spec.id}:trigger`;
+  return Object.freeze({
+    id: spec.id,
+    state: defineUiState({
+      id: stateId,
+      initial: { status: "idle", data: null, error: null },
+    }),
+    triggerEvent: defineUiEvent({ id: triggerId }),
+  });
+}
+
 function parseEnvelope(raw, fallbackId) {
   let value = raw;
   if (typeof value === "string") {
