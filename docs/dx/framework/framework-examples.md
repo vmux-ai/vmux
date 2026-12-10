@@ -103,6 +103,8 @@ Run any primitive visualizer with `vmux example <name>`.
 | `tray` | [`examples/primitives/tray.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/tray.rs) | System tray items and live updates via `vmux_tray::TrayPlugin`, `TrayItem`, `TrayItemUpdate`, and `TrayItemSelected`. |
 | `updater` | [`examples/primitives/updater.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/updater.rs) | Release-channel switching and manual update checks via `vmux_update::UpdatePlugin`, `UpdatePolicy`, and `UpdateStatus`. |
 | `capture` | [`examples/primitives/capture.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/capture.rs) | Window screenshot and recording plugins plus `CaptureSize`/`CropRect` geometry via `vmux_capture`. |
+| `query` | [`examples/primitives/query.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/query.rs) | Headless SWR cache and entity-bound `QuerySubscription<Q>` lifecycle via `vmux_query`. |
+| `ui_state_plugins` | [`examples/primitives/ui_state_plugins.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/ui_state_plugins.rs) | Canonical ECS `ToastPlugin` and `TabsPlugin` projected to dumb Dioxus UI via `UiState`. |
 
 ## Containers
 

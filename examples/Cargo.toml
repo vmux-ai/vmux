@@ -15,6 +15,7 @@ window = [
     "dep:vmux_sdk",
     "vmux_sdk/window-native",
     "vmux_sdk/ui",
+    "vmux_sdk/query",
     "vmux_sdk/tray",
     "vmux_sdk/update",
     "vmux_sdk/capture",
@@ -369,4 +370,14 @@ required-features = ["window"]
 [[example]]
 name = "capture"
 path = "primitives/capture.rs"
+required-features = ["window"]
+
+[[example]]
+name = "query"
+path = "primitives/query.rs"
+required-features = ["window"]
+
+[[example]]
+name = "ui_state_plugins"
+path = "primitives/ui_state_plugins.rs"
 required-features = ["window"]

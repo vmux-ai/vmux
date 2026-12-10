@@ -132,6 +132,8 @@ mod tui_render;
 #[cfg(feature = "development")]
 pub mod updates;
 #[cfg(feature = "development")]
+pub mod version_bump;
+#[cfg(feature = "development")]
 mod workflow;
 #[cfg(feature = "development")]
 mod workflow_plan;
@@ -188,6 +190,7 @@ impl bevy_app::Plugin for DxPlugin {
                 tooling::ToolingPlugin,
                 tui::TuiPlugin,
             ),
+            version_bump::VersionBumpPlugin,
             intake::IntakePlugin,
             routing::RoutingPlugin,
             workflow::WorkflowPlugin,

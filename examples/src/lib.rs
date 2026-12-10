@@ -29,6 +29,8 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("window", "tray"),
     ("window", "updater"),
     ("window", "capture"),
+    ("window", "query"),
+    ("window", "ui_state_plugins"),
     ("web", "web"),
     ("mobile", "mobile"),
     ("service", "service"),
