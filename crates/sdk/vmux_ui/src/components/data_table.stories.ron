@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "data-table",
+    title: "DataTable",
+    category: "gallery-category-composition",
+    components: ["DataTable"],
+    controls: ["disabled", "checked", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

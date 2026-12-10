@@ -1750,3 +1750,5 @@ pagination-prev = Назад
 pagination-next = Далее
 pagination-page = Страница { $page }
 pagination-load-more = Загрузить ещё
+data-table-empty = Нет строк для отображения
+data-table-select-row = Выбрать строку

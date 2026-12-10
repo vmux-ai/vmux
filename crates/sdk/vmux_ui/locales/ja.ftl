@@ -1730,3 +1730,5 @@ pagination-prev = 前へ
 pagination-next = 次へ
 pagination-page = { $page } ページ
 pagination-load-more = さらに読み込む
+data-table-empty = 表示する行がありません
+data-table-select-row = 行を選択

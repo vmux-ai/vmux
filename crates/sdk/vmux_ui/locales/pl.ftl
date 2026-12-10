@@ -1750,3 +1750,5 @@ pagination-prev = Poprzednia
 pagination-next = Następna
 pagination-page = Strona { $page }
 pagination-load-more = Załaduj więcej
+data-table-empty = Brak wierszy do wyświetlenia
+data-table-select-row = Zaznacz wiersz

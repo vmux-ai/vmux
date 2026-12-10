@@ -1750,3 +1750,5 @@ pagination-prev = Anterior
 pagination-next = Próxima
 pagination-page = Página { $page }
 pagination-load-more = Carregar mais
+data-table-empty = Nenhuma linha para exibir
+data-table-select-row = Selecionar linha

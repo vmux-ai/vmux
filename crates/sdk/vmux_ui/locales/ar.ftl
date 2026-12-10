@@ -1750,3 +1750,5 @@ pagination-prev = السابق
 pagination-next = التالي
 pagination-page = الصفحة { $page }
 pagination-load-more = تحميل المزيد
+data-table-empty = لا توجد صفوف للعرض
+data-table-select-row = تحديد الصف

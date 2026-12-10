@@ -1738,3 +1738,5 @@ pagination-prev = Previous
 pagination-next = Next
 pagination-page = Page { $page }
 pagination-load-more = Load more
+data-table-empty = No rows to display
+data-table-select-row = Select row

@@ -9,6 +9,9 @@ pub use use_collection_controller::{CollectionController, use_collection_control
 pub use use_key_claim::{KeyClaim, Unclaimed, use_key_claim};
 #[cfg(ui)]
 pub use use_optimistic::{OptimisticMap, use_optimistic_map};
+pub use use_query_state::{
+    InfiniteQueryView, QueryView, QueryViewStatus, use_infinite_query_view, use_query_view,
+};
 pub use use_selector::use_selector;
 pub use use_theme::use_theme;
 pub use use_ui_state::{UiStateBinding, UiStateSnapshots, use_ui_state};
@@ -23,6 +26,7 @@ mod use_collection_controller;
 mod use_key_claim;
 #[cfg(ui)]
 mod use_optimistic;
+mod use_query_state;
 mod use_selector;
 mod use_theme;
 mod use_ui_state;
