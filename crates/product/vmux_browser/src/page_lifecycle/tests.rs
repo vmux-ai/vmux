@@ -8,8 +8,8 @@ use crate::present::PaneFrame;
 use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
 };
+use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use bevy_cef::prelude::UiInput;
-use bevy_cef_core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_ecs::page::PageReady;
 use vmux_page::LifecycleUpdate;
 

@@ -14,7 +14,7 @@ fn any_changed_audio_mute(audio_mute: Query<&AudioMuted, Changed<AudioMuted>>) -
 }
 
 fn sync_audio_mute(
-    browsers: NonSend<bevy_cef_core::prelude::Browsers>,
+    browsers: NonSend<crate::core::prelude::Browsers>,
     audio_mute: Query<(Entity, &AudioMuted), Changed<AudioMuted>>,
 ) {
     for (entity, mute) in audio_mute.iter() {

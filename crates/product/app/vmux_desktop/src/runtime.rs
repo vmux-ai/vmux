@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::window::{Monitor, Window};
 use bevy::winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
-use bevy_cef_core::prelude::{
+use bevy_cef::core::prelude::{
     Browsers, MessageLoopWakePolicy, windowless_frame_interval_from_refresh_millihertz,
 };
 use std::time::{Duration, Instant};

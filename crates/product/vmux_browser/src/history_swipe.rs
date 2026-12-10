@@ -4,8 +4,8 @@ use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
     MessageWriter, NonSend, On, Or, Plugin, Query, Remove, Res, Update, With, Without,
 };
+use bevy_cef::core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
 use bevy_cef::prelude::{BinIpcBlocked, Browsers, HistorySwipeEventReceiver};
-use bevy_cef_core::prelude::{HistorySwipeDirection, HistorySwipeRaw};
 use vmux_command::ReadCommandRequests;
 use vmux_page::HistorySwipe;
 
@@ -98,7 +98,7 @@ fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<H
 }
 
 fn sync(
-    mut navigated: MessageReader<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>,
+    mut navigated: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
     mut loaded: MessageReader<WebviewLoadCompleted>,
     mut events: MessageReader<HistorySwipeRaw>,
     native: NativeDocuments,
@@ -193,7 +193,7 @@ mod tests {
             app.add_plugins((bevy::prelude::MinimalPlugins, HistorySwipePlugin))
                 .insert_non_send(Browsers::default())
                 .insert_resource(HistorySwipeEventReceiver(receiver))
-                .add_message::<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>()
+                .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
                 .add_message::<WebviewLoadCompleted>()
                 .add_message::<NavigationRequest>();
             let owner = app.world_mut().spawn(vmux_layout::Browser).id();

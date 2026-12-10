@@ -1,4 +1,6 @@
-use crate::prelude::{CefExtensions, EXTENSIONS_SWITCH, MessageLoopTimer, MessageLoopWakePolicy};
+use crate::core::prelude::{
+    CefExtensions, EXTENSIONS_SWITCH, MessageLoopTimer, MessageLoopWakePolicy,
+};
 use cef::rc::{Rc, RcImpl};
 use cef::*;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -112,7 +114,7 @@ fn wake_deadline(
 mod tests {
     use super::*;
     #[cfg(all(target_os = "macos", feature = "debug"))]
-    use crate::prelude::DebugLibraryLoader;
+    use crate::core::prelude::DebugLibraryLoader;
     #[cfg(all(target_os = "macos", feature = "debug"))]
     use crate::util::IntoString;
 

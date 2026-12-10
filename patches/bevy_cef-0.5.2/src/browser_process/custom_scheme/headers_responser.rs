@@ -1,4 +1,4 @@
-use crate::prelude::CefResponse;
+use crate::core::prelude::CefResponse;
 
 #[derive(Clone, Default, Debug)]
 pub struct HeadersResponser {

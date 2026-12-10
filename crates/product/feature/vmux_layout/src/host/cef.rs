@@ -141,7 +141,7 @@ struct CefMetadataUpdate {
 }
 
 impl CefMetadataUpdate {
-    fn apply(self, meta: &mut PageMetadata, ev: bevy_cef_core::prelude::WebviewCefStateEvent) {
+    fn apply(self, meta: &mut PageMetadata, ev: bevy_cef::core::prelude::WebviewCefStateEvent) {
         let route = VmuxRoute::parse(&meta.url);
         let on_native_view = route.is_some();
         let navigating_away = ev

@@ -5,7 +5,7 @@ mod snapshot_result_handler;
 
 use crate::browser_process::ContextMenuHandlerBuilder;
 use crate::browser_process::renderer_handler::TextureWake;
-use crate::prelude::IntoString;
+use crate::core::prelude::IntoString;
 use cef::rc::{Rc, RcImpl};
 use cef::{
     Browser, Client, ContextMenuHandler, DisplayHandler, FocusHandler, FocusSource, Frame,
@@ -255,8 +255,8 @@ impl ImplClient for ClientHandlerBuilder {
         {
             let name = message.name().into_string();
             let url = frame.url().into_string();
-            let is_snapshot_result = name == crate::prelude::PROCESS_MESSAGE_SNAPSHOT_RESULT;
-            let is_history_swipe = name == crate::prelude::PROCESS_MESSAGE_HISTORY_SWIPE;
+            let is_snapshot_result = name == crate::core::prelude::PROCESS_MESSAGE_SNAPSHOT_RESULT;
+            let is_history_swipe = name == crate::core::prelude::PROCESS_MESSAGE_HISTORY_SWIPE;
             if !is_snapshot_result && frame.is_main() == 0 {
                 return 1;
             }
@@ -266,7 +266,7 @@ impl ImplClient for ClientHandlerBuilder {
             if !is_snapshot_result
                 && !is_history_swipe
                 && crate::util::is_bridge_allowed_origin(&url)
-                && name != crate::prelude::PROCESS_MESSAGE_JS_EMIT
+                && name != crate::core::prelude::PROCESS_MESSAGE_JS_EMIT
             {
                 return 1;
             }

@@ -3,8 +3,8 @@
 use vmux_ecs::page::PageManifestOps;
 
 use bevy::{ecs::relationship::Relationship, ecs::system::Commands, prelude::*};
+use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
 use bevy_cef::prelude::*;
-use bevy_cef_core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
 pub use command::{
     NavigationOperation, NavigationRequest, OpenRequest, ShowDevToolsRequest, ZoomChange,
     ZoomRequest,
@@ -226,7 +226,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .collect();
         Self::configure_schedule(app)
             .add_systems(Startup, sync_embedded_page_config)
-            .add_message::<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
             .add_plugins(vmux_layout::LayoutContractPlugin)
             .add_plugins((
@@ -314,7 +314,7 @@ fn sync_embedded_page_config(
     if let Some(mut current) = config {
         *current = next.clone();
     }
-    bevy_cef_core::prelude::try_set_cef_embedded_page_config(next);
+    bevy_cef::core::prelude::try_set_cef_embedded_page_config(next);
 }
 
 fn sync_cef_backend(

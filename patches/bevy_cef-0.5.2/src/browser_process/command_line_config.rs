@@ -9,7 +9,7 @@
 /// # Example
 ///
 /// ```no_run
-/// use bevy_cef_core::prelude::CommandLineConfig;
+/// use crate::core::prelude::CommandLineConfig;
 ///
 /// // Add switches while preserving defaults (recommended)
 /// let config = CommandLineConfig::default()

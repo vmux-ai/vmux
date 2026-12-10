@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: Which crates to publish (sdk = 31 MIT/Apache-2.0 SDK crates; all = all 69 workspace crates)
+        description: Which crates to publish (sdk = 31 MIT/Apache-2.0 SDK crates; all = all 68 workspace crates)
         type: choice
         default: sdk
         options:
@@ -82,7 +82,6 @@ jobs:
             vmux_sdk
           )
           ALL_CRATES=(
-            vmux_cef_core
             vmux_macro vmux_time vmux_task vmux_flex vmux_path vmux_markdown
             vmux_api vmux_channel vmux_menu vmux_store vmux_profile
             vmux_cef

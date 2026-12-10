@@ -335,7 +335,7 @@ done
         )
         .unwrap();
         for name in [
-            "bevy_cef_core-0.5.2",
+            "bevy_cef-0.5.2",
             "bevy_cef_debug_render_process-0.5.2",
             "bevy_window-0.20.1",
         ] {

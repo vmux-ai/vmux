@@ -1,5 +1,5 @@
+use crate::core::prelude::*;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// A trigger event to emit an event from the host to the webview.

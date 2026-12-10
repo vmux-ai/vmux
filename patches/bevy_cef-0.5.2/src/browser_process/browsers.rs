@@ -5,7 +5,7 @@ use crate::browser_process::client_handler::{
     HistorySwipeHandler, HistorySwipeRaw, IpcEventRaw, JsEmitEventHandler, SnapshotResultHandler,
     SnapshotResultRaw,
 };
-use crate::prelude::*;
+use crate::core::prelude::*;
 use async_channel::Sender;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -3067,7 +3067,7 @@ mod tests {
         windowless_frame_interval_from_refresh_millihertz,
         windowless_frame_rate_from_refresh_millihertz,
     };
-    use crate::prelude::{
+    use crate::core::prelude::{
         NativeMouseButtons, modifiers_from_mouse_buttons, modifiers_from_native_mouse_buttons,
     };
     use bevy::prelude::*;

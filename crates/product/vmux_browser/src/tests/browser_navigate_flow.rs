@@ -84,7 +84,7 @@ impl Plugin for ConsumerPlugin {
         .add_message::<vmux_space::SpaceRenameRequest>()
         .add_message::<vmux_history::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()
-        .add_message::<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>()
+        .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_systems(
             Update,
             handle_test_known_page_open.in_set(PageOpenSet::HandleKnownPages),

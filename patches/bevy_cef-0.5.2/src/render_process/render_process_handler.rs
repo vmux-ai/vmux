@@ -1,4 +1,4 @@
-use crate::prelude::{EXTENSIONS_SWITCH, IntoString};
+use crate::core::prelude::{EXTENSIONS_SWITCH, IntoString};
 use crate::render_process::cef_api_handler::CefApiHandler;
 use crate::util::json_to_v8;
 use crate::util::v8_accessor::V8DefaultAccessorBuilder;

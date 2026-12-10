@@ -1,67 +1,122 @@
 #![allow(clippy::all)]
 
+#[cfg(feature = "browser-process")]
+mod browser_process;
+#[cfg(all(target_os = "macos", feature = "debug"))]
+mod debug;
+mod dom_snapshot;
+mod render_process;
+mod util;
+
+#[cfg(feature = "browser-process")]
 mod cef_state;
+#[cfg(feature = "browser-process")]
 mod common;
+#[cfg(feature = "browser-process")]
 mod cursor_icon;
+#[cfg(feature = "browser-process")]
 mod loading_state;
+#[cfg(feature = "browser-process")]
 mod mute;
+#[cfg(feature = "browser-process")]
 mod navigation;
+#[cfg(feature = "browser-process")]
 mod popup_state;
+#[cfg(feature = "browser-process")]
 mod renderer_state;
+#[cfg(feature = "browser-process")]
 mod webview;
+#[cfg(feature = "browser-process")]
 mod zoom;
 
-use crate::cef_state::WebviewCefStatePlugin;
-use crate::common::{CustomSchemePlugin, MessageLoopPlugin, WebviewCoreComponentsPlugin};
-use crate::cursor_icon::SystemCursorIconPlugin;
-use crate::loading_state::WebviewLoadingStatePlugin;
-use crate::mute::AudioMutePlugin;
-use crate::popup_state::WebviewPopupPlugin;
-use crate::prelude::{CefSystems, IpcPlugin, NavigationPlugin, WebviewPlugin};
-use crate::renderer_state::WebviewRendererStatePlugin;
-use crate::zoom::ZoomPlugin;
-use bevy::prelude::*;
-use bevy_cef_core::prelude::{
-    CefAcceptLanguageList, CefEmbeddedHosts, CefEmbeddedPageConfig, CefExtensions, CefSchemeRoute,
-    CommandLineConfig, MediaAllowlistLease, compile_time_cef_embedded_scheme,
-    try_set_cef_embedded_page_config,
-};
+pub mod core {
+    pub mod prelude {
+        #[cfg(feature = "browser-process")]
+        pub use crate::browser_process::*;
+        #[cfg(all(target_os = "macos", feature = "debug"))]
+        pub use crate::debug::*;
+        pub use crate::dom_snapshot::*;
+        pub use crate::render_process::app::*;
+        pub use crate::render_process::execute_render_process;
+        pub use crate::render_process::render_process_handler::*;
+        pub use crate::util::*;
+    }
+}
 
 pub mod prelude {
-    pub use crate::{
-        CefPlugin, RunOnMainThread, cef_state::*,
-        common::custom_scheme::asset_loader::CefResponseHandle, loading_state::*, navigation::*,
-        popup_state::*, renderer_state::*, webview::prelude::*,
-    };
-    pub use bevy_cef_core::prelude::{
+    #[cfg(feature = "browser-process")]
+    pub use crate::core::prelude::{
         BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
         CefAcceptLanguageList, CefColorMode, CefColorScheme, CefDiskProfileRoot, CefEmbeddedHost,
         CefEmbeddedHosts, CefEmbeddedPageConfig, CefExtensions, CefSchemeRoute, CefTransitionCore,
         CefTransitionQualifiers, CommandLineConfig, MediaAllowlistLease, MediaPermissionRequest,
         PointerButton, WebviewCefStateEvent, WebviewCommittedNavigationEvent,
-        WebviewLoadingStateEvent, WebviewPopupEvent, compile_time_cef_embedded_scheme,
-        expire_pending_permissions, resolve_media_permission, resolved_cef_embedded_page_config,
-        revoke_all_permissions, revoke_webview_permissions, set_media_allowlist,
+        WebviewLoadingStateEvent, WebviewPopupEvent, expire_pending_permissions,
+        resolve_media_permission, resolved_cef_embedded_page_config, revoke_all_permissions,
+        revoke_webview_permissions, set_media_allowlist,
+    };
+    #[cfg(all(target_os = "macos", feature = "debug"))]
+    pub use crate::debug::*;
+    pub use crate::dom_snapshot::*;
+    pub use crate::render_process::app::*;
+    pub use crate::render_process::execute_render_process;
+    pub use crate::render_process::render_process_handler::*;
+    pub use crate::util::*;
+    #[cfg(feature = "browser-process")]
+    pub use crate::{
+        CefPlugin, RunOnMainThread, cef_state::*,
+        common::custom_scheme::asset_loader::CefResponseHandle, loading_state::*, navigation::*,
+        popup_state::*, renderer_state::*, webview::prelude::*,
     };
 }
 
+#[cfg(feature = "browser-process")]
+use crate::cef_state::WebviewCefStatePlugin;
+#[cfg(feature = "browser-process")]
+use crate::common::{CustomSchemePlugin, MessageLoopPlugin, WebviewCoreComponentsPlugin};
+#[cfg(feature = "browser-process")]
+use crate::core::prelude::{
+    CefAcceptLanguageList, CefEmbeddedHosts, CefEmbeddedPageConfig, CefExtensions, CefSchemeRoute,
+    CommandLineConfig, MediaAllowlistLease, compile_time_cef_embedded_scheme,
+    try_set_cef_embedded_page_config,
+};
+#[cfg(feature = "browser-process")]
+use crate::cursor_icon::SystemCursorIconPlugin;
+#[cfg(feature = "browser-process")]
+use crate::loading_state::WebviewLoadingStatePlugin;
+#[cfg(feature = "browser-process")]
+use crate::mute::AudioMutePlugin;
+#[cfg(feature = "browser-process")]
+use crate::popup_state::WebviewPopupPlugin;
+#[cfg(feature = "browser-process")]
+use crate::prelude::{CefSystems, IpcPlugin, NavigationPlugin, WebviewPlugin};
+#[cfg(feature = "browser-process")]
+use crate::renderer_state::WebviewRendererStatePlugin;
+#[cfg(feature = "browser-process")]
+use crate::zoom::ZoomPlugin;
+#[cfg(feature = "browser-process")]
+use bevy::prelude::*;
+
+#[cfg(feature = "browser-process")]
 #[derive(Resource)]
 struct MediaAllowlistOwner(#[allow(dead_code)] MediaAllowlistLease);
 
+#[cfg(feature = "browser-process")]
 impl Drop for MediaAllowlistOwner {
     fn drop(&mut self) {
-        bevy_cef_core::prelude::revoke_all_permissions();
+        crate::core::prelude::revoke_all_permissions();
     }
 }
 
+#[cfg(feature = "browser-process")]
 pub struct RunOnMainThread;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "browser-process", target_os = "macos"))]
 pub struct CefOsCryptKey {
     current: zeroize::Zeroizing<[u8; Self::KEY_LENGTH]>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "browser-process", target_os = "macos"))]
 impl CefOsCryptKey {
     pub const KEY_LENGTH: usize = 16;
 
@@ -76,9 +131,10 @@ impl CefOsCryptKey {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "browser-process", target_os = "macos"))]
 pub type CefOsCryptKeyProvider = fn() -> Result<CefOsCryptKey, String>;
 
+#[cfg(feature = "browser-process")]
 #[derive(Debug, Clone)]
 pub struct CefPlugin {
     pub command_line_config: CommandLineConfig,
@@ -94,6 +150,7 @@ pub struct CefPlugin {
     pub os_crypt_key_provider: Option<CefOsCryptKeyProvider>,
 }
 
+#[cfg(feature = "browser-process")]
 impl Default for CefPlugin {
     fn default() -> Self {
         Self {
@@ -112,6 +169,7 @@ impl Default for CefPlugin {
     }
 }
 
+#[cfg(feature = "browser-process")]
 impl Plugin for CefPlugin {
     fn build(&self, app: &mut App) {
         let embedded_config =
@@ -121,7 +179,7 @@ impl Plugin for CefPlugin {
         try_set_cef_embedded_page_config(embedded_config.clone());
         app.insert_resource(embedded_config)
             .insert_resource(MediaAllowlistOwner(MediaAllowlistLease::acquire()))
-            .insert_resource(bevy_cef_core::prelude::CefDiskProfileRoot(
+            .insert_resource(crate::core::prelude::CefDiskProfileRoot(
                 self.root_cache_path.clone(),
             ))
             .insert_resource(CefAcceptLanguageList(self.accept_language_list.clone()))
@@ -148,26 +206,28 @@ impl Plugin for CefPlugin {
                 ZoomPlugin,
                 AudioMutePlugin,
             ));
-        app.init_resource::<bevy_cef_core::prelude::CefColorScheme>()
+        app.init_resource::<crate::core::prelude::CefColorScheme>()
             .add_systems(
                 Update,
                 (
                     sync_color_scheme
                         .before(CefSystems::CreateAndResize)
-                        .run_if(resource_changed::<bevy_cef_core::prelude::CefColorScheme>),
+                        .run_if(resource_changed::<crate::core::prelude::CefColorScheme>),
                     expire_media_permissions,
                 ),
             );
     }
 }
 
+#[cfg(feature = "browser-process")]
 fn expire_media_permissions(_main: bevy::ecs::system::NonSendMarker) {
-    bevy_cef_core::prelude::expire_pending_permissions();
+    crate::core::prelude::expire_pending_permissions();
 }
 
+#[cfg(feature = "browser-process")]
 fn sync_color_scheme(
-    mut browsers: NonSendMut<bevy_cef_core::prelude::Browsers>,
-    scheme: Res<bevy_cef_core::prelude::CefColorScheme>,
+    mut browsers: NonSendMut<crate::core::prelude::Browsers>,
+    scheme: Res<crate::core::prelude::CefColorScheme>,
 ) {
     browsers.set_color_scheme(scheme.0);
 }

@@ -1,6 +1,6 @@
+use crate::core::prelude::{MediaPermissionRequest, WebviewCefStateEvent};
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::{MediaPermissionRequest, WebviewCefStateEvent};
 
 #[derive(Resource, Debug, Deref)]
 pub struct WebviewCefStateSender(pub Sender<WebviewCefStateEvent>);

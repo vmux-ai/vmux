@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 /// # Example
 ///
 /// ```no_run
-/// use bevy_cef_core::prelude::*;
+/// use crate::core::prelude::*;
 ///
 /// let extensions = CefExtensions::new()
 ///     .add("myGame", r#"

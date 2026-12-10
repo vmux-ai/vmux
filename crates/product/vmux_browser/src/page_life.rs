@@ -18,7 +18,7 @@ pub(crate) struct PageLifePlugin;
 
 impl Plugin for PageLifePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<bevy_cef_core::prelude::WebviewLoadingStateEvent>()
+        app.add_message::<bevy_cef::core::prelude::WebviewLoadingStateEvent>()
             .add_systems(
                 Update,
                 (
@@ -52,7 +52,7 @@ fn finish_windowed_handoffs(
 
 fn receive(
     receiver: Res<WebviewLoadingStateReceiver>,
-    mut events: MessageWriter<bevy_cef_core::prelude::WebviewLoadingStateEvent>,
+    mut events: MessageWriter<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
 ) {
     while let Ok(event) = receiver.0.try_recv() {
         events.write(event);
@@ -60,7 +60,7 @@ fn receive(
 }
 
 fn drain_loading_state(
-    mut events: MessageReader<bevy_cef_core::prelude::WebviewLoadingStateEvent>,
+    mut events: MessageReader<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
     native: LoadingIdentity,
     time: Res<Time>,
     mut handoffs: Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,

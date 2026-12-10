@@ -7,8 +7,8 @@ use bevy::{
     prelude::*,
     winit::{EventLoopProxyWrapper, WinitUserEvent},
 };
+use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use bevy_cef::prelude::*;
-use bevy_cef_core::prelude::MessageLoopWakePolicy;
 use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
 use vmux_ecs::overlay::Overlay;

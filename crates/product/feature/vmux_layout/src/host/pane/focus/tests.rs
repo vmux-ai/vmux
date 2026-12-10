@@ -370,7 +370,7 @@ impl HoverFixture {
         let mut input = vmux_input::PointerInput::sample(
             self.window,
             position,
-            bevy_cef_core::prelude::NativeMouseButtons {
+            bevy_cef::core::prelude::NativeMouseButtons {
                 left: pressed,
                 ..default()
             },

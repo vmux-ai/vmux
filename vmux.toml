@@ -82,7 +82,7 @@ bundle_tool = "bevy_cef_bundle_app"
 bundle_tool_env = "BEVY_CEF_BUNDLE_APP_BIN"
 bundle_tool_version_key = "BEVY_CEF_BUNDLE_APP_VERSION"
 fingerprint_patches = [
-    "bevy_cef_core-0.5.2",
+    "bevy_cef-0.5.2",
     "bevy_cef_debug_render_process-0.5.2",
     "bevy_window-0.20.1",
 ]
@@ -196,12 +196,6 @@ forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "
 [ci.consumer_graphs.pure]
 required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_artifact"]
 forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_acp"]
-
-[[publish.crates]]
-name = "vmux_cef_core"
-dir = "patches/bevy_cef_core-0.5.2"
-tier = "sdk"
-in_sdk_closure = false
 
 [[publish.crates]]
 name = "vmux_macro"

@@ -1,6 +1,6 @@
+use crate::core::prelude::HistorySwipeRaw;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::HistorySwipeRaw;
 
 #[derive(Resource)]
 pub struct HistorySwipeEventSender(pub Sender<HistorySwipeRaw>);

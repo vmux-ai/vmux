@@ -6,10 +6,10 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::BinIpcEventRawSender;
-use bevy_cef_core::prelude::{
+use bevy_cef::core::prelude::{
     BinIpcEventRaw, CefRequest, CefResponse, Requester, Responser, asset_load_path_from_request_url,
 };
+use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_page::{
     AssetReply, Assets as RendererAssets, Embedding, LifecycleSink, LifecycleUpdate,
     Outbox as RendererOutbox, Wake as RendererWake,

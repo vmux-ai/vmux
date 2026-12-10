@@ -4,8 +4,8 @@ use crate::RunOnMainThread;
 use crate::common::WebviewSource;
 #[cfg(target_os = "macos")]
 use crate::common::os_crypt::OsCryptConfigurator;
+use crate::core::prelude::*;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::*;
 use cef::args::Args;
 use cef::{Settings, api_hash, execute_process, initialize, shutdown, sys};
 
@@ -437,7 +437,7 @@ mod cef_pump_timer {
     use std::time::{Duration, Instant};
 
     #[cfg(target_os = "macos")]
-    use bevy_cef_core::prelude::{MessageLoopTimer, MessageLoopWakePolicy};
+    use crate::core::prelude::{MessageLoopTimer, MessageLoopWakePolicy};
 
     #[cfg(target_os = "macos")]
     const IDLE_PUMP_INTERVAL: Duration = Duration::from_secs(1);

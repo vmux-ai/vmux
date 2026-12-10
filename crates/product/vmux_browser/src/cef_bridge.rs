@@ -4,11 +4,11 @@ use bevy::ecs::prelude::{
     Query, Remove, Res, SystemSet, With, World,
 };
 use bevy::ecs::schedule::ApplyDeferred;
+use bevy_cef::core::prelude::CefEmbeddedHost;
 use bevy_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
     BinIpcSurfaceGeneration, Browsers, UiEventPlugin, UiEventSystems, UiInput,
 };
-use bevy_cef_core::prelude::CefEmbeddedHost;
 use vmux_api::address::PageAddressRequest;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_api::{BinEvent, PageReady};
@@ -246,7 +246,7 @@ fn sync_authority(
 #[cfg(test)]
 mod tests {
     use bevy::ecs::prelude::{ResMut, Resource};
-    use bevy_cef_core::prelude::BinIpcEventRaw;
+    use bevy_cef::core::prelude::BinIpcEventRaw;
     use vmux_api::{UiEventPermissions, UiStateFrame};
     use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};
 

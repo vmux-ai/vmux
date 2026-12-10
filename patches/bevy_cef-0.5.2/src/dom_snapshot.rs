@@ -1,4 +1,4 @@
-use crate::prelude::{IntoString, PROCESS_MESSAGE_SNAPSHOT_RESULT};
+use crate::core::prelude::{IntoString, PROCESS_MESSAGE_SNAPSHOT_RESULT};
 use cef::rc::{Rc, RcImpl};
 use cef::{
     Domdocument, Domnode, Domvisitor, Frame, ImplDomdocument, ImplDomnode, ImplDomvisitor,

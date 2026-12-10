@@ -130,7 +130,7 @@ impl ResizeFixture {
 
     fn pointer(&mut self, left: bool, position: Option<Vec2>) {
         let window = self.window.unwrap();
-        let buttons = bevy_cef_core::prelude::NativeMouseButtons { left, ..default() };
+        let buttons = bevy_cef::core::prelude::NativeMouseButtons { left, ..default() };
         let input = match position {
             Some(position) => vmux_input::PointerInput::sample(window, position, buttons, true),
             None => vmux_input::PointerInput::buttons(window, buttons),
@@ -450,7 +450,7 @@ fn divider_capture_uses_the_press_before_motion_in_the_same_frame() {
                 .write_message(vmux_input::PointerInput::sample(
                     fixture.window.unwrap(),
                     start,
-                    bevy_cef_core::prelude::NativeMouseButtons {
+                    bevy_cef::core::prelude::NativeMouseButtons {
                         left: true,
                         ..default()
                     },

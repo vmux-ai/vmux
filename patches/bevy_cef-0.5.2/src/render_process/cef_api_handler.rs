@@ -1,4 +1,4 @@
-use crate::prelude::{
+use crate::core::prelude::{
     PROCESS_MESSAGE_BIN_JS_EMIT, PROCESS_MESSAGE_HISTORY_SWIPE, PROCESS_MESSAGE_JS_EMIT,
 };
 use crate::render_process::render_process_handler::{

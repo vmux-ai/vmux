@@ -16,8 +16,8 @@ store = ["vmux_ecs/store", "dep:moonshine-save"]
 settings = ["contracts", "dep:vmux_command"]
 host = ["vmux_feature/page",
     "contracts", "geometry", "store", "settings", "vmux_ecs/host", "vmux_command/host", "dep:vmux_job",
-    "dep:vmux_page", "dep:vmux_path","dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",
-    "dep:bevy", "dep:bevy_asset", "dep:bevy_cef", "dep:bevy_cef_core", "dep:libc",
+    "dep:vmux_page", "dep:vmux_path", "dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",
+    "dep:bevy", "dep:bevy_asset", "dep:bevy_cef", "dep:libc",
     "dep:raw-window-handle", "dep:vmux_window", "dep:ron", "dep:sha2", "dep:uuid",
     "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool",
     "dep:dioxus", "dep:qrcode",
@@ -57,7 +57,6 @@ tempfile = "3"
 bevy = { workspace = true, optional = true }
 bevy_asset = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
-bevy_cef_core = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
