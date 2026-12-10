@@ -82,7 +82,13 @@ Keep JS clients strictly dumb: the Rust Bevy ECS Host (`vmux_query`) owns fetchi
 `@vmux/sdk` includes pure stateless math helpers for rendering large projected collections:
 
 ```tsx
-import { paginationWindow } from "@vmux/sdk";
+import {
+  computeDropPlacement,
+  computeSplitSizes,
+  filterAndSortRows,
+  highlightMatches,
+  paginationWindow,
+} from "@vmux/sdk";
 import { useSendUiEvent, useUiState, useVirtualRange } from "@vmux/sdk/react";
 
 function ProjectItems() {
@@ -94,6 +100,7 @@ function ProjectItems() {
     viewportHeight: 320,
   });
   const pageSlots = paginationWindow(state.currentPage, state.totalPages);
+  const segments = highlightMatches("Vmux Workspace", state.query);
 }
 ```
 

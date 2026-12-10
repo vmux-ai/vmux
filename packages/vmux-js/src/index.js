@@ -523,3 +523,88 @@ export function computeVirtualRange(options = {}) {
     offsetTop: offsets[start],
   };
 }
+
+export function filterAndSortRows(columns, rows, options = {}) {
+  const cols = Array.isArray(columns) ? columns : [];
+  const items = Array.isArray(rows) ? rows : [];
+  const needle = String(options.filter ?? "").trim().toLowerCase();
+  const indices = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const cells = Array.isArray(items[i]?.cells) ? items[i].cells : [];
+    if (
+      needle.length === 0 ||
+      cells.some((cell) => String(cell ?? "").toLowerCase().includes(needle))
+    ) {
+      indices.push(i);
+    }
+  }
+  const sort = options.sort;
+  if (sort && typeof sort.columnId === "string") {
+    const colIdx = cols.findIndex((col) => col?.id === sort.columnId);
+    if (colIdx >= 0) {
+      const dir = sort.direction === "descending" ? -1 : 1;
+      indices.sort((a, b) => {
+        const left = String(items[a]?.cells?.[colIdx] ?? "");
+        const right = String(items[b]?.cells?.[colIdx] ?? "");
+        if (left < right) return -dir;
+        if (left > right) return dir;
+        return a - b;
+      });
+    }
+  }
+  return indices;
+}
+
+export function computeSplitSizes(ratio, deltaRatio = 0, options = {}) {
+  const minRatio = Number.isFinite(Number(options.minRatio)) ? Number(options.minRatio) : 0.15;
+  const maxRatio = Number.isFinite(Number(options.maxRatio)) ? Number(options.maxRatio) : 0.85;
+  const lo = Math.max(0.05, Math.min(0.95, minRatio));
+  const hi = Math.max(lo, Math.min(0.95, maxRatio));
+  const base = Number.isFinite(Number(ratio)) ? Number(ratio) : 0.5;
+  const delta = Number.isFinite(Number(deltaRatio)) ? Number(deltaRatio) : 0;
+  const primary = Math.min(hi, Math.max(lo, base + delta));
+  return { primary, secondary: 1 - primary };
+}
+
+export function computeDropPlacement(pointerOffset, itemSize, options = {}) {
+  const size = Number(itemSize);
+  if (!Number.isFinite(size) || size <= 0) {
+    return "after";
+  }
+  const ratio = Math.min(1, Math.max(0, (Number(pointerOffset) || 0) / size));
+  if (options.allowInside) {
+    if (ratio < 0.25) return "before";
+    if (ratio > 0.75) return "after";
+    return "inside";
+  }
+  return ratio < 0.5 ? "before" : "after";
+}
+
+export function highlightMatches(text, query) {
+  const source = String(text ?? "");
+  const needle = String(query ?? "").trim();
+  if (source.length === 0) {
+    return [];
+  }
+  if (needle.length === 0) {
+    return [{ text: source, matched: false }];
+  }
+  const lowerSource = source.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const segments = [];
+  let cursor = 0;
+  while (cursor < source.length) {
+    const found = lowerSource.indexOf(lowerNeedle, cursor);
+    if (found < 0) {
+      segments.push({ text: source.slice(cursor), matched: false });
+      break;
+    }
+    if (found > cursor) {
+      segments.push({ text: source.slice(cursor, found), matched: false });
+    }
+    const end = found + lowerNeedle.length;
+    segments.push({ text: source.slice(found, end), matched: true });
+    cursor = end;
+  }
+  return segments;
+}

@@ -115,3 +115,50 @@ export function paginationWindow(
 ): Array<number | null>;
 
 export function computeVirtualRange(options: VirtualRangeOptions): VirtualRange;
+
+export type SortDirection = "ascending" | "descending";
+
+export interface TableSortSpec {
+  columnId: string;
+  direction: SortDirection;
+}
+
+export interface TableColumnSpec {
+  id: string;
+}
+
+export interface TableRowSpec {
+  cells: readonly unknown[];
+}
+
+export function filterAndSortRows(
+  columns: readonly TableColumnSpec[],
+  rows: readonly TableRowSpec[],
+  options?: { filter?: string; sort?: TableSortSpec | null },
+): number[];
+
+export interface SplitSizes {
+  primary: number;
+  secondary: number;
+}
+
+export function computeSplitSizes(
+  ratio: number,
+  deltaRatio?: number,
+  options?: { minRatio?: number; maxRatio?: number },
+): SplitSizes;
+
+export type DropPlacement = "before" | "inside" | "after";
+
+export function computeDropPlacement(
+  pointerOffset: number,
+  itemSize: number,
+  options?: { allowInside?: boolean },
+): DropPlacement;
+
+export interface HighlightSegment {
+  text: string;
+  matched: boolean;
+}
+
+export function highlightMatches(text: string, query: string): HighlightSegment[];
