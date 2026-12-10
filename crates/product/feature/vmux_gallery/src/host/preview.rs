@@ -108,6 +108,9 @@ impl From<(&Preview, &str)> for GalleryUiState {
             presets: PreviewMutation::definition(preview.story).presets,
             button_variant: preview.button_variant.clone(),
             button_size: preview.button_size.clone(),
+            sidebar_filter: preview.sidebar_filter.clone(),
+            icon_filter: preview.icon_filter.clone(),
+            icon_size: preview.icon_size,
         }
     }
 }

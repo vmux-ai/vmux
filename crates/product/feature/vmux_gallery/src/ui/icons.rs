@@ -1,4 +1,4 @@
-use crate::GalleryUiState;
+use crate::{GalleryIconFilterRequest, GalleryIconSizeRequest, GalleryUiState};
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
@@ -6,6 +6,7 @@ use vmux_ui::components::input::Input;
 use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::favicon::Favicon;
 use vmux_ui::file_icon::TypeIcon;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{
     AgentIcon, AgentIconVariant, AgentIconView, BuiltinIconView, GitIconView, GitSymbol,
@@ -14,9 +15,12 @@ use vmux_ui::icon::{
 
 #[component]
 pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
-    let mut filter = use_signal(String::new);
-    let mut size = use_signal(|| 24_u16);
-    let query = filter().to_ascii_lowercase();
+    let icon_size = if state.icon_size == 0 {
+        24
+    } else {
+        state.icon_size.clamp(16, 48)
+    };
+    let query = state.icon_filter.to_ascii_lowercase();
     let mut lines = Vec::new();
     for &name in LineIcon::VARIANT_NAMES {
         if format!("LineIcon::{name}")
@@ -175,10 +179,12 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         + agents.len() * 2;
     let icon_class = "size-[var(--gallery-icon-size)] shrink-0";
     rsx! {
-        div { class: "space-y-8", style: "--gallery-icon-size:{size()}px;",
+        div { class: "space-y-8", style: "--gallery-icon-size:{icon_size}px;",
             div { class: "flex flex-wrap items-center gap-3",
-                Input { value: filter(), placeholder: translate("gallery-search-icons"), aria_label: translate("gallery-search-icons"), class: "min-w-40 flex-1 text-sm",
-                    oninput: move |event: FormEvent| filter.set(event.value()),
+                Input { value: state.icon_filter.clone(), placeholder: translate("gallery-search-icons"), aria_label: translate("gallery-search-icons"), class: "min-w-40 flex-1 text-sm",
+                    oninput: move |event: FormEvent| {
+                        let _ = send(&GalleryIconFilterRequest { filter: event.value() });
+                    },
                 }
                 div { class: "flex items-center gap-2 text-xs text-muted-foreground",
                     {translate("gallery-icon-size")}
@@ -190,11 +196,11 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
                                 label: format!("{value}px"),
                             })
                             .collect(),
-                        value: Some(size().to_string()),
+                        value: Some(icon_size.to_string()),
                         placeholder: String::new(),
                         onselect: move |raw: String| {
                             if let Ok(value) = raw.parse::<u16>() {
-                                size.set(value.clamp(16, 48));
+                                let _ = send(&GalleryIconSizeRequest { size: value.clamp(16, 48) });
                             }
                         },
                     }

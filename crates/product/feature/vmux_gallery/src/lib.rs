@@ -44,6 +44,9 @@ pub struct GalleryUiState {
     pub presets: Vec<StoryPreset>,
     pub button_variant: String,
     pub button_size: String,
+    pub sidebar_filter: String,
+    pub icon_filter: String,
+    pub icon_size: u16,
 }
 
 #[vmux_api::contract(Default)]
@@ -279,6 +282,21 @@ pub(crate) struct StoryDefinition {
 pub struct GalleryPresetRequest {
     pub revision: u64,
     pub index: usize,
+}
+
+#[vmux_api::ui_event]
+pub struct GallerySidebarFilterRequest {
+    pub filter: String,
+}
+
+#[vmux_api::ui_event]
+pub struct GalleryIconFilterRequest {
+    pub filter: String,
+}
+
+#[vmux_api::ui_event]
+pub struct GalleryIconSizeRequest {
+    pub size: u16,
 }
 
 #[cfg(test)]

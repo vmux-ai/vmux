@@ -5,9 +5,10 @@ use bevy_cef::prelude::UiInput;
 use crate::{
     GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest, GalleryCheckedRequest,
     GalleryChoiceRequest, GalleryClickRequest, GalleryCursorRequest, GalleryDialogRequest,
-    GalleryDisabledRequest, GalleryEffortRequest, GalleryMenuRequest, GalleryModelRequest,
-    GalleryPasteRequest, GalleryPermissionRequest, GalleryProgressRequest, GalleryProjectRequest,
-    GalleryRemoveAttachmentRequest, GalleryResetRequest, GalleryStatusRequest, GalleryStopRequest,
+    GalleryDisabledRequest, GalleryEffortRequest, GalleryIconFilterRequest, GalleryIconSizeRequest,
+    GalleryMenuRequest, GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest,
+    GalleryProgressRequest, GalleryProjectRequest, GalleryRemoveAttachmentRequest,
+    GalleryResetRequest, GallerySidebarFilterRequest, GalleryStatusRequest, GalleryStopRequest,
     GallerySubmitRequest, GalleryTextRequest,
 };
 
@@ -36,7 +37,10 @@ impl Plugin for PreviewInteractionPlugin {
             .add_observer(attach)
             .add_observer(remove_attachment)
             .add_observer(paste)
-            .add_observer(status);
+            .add_observer(status)
+            .add_observer(sidebar_filter)
+            .add_observer(icon_filter)
+            .add_observer(icon_size);
     }
 }
 
@@ -348,4 +352,28 @@ fn status(event: On<UiInput<GalleryStatusRequest>>, mut previews: Query<&mut Pre
         return;
     }
     preview.status = event.payload.status.clone();
+}
+
+fn sidebar_filter(
+    event: On<UiInput<GallerySidebarFilterRequest>>,
+    mut previews: Query<&mut Preview>,
+) {
+    let Ok(mut preview) = previews.get_mut(event.webview) else {
+        return;
+    };
+    preview.sidebar_filter = event.payload.filter.chars().take(256).collect();
+}
+
+fn icon_filter(event: On<UiInput<GalleryIconFilterRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.webview) else {
+        return;
+    };
+    preview.icon_filter = event.payload.filter.chars().take(256).collect();
+}
+
+fn icon_size(event: On<UiInput<GalleryIconSizeRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.webview) else {
+        return;
+    };
+    preview.icon_size = event.payload.size.clamp(16, 48);
 }
