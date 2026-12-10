@@ -271,7 +271,7 @@ jobs:
         with:
           cli: build
           fast-rust: "false"
-        if: needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' || steps.filter.outputs.macos_tooling == 'true' || steps.filter.outputs.ios == 'true')
+        if: needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' || steps.filter.outputs.website == 'true' || steps.filter.outputs.macos == 'true' || steps.filter.outputs.macos_main == 'true' || steps.filter.outputs.macos_tooling == 'true' || steps.filter.outputs.ios == 'true')
 
       - name: Select Rust validation scope
         id: scope
