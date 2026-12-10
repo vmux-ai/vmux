@@ -17,8 +17,8 @@ use super::process::ProcessDriver;
 pub(super) struct ScreenshotDriver;
 
 impl ScreenshotDriver {
-    pub(super) fn capture(
-        shots: &[&ScreenshotSpec],
+    pub(super) fn capture_single(
+        shot: &ScreenshotSpec,
         catalog: &ScenarioCatalog,
         demo_app: &Path,
         root: &Path,
@@ -31,52 +31,47 @@ impl ScreenshotDriver {
         let app_bin = demo_app
             .join("Contents/MacOS")
             .join(&catalog.defaults.desktop_binary);
-        for shot in shots {
-            let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
-            let _ = fs::remove_dir_all(&data_dir);
-            fs::create_dir_all(&data_dir)?;
-            DemoDriver::seed_config(&data_dir, catalog, None)?;
-            if !shot.seed_notes.is_empty() {
-                let kdir = data_dir.join("test/config/knowledge/projects");
-                fs::create_dir_all(&kdir)?;
-                for note in &shot.seed_notes {
-                    vmux_path::AtomicFile::write_with_mode(
-                        kdir.join(&note.filename),
-                        note.content.as_bytes(),
-                        0o644,
-                    )?;
-                }
-            }
-            if let Some(mcp_ron) = shot.mcp_ron.as_deref() {
-                let cfg_dir = data_dir.join("test/config");
-                fs::create_dir_all(&cfg_dir)?;
+        let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
+        let _ = fs::remove_dir_all(&data_dir);
+        fs::create_dir_all(&data_dir)?;
+        DemoDriver::seed_config(&data_dir, catalog, None)?;
+        if !shot.seed_notes.is_empty() {
+            let kdir = data_dir.join("test/config/knowledge/projects");
+            fs::create_dir_all(&kdir)?;
+            for note in &shot.seed_notes {
                 vmux_path::AtomicFile::write_with_mode(
-                    cfg_dir.join("mcp.ron"),
-                    mcp_ron.as_bytes(),
+                    kdir.join(&note.filename),
+                    note.content.as_bytes(),
                     0o644,
                 )?;
             }
-            let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-            let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
-            thread::sleep(Duration::from_secs(5));
-            let outcome = (|| -> Result<()> {
-                let mut session = DemoSession::new(DemoMcp::connect(
-                    &cli_bin,
-                    &catalog.defaults.profile,
-                    &env_map,
-                )?);
-                if session.wait_settled(24.0).is_none() {
-                    return Err(
-                        format!("desktop never settled for screenshot {}", shot.slug).into(),
-                    );
-                }
-                Self::capture_one(&mut session, shot, root, &paths)
-            })();
-            ProcessDriver::stop_app(app, demo_app, &data_dir);
-            let _ = fs::remove_dir_all(&data_dir);
-            outcome?;
         }
-        Ok(())
+        if let Some(mcp_ron) = shot.mcp_ron.as_deref() {
+            let cfg_dir = data_dir.join("test/config");
+            fs::create_dir_all(&cfg_dir)?;
+            vmux_path::AtomicFile::write_with_mode(
+                cfg_dir.join("mcp.ron"),
+                mcp_ron.as_bytes(),
+                0o644,
+            )?;
+        }
+        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
+        let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
+        thread::sleep(Duration::from_secs(5));
+        let outcome = (|| -> Result<()> {
+            let mut session = DemoSession::new(DemoMcp::connect(
+                &cli_bin,
+                &catalog.defaults.profile,
+                &env_map,
+            )?);
+            if session.wait_settled(24.0).is_none() {
+                return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
+            }
+            Self::capture_one(&mut session, shot, root, &paths)
+        })();
+        ProcessDriver::stop_app(app, demo_app, &data_dir);
+        let _ = fs::remove_dir_all(&data_dir);
+        outcome
     }
 
     fn capture_one(

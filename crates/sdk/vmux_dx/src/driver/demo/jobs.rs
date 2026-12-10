@@ -1,0 +1,208 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+
+use vmux_job::Job;
+use vmux_job::blocking::Lane;
+
+use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
+use crate::demo::stage::DemoPaths;
+use crate::demo::sync::RecordedDemo;
+
+use super::DemoDriver;
+use super::media::MediaDriver;
+use super::screenshots::ScreenshotDriver;
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoLoadedCatalog {
+    pub catalog: ScenarioCatalog,
+    pub out_dir: PathBuf,
+    pub wallpaper: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoLoadJob {
+    pub root: PathBuf,
+    pub spec: PathBuf,
+    pub demos_ron: PathBuf,
+    pub out_dir: PathBuf,
+    pub wallpaper: Option<PathBuf>,
+}
+
+impl Job for DemoLoadJob {
+    type Output = std::result::Result<DemoLoadedCatalog, String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let paths = DemoPaths(&self.root);
+        let spec_path = paths.resolve(&self.spec);
+        let demos_ron_path = paths.resolve(&self.demos_ron);
+        let catalog = DemoDriver::load_and_validate(&spec_path, &demos_ron_path)
+            .map_err(|e| e.to_string())?;
+        println!(
+            "Validated {} demos & {} screenshots from {}.",
+            catalog.demos.len(),
+            catalog.screenshots.len(),
+            spec_path.display()
+        );
+        let out_dir = paths.resolve(&self.out_dir);
+        fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+        let wallpaper = self
+            .wallpaper
+            .as_deref()
+            .map(|path| paths.resolve(path))
+            .unwrap_or_else(|| out_dir.join("frosted_wallpaper_light.png"));
+        MediaDriver::ensure_frosted_wallpaper(&wallpaper).map_err(|e| e.to_string())?;
+        Ok(DemoLoadedCatalog {
+            catalog,
+            out_dir,
+            wallpaper,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoCaptureShotJob {
+    pub shot: ScreenshotSpec,
+    pub catalog: ScenarioCatalog,
+    pub root: PathBuf,
+    pub wallpaper: PathBuf,
+    pub app_bundle: Option<PathBuf>,
+    pub web_dist: Option<PathBuf>,
+}
+
+impl Job for DemoCaptureShotJob {
+    type Output = std::result::Result<String, String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let demo_app = PathBuf::from(format!(
+            "/tmp/Vmux (demo-shot-{}-{}).app",
+            self.shot.slug,
+            std::process::id()
+        ));
+        DemoDriver::stage_app_bundle(
+            &self.root,
+            self.app_bundle.as_deref(),
+            self.web_dist.as_deref(),
+            &demo_app,
+        )
+        .map_err(|e| e.to_string())?;
+        let result = ScreenshotDriver::capture_single(
+            &self.shot,
+            &self.catalog,
+            &demo_app,
+            &self.root,
+            &self.wallpaper,
+        )
+        .map_err(|e| e.to_string());
+        let _ = fs::remove_dir_all(&demo_app);
+        result.map(|()| self.shot.slug)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoRecordVideoJob {
+    pub demo: DemoSpec,
+    pub catalog: ScenarioCatalog,
+    pub root: PathBuf,
+    pub wallpaper: PathBuf,
+    pub out_dir: PathBuf,
+    pub app_bundle: Option<PathBuf>,
+    pub web_dist: Option<PathBuf>,
+}
+
+impl Job for DemoRecordVideoJob {
+    type Output = std::result::Result<RecordedDemo, String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let raw_dir = self.out_dir.join("raw");
+        fs::create_dir_all(&raw_dir).map_err(|e| e.to_string())?;
+        let demo_app = PathBuf::from(format!(
+            "/tmp/Vmux (demo-vid-{}-{}).app",
+            self.demo.slug,
+            std::process::id()
+        ));
+        DemoDriver::stage_app_bundle(
+            &self.root,
+            self.app_bundle.as_deref(),
+            self.web_dist.as_deref(),
+            &demo_app,
+        )
+        .map_err(|e| e.to_string())?;
+        let result = (|| -> crate::Result<RecordedDemo> {
+            println!(
+                "=== Recording {} (agent={}) ===",
+                self.demo.slug,
+                self.demo.agent.as_deref().unwrap_or("none")
+            );
+            let job = DemoDriver::capture_raw_demo(
+                &self.demo,
+                &self.catalog,
+                &demo_app,
+                &self.root,
+                &self.wallpaper,
+                &raw_dir,
+            )?;
+            let meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
+            println!(
+                "  -> {} ({:.1}s, audit={})",
+                meta.r2_key, meta.duration_sec, meta.audit_path
+            );
+            Ok(meta)
+        })()
+        .map_err(|e| e.to_string());
+        let _ = fs::remove_dir_all(&demo_app);
+        result
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoFinalizeManifestJob {
+    pub out_dir: PathBuf,
+    pub recorded: Vec<RecordedDemo>,
+}
+
+impl Job for DemoFinalizeManifestJob {
+    type Output = std::result::Result<(), String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        let manifest_path = self.out_dir.join("manifest.json");
+        let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
+        if manifest_path.is_file()
+            && let Ok(text) =
+                vmux_path::BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
+            && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
+        {
+            for item in items {
+                merged.insert(item.slug.clone(), item);
+            }
+        }
+        for item in self.recorded {
+            merged.insert(item.slug.clone(), item);
+        }
+        let list: Vec<&RecordedDemo> = merged.values().collect();
+        let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
+        vmux_path::AtomicFile::write_with_mode(&manifest_path, json.as_bytes(), 0o644)
+            .map_err(|e| e.to_string())?;
+        println!(
+            "Done. Inspect every audit_*.png contact sheet before publishing! Manifest: {}",
+            manifest_path.display()
+        );
+        Ok(())
+    }
+}
