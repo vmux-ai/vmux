@@ -21,9 +21,10 @@ pub fn DemoVideoPreview(
         failed.set(false);
         poster_failed.set(false);
     }));
-    let show_video = playing() && !failed() && !video_url.is_empty();
+    let has_video = !failed() && !video_url.is_empty();
+    let show_video = playing() && has_video;
     let show_poster = !poster_failed() && !poster_url.is_empty();
-    if !show_video && !show_poster {
+    if !has_video && !show_poster {
         return rsx! {};
     }
     let toggle_label = if playing() {
