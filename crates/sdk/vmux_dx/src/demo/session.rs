@@ -376,7 +376,6 @@ impl DemoAgentTurn<'_> {
         let now = std::time::Instant::now();
         let deadline = now.checked_add(timeout).unwrap_or(now);
         let mut last_status = String::new();
-        let mut got_reply = false;
         while std::time::Instant::now() < deadline {
             if let Ok((false, stxt)) = self.session.call("session_status", json!({ "sid": sid }))
                 && let Ok(status) = serde_json::from_str::<Value>(&stxt)
@@ -389,9 +388,6 @@ impl DemoAgentTurn<'_> {
                     .get("assistant_messages")
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
-                if replies > 0 {
-                    got_reply = true;
-                }
                 let state = status.get("state").and_then(Value::as_str).unwrap_or("");
                 if state == "awaiting_approval"
                     && let Some(call_id) = status.get("approval_call_id").and_then(Value::as_str)
@@ -409,10 +405,9 @@ impl DemoAgentTurn<'_> {
             }
             thread::sleep(Duration::from_millis(700));
         }
-        if got_reply {
-            println!("  [agent] {agent} produced reply cleanly");
-            return Ok(());
-        }
-        Err(format!("agent {agent} timed out after {max_wait_sec}s (last={last_status})").into())
+        Err(
+            format!("agent {agent} did not reach idle within {max_wait_sec}s (last={last_status})")
+                .into(),
+        )
     }
 }

@@ -42,11 +42,7 @@ impl DemoTerminalRunner<'_> {
             thread::sleep(Duration::from_millis(400));
         }
         let Some((term_pane, pid, snap)) = found_term else {
-            let (_, diag) = self
-                .session
-                .call("read_layout", json!({}))
-                .unwrap_or_default();
-            return Err(format!("no terminal pane found in active tab: {diag}").into());
+            return Err("no terminal pane found in active tab".into());
         };
         let saved_focused = snap["focused"].clone();
         if pid.is_none()
@@ -55,9 +51,7 @@ impl DemoTerminalRunner<'_> {
                 term_pane.pointer("/stacks/0/id").and_then(Value::as_str),
             )
         {
-            let mut focused = saved_focused.clone();
-            focused["pane"] = json!(pid_str);
-            focused["stack"] = json!(sid_str);
+            let focused = json!({ "pane": pid_str, "stack": sid_str });
             let _ = self.session.call(
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": focused }),
@@ -92,12 +86,12 @@ impl DemoTerminalRunner<'_> {
         };
         let mut lines = 0;
         for _ in 0..20 {
-            if let Ok((false, output)) = self
+            if let Ok((false, out)) = self
                 .session
                 .call("read_terminal", json!({ "terminal": id }))
-                && !output.trim().is_empty()
+                && !out.trim().is_empty()
             {
-                lines = output.lines().count();
+                lines = out.lines().count();
                 break;
             }
             thread::sleep(Duration::from_millis(300));
@@ -107,16 +101,21 @@ impl DemoTerminalRunner<'_> {
     }
 
     fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
-        for _ in 0..35 {
-            if let Ok((false, output)) = self
+        let (mut prev, mut stable) = (String::new(), 0u8);
+        for _ in 0..45 {
+            if let Ok((false, out)) = self
                 .session
                 .call("read_terminal", json!({ "terminal": id }))
-                && output.lines().filter(|l| !l.trim().is_empty()).count() >= 2
-                && output.lines().count() != baseline_lines
+                && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
+                && out.lines().count() != baseline_lines
             {
-                break;
+                stable = if out == prev { stable + 1 } else { 0 };
+                prev = out;
+                if stable >= 3 {
+                    break;
+                }
             }
-            thread::sleep(Duration::from_millis(400));
+            thread::sleep(Duration::from_millis(500));
         }
     }
 }
