@@ -181,13 +181,14 @@ pub fn UseCases() -> Element {
                                 label: Some(t(group.label()).to_string()),
                                 subgroups: vec![SidebarSubgroup {
                                     label: None,
+                                    icon_slug: None,
                                     rail: true,
                                     items: group_items
                                         .iter()
                                         .copied()
                                         .map(|case| SidebarItem {
                                             slug: case.slug.clone(),
-                                            icon_slug: case.icon_slug.clone(),
+                                            icon_slug: Some(case.icon_slug.clone()),
                                             label: t_or(
                                                 &format!("demo-{}-short", case.slug),
                                                 &t_or(&format!("demo-{}-title", case.slug), &case.title),
@@ -203,13 +204,14 @@ pub fn UseCases() -> Element {
                                 label: Some(t("uc-group-deep-dives").to_string()),
                                 subgroups: vec![SidebarSubgroup {
                                     label: None,
+                                    icon_slug: None,
                                     rail: true,
                                     items: visible_live
                                         .iter()
                                         .copied()
                                         .map(|item| SidebarItem {
                                             slug: item.slug.clone(),
-                                            icon_slug: item.icon_slug.clone(),
+                                            icon_slug: Some(item.icon_slug.clone()),
                                             label: t(&format!("uc-live-{}-short", item.slug)).to_string(),
                                             nested: false,
                                         })

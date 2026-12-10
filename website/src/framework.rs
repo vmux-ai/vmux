@@ -115,12 +115,13 @@ pub fn Framework() -> Element {
         label: None,
         subgroups: vec![SidebarSubgroup {
             label: None,
+            icon_slug: None,
             rail: false,
             items: docs
                 .iter()
                 .map(|item| SidebarItem {
                     slug: item.slug.clone(),
-                    icon_slug: item.icon_slug.clone(),
+                    icon_slug: item.parent.is_none().then(|| item.icon_slug.clone()),
                     label: t_or(&format!("fw-nav-{}", item.slug), &item.nav_title),
                     nested: item.parent.is_some(),
                 })

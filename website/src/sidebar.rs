@@ -6,7 +6,7 @@ use crate::site::{SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE};
 #[derive(Clone, PartialEq, Eq)]
 pub struct SidebarItem {
     pub slug: String,
-    pub icon_slug: String,
+    pub icon_slug: Option<String>,
     pub label: String,
     pub nested: bool,
 }
@@ -14,6 +14,7 @@ pub struct SidebarItem {
 #[derive(Clone, PartialEq, Eq)]
 pub struct SidebarSubgroup {
     pub label: Option<String>,
+    pub icon_slug: Option<String>,
     pub rail: bool,
     pub items: Vec<SidebarItem>,
 }
@@ -46,8 +47,11 @@ pub fn DocSidebar(
                         for subgroup in group.subgroups {
                             div { class: "mb-3.5 last:mb-0",
                                 if let Some(sub_label) = subgroup.label {
-                                    p { class: "mb-1.5 px-3 text-xs font-medium text-text-muted",
-                                        "{sub_label}"
+                                    div { class: "mb-1.5 flex items-center gap-2 px-3 text-xs font-medium text-text-muted",
+                                        if let Some(icon_slug) = subgroup.icon_slug {
+                                            DocIcon { slug: icon_slug }
+                                        }
+                                        span { class: "truncate", "{sub_label}" }
                                     }
                                 }
                                 ul {
@@ -77,7 +81,9 @@ pub fn DocSidebar(
                                                         href: "#{item.slug}",
                                                         "data-sidebar-slug": "{item.slug}",
                                                         onclick: move |_| on_select.call(click_slug.clone()),
-                                                        DocIcon { slug: item.icon_slug }
+                                                        if let Some(icon_slug) = item.icon_slug {
+                                                            DocIcon { slug: icon_slug }
+                                                        }
                                                         span {
                                                             class: if compact {
                                                                 "truncate text-xs"
