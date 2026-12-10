@@ -164,7 +164,6 @@ fn feature_try_url(slug: &str, command: Option<&str>) -> String {
         ),
         "command-bar" => "vmux://shortcuts/".to_string(),
         "knowledge" => "vmux://knowledge/".to_string(),
-        "study-pdf" => "vmux://pdf/".to_string(),
         "bookmarks" => run_prompt_deep_link("Show my pinned bookmarks and saved pages"),
         "history" => "vmux://history/".to_string(),
         "extensions" | "themes-profiles" | "remote" => "vmux://settings/".to_string(),
