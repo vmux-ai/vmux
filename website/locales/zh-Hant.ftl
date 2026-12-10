@@ -719,7 +719,7 @@ fw-host-portable-title = 搬移主機零重寫
 fw-host-portable-body = 無論主機跑在筆電或雲端容器，外掛與介面程式碼都維持完全一致。
 fw-host-transport-title = 型別安全的加密傳輸
 fw-host-transport-body = 本機走程序內 IPC，跨裝置走端對端加密 QUIC 或 WebSocket，共用同一份型別契約。
-fw-ecs-rule-title = 純資料規則（PR 審查重點）
+fw-ecs-rule-title = 為什麼要分離狀態與行為？
 fw-ecs-rule-body = Entity + Component = 狀態，System = 行為。`Component`、`Resource`、`Message`、`Event` 僅存資料、不寫固有 `impl` 方法。System 負責狀態轉換並直接啟動 `IoTask` / `TokioTask`；同步輔助放 `#[derive(SystemParam)]`，`src/driver/` 嚴格用於非 ECS 第三方 / 系統 / FFI 轉接器。
 fw-state-rule-title = 響應式執行與 UI 元件規範
 fw-state-rule-body = 主機採事件驅動喚醒（禁用 `UpdateMode::Continuous`），時間統一透過 `Clock` 讀取，讓 `Clock::fake()` 維持測試決定性。凡回傳 `Element` 的 Dioxus 視圖都必須是帶自有 props 的 PascalCase `#[component]`。

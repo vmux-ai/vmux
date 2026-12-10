@@ -4,19 +4,16 @@ use dioxus::prelude::*;
 
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
-use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::MdxDocument;
 use crate::mdx::render::{InlineText, MdxBlocks};
-use crate::site::{
-    CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
-    run_prompt_deep_link,
-};
+use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
+use crate::site::{CopyButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link};
 
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
-    ExtendWorkflowSteps, FooterLinks, HostDiagram, LicenseCards,
+    ExtendWorkflowSteps, FooterLinks, HostDiagram, IpcFlowDiagram, LicenseCards,
 };
 pub use self::tracks::{HostUiTrackSwitcher, QuickstartTrackSwitcher};
 
@@ -114,6 +111,23 @@ pub fn Framework() -> Element {
     use_section_spy("[data-framework]", active_slug);
     let current_slug = active_slug();
 
+    let sidebar_groups = vec![SidebarGroup {
+        label: None,
+        subgroups: vec![SidebarSubgroup {
+            label: None,
+            rail: false,
+            items: docs
+                .iter()
+                .map(|item| SidebarItem {
+                    slug: item.slug.clone(),
+                    icon_slug: item.icon_slug.clone(),
+                    label: t_or(&format!("fw-nav-{}", item.slug), &item.nav_title),
+                    nested: item.parent.is_some(),
+                })
+                .collect(),
+        }],
+    }];
+
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
@@ -150,41 +164,11 @@ pub fn Framework() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
-                        nav {
-                            aria_label: "Framework sections",
-                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
-                            ul { class: "space-y-0.5",
-                                for item in docs.iter() {
-                                    li {
-                                        class: if item.parent.is_some() {
-                                            "ml-4 border-l border-border pl-2"
-                                        } else {
-                                            ""
-                                        },
-                                        a {
-                                            class: if current_slug == item.slug {
-                                                SIDEBAR_LINK_ACTIVE
-                                            } else {
-                                                SIDEBAR_LINK_IDLE
-                                            },
-                                            href: "#{item.slug}",
-                                            "data-sidebar-slug": "{item.slug}",
-                                            onclick: move |_| active_slug.set(item.slug.clone()),
-                                            DocIcon { slug: item.icon_slug.clone() }
-                                            span {
-                                                class: if item.parent.is_some() {
-                                                    "truncate text-xs"
-                                                } else {
-                                                    "truncate"
-                                                },
-                                                {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    DocSidebar {
+                        aria_label: "Framework sections".to_string(),
+                        groups: sidebar_groups,
+                        active_slug: current_slug,
+                        on_select: move |slug| active_slug.set(slug),
                     }
 
                     div { class: "divide-y divide-border",
@@ -267,7 +251,50 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
             aria_label: "{target}",
             class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
             match target {
-                "Desktop" | "Full Rust (Dioxus)" | "Rust Dioxus (rkyv)" => rsx! {
+                "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        circle { cx: "12", cy: "12", r: "3.5" }
+                        path { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }
+                    }
+                },
+                "React (@vmux/sdk/react)" | "React / JS UI (@vmux/sdk)" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.6",
+                        "aria-hidden": "true",
+                        circle { cx: "12", cy: "12", r: "1.9", fill: "currentColor", stroke: "none" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(60 12 12)" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(120 12 12)" }
+                    }
+                },
+                "Vanilla JS (@vmux/sdk)" | "JS/TS" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.7",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        rect { x: "3", y: "3", width: "18", height: "18", rx: "3" }
+                        path { d: "M10.5 9.5v5a1.5 1.5 0 0 1-1.5 1.5h-.5" }
+                        path { d: "M16.5 10.5c-.4-.7-1.1-1-1.8-1-1 0-1.7.6-1.7 1.4 0 1 1 1.3 2 1.7 1 .4 1.8.8 1.8 1.9 0 1-.8 1.6-2 1.6-1 0-1.8-.4-2.2-1.1" }
+                    }
+                },
+                "Desktop" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
@@ -282,7 +309,7 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         path { d: "M12 17v4" }
                     }
                 },
-                "Web" | "JS/TS" | "Rust Host + JS/TS (@vmux/sdk)" | "React (@vmux/sdk/react)" | "Vanilla JS (@vmux/sdk)" => rsx! {
+                "Web" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",

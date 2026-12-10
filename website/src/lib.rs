@@ -16,6 +16,7 @@ pub mod legal;
 pub mod lightbox;
 pub mod markdown;
 pub mod mdx;
+pub mod sidebar;
 pub mod site;
 pub mod theme;
 pub mod use_cases;

@@ -719,7 +719,7 @@ fw-host-portable-title = Zero riscritture cambiando Host
 fw-host-portable-body = Plugin e viste restano identici sia sul tuo portatile sia su un server remoto.
 fw-host-transport-title = Trasporto tipizzato e cifrato
 fw-host-transport-body = IPC locale sulla stessa macchina o QUIC e WebSocket cifrati da remoto con lo stesso contratto.
-fw-ecs-rule-title = Regola Pure-Data (in code review)
+fw-ecs-rule-title = Perché separare stato e comportamento?
 fw-ecs-rule-body = Entity + Component = stato; System = comportamento. `Component`, `Resource`, `Message` ed `Event` contengono solo dati, senza metodi `impl` propri. I sistemi gestiscono transizioni e avviano `IoTask` / `TokioTask` direttamente; helper sincroni in `#[derive(SystemParam)]` e `src/driver/` solo per adattatori esterni / OS / FFI.
 fw-state-rule-title = Runtime reattivo e regola dei componenti UI
 fw-state-rule-body = Gli host si svegliano in modo reattivo (mai `UpdateMode::Continuous`) e leggono il tempo da `Clock` così `Clock::fake()` mantiene i test deterministici. Ogni helper Dioxus che restituisce `Element` è un `#[component]` PascalCase con props owned.

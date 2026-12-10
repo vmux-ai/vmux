@@ -719,7 +719,7 @@ fw-host-portable-title = 実行場所を変えても書き換えゼロ
 fw-host-portable-body = 手元の Mac からクラウドの Linux サーバーへ動かしても、プラグインも画面コンポーネントもそのまま動作します。
 fw-host-transport-title = 型付き・暗号化トランスポート
 fw-host-transport-body = ローカルではプロセス内 IPC、リモートでは暗号化 QUIC や WebSocket で通信。通信経路が変わってもコードは同じです。
-fw-ecs-rule-title = データ指向ルール（PR レビューで見るポイント）
+fw-ecs-rule-title = なぜ状態と振る舞いを分けるのか
 fw-ecs-rule-body = Entity + Component = 状態、System = 振る舞い。`Component`・`Resource`・`Message`・`Event` はデータ専用で固有 `impl` メソッドを持ちません。System が状態遷移と `IoTask` / `TokioTask` の直接起動を担い、同期ヘルパーは `#[derive(SystemParam)]`、`src/driver/` は非 ECS の外部・OS・FFI アダプタのみに使います。
 fw-state-rule-title = リアクティブ実行と UI コンポーネントの約束
 fw-state-rule-body = ホストはイベント駆動で動作し（`UpdateMode::Continuous` は禁止）、時刻は `Clock` 経由で読むため `Clock::fake()` で決定的にテストできます。`Element` を返す UI 部品はすべて所有 props を持つ PascalCase の `#[component]` です。

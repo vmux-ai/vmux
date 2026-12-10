@@ -9,9 +9,9 @@ use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::mdx::render::{InlineText, MdxBlocks};
+use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
-    CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
-    TryInVmuxButton, run_prompt_deep_link,
+    CopyButton, DownloadButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
 
 struct FeatureSubgroupBucket {
@@ -64,6 +64,32 @@ pub fn Features() -> Element {
     use_section_spy("[data-feature]", active_slug);
     let current_slug = active_slug();
 
+    let sidebar_groups: Vec<SidebarGroup> = index
+        .iter()
+        .map(|bucket| SidebarGroup {
+            label: Some(t(bucket.group.label()).to_string()),
+            subgroups: bucket
+                .subgroups
+                .iter()
+                .map(|subgroup| SidebarSubgroup {
+                    label: Some(t(subgroup.label_key).to_string()),
+                    rail: true,
+                    items: subgroup
+                        .items
+                        .iter()
+                        .copied()
+                        .map(|item| SidebarItem {
+                            slug: item.slug.clone(),
+                            icon_slug: item.icon_slug.clone(),
+                            label: t_or(&format!("feat-{}-title", item.slug), &item.title),
+                            nested: false,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+        .collect();
+
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
@@ -83,43 +109,11 @@ pub fn Features() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
-                        nav {
-                            aria_label: "Feature categories",
-                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
-                            for bucket in &index {
-                                div { class: "mb-6 last:mb-0",
-                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                                        "{t(bucket.group.label())}"
-                                    }
-                                    for subgroup in &bucket.subgroups {
-                                        div { class: "mb-3 last:mb-0",
-                                            p { class: "mb-1 px-3 font-mono text-[10px] tracking-[0.06em] text-text-faint/80",
-                                                "{t(subgroup.label_key)}"
-                                            }
-                                            ul { class: "space-y-0.5 pl-1",
-                                                for item in subgroup.items.iter().copied() {
-                                                    li {
-                                                        a {
-                                                            class: if current_slug == item.slug {
-                                                                SIDEBAR_LINK_ACTIVE
-                                                            } else {
-                                                                SIDEBAR_LINK_IDLE
-                                                            },
-                                                            href: "#{item.slug}",
-                                                            "data-sidebar-slug": "{item.slug}",
-                                                            onclick: move |_| active_slug.set(item.slug.clone()),
-                                                            DocIcon { slug: item.icon_slug.clone() }
-                                                            span { class: "truncate", {t_or(&format!("cap-{}", item.slug), &item.title)} }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    DocSidebar {
+                        aria_label: "Feature categories".to_string(),
+                        groups: sidebar_groups,
+                        active_slug: current_slug,
+                        on_select: move |slug| active_slug.set(slug),
                     }
 
                     div { class: "divide-y divide-border",

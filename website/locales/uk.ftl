@@ -719,7 +719,7 @@ fw-host-portable-title = Перенесення без переписуванн�
 fw-host-portable-body = Плагіни й інтерфейс залишаються однаковими як на ноутбуці, так і в хмарі.
 fw-host-transport-title = Типізований шифрований транспорт
 fw-host-transport-body = Локальний IPC на одній машині або шифровані QUIC і WebSocket віддалено за одним контрактом.
-fw-ecs-rule-title = Правило Pure-Data (для код-рев’ю)
+fw-ecs-rule-title = Навіщо розділяти стан і поведінку?
 fw-ecs-rule-body = Entity + Component = стан; System = поведінка. `Component`, `Resource`, `Message` та `Event` зберігають лише дані — без власних `impl`-методів. Системи керують переходами й напряму запускають `IoTask` / `TokioTask`; синхронні помічники в `#[derive(SystemParam)]`, а `src/driver/` — суворо для сторонніх / ОС / FFI-адаптерів.
 fw-state-rule-title = Реактивний рантайм і правило UI-компонентів
 fw-state-rule-body = Хости прокидаються реактивно (ніколи `UpdateMode::Continuous`) і читають час із `Clock`, щоб `Clock::fake()` зберігав тести детермінованими. Кожен хелпер Dioxus, що повертає `Element`, є PascalCase `#[component]` із власними props.

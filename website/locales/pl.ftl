@@ -719,7 +719,7 @@ fw-host-portable-title = Zero przepisywania przy przenoszeniu
 fw-host-portable-body = Wtyczki i widoki działają tak samo lokalnie na laptopie, jak i w chmurze.
 fw-host-transport-title = Typowany i szyfrowany transport
 fw-host-transport-body = Lokalne IPC na jednej maszynie lub szyfrowany QUIC i WebSocket zdalnie — ten sam kontrakt.
-fw-ecs-rule-title = Zasada Pure-Data (w przeglądzie PR)
+fw-ecs-rule-title = Dlaczego oddzielać stan od zachowania?
 fw-ecs-rule-body = Entity + Component = stan; System = zachowanie. `Component`, `Resource`, `Message` i `Event` trzymają tylko dane — bez własnych metod `impl`. Systemy zarządzają przejściami i bezpośrednio uruchamiają `IoTask` / `TokioTask`; synchroniczne helpery żyją w `#[derive(SystemParam)]`, a `src/driver/` służy wyłącznie do adapterów zewnętrznych / OS / FFI.
 fw-state-rule-title = Reaktywny runtime i zasada komponentów UI
 fw-state-rule-body = Hosty budzą się reaktywnie (nigdy `UpdateMode::Continuous`) i czytają czas z `Clock`, dzięki czemu `Clock::fake()` zapewnia deterministyczne testy. Każdy komponent Dioxus zwracający `Element` to PascalCase `#[component]` z własnymi propsami.
