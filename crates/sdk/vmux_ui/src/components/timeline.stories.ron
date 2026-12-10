@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "timeline",
+    title: "Timeline",
+    category: "gallery-category-feedback",
+    components: ["Timeline"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

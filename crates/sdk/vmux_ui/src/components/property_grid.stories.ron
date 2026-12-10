@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "property-grid",
+    title: "PropertyGrid",
+    category: "gallery-category-composition",
+    components: ["PropertyGrid"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)
