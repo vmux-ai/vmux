@@ -174,10 +174,7 @@ impl AttachWorld<'_, '_> {
         navigation: Option<&PageNavigation>,
         prompt: Option<&DeferredAttachmentPrompt>,
     ) {
-        if !self.sessions.contains(session_entity)
-            || !self.entities.contains(stack)
-            || navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n))
-        {
+        if navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n)) {
             self.commands.entity(operation).despawn();
             return;
         }
@@ -299,6 +296,10 @@ fn attach(
         prompt,
     ) in &attachments
     {
+        if !world.sessions.contains(*session_entity) || !world.entities.contains(*stack) {
+            world.commands.entity(operation).despawn();
+            continue;
+        }
         world.apply_attachment(
             operation,
             *session_entity,
