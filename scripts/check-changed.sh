@@ -44,3 +44,6 @@ VMUX_SKIP_DX_BUILD=1 cargo clippy $lint_args --all-targets -- -D warnings
 if command -v vmux >/dev/null 2>&1; then
   VMUX_SKIP_DX_BUILD=1 vmux internal ecs-lint -- --locked $lint_args --all-targets
 fi
+if [ "${VMUX_SKIP_CONVENTIONS:-0}" != "1" ]; then
+  VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_dx --test conventions -- file_size imports_are_declared_at_module_top non_driver_impl
+fi
