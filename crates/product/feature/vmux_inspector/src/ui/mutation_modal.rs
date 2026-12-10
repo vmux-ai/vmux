@@ -17,17 +17,17 @@ pub(super) fn ComponentMutationControls(
     entity_name: String,
     comp: ComponentValueRow,
 ) -> Element {
-    let target = (runtime_label.clone(), entity_bits, comp.id);
-    let mut synced_target = use_signal(|| target.clone());
     let mut editing = use_signal(|| false);
     let mut confirming = use_signal(|| false);
     let mut draft = use_signal(|| comp.value_json.clone());
-    if *synced_target.peek() != target {
+    let target = (runtime_label.clone(), entity_bits, comp.id);
+    let reset_json = comp.value_json.clone();
+    use_effect(use_reactive!(|(target, reset_json)| {
+        let _ = target;
         editing.set(false);
         confirming.set(false);
-        draft.set(comp.value_json.clone());
-        synced_target.set(target);
-    }
+        draft.set(reset_json);
+    }));
     let before_json = comp.value_json.clone();
     let comp_name = comp.name.clone();
     let short_name = comp.short_name.clone();
