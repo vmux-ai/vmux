@@ -240,30 +240,28 @@ fn collect_load(
                 .iter()
                 .filter(|s| wanted(&s.slug))
             {
-                let task = DemoTask {
-                    slug: shot.slug.clone(),
-                    exclusive: shot._kind == "simulator",
-                };
                 finisher.commands.spawn((
-                    OperationBundle::named("demo.shot"),
+                    OperationBundle::named("demo.shot").retained(),
                     Name::new(format!("demo-shot-{}", shot.slug)),
                     ChildOf(run_entity),
-                    task,
+                    DemoTask {
+                        slug: shot.slug.clone(),
+                        exclusive: shot._kind == "simulator",
+                    },
                     DemoTaskPhase::Queued,
                     DemoTaskShot(shot.clone()),
                 ));
             }
         } else {
             for demo in loaded.catalog.demos.iter().filter(|d| wanted(&d.slug)) {
-                let task = DemoTask {
-                    slug: demo.slug.clone(),
-                    exclusive: demo.boot_vm,
-                };
                 finisher.commands.spawn((
-                    OperationBundle::named("demo.video"),
+                    OperationBundle::named("demo.video").retained(),
                     Name::new(format!("demo-video-{}", demo.slug)),
                     ChildOf(run_entity),
-                    task,
+                    DemoTask {
+                        slug: demo.slug.clone(),
+                        exclusive: demo.boot_vm,
+                    },
                     DemoTaskPhase::Queued,
                     DemoTaskVideo(demo.clone()),
                 ));
@@ -335,6 +333,7 @@ fn collect_video_tasks(
 
 fn dispatch(
     runs: Query<(Entity, &DemoRunBound, &DemoRunPhase, &DemoRunCatalog)>,
+    root_states: Query<&OperationState>,
     mut tasks: DispatchTasks,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -343,9 +342,18 @@ fn dispatch(
         if *run_phase != DemoRunPhase::Executing {
             continue;
         }
-        let mut running = 0usize;
-        let mut exclusive_running = false;
-        let mut has_failed = false;
+        if root_states
+            .get(run.root_op)
+            .is_ok_and(|s| matches!(s, OperationState::Canceled))
+        {
+            for (e, parent, _, phase, _, _) in &tasks {
+                if parent.parent() == run_entity && *phase == DemoTaskPhase::Running {
+                    commands.entity(e).insert(OperationState::Canceled);
+                }
+            }
+            continue;
+        }
+        let (mut running, mut exclusive_running, mut has_failed) = (0usize, false, false);
         for (_, parent, task, phase, _, _) in &tasks {
             if parent.parent() != run_entity {
                 continue;
@@ -353,9 +361,7 @@ fn dispatch(
             match *phase {
                 DemoTaskPhase::Running => {
                     running += 1;
-                    if task.exclusive {
-                        exclusive_running = true;
-                    }
+                    exclusive_running |= task.exclusive;
                 }
                 DemoTaskPhase::Failed(_) => has_failed = true,
                 DemoTaskPhase::Queued | DemoTaskPhase::Succeeded => {}
@@ -369,18 +375,14 @@ fn dispatch(
             if parent.parent() != run_entity || *phase != DemoTaskPhase::Queued {
                 continue;
             }
-            if task.exclusive {
-                if running > 0 {
-                    continue;
-                }
-                running += 1;
-                exclusive_running = true;
-            } else {
-                if running >= limit {
-                    break;
-                }
-                running += 1;
+            if task.exclusive && running > 0 {
+                continue;
             }
+            if !task.exclusive && running >= limit {
+                break;
+            }
+            running += 1;
+            exclusive_running = task.exclusive;
             *phase = DemoTaskPhase::Running;
             if let Some(shot) = shot {
                 commands.entity(task_entity).insert((
@@ -420,6 +422,7 @@ fn dispatch(
 
 fn finalize(
     mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
+    root_states: Query<&OperationState>,
     tasks: FinalizeTasks,
     wake: Option<Res<JobWake>>,
     mut finisher: DemoRunFinisher,
@@ -428,42 +431,38 @@ fn finalize(
         if *run_phase != DemoRunPhase::Executing {
             continue;
         }
-        let mut active = false;
-        let mut first_error = None;
-        let mut recorded = Vec::new();
-        let mut child_entities = Vec::new();
+        let canceled = root_states
+            .get(run.root_op)
+            .is_ok_and(|s| matches!(s, OperationState::Canceled));
+        let (mut active, mut still_running) = (false, false);
+        let mut first_error = canceled.then(|| "canceled".to_string());
+        let (mut recorded, mut child_entities) = (Vec::new(), Vec::new());
         for (task_entity, parent, phase, meta) in &tasks {
             if parent.parent() != run_entity {
                 continue;
             }
             child_entities.push(task_entity);
             match phase {
-                DemoTaskPhase::Queued | DemoTaskPhase::Running => active = true,
+                DemoTaskPhase::Queued => active = true,
+                DemoTaskPhase::Running => {
+                    active = true;
+                    still_running = true;
+                }
                 DemoTaskPhase::Succeeded => {
                     if let Some(meta) = meta {
                         recorded.push(meta.0.clone());
                     }
                 }
                 DemoTaskPhase::Failed(err) => {
-                    if first_error.is_none() {
-                        first_error = Some(err.clone());
-                    }
+                    first_error.get_or_insert_with(|| err.clone());
                 }
             }
         }
-        if active && first_error.is_none() {
+        if active && (first_error.is_none() || still_running) {
             continue;
         }
-        if first_error.is_some() && active {
-            let still_running = tasks.iter().any(|(_, parent, phase, _)| {
-                parent.parent() == run_entity && *phase == DemoTaskPhase::Running
-            });
-            if still_running {
-                continue;
-            }
-        }
         for child in child_entities {
-            finisher.commands.entity(child).despawn();
+            finisher.commands.entity(child).try_despawn();
         }
         if let Some(err) = first_error {
             *run_phase = DemoRunPhase::Done;
