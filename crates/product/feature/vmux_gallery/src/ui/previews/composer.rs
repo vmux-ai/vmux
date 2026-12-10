@@ -162,13 +162,18 @@ pub(crate) fn EditingPreview(state: GalleryUiState) -> Element {
     let revision = state.revision;
     let mut editing = use_signal(|| false);
     let draft = use_signal(|| state.text.clone());
-    let mut active = use_signal(|| None::<usize>);
     let mut inline_draft = use_signal(|| state.text.clone());
     let mut multiline_draft = use_signal(|| state.text.clone());
-    let mut inline_baseline = use_signal(|| state.text.clone());
-    let mut multiline_baseline = use_signal(|| state.text.clone());
+    let active = match state.menu.as_str() {
+        "edit-0" => Some(0usize),
+        "edit-1" => Some(1usize),
+        "edit-2" => Some(2usize),
+        _ => None,
+    };
     let inline_value = state.text.clone();
+    let inline_baseline = state.text.clone();
     let multiline_value = state.text.clone();
+    let multiline_baseline = state.text.clone();
     rsx! {
         fieldset { disabled: state.disabled, class: "mx-auto max-w-xl space-y-8",
             div { class: "space-y-3",
@@ -180,53 +185,54 @@ pub(crate) fn EditingPreview(state: GalleryUiState) -> Element {
                     title: "EditableText", empty_display: translate("gallery-sample"),
                     allow_empty: true,
                     on_active_change: Some(EventHandler::new(move |started: bool| {
-                        if started { active.set(Some(0)); }
-                        else if active() == Some(0) { active.set(None); }
+                        if started {
+                            let _ = send(&GalleryMenuRequest { revision, menu: "edit-0".into() });
+                        } else if active == Some(0) {
+                            let _ = send(&GalleryMenuRequest { revision, menu: String::new() });
+                        }
                     })),
                     on_commit: move |text| {
-                        if active() == Some(0) { let _ = send(&GalleryTextRequest { revision, text }); }
+                        if active == Some(0) { let _ = send(&GalleryTextRequest { revision, text }); }
                     },
                 }
             }
             div { class: "space-y-3",
                 p { class: "font-mono text-xs text-muted-foreground", "InlineEdit" }
-                if active() != Some(1) {
+                if active != Some(1) {
                 Button { variant: ButtonVariant::Secondary, onclick: move |_| {
                     editing.set(false);
                     inline_draft.set(inline_value.clone());
-                    inline_baseline.set(inline_value.clone());
-                    active.set(Some(1));
+                    let _ = send(&GalleryMenuRequest { revision, menu: "edit-1".into() });
                 }, "editing: false" }
                 }
-                if active() == Some(1) {
+                if active == Some(1) {
                     InlineEdit { draft: inline_draft, class: "w-full rounded-md bg-background p-2", aria_label: "InlineEdit", allow_empty: true,
                         on_commit: move |text| {
-                            if active() != Some(1) { return; }
-                            active.set(None);
-                            if text != inline_baseline().trim() { let _ = send(&GalleryTextRequest { revision, text }); }
+                            if active != Some(1) { return; }
+                            let _ = send(&GalleryMenuRequest { revision, menu: String::new() });
+                            if text != inline_baseline.trim() { let _ = send(&GalleryTextRequest { revision, text }); }
                         },
-                        on_cancel: move |_| { if active() == Some(1) { active.set(None); let _ = send(&GalleryClickRequest { revision, label: "InlineEdit.cancel".into() }); } },
+                        on_cancel: move |_| { if active == Some(1) { let _ = send(&GalleryMenuRequest { revision, menu: String::new() }); let _ = send(&GalleryClickRequest { revision, label: "InlineEdit.cancel".into() }); } },
                     }
                 }
             }
             div { class: "space-y-3",
                 p { class: "font-mono text-xs text-muted-foreground", "InlineTextarea" }
-                if active() != Some(2) {
+                if active != Some(2) {
                 Button { variant: ButtonVariant::Secondary, onclick: move |_| {
                     editing.set(false);
                     multiline_draft.set(multiline_value.clone());
-                    multiline_baseline.set(multiline_value.clone());
-                    active.set(Some(2));
+                    let _ = send(&GalleryMenuRequest { revision, menu: "edit-2".into() });
                 }, "editing: false" }
                 }
-                if active() == Some(2) {
+                if active == Some(2) {
                     InlineTextarea { draft: multiline_draft, class: "w-full rounded-md bg-background p-2", aria_label: "InlineTextarea", allow_empty: true,
                         on_commit: move |text| {
-                            if active() != Some(2) { return; }
-                            active.set(None);
-                            if text != multiline_baseline().trim() { let _ = send(&GalleryTextRequest { revision, text }); }
+                            if active != Some(2) { return; }
+                            let _ = send(&GalleryMenuRequest { revision, menu: String::new() });
+                            if text != multiline_baseline.trim() { let _ = send(&GalleryTextRequest { revision, text }); }
                         },
-                        on_cancel: move |_| { if active() == Some(2) { active.set(None); let _ = send(&GalleryClickRequest { revision, label: "InlineTextarea.cancel".into() }); } },
+                        on_cancel: move |_| { if active == Some(2) { let _ = send(&GalleryMenuRequest { revision, menu: String::new() }); let _ = send(&GalleryClickRequest { revision, label: "InlineTextarea.cancel".into() }); } },
                     }
                 }
             }
