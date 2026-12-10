@@ -23,6 +23,7 @@ pub mod favicon;
 pub mod file_icon;
 
 pub mod focus;
+pub mod format;
 
 pub mod icon;
 pub mod motion;

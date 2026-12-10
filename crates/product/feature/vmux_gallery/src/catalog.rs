@@ -109,6 +109,8 @@ pub enum Story {
     PromptBox,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/prompt_media_options.stories.ron", component = crate::ui::previews::MenuPreview)]
     PromptMediaOptions,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/property_grid.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    PropertyGrid,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/resize.stories.ron", component = crate::ui::previews::SurfacePreview)]
     Resize,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/segmented_control.stories.ron", component = crate::ui::previews::NavigationPreview)]
@@ -121,12 +123,18 @@ pub enum Story {
     Skeleton,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/sortable.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
     DropIndicator,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/split_pane.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    SplitPane,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/start_hero.stories.ron", component = crate::ui::previews::SurfacePreview)]
     StartHero,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/switch.stories.ron", component = crate::ui::previews::BasicPreview)]
     Switch,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/tabs.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    Tabs,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/textarea.stories.ron", component = crate::ui::previews::BasicPreview)]
     Textarea,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/timeline.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    Timeline,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/toast.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
     ToastStack,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/tooltip.stories.ron", component = crate::ui::previews::SurfacePreview)]
