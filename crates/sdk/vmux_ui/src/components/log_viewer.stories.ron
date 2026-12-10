@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "log-viewer",
+    title: "LogViewer",
+    category: "gallery-category-composition",
+    components: ["LogViewer"],
+    controls: ["disabled", "checked", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+    ],
+)

@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "markdown-view",
+    title: "MarkdownView",
+    category: "gallery-category-composition",
+    components: ["MarkdownView"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)
