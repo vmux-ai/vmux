@@ -378,6 +378,14 @@ fn start_connection(
             RetryBackoff(&mut retry).poll_wake(job_wake.as_deref());
             continue;
         }
+        if let Some(lt) = lifetime.as_deref_mut()
+            && lt
+                .child
+                .as_mut()
+                .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+        {
+            lt.child = None;
+        }
         if crate::ServicePaths::current().socket().exists() {
             let (sender, receiver) = crossbeam_channel::bounded(1);
             let wake = wake.0.clone();
@@ -395,10 +403,7 @@ fn start_connection(
                 continue;
             }
         } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
-            && lifetime
-                .child
-                .as_mut()
-                .is_none_or(|c| c.try_wait().ok().flatten().is_some())
+            && lifetime.child.is_none()
             && !ServiceHandle::service_running()
         {
             let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());

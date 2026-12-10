@@ -294,7 +294,10 @@ impl NativePty {
             drop(self.stop_tx.take());
         }
         self.pty_rx.close();
+        #[cfg(not(unix))]
+        drop(self.master.take());
         PtyReader::join(self.reader_thread.take());
+        #[cfg(unix)]
         drop(self.master.take());
     }
 
