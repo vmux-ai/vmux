@@ -1,8 +1,6 @@
 use std::io::Write;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
-#[cfg(not(unix))]
-use std::path::Path;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -180,7 +178,7 @@ impl NativePty {
             &ServicePaths::shell_integration_dir(),
         );
         let pair = PtySpawn::open_pair(cols, rows)?;
-        let cmd = Self::build_command(command, &args, cwd, &env)?;
+        let cmd = PtySpawn::build_command(command, &args, cwd, &env)?;
         let (mut guard, pid) = SpawnedChildGuard::spawn(pair.slave.as_ref(), cmd)?;
         let reader = pair
             .master
@@ -294,80 +292,16 @@ impl NativePty {
             drop(self.stop_tx.take());
         }
         self.pty_rx.close();
+        #[cfg(not(unix))]
+        drop(self.master.take());
         PtyReader::join(self.reader_thread.take());
+        #[cfg(unix)]
         drop(self.master.take());
     }
 
     #[cfg(test)]
     pub(crate) fn replace_pty_rx(&mut self, pty_rx: mpsc::UnboundedReceiver<Vec<u8>>) {
         self.pty_rx = pty_rx;
-    }
-
-    fn build_command(
-        command: &str,
-        args: &[String],
-        cwd: &str,
-        env: &[(String, String)],
-    ) -> Result<CommandBuilder, String> {
-        #[cfg(unix)]
-        let mut cmd = if cwd.is_empty() {
-            let mut cmd = CommandBuilder::new(command);
-            cmd.args(args);
-            cmd
-        } else {
-            let executable = PtySpawn::resolve_executable(command, cwd, env)?;
-            let original_home = env
-                .iter()
-                .rev()
-                .find(|(name, _)| name == "HOME")
-                .map(|(_, value)| value.clone())
-                .or_else(|| {
-                    let paths = vmux_profile::ProfilePaths::current();
-                    if paths.isolated() {
-                        Some(paths.tool_home().to_string_lossy().into_owned())
-                    } else {
-                        std::env::var("HOME").ok()
-                    }
-                });
-            let mut cmd = CommandBuilder::new("/bin/sh");
-            cmd.arg("-c");
-            cmd.arg(
-                "if [ \"$1\" = 1 ]; then export HOME=\"$2\"; else unset HOME; fi; shift 2; exec \"$@\"",
-            );
-            cmd.arg("vmux-cwd");
-            cmd.arg(if original_home.is_some() { "1" } else { "0" });
-            cmd.arg(original_home.as_deref().unwrap_or_default());
-            cmd.arg(executable);
-            cmd.args(args);
-            cmd.cwd(cwd);
-            cmd
-        };
-        #[cfg(not(unix))]
-        let mut cmd = {
-            let mut cmd = CommandBuilder::new(command);
-            cmd.args(args);
-            if !cwd.is_empty() {
-                let cwd_path = Path::new(cwd);
-                if !cwd_path.is_dir() {
-                    return Err(format!("cwd is not a directory: {cwd}"));
-                }
-                cmd.cwd(cwd_path);
-            }
-            cmd
-        };
-        crate::LoginShellEnvironment::apply_pty_isolation(&mut cmd);
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        cmd.env("LANG", "en_US.UTF-8");
-        cmd.env("LC_CTYPE", "UTF-8");
-        for (key, value) in env {
-            cmd.env(key, value);
-        }
-        #[cfg(unix)]
-        if !cwd.is_empty() {
-            cmd.env("HOME", cwd);
-        }
-        Ok(cmd)
     }
 }
 

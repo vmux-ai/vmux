@@ -213,7 +213,7 @@ impl LoginShellDriver {
         if std::thread::Builder::new()
             .name("login-shell-env-capture".to_string())
             .spawn(move || {
-                let mut reader = reader;
+                let mut reader = reader.take(CAPTURE_MAX_BYTES as u64 + 1);
                 let mut buf = Vec::new();
                 let _ = reader.read_to_end(&mut buf);
                 let _ = tx.send(buf);
@@ -222,17 +222,34 @@ impl LoginShellDriver {
         {
             let _ = child.kill();
             let _ = child.wait();
+            drop(pair.master);
             return None;
         }
-        let bytes = match rx.recv_timeout(CAPTURE_TIMEOUT) {
-            Ok(buf) => buf,
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+        let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
+        let mut exited = false;
+        while std::time::Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                exited = true;
+                break;
             }
-        };
-        let _ = child.wait();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if !exited {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        drop(pair.master);
+        if !exited {
+            return None;
+        }
+        let remaining = deadline
+            .checked_duration_since(std::time::Instant::now())
+            .unwrap_or(Duration::from_millis(200))
+            .max(Duration::from_millis(200));
+        let bytes = rx.recv_timeout(remaining).ok()?;
+        if bytes.len() > CAPTURE_MAX_BYTES {
+            return None;
+        }
         Some(bytes)
     }
 
