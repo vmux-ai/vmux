@@ -46,6 +46,7 @@ impl RustContractScanner<'_> {
     pub(crate) fn parse_source(source: &str) -> Vec<TsContractSpec> {
         let prod = source.split("#[cfg(test)]").next().unwrap_or(source);
         let lines: Vec<&str> = prod.lines().collect();
+        let parser = RustStructParser(&lines);
         let mut specs = Vec::new();
         let mut pending_kind: Option<TsContractKind> = None;
         let mut idx = 0usize;
@@ -66,8 +67,8 @@ impl RustContractScanner<'_> {
                 && !trimmed.is_empty()
             {
                 pending_kind = None;
-                if let Some((name, end_idx, fields)) = Self::parse_struct(&lines, idx) {
-                    specs.push(Self::build_spec(name, kind, &fields));
+                if let Some((name, end_idx, fields)) = parser.parse_struct(idx) {
+                    specs.push(RustStructParser::build_spec(name, kind, &fields));
                     idx = end_idx + 1;
                     continue;
                 }
@@ -76,9 +77,13 @@ impl RustContractScanner<'_> {
         }
         specs
     }
+}
 
-    fn parse_struct(lines: &[&str], start: usize) -> Option<ParsedStruct> {
-        let header = lines.get(start)?.trim();
+struct RustStructParser<'a>(&'a [&'a str]);
+
+impl RustStructParser<'_> {
+    fn parse_struct(&self, start: usize) -> Option<ParsedStruct> {
+        let header = self.0.get(start)?.trim();
         let after_struct = header.split_once("struct ")?.1;
         let name: String = after_struct
             .chars()
@@ -93,8 +98,8 @@ impl RustContractScanner<'_> {
         let mut fields = Vec::new();
         let mut idx = start;
         let mut depth = 0i32;
-        while idx < lines.len() {
-            let line = lines[idx].trim();
+        while idx < self.0.len() {
+            let line = self.0[idx].trim();
             for ch in line.chars() {
                 if ch == '{' {
                     depth += 1;
@@ -119,10 +124,7 @@ impl RustContractScanner<'_> {
                     }
                 }
             }
-            if depth == 0 && idx > start {
-                return Some((name, idx, fields));
-            }
-            if depth == 0 && line.contains('}') {
+            if depth == 0 && (idx > start || line.contains('}')) {
                 return Some((name, idx, fields));
             }
             idx += 1;
