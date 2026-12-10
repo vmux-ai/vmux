@@ -21,7 +21,7 @@ pub(crate) struct MobileQrPlugin;
 
 impl BevyPlugin for MobileQrPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, open_scan.after(AdmitSet))
+        app.add_systems(PreUpdate, open_scan.after(AdmitSet).before(InvalidateSet))
             .add_systems(PreUpdate, cancel_scan.after(InvalidateSet));
     }
 }
