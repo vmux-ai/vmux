@@ -11,9 +11,9 @@ use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::mdx::render::MdxBlocks;
 use crate::mdx::{MdxBlock, MdxDocument};
+use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
-    CopyButton, DownloadButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav,
-    TryInVmuxButton, run_prompt_deep_link,
+    CopyButton, DownloadButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
 use crate::video_player::ChapterVideoPlayer;
 
@@ -174,70 +174,55 @@ pub fn UseCases() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
-                        nav {
-                            aria_label: "Use case categories",
-                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
-                            for (group, group_items) in &visible_groups {
-                                div { class: "mb-6 last:mb-0",
-                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                                        "{t(group.label())}"
-                                    }
-                                    ul { class: "space-y-0.5",
-                                        for case in group_items.iter().copied() {
-                                            li {
-                                                a {
-                                                    class: if effective_slug == case.slug {
-                                                        SIDEBAR_LINK_ACTIVE
-                                                    } else {
-                                                        SIDEBAR_LINK_IDLE
-                                                    },
-                                                    href: "#{case.slug}",
-                                                    "data-sidebar-slug": "{case.slug}",
-                                                    onclick: move |_| {
-                                                        active_slug.set(case.slug.clone());
-                                                    },
-                                                    DocIcon { slug: case.icon_slug.clone() }
-                                                    span { class: "truncate",
-                                                        {t_or(
-                                                            &format!("demo-{}-short", case.slug),
-                                                            &t_or(&format!("demo-{}-title", case.slug), &case.title),
-                                                        )}
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if !visible_live.is_empty() {
-                                div { class: "mb-6 last:mb-0",
-                                    p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
-                                        "{t(\"uc-group-deep-dives\")}"
-                                    }
-                                    ul { class: "space-y-0.5",
-                                        for item in visible_live.iter().copied() {
-                                            li {
-                                                a {
-                                                    class: if effective_slug == item.slug {
-                                                        SIDEBAR_LINK_ACTIVE
-                                                    } else {
-                                                        SIDEBAR_LINK_IDLE
-                                                    },
-                                                    href: "#{item.slug}",
-                                                    "data-sidebar-slug": "{item.slug}",
-                                                    onclick: move |_| {
-                                                        active_slug.set(item.slug.clone());
-                                                    },
-                                                    DocIcon { slug: item.icon_slug.clone() }
-                                                    span { class: "truncate",
-                                                        {t(&format!("uc-live-{}-short", item.slug))}
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                    {
+                        let mut sidebar_groups: Vec<SidebarGroup> = visible_groups
+                            .iter()
+                            .map(|(group, group_items)| SidebarGroup {
+                                label: Some(t(group.label()).to_string()),
+                                subgroups: vec![SidebarSubgroup {
+                                    label: None,
+                                    rail: true,
+                                    items: group_items
+                                        .iter()
+                                        .copied()
+                                        .map(|case| SidebarItem {
+                                            slug: case.slug.clone(),
+                                            icon_slug: case.icon_slug.clone(),
+                                            label: t_or(
+                                                &format!("demo-{}-short", case.slug),
+                                                &t_or(&format!("demo-{}-title", case.slug), &case.title),
+                                            ),
+                                            nested: false,
+                                        })
+                                        .collect(),
+                                }],
+                            })
+                            .collect();
+                        if !visible_live.is_empty() {
+                            sidebar_groups.push(SidebarGroup {
+                                label: Some(t("uc-group-deep-dives").to_string()),
+                                subgroups: vec![SidebarSubgroup {
+                                    label: None,
+                                    rail: true,
+                                    items: visible_live
+                                        .iter()
+                                        .copied()
+                                        .map(|item| SidebarItem {
+                                            slug: item.slug.clone(),
+                                            icon_slug: item.icon_slug.clone(),
+                                            label: t(&format!("uc-live-{}-short", item.slug)).to_string(),
+                                            nested: false,
+                                        })
+                                        .collect(),
+                                }],
+                            });
+                        }
+                        rsx! {
+                            DocSidebar {
+                                aria_label: "Use case categories".to_string(),
+                                groups: sidebar_groups,
+                                active_slug: effective_slug,
+                                on_select: move |slug| active_slug.set(slug),
                             }
                         }
                     }

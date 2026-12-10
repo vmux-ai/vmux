@@ -4,15 +4,12 @@ use dioxus::prelude::*;
 
 use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
-use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::MdxDocument;
 use crate::mdx::render::{InlineText, MdxBlocks};
-use crate::site::{
-    CopyButton, SIDEBAR_LINK_ACTIVE, SIDEBAR_LINK_IDLE, SiteFooter, SiteNav, TryInVmuxButton,
-    run_prompt_deep_link,
-};
+use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
+use crate::site::{CopyButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link};
 
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
@@ -114,6 +111,23 @@ pub fn Framework() -> Element {
     use_section_spy("[data-framework]", active_slug);
     let current_slug = active_slug();
 
+    let sidebar_groups = vec![SidebarGroup {
+        label: None,
+        subgroups: vec![SidebarSubgroup {
+            label: None,
+            rail: false,
+            items: docs
+                .iter()
+                .map(|item| SidebarItem {
+                    slug: item.slug.clone(),
+                    icon_slug: item.icon_slug.clone(),
+                    label: t_or(&format!("fw-nav-{}", item.slug), &item.nav_title),
+                    nested: item.parent.is_some(),
+                })
+                .collect(),
+        }],
+    }];
+
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
@@ -150,41 +164,11 @@ pub fn Framework() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
-                        nav {
-                            aria_label: "Framework sections",
-                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
-                            ul { class: "space-y-0.5",
-                                for item in docs.iter() {
-                                    li {
-                                        class: if item.parent.is_some() {
-                                            "ml-4 border-l border-border pl-2"
-                                        } else {
-                                            ""
-                                        },
-                                        a {
-                                            class: if current_slug == item.slug {
-                                                SIDEBAR_LINK_ACTIVE
-                                            } else {
-                                                SIDEBAR_LINK_IDLE
-                                            },
-                                            href: "#{item.slug}",
-                                            "data-sidebar-slug": "{item.slug}",
-                                            onclick: move |_| active_slug.set(item.slug.clone()),
-                                            DocIcon { slug: item.icon_slug.clone() }
-                                            span {
-                                                class: if item.parent.is_some() {
-                                                    "truncate text-xs"
-                                                } else {
-                                                    "truncate"
-                                                },
-                                                {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    DocSidebar {
+                        aria_label: "Framework sections".to_string(),
+                        groups: sidebar_groups,
+                        active_slug: current_slug,
+                        on_select: move |slug| active_slug.set(slug),
                     }
 
                     div { class: "divide-y divide-border",
