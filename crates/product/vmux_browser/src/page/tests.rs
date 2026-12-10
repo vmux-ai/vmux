@@ -297,3 +297,32 @@ fn cef_attach_request_for_despawned_stack_does_not_panic_or_spawn_browser() {
         .count();
     assert_eq!(browsers, 0);
 }
+
+#[test]
+fn navigation_url_policy_rejects_disallowed_schemes() {
+    for allowed in [
+        "https://example.com",
+        "http://127.0.0.1:3000/app",
+        "file:///tmp/demo.html",
+        "vmux://settings/",
+        "git://repo/commit/abc",
+        "about:blank",
+    ] {
+        assert!(
+            attach::NavigationUrlPolicy(allowed).is_allowed(),
+            "{allowed}"
+        );
+    }
+    for blocked in [
+        "javascript:alert(1)",
+        "JavaScript:void(0)",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript://evil",
+        "https://example.com/\nfoo",
+    ] {
+        assert!(
+            !attach::NavigationUrlPolicy(blocked).is_allowed(),
+            "{blocked}"
+        );
+    }
+}
