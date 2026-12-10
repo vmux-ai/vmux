@@ -46,32 +46,24 @@ impl VirtualLayout {
         overscan: usize,
         measured_heights: Vec<Option<f64>>,
     ) -> Self {
+        let normalized = if estimated_height.is_finite() && estimated_height >= 1.0 {
+            estimated_height
+        } else {
+            1.0
+        };
         Self {
             item_count,
-            estimated_height: normalize_height(estimated_height),
+            estimated_height: normalized,
             overscan,
             measured_heights,
         }
     }
 
-    pub fn set_measured_height(&mut self, index: usize, height: f64) {
-        if index >= self.item_count {
-            return;
-        }
-        if self.measured_heights.len() <= index {
-            self.measured_heights.resize(index + 1, None);
-        }
-        if let Some(slot) = self.measured_heights.get_mut(index) {
-            *slot = Some(normalize_height(height));
-        }
-    }
-
     pub fn item_height(&self, index: usize) -> f64 {
-        self.measured_heights
-            .get(index)
-            .copied()
-            .flatten()
-            .map_or(self.estimated_height, normalize_height)
+        match self.measured_heights.get(index).copied().flatten() {
+            Some(height) if height.is_finite() && height >= 1.0 => height,
+            _ => self.estimated_height,
+        }
     }
 
     pub fn total_height(&self) -> f64 {
@@ -87,123 +79,100 @@ impl VirtualLayout {
     }
 
     pub fn visible_range(&self, scroll_top: f64, viewport_height: f64) -> VirtualRange {
-        compute_visible_range(self, scroll_top, viewport_height)
-    }
-
-    pub fn scroll_offset_for(
-        &self,
-        index: usize,
-        current_scroll_top: f64,
-        viewport_height: f64,
-        align: VirtualScrollAlign,
-    ) -> f64 {
-        compute_scroll_offset(self, index, current_scroll_top, viewport_height, align)
-    }
-}
-
-fn compute_visible_range(
-    layout: &VirtualLayout,
-    scroll_top: f64,
-    viewport_height: f64,
-) -> VirtualRange {
-    if layout.item_count == 0 {
-        return VirtualRange::default();
-    }
-    let top = sanitize_offset(scroll_top);
-    let viewport = sanitize_offset(viewport_height);
-    let bottom = top + viewport;
-    let total_height = layout.total_height();
-    let (raw_start, raw_end) = if layout.measured_heights.is_empty() {
-        let start = (top / layout.estimated_height).floor() as usize;
-        let end = (bottom / layout.estimated_height).ceil() as usize;
-        (start.min(layout.item_count), end.min(layout.item_count))
-    } else {
-        variable_bounds(layout, top, bottom)
-    };
-    let start = raw_start.saturating_sub(layout.overscan);
-    let end = raw_end
-        .saturating_add(layout.overscan)
-        .min(layout.item_count);
-    let offset_top = layout.item_offset(start);
-    VirtualRange {
-        start,
-        end,
-        total_height,
-        offset_top,
-    }
-}
-
-fn compute_scroll_offset(
-    layout: &VirtualLayout,
-    index: usize,
-    current_scroll_top: f64,
-    viewport_height: f64,
-    align: VirtualScrollAlign,
-) -> f64 {
-    if layout.item_count == 0 {
-        return 0.0;
-    }
-    let target = index.min(layout.item_count.saturating_sub(1));
-    let item_top = layout.item_offset(target);
-    let item_height = layout.item_height(target);
-    let viewport = sanitize_offset(viewport_height);
-    let current = sanitize_offset(current_scroll_top);
-    let max_scroll = (layout.total_height() - viewport).max(0.0);
-    let raw = match align {
-        VirtualScrollAlign::Start => item_top,
-        VirtualScrollAlign::Center => item_top - ((viewport - item_height) * 0.5),
-        VirtualScrollAlign::End => item_top + item_height - viewport,
-        VirtualScrollAlign::Nearest => {
-            if item_top < current {
-                item_top
-            } else if item_top + item_height > current + viewport {
-                item_top + item_height - viewport
-            } else {
-                current
+        if self.item_count == 0 {
+            return VirtualRange::default();
+        }
+        let top = if scroll_top.is_finite() && scroll_top > 0.0 {
+            scroll_top
+        } else {
+            0.0
+        };
+        let viewport = if viewport_height.is_finite() && viewport_height > 0.0 {
+            viewport_height
+        } else {
+            0.0
+        };
+        let bottom = top + viewport;
+        let total_height = self.total_height();
+        let (raw_start, raw_end) = if self.measured_heights.is_empty() {
+            let start = (top / self.estimated_height).floor() as usize;
+            let end = (bottom / self.estimated_height).ceil() as usize;
+            (start.min(self.item_count), end.min(self.item_count))
+        } else {
+            let mut offset = 0.0;
+            let mut start = self.item_count;
+            let mut end = self.item_count;
+            for index in 0..self.item_count {
+                let next = offset + self.item_height(index);
+                if start == self.item_count && next > top {
+                    start = index;
+                }
+                if start != self.item_count && offset >= bottom {
+                    end = index;
+                    break;
+                }
+                offset = next;
             }
+            if start == self.item_count {
+                start = self.item_count.saturating_sub(1);
+            }
+            (start, end.max(start.saturating_add(1).min(self.item_count)))
+        };
+        let start = raw_start.saturating_sub(self.overscan);
+        let end = raw_end.saturating_add(self.overscan).min(self.item_count);
+        let offset_top = self.item_offset(start);
+        VirtualRange {
+            start,
+            end,
+            total_height,
+            offset_top,
         }
-    };
-    raw.clamp(0.0, max_scroll)
-}
-
-fn normalize_height(height: f64) -> f64 {
-    if height.is_finite() && height >= 1.0 {
-        height
-    } else {
-        1.0
-    }
-}
-
-fn sanitize_offset(value: f64) -> f64 {
-    if value.is_finite() && value > 0.0 {
-        value
-    } else {
-        0.0
     }
 }
 
-fn variable_bounds(layout: &VirtualLayout, top: f64, bottom: f64) -> (usize, usize) {
-    let mut offset = 0.0;
-    let mut start = layout.item_count;
-    let mut end = layout.item_count;
-    for index in 0..layout.item_count {
-        let next = offset + layout.item_height(index);
-        if start == layout.item_count && next > top {
-            start = index;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VirtualScrollTarget {
+    pub index: usize,
+    pub current_scroll_top: f64,
+    pub viewport_height: f64,
+    pub align: VirtualScrollAlign,
+}
+
+impl VirtualScrollTarget {
+    pub fn resolve(self, layout: &VirtualLayout) -> f64 {
+        if layout.item_count == 0 {
+            return 0.0;
         }
-        if start != layout.item_count && offset >= bottom {
-            end = index;
-            break;
-        }
-        offset = next;
+        let target = self.index.min(layout.item_count.saturating_sub(1));
+        let item_top = layout.item_offset(target);
+        let item_height = layout.item_height(target);
+        let viewport = if self.viewport_height.is_finite() && self.viewport_height > 0.0 {
+            self.viewport_height
+        } else {
+            0.0
+        };
+        let current = if self.current_scroll_top.is_finite() && self.current_scroll_top > 0.0 {
+            self.current_scroll_top
+        } else {
+            0.0
+        };
+        let max_scroll = (layout.total_height() - viewport).max(0.0);
+        let raw = match self.align {
+            VirtualScrollAlign::Start => item_top,
+            VirtualScrollAlign::Center => item_top - ((viewport - item_height) * 0.5),
+            VirtualScrollAlign::End => item_top + item_height - viewport,
+            VirtualScrollAlign::Nearest => {
+                if item_top < current {
+                    item_top
+                } else if item_top + item_height > current + viewport {
+                    item_top + item_height - viewport
+                } else {
+                    current
+                }
+            }
+        };
+        raw.clamp(0.0, max_scroll)
     }
-    if start == layout.item_count {
-        start = layout.item_count.saturating_sub(1);
-    }
-    (
-        start,
-        end.max(start.saturating_add(1).min(layout.item_count)),
-    )
 }
 
 #[component]
@@ -249,12 +218,13 @@ pub fn VirtualList(
     if let Some(target_index) = scroll_to_index {
         let desired = Some((target_index, scroll_align));
         if *last_target.peek() != desired {
-            let offset = layout.scroll_offset_for(
-                target_index,
-                *scroll_top.peek(),
-                active_viewport,
-                scroll_align,
-            );
+            let offset = VirtualScrollTarget {
+                index: target_index,
+                current_scroll_top: *scroll_top.peek(),
+                viewport_height: active_viewport,
+                align: scroll_align,
+            }
+            .resolve(&layout);
             scroll_top.set(offset);
             last_target.set(desired);
             if !id.is_empty() {
@@ -373,9 +343,8 @@ mod tests {
 
     #[test]
     fn variable_layout_tracks_measured_heights_accurately() {
-        let mut layout = VirtualLayout::variable(5, 40.0, 1, vec![None; 5]);
-        layout.set_measured_height(0, 100.0);
-        layout.set_measured_height(2, 80.0);
+        let layout =
+            VirtualLayout::variable(5, 40.0, 1, vec![Some(100.0), None, Some(80.0), None, None]);
         assert_eq!(layout.total_height(), 300.0);
         assert_eq!(layout.item_offset(1), 100.0);
         assert_eq!(layout.item_offset(2), 140.0);
@@ -392,7 +361,13 @@ mod tests {
         let layout = VirtualLayout::fixed(0, 40.0, 3);
         assert_eq!(layout.visible_range(50.0, 200.0), VirtualRange::default());
         assert_eq!(
-            layout.scroll_offset_for(0, 50.0, 200.0, VirtualScrollAlign::Center),
+            VirtualScrollTarget {
+                index: 0,
+                current_scroll_top: 50.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Center,
+            }
+            .resolve(&layout),
             0.0
         );
     }
@@ -401,23 +376,53 @@ mod tests {
     fn scroll_offset_respects_alignment_and_clamps_to_max_scroll() {
         let layout = VirtualLayout::fixed(20, 50.0, 2);
         assert_eq!(
-            layout.scroll_offset_for(4, 0.0, 200.0, VirtualScrollAlign::Start),
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Start,
+            }
+            .resolve(&layout),
             200.0
         );
         assert_eq!(
-            layout.scroll_offset_for(4, 0.0, 200.0, VirtualScrollAlign::Center),
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Center,
+            }
+            .resolve(&layout),
             125.0
         );
         assert_eq!(
-            layout.scroll_offset_for(4, 0.0, 200.0, VirtualScrollAlign::End),
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::End,
+            }
+            .resolve(&layout),
             50.0
         );
         assert_eq!(
-            layout.scroll_offset_for(4, 150.0, 200.0, VirtualScrollAlign::Nearest),
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 150.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Nearest,
+            }
+            .resolve(&layout),
             150.0
         );
         assert_eq!(
-            layout.scroll_offset_for(19, 0.0, 200.0, VirtualScrollAlign::Start),
+            VirtualScrollTarget {
+                index: 19,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Start,
+            }
+            .resolve(&layout),
             800.0
         );
     }

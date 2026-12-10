@@ -3,55 +3,65 @@ use crate::components::skeleton::Skeleton;
 use crate::i18n::{TranslationValue, translate, translate_with};
 use dioxus::prelude::*;
 
-pub fn page_window(
-    current_page: usize,
-    total_pages: usize,
-    sibling_count: usize,
-) -> Vec<Option<usize>> {
-    if total_pages == 0 {
-        return Vec::new();
-    }
-    let current = current_page.clamp(1, total_pages);
-    let max_visible = sibling_count.saturating_mul(2).saturating_add(5);
-    if total_pages <= max_visible {
-        return (1..=total_pages).map(Some).collect();
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PaginationWindow {
+    pub current_page: usize,
+    pub total_pages: usize,
+    pub sibling_count: usize,
+}
 
-    let left_sibling = current.saturating_sub(sibling_count).max(1);
-    let right_sibling = current.saturating_add(sibling_count).min(total_pages);
-    let show_left_dots = left_sibling > 2;
-    let show_right_dots = right_sibling < total_pages.saturating_sub(1);
-
-    let mut slots = Vec::with_capacity(max_visible);
-    if !show_left_dots && show_right_dots {
-        let left_end = sibling_count.saturating_mul(2).saturating_add(3);
-        for page in 1..=left_end {
-            slots.push(Some(page));
+impl PaginationWindow {
+    pub fn slots(self) -> Vec<Option<usize>> {
+        if self.total_pages == 0 {
+            return Vec::new();
         }
-        slots.push(None);
-        slots.push(Some(total_pages));
-        return slots;
-    }
+        let current = self.current_page.clamp(1, self.total_pages);
+        let max_visible = self.sibling_count.saturating_mul(2).saturating_add(5);
+        if self.total_pages <= max_visible {
+            return (1..=self.total_pages).map(Some).collect();
+        }
 
-    if show_left_dots && !show_right_dots {
-        let right_count = sibling_count.saturating_mul(2).saturating_add(3);
-        let right_start = total_pages.saturating_sub(right_count).saturating_add(1);
+        let left_sibling = current.saturating_sub(self.sibling_count).max(1);
+        let right_sibling = current
+            .saturating_add(self.sibling_count)
+            .min(self.total_pages);
+        let show_left_dots = left_sibling > 2;
+        let show_right_dots = right_sibling < self.total_pages.saturating_sub(1);
+
+        let mut slots = Vec::with_capacity(max_visible);
+        if !show_left_dots && show_right_dots {
+            let left_end = self.sibling_count.saturating_mul(2).saturating_add(3);
+            for page in 1..=left_end {
+                slots.push(Some(page));
+            }
+            slots.push(None);
+            slots.push(Some(self.total_pages));
+            return slots;
+        }
+
+        if show_left_dots && !show_right_dots {
+            let right_count = self.sibling_count.saturating_mul(2).saturating_add(3);
+            let right_start = self
+                .total_pages
+                .saturating_sub(right_count)
+                .saturating_add(1);
+            slots.push(Some(1));
+            slots.push(None);
+            for page in right_start..=self.total_pages {
+                slots.push(Some(page));
+            }
+            return slots;
+        }
+
         slots.push(Some(1));
         slots.push(None);
-        for page in right_start..=total_pages {
+        for page in left_sibling..=right_sibling {
             slots.push(Some(page));
         }
-        return slots;
+        slots.push(None);
+        slots.push(Some(self.total_pages));
+        slots
     }
-
-    slots.push(Some(1));
-    slots.push(None);
-    for page in left_sibling..=right_sibling {
-        slots.push(Some(page));
-    }
-    slots.push(None);
-    slots.push(Some(total_pages));
-    slots
 }
 
 #[component]
@@ -67,7 +77,12 @@ pub fn Pagination(
         return rsx! {};
     }
     let current = current_page.clamp(1, total_pages);
-    let slots = page_window(current, total_pages, sibling_count);
+    let slots = PaginationWindow {
+        current_page: current,
+        total_pages,
+        sibling_count,
+    }
+    .slots();
     let prev_disabled = disabled || current <= 1;
     let next_disabled = disabled || current >= total_pages;
 
@@ -191,12 +206,21 @@ pub fn InfiniteSentinel(
 mod tests {
     use super::*;
 
+    fn window(current_page: usize, total_pages: usize, sibling_count: usize) -> Vec<Option<usize>> {
+        PaginationWindow {
+            current_page,
+            total_pages,
+            sibling_count,
+        }
+        .slots()
+    }
+
     #[test]
     fn page_window_handles_empty_and_short_ranges_without_ellipsis() {
-        assert!(page_window(1, 0, 1).is_empty());
-        assert_eq!(page_window(1, 1, 1), vec![Some(1)]);
+        assert!(window(1, 0, 1).is_empty());
+        assert_eq!(window(1, 1, 1), vec![Some(1)]);
         assert_eq!(
-            page_window(3, 7, 1),
+            window(3, 7, 1),
             vec![
                 Some(1),
                 Some(2),
@@ -212,15 +236,15 @@ mod tests {
     #[test]
     fn page_window_inserts_ellipses_for_start_middle_and_end_positions() {
         assert_eq!(
-            page_window(1, 12, 1),
+            window(1, 12, 1),
             vec![Some(1), Some(2), Some(3), Some(4), Some(5), None, Some(12)]
         );
         assert_eq!(
-            page_window(6, 12, 1),
+            window(6, 12, 1),
             vec![Some(1), None, Some(5), Some(6), Some(7), None, Some(12)]
         );
         assert_eq!(
-            page_window(12, 12, 1),
+            window(12, 12, 1),
             vec![
                 Some(1),
                 None,
@@ -235,7 +259,7 @@ mod tests {
 
     #[test]
     fn page_window_clamps_out_of_range_current_page() {
-        assert_eq!(page_window(0, 12, 1), page_window(1, 12, 1));
-        assert_eq!(page_window(99, 12, 1), page_window(12, 12, 1));
+        assert_eq!(window(0, 12, 1), window(1, 12, 1));
+        assert_eq!(window(99, 12, 1), window(12, 12, 1));
     }
 }
