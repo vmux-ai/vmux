@@ -146,13 +146,17 @@ impl Default for FocusRingSettings {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PaneSettings {
-    #[serde(default)]
+    #[serde(default = "PaneSettings::default_gap")]
     pub gap: f32,
     #[serde(default = "PaneSettings::default_focus_follows_mouse")]
     pub focus_follows_mouse: bool,
 }
 
 impl PaneSettings {
+    fn default_gap() -> f32 {
+        crate::PANE_GAP_PX
+    }
+
     fn default_focus_follows_mouse() -> bool {
         true
     }
@@ -161,7 +165,7 @@ impl PaneSettings {
 impl Default for PaneSettings {
     fn default() -> Self {
         Self {
-            gap: 0.0,
+            gap: Self::default_gap(),
             focus_follows_mouse: Self::default_focus_follows_mouse(),
         }
     }
