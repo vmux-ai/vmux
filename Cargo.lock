@@ -11632,6 +11632,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_query"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "vmux_ecs",
+ "vmux_job",
+ "vmux_time",
+]
+
+[[package]]
 name = "vmux_quic"
 version = "0.0.35"
 dependencies = [
@@ -11725,6 +11736,7 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_project",
+ "vmux_query",
  "vmux_quic",
  "vmux_runner",
  "vmux_store",

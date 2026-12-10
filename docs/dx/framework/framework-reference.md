@@ -11,7 +11,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 | `vmux_sdk` / `vmux_app` | `ui` | Lean `vmux_ui` component kit (`default-features = false`), theme, Fluent i18n, `use_ui_state`, and `send`. |
 | `vmux_sdk` / `vmux_app` | `page`, `page-host`, `page-host-native`, `page-hot-reload` | `Page`, `PagePlugin`, `#[page]`, plus CEF-free Wry + Dioxus `PageHostPlugin`, `HostedPage`, `PageRoot`, `PageStylesheet`, `PageBounds`, `PageAppearance`, and `PageScriptRequest`. |
 | `vmux_sdk` / `vmux_app` | `window`, `window-native` | Reactive `WindowHostPlugin`, `WindowHostConfig`, `DisplayRelocationPlugin`, and `DefaultPlugins`. |
-| `vmux_sdk` / `vmux_app` | `watch`, `jobs`, `store` | `FileWatchPlugin`, bounded multi-lane `JobsPlugin` / `JobPlugin`, declarative `#[store]` schemas, and `AutoSavePlugin`. |
+| `vmux_sdk` / `vmux_app` | `watch`, `jobs`, `query`, `store` | `FileWatchPlugin`, bounded multi-lane `JobsPlugin` / `JobPlugin`, headless SWR/pagination/mutation `QueryPlugin` / `InfiniteQueryPlugin` / `MutationPlugin` (`vmux_query`), declarative `#[store]` schemas, and `AutoSavePlugin`. |
 | `vmux_sdk` / `vmux_app` | `runner`, `http-server`, `web`, `quic-server` | Wake-driven `HeadlessTokioRunner`, `WinitWakePlugin`, `ServerPlugins`, `HttpServerPlugin`, Dioxus SSR `WebPagePlugin`, and `QuicServerPlugin`. |
 | `vmux_sdk` / `vmux_app` | `menu`, `menu-native`, `flex`, `lsp`, `host` | Declarative OS menus, flexbox layout, LSP lifecycles (app-supplied transport), and isolated `ProfilePaths` / `ServicePaths`. |
 | `vmux_sdk` | `window-notify`, `window-diagnostics`, `window-shutdown-signal`, `window-macos-glass`, `window-relaunch`, `update`, `capture`, `capture-screenshots`, `capture-recording`, `tray`, `nav` | OS notifications, rolling file/crash diagnostics (`DiagnosticsPlugin` / `DiagnosticsConfig`, included in `DefaultPlugins` under `window-diagnostics`), Unix shutdown signals, macOS Liquid Glass / splash, self-relaunch, auto-updater (`vmux_window::update`), and system tray (`vmux_window::tray`) drivers, native window screenshots & recording (`vmux_capture`), and canonical mobile navigation (`vmux_ui::nav`). |
@@ -50,7 +50,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
-- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 31 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, including `vmux_artifact`, `vmux_capture`, `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_tui_dom`, `vmux_dx`, `vmux_git`) plus the unified `vmux_cef` runtime crate. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
+- **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All 32 reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, including `vmux_query`, `vmux_artifact`, `vmux_capture`, `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_tui_dom`, `vmux_dx`, `vmux_git`) plus the unified `vmux_cef` runtime crate. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
 - **`GPL-3.0-or-later` (client applications & product crates)**: `crates/product/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`), `crates/product/feature/*` (including `vmux_remote` host & client, `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_tui_app`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
@@ -61,10 +61,10 @@ Exact topological SDK crates.io publish order (Layer 0–9):
 3. **Layer 2**: `vmux_transport`
 4. **Layer 3**: `vmux_ecs`
 5. **Layer 4**: `vmux_job`, `vmux_artifact`, `vmux_runner`, `vmux_http`, `vmux_quic`, `vmux_lsp`, `vmux_test`, `vmux_ui`
-6. **Layer 5**: `vmux_page`
+6. **Layer 5**: `vmux_query`, `vmux_page`
 7. **Layer 6**: `vmux_window`, `vmux_capture`
 8. **Layer 7**: `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_tui_dom`, `vmux_dx`
 9. **Layer 8**: `vmux_git`
 10. **Layer 9**: `vmux_sdk`
 
-Full workspace publish order (all 31 `crates/sdk/*`, `vmux_cef`, `crates/product/*`, and `crates/product/app/*` — 68 crates total) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.
+Full workspace publish order (all 32 `crates/sdk/*`, `vmux_cef`, `crates/product/*`, and `crates/product/app/*` — 69 crates total) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.

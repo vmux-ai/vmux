@@ -1,0 +1,517 @@
+use std::marker::PhantomData;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use bevy_app::App;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
+use vmux_ecs::Active;
+use vmux_query::{
+    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
+    InfiniteQueryPlugin, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
+    MutationPlugin, MutationRecord, MutationRun, QueryClient, QueryFetch, QueryInFlight,
+    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySnapshot,
+};
+use vmux_time::{Clock, ClockOps};
+
+static ITEM_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+struct ItemQuery;
+
+impl QueryFetch for ItemQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        let count = ITEM_CALLS.fetch_add(1, Ordering::AcqRel) + 1;
+        Ok(format!("item-{key}-v{count}"))
+    }
+
+    fn policy() -> QueryPolicy {
+        QueryPolicy {
+            stale_ms: 1_000,
+            gc_ms: 5_000,
+            retry_max: 0,
+            ..QueryPolicy::default()
+        }
+    }
+
+    fn tags(key: &Self::Key) -> Vec<String> {
+        vec!["items".to_string(), format!("item:{key}")]
+    }
+}
+
+static SWR_CALLS: AtomicUsize = AtomicUsize::new(0);
+static SWR_GATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> =
+    std::sync::Mutex::new(None);
+
+struct SwrItemQuery;
+
+impl QueryFetch for SwrItemQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        let gate = SWR_GATE.lock().unwrap().take();
+        if let Some(rx) = gate {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+        let count = SWR_CALLS.fetch_add(1, Ordering::AcqRel) + 1;
+        Ok(format!("swr-{key}-v{count}"))
+    }
+
+    fn policy() -> QueryPolicy {
+        QueryPolicy {
+            stale_ms: 1_000,
+            gc_ms: 5_000,
+            retry_max: 0,
+            ..QueryPolicy::default()
+        }
+    }
+
+    fn tags(key: &Self::Key) -> Vec<String> {
+        vec!["swr-items".to_string(), format!("swr:{key}")]
+    }
+}
+
+static FLAKY_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+struct FlakyQuery;
+
+impl QueryFetch for FlakyQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        let attempt = FLAKY_CALLS.fetch_add(1, Ordering::AcqRel) + 1;
+        if attempt < 3 {
+            Err(format!("transient-{attempt}"))
+        } else {
+            Ok(format!("recovered-{key}-on-{attempt}"))
+        }
+    }
+
+    fn policy() -> QueryPolicy {
+        QueryPolicy {
+            stale_ms: 1_000,
+            gc_ms: 5_000,
+            retry_max: 2,
+            retry_base_ms: 250,
+            retry_max_ms: 1_000,
+            ..QueryPolicy::default()
+        }
+    }
+}
+
+struct FailingQuery;
+
+impl QueryFetch for FailingQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(_key: Self::Key) -> Result<Self::Value, Self::Error> {
+        Err("hard-error".to_string())
+    }
+
+    fn policy() -> QueryPolicy {
+        QueryPolicy {
+            retry_max: 1,
+            retry_base_ms: 100,
+            retry_max_ms: 500,
+            ..QueryPolicy::default()
+        }
+    }
+}
+
+struct FeedQuery;
+
+impl InfiniteQueryFetch for FeedQuery {
+    type Key = String;
+    type Cursor = u32;
+    type Page = Vec<String>;
+    type Error = String;
+
+    fn fetch_page(
+        key: Self::Key,
+        cursor: Option<Self::Cursor>,
+    ) -> Result<InfinitePageOutput<Self::Page, Self::Cursor>, Self::Error> {
+        let page_index = cursor.unwrap_or(1);
+        let items = vec![
+            format!("{key}-p{page_index}-a"),
+            format!("{key}-p{page_index}-b"),
+        ];
+        let next_cursor = (page_index < 3).then_some(page_index + 1);
+        let prev_cursor = page_index.checked_sub(1);
+        Ok(InfinitePageOutput {
+            page: items,
+            next_cursor,
+            prev_cursor,
+        })
+    }
+
+    fn tags(key: &Self::Key) -> Vec<String> {
+        vec![format!("feed:{key}")]
+    }
+}
+
+struct RenameMutation;
+
+impl MutationRun for RenameMutation {
+    type Input = (u32, String);
+    type Output = String;
+    type Rollback = String;
+    type Error = String;
+
+    fn run((id, name): Self::Input) -> Result<Self::Output, Self::Error> {
+        if name.is_empty() {
+            Err("empty-name".to_string())
+        } else {
+            Ok(format!("{id}:{name}"))
+        }
+    }
+
+    fn invalidate_tags((id, _): &Self::Input, _output: &Self::Output) -> Vec<String> {
+        vec![format!("item:{id}")]
+    }
+}
+
+fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.update();
+        if predicate(app.world_mut()) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for query condition"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn query_phase<Q: QueryFetch>(
+    world: &mut World,
+    key: &Q::Key,
+) -> Option<(Entity, QueryPhase, QuerySnapshot<Q>)> {
+    let mut query = world.query::<(Entity, &QueryKey<Q>, &QueryPhase, &QuerySnapshot<Q>)>();
+    for (entity, entry_key, phase, snapshot) in query.iter(world) {
+        if &entry_key.key == key {
+            return Some((entity, *phase, snapshot.clone()));
+        }
+    }
+    None
+}
+
+#[test]
+fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts_inactive() {
+    SWR_CALLS.store(0, Ordering::Release);
+    *SWR_GATE.lock().unwrap() = None;
+    let mut app = App::new();
+    app.add_plugins(QueryPlugin::<SwrItemQuery>::default());
+    app.insert_resource(Clock::fake(10_000));
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
+        .unwrap();
+    wait_until(&mut app, |world| {
+        query_phase::<SwrItemQuery>(world, &42)
+            .is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
+    });
+    let (entity, phase, first) = query_phase::<SwrItemQuery>(app.world_mut(), &42).unwrap();
+    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(first.revision, 1);
+    let calls_after_first = SWR_CALLS.load(Ordering::Acquire);
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
+        .unwrap();
+    app.update();
+    assert_eq!(SWR_CALLS.load(Ordering::Acquire), calls_after_first);
+
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(1_500));
+    let (swr_tx, swr_rx) = std::sync::mpsc::channel();
+    *SWR_GATE.lock().unwrap() = Some(swr_rx);
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<SwrItemQuery>| client.fetch(42))
+        .unwrap();
+    app.update();
+    let (_, swr_phase, swr_snapshot) = query_phase::<SwrItemQuery>(app.world_mut(), &42).unwrap();
+    assert_eq!(swr_phase, QueryPhase::Refreshing);
+    assert_eq!(swr_snapshot.data, first.data);
+    let _ = swr_tx.send(());
+
+    wait_until(&mut app, |world| {
+        query_phase::<SwrItemQuery>(world, &42)
+            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 2)
+    });
+
+    app.world_mut()
+        .write_message(QueryInvalidateTag::from("swr:42"));
+    wait_until(&mut app, |world| {
+        query_phase::<SwrItemQuery>(world, &42)
+            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 3)
+    });
+
+    app.world_mut().entity_mut(entity).remove::<Active>();
+    app.update();
+    assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_some());
+
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.update();
+    assert!(query_phase::<SwrItemQuery>(app.world_mut(), &42).is_none());
+}
+
+#[test]
+fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
+    FLAKY_CALLS.store(0, Ordering::Release);
+    let mut app = App::new();
+    app.add_plugins((
+        QueryPlugin::<FlakyQuery>::default(),
+        QueryPlugin::<FailingQuery>::default(),
+    ));
+    app.insert_resource(Clock::fake(20_000));
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<FlakyQuery>| client.fetch(7))
+        .unwrap();
+    wait_until(&mut app, |world| {
+        let mut q = world.query::<(&QueryKey<FlakyQuery>, Option<&QueryInFlight>)>();
+        q.iter(world)
+            .any(|(k, inflight)| k.key == 7 && inflight.is_none())
+    });
+    assert_eq!(FLAKY_CALLS.load(Ordering::Acquire), 1);
+
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(250));
+    wait_until(&mut app, |world| {
+        FLAKY_CALLS.load(Ordering::Acquire) >= 2
+            && world
+                .query::<(&QueryKey<FlakyQuery>, Option<&QueryInFlight>)>()
+                .iter(world)
+                .any(|(k, inflight)| k.key == 7 && inflight.is_none())
+    });
+
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(500));
+    wait_until(&mut app, |world| {
+        query_phase::<FlakyQuery>(world, &7).is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
+    });
+    let (_, _, recovered) = query_phase::<FlakyQuery>(app.world_mut(), &7).unwrap();
+    assert_eq!(recovered.data.as_deref(), Some("recovered-7-on-3"));
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<FailingQuery>| client.fetch(9))
+        .unwrap();
+    wait_until(&mut app, |world| {
+        world
+            .query::<(&QueryKey<FailingQuery>, Option<&QueryInFlight>)>()
+            .iter(world)
+            .any(|(k, inflight)| k.key == 9 && inflight.is_none())
+    });
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(150));
+    wait_until(&mut app, |world| {
+        query_phase::<FailingQuery>(world, &9)
+            .is_some_and(|(_, phase, _)| phase == QueryPhase::Error)
+    });
+    let (_, _, failed) = query_phase::<FailingQuery>(app.world_mut(), &9).unwrap();
+    assert_eq!(failed.error.as_deref(), Some("hard-error"));
+}
+
+static CANCEL_GATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> =
+    std::sync::Mutex::new(None);
+
+struct BlockedQuery;
+
+impl QueryFetch for BlockedQuery {
+    type Key = u32;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        let rx = CANCEL_GATE.lock().unwrap().take();
+        if let Some(rx) = rx {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+        }
+        Ok(format!("blocked-{key}"))
+    }
+}
+
+#[test]
+fn query_cancel_and_explicit_invalidate_work_cleanly() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    *CANCEL_GATE.lock().unwrap() = Some(rx);
+    let mut app = App::new();
+    app.add_plugins(QueryPlugin::<BlockedQuery>::default());
+    app.insert_resource(Clock::fake(30_000));
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<BlockedQuery>| client.fetch(11))
+        .unwrap();
+    app.update();
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<BlockedQuery>| client.cancel(11))
+        .unwrap();
+    app.update();
+    let _ = tx.send(());
+    app.update();
+    let (_, phase, _) = query_phase::<BlockedQuery>(app.world_mut(), &11).unwrap();
+    assert_eq!(phase, QueryPhase::Idle);
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<BlockedQuery>| client.invalidate(Some(11)))
+        .unwrap();
+    wait_until(&mut app, |world| {
+        query_phase::<BlockedQuery>(world, &11).is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+    });
+}
+
+#[test]
+fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
+    let mut app = App::new();
+    app.add_plugins(InfiniteQueryPlugin::<FeedQuery>::default());
+    app.insert_resource(Clock::fake(40_000));
+
+    app.world_mut()
+        .run_system_once(|mut client: InfiniteQueryClient<FeedQuery>| {
+            client.fetch("timeline".to_string());
+        })
+        .unwrap();
+    wait_until(&mut app, |world| {
+        let mut q = world.query::<(
+            &InfiniteQueryKey<FeedQuery>,
+            &QueryPhase,
+            &InfinitePages<FeedQuery>,
+        )>();
+        q.iter(world).any(|(k, p, pages)| {
+            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 1
+        })
+    });
+
+    app.world_mut()
+        .run_system_once(|mut client: InfiniteQueryClient<FeedQuery>| {
+            client.fetch_next("timeline".to_string());
+        })
+        .unwrap();
+    wait_until(&mut app, |world| {
+        let mut q = world.query::<(
+            &InfiniteQueryKey<FeedQuery>,
+            &QueryPhase,
+            &InfinitePages<FeedQuery>,
+        )>();
+        q.iter(world).any(|(k, p, pages)| {
+            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 2
+        })
+    });
+
+    app.world_mut()
+        .run_system_once(|mut client: InfiniteQueryClient<FeedQuery>| {
+            client.fetch_previous("timeline".to_string());
+        })
+        .unwrap();
+    wait_until(&mut app, |world| {
+        let mut q = world.query::<(
+            &InfiniteQueryKey<FeedQuery>,
+            &QueryPhase,
+            &InfinitePages<FeedQuery>,
+        )>();
+        q.iter(world).any(|(k, p, pages)| {
+            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 3
+        })
+    });
+
+    let mut q = app
+        .world_mut()
+        .query::<(&InfiniteQueryKey<FeedQuery>, &InfinitePages<FeedQuery>)>();
+    let (_, pages) = q
+        .iter(app.world())
+        .find(|(k, _)| k.key == "timeline")
+        .unwrap();
+    assert_eq!(pages.pages[0], vec!["timeline-p0-a", "timeline-p0-b"]);
+    assert_eq!(pages.pages[1], vec!["timeline-p1-a", "timeline-p1-b"]);
+    assert_eq!(pages.pages[2], vec!["timeline-p2-a", "timeline-p2-b"]);
+    assert!(pages.has_next);
+    assert!(!pages.has_prev);
+}
+
+#[test]
+fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failure() {
+    let mut app = App::new();
+    app.add_plugins((
+        QueryPlugin::<ItemQuery>::default(),
+        MutationPlugin::<RenameMutation>::default(),
+    ));
+    app.insert_resource(Clock::fake(50_000));
+
+    app.world_mut()
+        .run_system_once(|mut client: QueryClient<ItemQuery>| client.fetch(5))
+        .unwrap();
+    wait_until(&mut app, |world| {
+        query_phase::<ItemQuery>(world, &5)
+            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 1)
+    });
+
+    app.world_mut()
+        .run_system_once(|mut client: MutationClient<RenameMutation>| {
+            client.trigger((5, "updated".to_string()));
+        })
+        .unwrap();
+    wait_until(&mut app, |world| {
+        query_phase::<ItemQuery>(world, &5)
+            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 2)
+    });
+
+    let completed_count = app
+        .world_mut()
+        .query::<(&MutationPhase, &MutationRecord<RenameMutation>)>()
+        .iter(app.world())
+        .filter(|(phase, record)| {
+            **phase == MutationPhase::Succeeded && record.output.as_deref() == Some("5:updated")
+        })
+        .count();
+    assert_eq!(completed_count, 1);
+
+    app.world_mut()
+        .run_system_once(|mut client: MutationClient<RenameMutation>| {
+            client.trigger_optimistic((5, String::new()), "previous-label".to_string(), Vec::new());
+        })
+        .unwrap();
+    wait_until(&mut app, |world| {
+        world
+            .query::<(&MutationPhase, &MutationRecord<RenameMutation>)>()
+            .iter(world)
+            .any(|(phase, record)| {
+                *phase == MutationPhase::Failed
+                    && record.error.as_deref() == Some("empty-name")
+                    && record.rollback.as_deref() == Some("previous-label")
+            })
+    });
+
+    let mut failed_reader = app
+        .world()
+        .resource::<Messages<MutationFailed<RenameMutation>>>()
+        .get_cursor();
+    let failed_events: Vec<_> = failed_reader
+        .read(
+            app.world()
+                .resource::<Messages<MutationFailed<RenameMutation>>>(),
+        )
+        .collect();
+    assert!(
+        failed_events
+            .iter()
+            .any(|ev| ev.rollback.as_deref() == Some("previous-label"))
+    );
+
+    let mut completed_reader = app
+        .world()
+        .resource::<Messages<MutationCompleted<RenameMutation>>>()
+        .get_cursor();
+    let _ = completed_reader.read(
+        app.world()
+            .resource::<Messages<MutationCompleted<RenameMutation>>>(),
+    );
+    let _ = PhantomData::<RenameMutation>;
+}
