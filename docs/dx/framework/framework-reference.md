@@ -6,13 +6,13 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 
 | Crate | Cargo feature | Available behavior |
 |---|---|---|
-| `vmux_sdk` / `vmux_app` | `ecs` (default on `vmux_sdk`) | Re-exported Bevy `0.20`, core entity vocabulary, scoped identity, `ScheduleExecutorPlugin` (single-threaded main schedules by default; opt out via `.set(ScheduleExecutorPlugin::multi_threaded())` or `.build().disable::<ScheduleExecutorPlugin>()`), `OperationPlugin`, leases, generations, dirty/selection, `ShutdownPlugin`, `TaskPlugin`/`IoTaskPlugin`, `channel`, `time`, and `MinimalPlugins`. |
+| `vmux_sdk` / `vmux_app` | `ecs` (default on `vmux_sdk`) | Re-exported Bevy `0.20`, core entity vocabulary, scoped identity, `ScheduleExecutorPlugin` (single-threaded main schedules by default; opt out via `.set(ScheduleExecutorPlugin::multi_threaded())` or `.build().disable::<ScheduleExecutorPlugin>()`), `OperationPlugin`, leases, generations, dirty/selection, canonical UI state plugins (`ToastPlugin`, `TabsPlugin`, `TreePlugin`, `SplitPlugin`, `KanbanPlugin`, `PalettePlugin`, `FormPlugin`), `ShutdownPlugin`, `TaskPlugin`/`IoTaskPlugin`, `channel`, `time`, and `MinimalPlugins`. |
 | `vmux_sdk` / `vmux_app` | `contracts` | Shared typed contracts (`UiState`, `UiEvent`, `HostEvent`, `UiEventPermissions`, `UiStateFrame`, `PageReady`). |
-| `vmux_sdk` / `vmux_app` | `ui` | Lean `vmux_ui` component kit (`default-features = false`), theme, Fluent i18n, `use_ui_state`, and `send`. |
+| `vmux_sdk` / `vmux_app` | `ui` | Dumb `vmux_ui` component kit (`default-features = false`: `VirtualList`, `Pagination`, `InfiniteSentinel`, `DataTable`, `LogViewer`, `MarkdownView`, `DiffViewer`, `ToastStack`, `KanbanBoard`, `CommandPalette`, `TreeView`, `DropIndicator`, `SplitPane`, `Tabs`, `PropertyGrid`, `Timeline`, `format`), theme, Fluent i18n, `use_ui_state`, and `send` / `UiEventExt`. |
 | `vmux_sdk` / `vmux_app` | `page`, `page-host`, `page-host-native`, `page-hot-reload` | `Page`, `PagePlugin`, `#[page]`, plus CEF-free Wry + Dioxus `PageHostPlugin`, `HostedPage`, `PageRoot`, `PageStylesheet`, `PageBounds`, `PageAppearance`, and `PageScriptRequest`. |
 | `vmux_sdk` / `vmux_app` | `window`, `window-native` | Reactive `WindowHostPlugin`, `WindowHostConfig`, `DisplayRelocationPlugin`, and `DefaultPlugins`. |
-| `vmux_sdk` / `vmux_app` | `watch`, `jobs`, `query`, `store` | `FileWatchPlugin`, bounded multi-lane `JobsPlugin` / `JobPlugin`, headless SWR/pagination/mutation `QueryPlugin` / `InfiniteQueryPlugin` / `MutationPlugin` (`vmux_query`), declarative `#[store]` schemas, and `AutoSavePlugin`. |
-| `vmux_sdk` / `vmux_app` | `runner`, `http-server`, `web`, `quic-server` | Wake-driven `HeadlessTokioRunner`, `WinitWakePlugin`, `ServerPlugins`, `HttpServerPlugin`, Dioxus SSR `WebPagePlugin`, and `QuicServerPlugin`. |
+| `vmux_sdk` / `vmux_app` | `watch`, `jobs`, `query`, `store` | `FileWatchPlugin`, bounded multi-lane `JobsPlugin` / `JobPlugin`, headless SWR/pagination/mutation `QueryPlugin` / `QuerySubscription<Q>` / `InfiniteQueryPlugin` / `MutationPlugin` (`vmux_query`), declarative `#[store]` schemas, and `AutoSavePlugin`. |
+| `vmux_sdk` / `vmux_app` | `runner`, `http-server`, `ui-bridge`, `web`, `quic-server` | Wake-driven `HeadlessTokioRunner`, `WinitWakePlugin`, `ServerPlugins`, `HttpServerPlugin`, JSON `UiHttpBridgePlugin` for `@vmux/sdk` JS/React clients, Dioxus SSR `WebPagePlugin`, and `QuicServerPlugin`. |
 | `vmux_sdk` / `vmux_app` | `menu`, `menu-native`, `flex`, `lsp`, `host` | Declarative OS menus, flexbox layout, LSP lifecycles (app-supplied transport), and isolated `ProfilePaths` / `ServicePaths`. |
 | `vmux_sdk` | `window-notify`, `window-diagnostics`, `window-shutdown-signal`, `window-macos-glass`, `window-relaunch`, `update`, `capture`, `capture-screenshots`, `capture-recording`, `tray`, `nav` | OS notifications, rolling file/crash diagnostics (`DiagnosticsPlugin` / `DiagnosticsConfig`, included in `DefaultPlugins` under `window-diagnostics`), Unix shutdown signals, macOS Liquid Glass / splash, self-relaunch, auto-updater (`vmux_window::update`), and system tray (`vmux_window::tray`) drivers, native window screenshots & recording (`vmux_capture`), and canonical mobile navigation (`vmux_ui::nav`). |
 | `vmux_sdk` | `artifact`, `artifact-jobs`, `feature`, `project`, `project-filesystem`, `tui`, `git`, `test-harness`, `markdown`, `syntax`, `clipboard`, `path`, `transport` | Verified HTTPS artifact downloads/extraction (`vmux_artifact`), feature manifest composition (`vmux_feature`), project registration (`vmux_project`), Dioxus TUI DOM (`vmux_tui_dom`), headless Git core (`vmux_git`), headless test harness, syntax highlighting palettes (`vmux_ui::syntax`), clipboard (`vmux_ecs::clipboard`), bounded subprocess helpers (`vmux_job::process`), and reusable SDK utilities. |
@@ -68,3 +68,12 @@ Exact topological SDK crates.io publish order (Layer 0–9):
 10. **Layer 9**: `vmux_sdk`
 
 Full workspace publish order (all 32 `crates/sdk/*`, `vmux_cef`, `crates/product/*`, and `crates/product/app/*` — 69 crates total) is defined in `vmux.toml` (`[[publish.crates]]`) and validated by `vmux dx test sdk --publish`.
+
+## DX CLI commands
+
+| Command | Purpose |
+| --- | --- |
+| `vmux new <name> --template <tpl>` | Scaffold a standalone app (`desktop`, `web`, `tui`, `mobile`, `service`, `react-vite`). |
+| `vmux dx codegen [--input <json>] [--out <ts>] [--check]` | Generate typed `@vmux/sdk` TypeScript `defineUiState` / `defineUiEvent` contracts from JSON Schema. |
+| `vmux dx bump-version <semver> [--dry-run]` | Atomically synchronize `[workspace.package] version`, internal crate pins, and `packages/vmux-js/package.json`. |
+| `vmux dx test sdk --publish` | Audit publishable crate manifests, licenses, topological DAG, and packaging. |

@@ -13,11 +13,11 @@ flowchart TD
 
 ## Guide map
 
-- [Framework quickstart](framework/framework-quickstart.md): scaffold with `vmux new` / `vmux serve` / `vmux bundle`, or run a native window or headless ECS app.
+- [Framework quickstart](framework/framework-quickstart.md): scaffold with `vmux new` (`desktop`, `web`, `tui`, `mobile`, `service`, `react-vite`) / `vmux serve` / `vmux bundle`, or run a native window or headless ECS app.
 - [Framework examples](framework/framework-examples.md): complete catalog of runnable Desktop, Web, TUI, Mobile, Service, feature, and primitive examples.
-- [Core concepts](framework/framework-core-concepts.md): the eight primitives, entity vocabulary, operation policies, async tasks, channels, timers, and autosave stores.
-- [Windows, pages, and menus](framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiPlugin`, `vmux_ui`, declarative menus, and `WebHostPlugin`.
-- [Testing and plugin authoring](framework/framework-testing-and-plugins.md): deterministic headless testing, `feature.ron` composition, capabilities, and isolated product namespaces.
+- [Core concepts](framework/framework-core-concepts.md): the eight primitives, entity vocabulary, operation policies, async tasks, channels, timers, `vmux_query` SWR cache & `QuerySubscription<Q>`, canonical UI state plugins (`ToastPlugin`, `TabsPlugin`, `TreePlugin`, `SplitPlugin`, `KanbanPlugin`, `PalettePlugin`, `FormPlugin`), and autosave stores.
+- [Windows, pages, and menus](framework/framework-windows-and-pages.md): `WindowHostPlugin`, `PageHostPlugin`, `UiPlugin`, dumb `vmux_ui` / `@vmux/sdk` clients, declarative menus, and `WebHostPlugin`.
+- [Testing and plugin authoring](framework/framework-testing-and-plugins.md): deterministic headless testing (`vmux_test`), `feature.ron` composition, `vmux dx codegen` (Rust -> TypeScript `@vmux/sdk` contracts), `vmux dx bump-version`, capabilities, and isolated product namespaces.
 - [Crates and macros reference](framework/framework-reference.md): feature matrix, attribute macro cheat sheet, licensing, and target support matrix.
 
 ## Run the examples
