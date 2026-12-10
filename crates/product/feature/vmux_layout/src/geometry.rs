@@ -29,22 +29,15 @@ impl Pane {
     }
 
     pub fn split_bundle(direction: PaneSplitDirection) -> impl Bundle {
-        let gaps = direction.gaps(PANE_GAP_PX);
+        let split = PaneSplit { direction };
+        let node = PaneSplitOps(&split).split_node(1.0, PANE_GAP_PX);
         (
             Self,
-            PaneSplit { direction },
+            split,
             PaneSize::default(),
             Transform::default(),
             Visibility::default(),
-            Node {
-                flex_grow: 1.0,
-                flex_basis: Val::Px(0.0),
-                flex_direction: direction.flex_direction(),
-                column_gap: gaps.column_gap,
-                row_gap: gaps.row_gap,
-                align_items: AlignItems::Stretch,
-                ..Default::default()
-            },
+            node,
         )
     }
 }
@@ -75,9 +68,28 @@ impl PaneSplitDirection {
 pub struct PaneSplitOps<'a>(pub &'a PaneSplit);
 
 impl PaneSplitOps<'_> {
+    pub fn split_node(self, flex_grow: f32, gap_px: f32) -> Node {
+        let gaps = self.0.direction.gaps(gap_px);
+        Node {
+            flex_grow,
+            flex_basis: Val::Px(0.0),
+            flex_direction: self.0.direction.flex_direction(),
+            column_gap: gaps.column_gap,
+            row_gap: gaps.row_gap,
+            align_items: AlignItems::Stretch,
+            ..Default::default()
+        }
+    }
+
     pub fn apply_gaps(self, node: &mut Node, gap: f32) {
         let gaps = self.0.direction.gaps(gap);
         node.column_gap = gaps.column_gap;
         node.row_gap = gaps.row_gap;
+    }
+
+    pub fn apply_split(self, node: &mut Node, gap: f32) {
+        node.flex_basis = Val::Px(0.0);
+        node.flex_direction = self.0.direction.flex_direction();
+        self.apply_gaps(node, gap);
     }
 }
