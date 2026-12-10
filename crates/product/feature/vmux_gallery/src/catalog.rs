@@ -45,6 +45,8 @@ pub enum Story {
     Checkbox,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/code.stories.ron", component = crate::ui::previews::SurfacePreview)]
     ShellCode,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/command_palette.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
+    CommandPalette,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/composer.stories.ron", component = crate::ui::previews::ComposerPreview)]
     PromptComposer,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/composer_bar.stories.ron", component = crate::ui::previews::ComposerPreview)]
@@ -73,6 +75,8 @@ pub enum Story {
     InlineEdit,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/input.stories.ron", component = crate::ui::previews::BasicPreview)]
     Input,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/kanban.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
+    KanbanBoard,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/kbd.stories.ron", component = crate::ui::previews::SurfacePreview)]
     Kbd,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/live_view_menu.stories.ron", component = crate::ui::previews::SurfacePreview)]
@@ -105,6 +109,8 @@ pub enum Story {
     PromptBox,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/prompt_media_options.stories.ron", component = crate::ui::previews::MenuPreview)]
     PromptMediaOptions,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/property_grid.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    PropertyGrid,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/resize.stories.ron", component = crate::ui::previews::SurfacePreview)]
     Resize,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/segmented_control.stories.ron", component = crate::ui::previews::NavigationPreview)]
@@ -115,16 +121,28 @@ pub enum Story {
     Sheet,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/skeleton.stories.ron", component = crate::ui::previews::BasicPreview)]
     Skeleton,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/sortable.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
+    DropIndicator,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/split_pane.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    SplitPane,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/start_hero.stories.ron", component = crate::ui::previews::SurfacePreview)]
     StartHero,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/switch.stories.ron", component = crate::ui::previews::BasicPreview)]
     Switch,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/tabs.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    Tabs,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/textarea.stories.ron", component = crate::ui::previews::BasicPreview)]
     Textarea,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/timeline.stories.ron", component = crate::ui::previews::LayoutKitPreview)]
+    Timeline,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/toast.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
+    ToastStack,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/tooltip.stories.ron", component = crate::ui::previews::SurfacePreview)]
     Tooltip,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/tree_row.stories.ron", component = crate::ui::previews::NavigationPreview)]
     FileTree,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/tree_view.stories.ron", component = crate::ui::previews::WorkbenchPreview)]
+    TreeView,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/video_preview.stories.ron", component = crate::ui::previews::BasicPreview)]
     VideoPreview,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/virtual_list.stories.ron", component = crate::ui::previews::CollectionPreview)]

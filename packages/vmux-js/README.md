@@ -75,28 +75,32 @@ cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_tod
 
 Then open `http://127.0.0.1:3030` in Vmux Browser or any browser.
 
-## 1-Line Queries, Pagination & Virtualization
+## Stateless Pagination & Virtualization Helpers
 
-`@vmux/sdk` provides TanStack-style `useQuery`, `useInfiniteQuery`, and `useMutation` backed by Vmux's Rust ECS `UiState` + `UiEvent` contracts:
+Keep JS clients strictly dumb: the Rust Bevy ECS Host (`vmux_query`) owns fetching, caching, invalidation, and page lifecycle on `page_ready@1`, pushing canonical `UiState` snapshots to React (`useUiState`) while the UI emits raw typed `UiEvent` intents (`useSendUiEvent`).
+
+`@vmux/sdk` includes pure stateless math helpers for rendering large projected collections:
 
 ```tsx
-import { defineInfiniteQuery, defineMutation, defineQuery, paginationWindow } from "@vmux/sdk";
-import { useInfiniteQuery, useMutation, useQuery, useVirtualRange } from "@vmux/sdk/react";
+import {
+  computeDropPlacement,
+  computeSplitSizes,
+  filterAndSortRows,
+  highlightMatches,
+  paginationWindow,
+} from "@vmux/sdk";
+import { useSendUiEvent, useUiState, useVirtualRange } from "@vmux/sdk/react";
 
-const ItemsQuery = defineQuery<Item[], { projectId: string }>({ id: "items@1" });
-const FeedQuery = defineInfiniteQuery<Item[], string>({ id: "feed@1" });
-const RenameItem = defineMutation<{ id: string; title: string }, Item>({ id: "rename_item@1" });
-
-function ProjectItems({ projectId }: { projectId: string }) {
-  const { data, isLoading, isRefreshing, refetch } = useQuery(ItemsQuery, { projectId });
-  const { pages, hasNext, isLoadingMore, fetchNext } = useInfiniteQuery(FeedQuery, projectId);
-  const { mutate, isPending } = useMutation(RenameItem);
+function ProjectItems() {
+  const state = useUiState(ItemsUiState);
+  const loadMore = useSendUiEvent(LoadMoreItems);
   const { start, end, totalHeight, offsetTop, onScroll } = useVirtualRange({
-    itemCount: data?.length ?? 0,
+    itemCount: state.items.length,
     itemHeight: 40,
     viewportHeight: 320,
   });
-  const pageSlots = paginationWindow(currentPage, totalPages);
+  const pageSlots = paginationWindow(state.currentPage, state.totalPages);
+  const segments = highlightMatches("Vmux Workspace", state.query);
 }
 ```
 

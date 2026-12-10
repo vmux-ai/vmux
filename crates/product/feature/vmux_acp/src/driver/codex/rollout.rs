@@ -16,7 +16,12 @@ impl Reader {
         };
         let suffix = format!("-{sid}.jsonl");
         for offset in [-1, 0, 1] {
-            let date = created_at.date_naive() + Duration::days(offset);
+            let Some(date) = created_at
+                .date_naive()
+                .checked_add_signed(Duration::days(offset))
+            else {
+                continue;
+            };
             let directory = self
                 .sessions
                 .join(format!("{:04}", date.year()))
@@ -206,7 +211,12 @@ impl Reader {
             };
             unresolved.insert(id.clone());
             for offset in [-1, 0, 1] {
-                let date = created_at.date_naive() + Duration::days(offset);
+                let Some(date) = created_at
+                    .date_naive()
+                    .checked_add_signed(Duration::days(offset))
+                else {
+                    continue;
+                };
                 let directory = self
                     .sessions
                     .join(format!("{:04}", date.year()))

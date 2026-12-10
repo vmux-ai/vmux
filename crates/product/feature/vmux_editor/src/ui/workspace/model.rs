@@ -295,10 +295,10 @@ fn use_document_presentation(
         };
         let mut style = String::new();
         if !theme.font_family.is_empty() {
-            style.push_str(&format!(
-                "font-family:\"{}\",var(--font-mono);",
-                theme.font_family
-            ));
+            let escaped = super::theme::ThemeStyle(&theme.font_family).escape_css_string();
+            if !escaped.is_empty() {
+                style.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
+            }
         }
         if theme.font_size > 0.0 {
             style.push_str(&format!("font-size:{}px;", theme.font_size));

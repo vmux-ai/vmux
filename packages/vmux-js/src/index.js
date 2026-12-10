@@ -22,72 +22,6 @@ export function defineUiEvent(spec) {
   return Object.freeze({ id: spec.id });
 }
 
-export function defineQuery(spec) {
-  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
-    throw new Error("defineQuery requires a non-empty id");
-  }
-  const stateId = spec.stateId ?? `${spec.id}:state`;
-  const fetchId = spec.fetchId ?? `${spec.id}:fetch`;
-  const invalidateId = spec.invalidateId ?? `${spec.id}:invalidate`;
-  const cancelId = spec.cancelId ?? `${spec.id}:cancel`;
-  const initial = spec.initial ?? null;
-  return Object.freeze({
-    id: spec.id,
-    state: defineUiState({
-      id: stateId,
-      initial: { status: "idle", data: initial, error: null, revision: 0 },
-    }),
-    fetchEvent: defineUiEvent({ id: fetchId }),
-    invalidateEvent: defineUiEvent({ id: invalidateId }),
-    cancelEvent: defineUiEvent({ id: cancelId }),
-  });
-}
-
-export function defineInfiniteQuery(spec) {
-  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
-    throw new Error("defineInfiniteQuery requires a non-empty id");
-  }
-  const stateId = spec.stateId ?? `${spec.id}:state`;
-  const fetchId = spec.fetchId ?? `${spec.id}:fetch`;
-  const nextId = spec.nextId ?? `${spec.id}:next`;
-  const prevId = spec.prevId ?? `${spec.id}:prev`;
-  const invalidateId = spec.invalidateId ?? `${spec.id}:invalidate`;
-  return Object.freeze({
-    id: spec.id,
-    state: defineUiState({
-      id: stateId,
-      initial: {
-        status: "idle",
-        pages: [],
-        hasNext: false,
-        hasPrev: false,
-        error: null,
-        revision: 0,
-      },
-    }),
-    fetchEvent: defineUiEvent({ id: fetchId }),
-    nextPageEvent: defineUiEvent({ id: nextId }),
-    prevPageEvent: defineUiEvent({ id: prevId }),
-    invalidateEvent: defineUiEvent({ id: invalidateId }),
-  });
-}
-
-export function defineMutation(spec) {
-  if (!spec || typeof spec.id !== "string" || spec.id.length === 0) {
-    throw new Error("defineMutation requires a non-empty id");
-  }
-  const stateId = spec.stateId ?? `${spec.id}:state`;
-  const triggerId = spec.triggerId ?? `${spec.id}:trigger`;
-  return Object.freeze({
-    id: spec.id,
-    state: defineUiState({
-      id: stateId,
-      initial: { status: "idle", data: null, error: null },
-    }),
-    triggerEvent: defineUiEvent({ id: triggerId }),
-  });
-}
-
 function parseEnvelope(raw, fallbackId) {
   let value = raw;
   if (typeof value === "string") {
@@ -566,46 +500,6 @@ export function createVmuxClient(options = {}) {
   };
 }
 
-export function createQueryView(snapshot = {}) {
-  const status = snapshot.status ?? "idle";
-  const data = snapshot.data ?? null;
-  const error = snapshot.error ?? null;
-  const revision = typeof snapshot.revision === "number" ? snapshot.revision : 0;
-  return Object.freeze({
-    status,
-    data,
-    error,
-    revision,
-    isLoading: status === "pending" && data === null,
-    isRefreshing: status === "refreshing",
-    isReady: status === "ready",
-    isError: status === "error",
-    hasData: data !== null,
-  });
-}
-
-export function createInfiniteQueryView(snapshot = {}) {
-  const status = snapshot.status ?? "idle";
-  const pages = Array.isArray(snapshot.pages) ? snapshot.pages : [];
-  const hasNext = Boolean(snapshot.hasNext ?? snapshot.has_next ?? false);
-  const hasPrev = Boolean(snapshot.hasPrev ?? snapshot.has_prev ?? false);
-  const error = snapshot.error ?? null;
-  const revision = typeof snapshot.revision === "number" ? snapshot.revision : 0;
-  return Object.freeze({
-    status,
-    pages,
-    hasNext,
-    hasPrev,
-    error,
-    revision,
-    isLoading: status === "pending" && pages.length === 0,
-    isLoadingMore: status === "refreshing" && pages.length > 0,
-    isReady: status === "ready",
-    isError: status === "error",
-    pageCount: pages.length,
-  });
-}
-
 export function paginationWindow(currentPage, totalPages, siblingCount = 1) {
   const total = Math.max(0, Math.floor(Number(totalPages) || 0));
   if (total === 0) {
@@ -708,4 +602,89 @@ export function computeVirtualRange(options = {}) {
     totalHeight: offsets[itemCount],
     offsetTop: offsets[start],
   };
+}
+
+export function filterAndSortRows(columns, rows, options = {}) {
+  const cols = Array.isArray(columns) ? columns : [];
+  const items = Array.isArray(rows) ? rows : [];
+  const needle = String(options.filter ?? "").trim().toLowerCase();
+  const indices = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const cells = Array.isArray(items[i]?.cells) ? items[i].cells : [];
+    if (
+      needle.length === 0 ||
+      cells.some((cell) => String(cell ?? "").toLowerCase().includes(needle))
+    ) {
+      indices.push(i);
+    }
+  }
+  const sort = options.sort;
+  if (sort && typeof sort.columnId === "string") {
+    const colIdx = cols.findIndex((col) => col?.id === sort.columnId);
+    if (colIdx >= 0) {
+      const dir = sort.direction === "descending" ? -1 : 1;
+      indices.sort((a, b) => {
+        const left = String(items[a]?.cells?.[colIdx] ?? "");
+        const right = String(items[b]?.cells?.[colIdx] ?? "");
+        if (left < right) return -dir;
+        if (left > right) return dir;
+        return a - b;
+      });
+    }
+  }
+  return indices;
+}
+
+export function computeSplitSizes(ratio, deltaRatio = 0, options = {}) {
+  const minRatio = Number.isFinite(Number(options.minRatio)) ? Number(options.minRatio) : 0.15;
+  const maxRatio = Number.isFinite(Number(options.maxRatio)) ? Number(options.maxRatio) : 0.85;
+  const lo = Math.max(0.05, Math.min(0.95, minRatio));
+  const hi = Math.max(lo, Math.min(0.95, maxRatio));
+  const base = Number.isFinite(Number(ratio)) ? Number(ratio) : 0.5;
+  const delta = Number.isFinite(Number(deltaRatio)) ? Number(deltaRatio) : 0;
+  const primary = Math.min(hi, Math.max(lo, base + delta));
+  return { primary, secondary: 1 - primary };
+}
+
+export function computeDropPlacement(pointerOffset, itemSize, options = {}) {
+  const size = Number(itemSize);
+  if (!Number.isFinite(size) || size <= 0) {
+    return "after";
+  }
+  const ratio = Math.min(1, Math.max(0, (Number(pointerOffset) || 0) / size));
+  if (options.allowInside) {
+    if (ratio < 0.25) return "before";
+    if (ratio > 0.75) return "after";
+    return "inside";
+  }
+  return ratio < 0.5 ? "before" : "after";
+}
+
+export function highlightMatches(text, query) {
+  const source = String(text ?? "");
+  const needle = String(query ?? "").trim();
+  if (source.length === 0) {
+    return [];
+  }
+  if (needle.length === 0) {
+    return [{ text: source, matched: false }];
+  }
+  const lowerSource = source.toLowerCase();
+  const lowerNeedle = needle.toLowerCase();
+  const segments = [];
+  let cursor = 0;
+  while (cursor < source.length) {
+    const found = lowerSource.indexOf(lowerNeedle, cursor);
+    if (found < 0) {
+      segments.push({ text: source.slice(cursor), matched: false });
+      break;
+    }
+    if (found > cursor) {
+      segments.push({ text: source.slice(cursor, found), matched: false });
+    }
+    const end = found + lowerNeedle.length;
+    segments.push({ text: source.slice(found, end), matched: true });
+    cursor = end;
+  }
+  return segments;
 }

@@ -127,7 +127,7 @@ pub(super) fn ExplorerFilesSection(
         .unwrap_or_default();
     let root_loading = tree_state.read().as_ref().is_none_or(|tree| tree.loading);
     let rows = (tree.rows)();
-    use_effect(move || {
+    use_effect(use_reactive!(|show_files| {
         let _layout = (
             visible(),
             view().is_search(),
@@ -138,7 +138,7 @@ pub(super) fn ExplorerFilesSection(
             Platform::sleep(TreeRows::MOTION_MS + 60).await;
             files_sticky.measure();
         });
-    });
+    }));
     let files_body = if show_files {
         "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-200 ease-out"
     } else {

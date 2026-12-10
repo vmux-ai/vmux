@@ -30,9 +30,17 @@ pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
+    KanbanCardEntry, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin, KanbanSet,
     LeasePlugin, Operation, OperationCompleted, OperationPlugin, OperationPolicy, OperationState,
-    Revision, ScheduleExecutorPlugin, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin,
-    ShutdownRequest,
+    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
+    PaletteState, PaletteStepDirection, PaletteStepSelectionRequest, Revision,
+    ScheduleExecutorPlugin, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin,
+    ShutdownRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest,
+    SplitSet, TabActivateRequest, TabCloseRequest, TabDirty, TabEntry, TabOpenRequest,
+    TabReorderRequest, TabsPlugin, TabsSet, ToastDismissAllRequest, ToastDismissRequest,
+    ToastEntry, ToastExpiresAt, ToastPlugin, ToastPushRequest, ToastSet, ToastTone,
+    TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet, TreeSetExpandedRequest,
+    TreeToggleExpandRequest,
 };
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
@@ -86,10 +94,11 @@ pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
 pub use vmux_query::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
-    InfiniteQueryPlugin, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
-    MutationPlugin, MutationRecord, MutationRequest, MutationRun, QueryCancelRequest, QueryClient,
-    QueryFetch, QueryFetchRequest, QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase,
-    QueryPlugin, QueryPolicy, QueryRuntimePlugin, QuerySet, QuerySnapshot, QueryTags,
+    InfiniteQueryPlugin, InfiniteQuerySubscription, MutationClient, MutationCompleted,
+    MutationFailed, MutationPhase, MutationPlugin, MutationRecord, MutationRequest, MutationRun,
+    QueryCancelRequest, QueryClient, QueryFetch, QueryFetchRequest, QueryInvalidate,
+    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QueryRuntimePlugin,
+    QuerySet, QuerySnapshot, QuerySubscription, QueryTags,
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
@@ -99,11 +108,7 @@ pub use vmux_store::{
     StoreWriteResult,
 };
 #[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{
-    InfiniteQueryBinding, InfiniteQueryHandle, InfiniteQueryView, MutationBinding, MutationHandle,
-    MutationView, MutationViewStatus, QueryBinding, QueryHandle, QueryView, QueryViewStatus,
-    UiEventExt, send as send_ui_event, use_infinite_query, use_mutation, use_query, use_ui_state,
-};
+pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,

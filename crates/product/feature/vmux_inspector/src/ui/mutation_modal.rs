@@ -20,6 +20,14 @@ pub(super) fn ComponentMutationControls(
     let mut editing = use_signal(|| false);
     let mut confirming = use_signal(|| false);
     let mut draft = use_signal(|| comp.value_json.clone());
+    let target = (runtime_label.clone(), entity_bits, comp.id);
+    let reset_json = comp.value_json.clone();
+    use_effect(use_reactive!(|(target, reset_json)| {
+        let _ = target;
+        editing.set(false);
+        confirming.set(false);
+        draft.set(reset_json);
+    }));
     let before_json = comp.value_json.clone();
     let comp_name = comp.name.clone();
     let short_name = comp.short_name.clone();

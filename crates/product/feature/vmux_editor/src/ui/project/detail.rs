@@ -21,6 +21,11 @@ use crate::ui::project_form::ProjectEditor;
 #[component]
 pub(in crate::ui) fn ProjectDashboard(detail: ProjectDetailView) -> Element {
     let mut editing = use_signal(|| false);
+    let detail_id = detail.id.0.clone();
+    use_effect(use_reactive!(|detail_id| {
+        let _ = detail_id;
+        editing.set(false);
+    }));
     let entry = ProjectEntry {
         id: detail.id.clone(),
         url: detail.id.0.clone(),

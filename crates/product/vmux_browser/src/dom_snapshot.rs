@@ -154,10 +154,15 @@ impl PageDigest {
                 continue;
             }
             if node.tag == "a"
-                && let Some(href) = node
-                    .attr("href")
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty() && !value.starts_with("javascript:"))
+                && let Some(href) = node.attr("href").map(str::trim).filter(|value| {
+                    !value.is_empty()
+                        && !value.chars().any(char::is_control)
+                        && !["javascript:", "vbscript:", "data:"].iter().any(|scheme| {
+                            value
+                                .get(..scheme.len())
+                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+                        })
+                })
             {
                 let label = if text.is_empty() {
                     node.name()

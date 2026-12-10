@@ -496,15 +496,20 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     app.cleanup();
     app.world_mut().run_schedule(Startup);
 
-    let space = app
+    let mut spaces: Vec<(String, String, bool)> = app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_layout::space::Space>>()
-        .single(app.world())
-        .expect("cold start creates a bootstrap space");
-    assert!(
-        app.world()
-            .get::<vmux_layout::space::SpaceId>(space)
-            .is_some()
+        .query_filtered::<(&SpaceId, &Name, Has<vmux_ecs::Active>), With<vmux_layout::space::Space>>()
+        .iter(app.world())
+        .map(|(id, name, active)| (id.0.clone(), name.as_str().to_owned(), active))
+        .collect();
+    spaces.sort();
+    assert_eq!(
+        spaces,
+        vec![
+            ("space-1".into(), "Personal".into(), true),
+            ("work".into(), "Work".into(), false),
+        ],
+        "cold start creates default Personal and Work spaces"
     );
     assert_eq!(
         app.world_mut()

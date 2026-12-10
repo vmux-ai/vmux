@@ -367,7 +367,7 @@ fn loads_registered_projects_from_vmux_project_filesystem_plugin() {
         beta_dir.display()
     );
     fs::write(projects_dir.join(".projects.ron"), store).unwrap();
-    let mut app = boot_test_app(100, 30, root, DesktopConfig::for_test(&alpha_dir));
+    let mut app = boot_test_app(100, 30, root.clone(), DesktopConfig::for_test(&root));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     let mut labels = Vec::new();
     while std::time::Instant::now() < deadline {
@@ -631,7 +631,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     first.world_mut().trigger(UiInput {
         webview,
         payload: vmux_api::space::SpaceCreateRequest {
-            name: "work".into(),
+            name: "alpha".into(),
         },
     });
     for _ in 0..8 {
@@ -660,7 +660,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
         .map(|s| s.id);
     assert_eq!(
         active_space.as_deref(),
-        Some("work"),
+        Some("alpha"),
         "restored store with seeded settings spaces must pass unique SpaceId validation"
     );
 }

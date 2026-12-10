@@ -15,6 +15,7 @@ pub mod checkbox;
 #[cfg(feature = "product")]
 pub mod choice;
 pub mod code;
+pub mod command_palette;
 #[cfg(feature = "product")]
 pub mod composer;
 #[cfg(feature = "product")]
@@ -37,6 +38,7 @@ pub mod filter;
 pub mod icon;
 pub mod inline_edit;
 pub mod input;
+pub mod kanban;
 pub mod kbd;
 pub mod live_view_menu;
 pub mod manager;
@@ -62,6 +64,7 @@ pub mod prompt;
 pub mod prompt_box;
 #[cfg(feature = "product")]
 pub mod prompt_media_options;
+pub mod property_grid;
 pub mod resize;
 pub mod segmented_control;
 pub mod select;
@@ -69,13 +72,19 @@ pub mod select;
 pub mod setup;
 pub mod sheet;
 pub mod skeleton;
+pub mod sortable;
+pub mod split_pane;
 pub mod start_hero;
 #[cfg(feature = "product")]
 pub mod starter_prompts;
 pub mod switch;
+pub mod tabs;
 pub mod textarea;
+pub mod timeline;
+pub mod toast;
 pub mod tooltip;
 pub mod tree_row;
+pub mod tree_view;
 pub mod video_preview;
 pub mod virtual_list;
 

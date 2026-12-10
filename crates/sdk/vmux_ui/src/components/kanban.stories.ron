@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "kanban-board",
+    title: "KanbanBoard",
+    category: "gallery-category-composition",
+    components: ["KanbanBoard"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

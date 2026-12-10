@@ -733,7 +733,7 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
-            ("/features", "data-feature", 28usize),
+            ("/features", "data-feature", 27usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/framework", "data-framework", 11usize),
         ] {

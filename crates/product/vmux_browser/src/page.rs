@@ -15,7 +15,7 @@ use crate::host::{
     PageOpenAwaitSnapshot, PageOpenResponse, PendingNavigationSnapshot, PendingNavigationUpdate,
 };
 
-mod attach;
+pub(crate) mod attach;
 mod resolve;
 
 struct PageOpenDeadline;

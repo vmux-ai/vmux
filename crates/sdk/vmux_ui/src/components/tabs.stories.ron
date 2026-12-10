@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "tabs",
+    title: "Tabs",
+    category: "gallery-category-navigation",
+    components: ["Tabs"],
+    controls: ["disabled", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

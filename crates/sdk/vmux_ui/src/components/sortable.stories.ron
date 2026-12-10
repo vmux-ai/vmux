@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "drop-indicator",
+    title: "DropIndicator",
+    category: "gallery-category-primitives",
+    components: ["DropIndicator"],
+    controls: ["disabled", "checked", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+    ],
+)
