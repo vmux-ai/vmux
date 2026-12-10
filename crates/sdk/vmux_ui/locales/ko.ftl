@@ -1740,3 +1740,5 @@ layout-tab-action-explain-command = 마지막 명령 설명
 layout-tab-action-review-diff = 변경 사항 리뷰
 layout-tab-action-commit-summary = 커밋 메시지 초안 작성
 layout-tab-action-ask-tab = 이 탭에 대해 에이전트에게 질문
+agent-edit-prompt = 프롬프트 편집
+agent-jump-to-turn = 턴으로 이동

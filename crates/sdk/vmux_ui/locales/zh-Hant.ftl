@@ -1740,3 +1740,5 @@ layout-tab-action-explain-command = 解釋上一條指令
 layout-tab-action-review-diff = 審查變更差異
 layout-tab-action-commit-summary = 草擬提交訊息
 layout-tab-action-ask-tab = 向代理詢問此分頁
+agent-edit-prompt = 編輯提示詞
+agent-jump-to-turn = 跳轉到輪次

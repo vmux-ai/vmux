@@ -133,7 +133,18 @@ pub(super) fn ChatTranscript(
     let user_name = chat.user.name();
     let user_color = chat.user.color();
     section_keys.borrow_mut().assign(&mut turns);
+    let turn_anchors: Vec<(String, String)> = turns
+        .iter()
+        .filter_map(|turn| {
+            let excerpt = turn.prompt()?;
+            let label = excerpt.label();
+            (!label.is_empty()).then_some((excerpt.target, label))
+        })
+        .collect();
     rsx! {
+        if !transcript_loading && turn_anchors.len() >= 2 {
+            TurnJumpRail { anchors: turn_anchors, chat }
+        }
         super::surface::Transcript {
             initial_scroll,
             placement_pending,
@@ -228,6 +239,42 @@ pub(super) fn ChatTranscript(
                         span { class: "h-px flex-1 bg-foreground/10" }
                     }
                 }
+        }
+    }
+}
+
+#[component]
+fn TurnJumpRail(anchors: Vec<(String, String)>, chat: Chat) -> Element {
+    let title = translate("agent-jump-to-turn");
+    rsx! {
+        nav {
+            aria_label: "{title}",
+            class: "group/rail pointer-events-auto fixed right-1.5 top-1/2 z-20 flex -translate-y-1/2 items-center",
+            div { class: "flex flex-col items-end gap-1.5 rounded-full py-2 pl-3 pr-1",
+                for (index, (target, label)) in anchors.iter().enumerate() {
+                    span {
+                        key: "rail-tick-{index}-{target}",
+                        title: "{label}",
+                        class: "block h-0.5 w-2 rounded-full bg-foreground/20 transition-all group-hover/rail:w-3 group-hover/rail:bg-foreground/45",
+                    }
+                }
+            }
+            div { class: "pointer-events-none absolute right-4 top-1/2 max-h-72 w-56 -translate-y-1/2 overflow-y-auto rounded-xl border border-border bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover/rail:pointer-events-auto group-hover/rail:opacity-100 group-focus-within/rail:pointer-events-auto group-focus-within/rail:opacity-100",
+                p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-[0.06em] text-muted-foreground",
+                    "{title}"
+                }
+                for (index, (target, label)) in anchors.into_iter().enumerate() {
+                    button {
+                        key: "rail-item-{index}-{target}",
+                        r#type: "button",
+                        class: "flex w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
+                        title: "{label}",
+                        onclick: move |_| chat.transcript.reveal(&target),
+                        span { class: "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground/70", "{index + 1}" }
+                        span { class: "min-w-0 flex-1 truncate", "{label}" }
+                    }
+                }
+            }
         }
     }
 }

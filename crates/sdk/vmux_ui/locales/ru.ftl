@@ -1743,3 +1743,5 @@ layout-tab-action-explain-command = Объяснить последнюю ком
 layout-tab-action-review-diff = Проверить изменения
 layout-tab-action-commit-summary = Подготовить текст коммита
 layout-tab-action-ask-tab = Спросить агента об этой вкладке
+agent-edit-prompt = Редактировать запрос
+agent-jump-to-turn = Перейти к ходу
