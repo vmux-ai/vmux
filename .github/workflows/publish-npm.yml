@@ -49,6 +49,8 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       - name: Run @vmux/sdk unit tests and metadata checks
         run: npm test
+      - name: Typecheck @vmux/sdk TypeScript declarations
+        run: npx --yes -p typescript@5.7 -p @types/react@19 tsc --noEmit --strict --moduleResolution bundler --module esnext --target es2022 --skipLibCheck test/types.test.ts
       - name: Verify npm tarball contents
         run: |
           npm pack --dry-run 2>&1 | tee /tmp/npm-pack.log
