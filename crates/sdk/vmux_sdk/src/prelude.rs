@@ -29,18 +29,21 @@ pub use vmux_capture::screenshots::{
 pub use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
-    Dirty, DirtyPlugin, FilePath, Generation, GenerationPlugin, IdentityIndex, IdentityIndexPlugin,
-    KanbanCardEntry, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin, KanbanSet,
-    LeasePlugin, Operation, OperationCompleted, OperationPlugin, OperationPolicy, OperationState,
-    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
-    PaletteState, PaletteStepDirection, PaletteStepSelectionRequest, Revision,
-    ScheduleExecutorPlugin, SelectRequest, Selected, SelectionPlugin, ShutdownPlugin,
-    ShutdownRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest,
-    SplitSet, TabActivateRequest, TabCloseRequest, TabDirty, TabEntry, TabOpenRequest,
-    TabReorderRequest, TabsPlugin, TabsSet, ToastDismissAllRequest, ToastDismissRequest,
-    ToastEntry, ToastExpiresAt, ToastPlugin, ToastPushRequest, ToastSet, ToastTone,
-    TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet, TreeSetExpandedRequest,
-    TreeToggleExpandRequest,
+    Dirty, DirtyPlugin, FilePath, FormBlurFieldRequest, FormChangeFieldRequest,
+    FormCompleteSubmitRequest, FormFieldDirty, FormFieldEntry, FormFieldTouched, FormKey,
+    FormPlugin, FormRegisterFieldRequest, FormResetRequest, FormSet, FormSetErrorRequest,
+    FormState, FormStatus, FormSubmitRequest, FormSubmitted, FormValidateRequest, Generation,
+    GenerationPlugin, IdentityIndex, IdentityIndexPlugin, KanbanCardEntry, KanbanColumnEntry,
+    KanbanMoveCardRequest, KanbanPlugin, KanbanSet, LeasePlugin, Operation, OperationCompleted,
+    OperationPlugin, OperationPolicy, OperationState, PaletteCloseRequest, PaletteOpenRequest,
+    PalettePlugin, PaletteQueryRequest, PaletteSet, PaletteState, PaletteStepDirection,
+    PaletteStepSelectionRequest, Revision, ScheduleExecutorPlugin, SelectRequest, Selected,
+    SelectionPlugin, ShutdownPlugin, ShutdownRequest, SplitPaneKey, SplitPlugin, SplitRatio,
+    SplitResetRequest, SplitResizeRequest, SplitSet, TabActivateRequest, TabCloseRequest, TabDirty,
+    TabEntry, TabOpenRequest, TabReorderRequest, TabsPlugin, TabsSet, ToastDismissAllRequest,
+    ToastDismissRequest, ToastEntry, ToastExpiresAt, ToastPlugin, ToastPushRequest, ToastSet,
+    ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet,
+    TreeSetExpandedRequest, TreeToggleExpandRequest,
 };
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
