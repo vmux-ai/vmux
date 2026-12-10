@@ -20,11 +20,9 @@ pub struct UiHttpBridgeOps<'a>(pub &'a UiHttpBridge);
 
 impl UiHttpBridgeOps<'_> {
     pub fn generate_token() -> String {
-        format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        )
+        let first = uuid::Uuid::new_v4().simple();
+        let second = uuid::Uuid::new_v4().simple();
+        format!("{first}{second}")
     }
 
     #[allow(clippy::new_ret_no_self)]
@@ -43,22 +41,13 @@ impl UiHttpBridgeOps<'_> {
         if self.0.token.is_empty() {
             return false;
         }
-        let candidate = request
-            .headers
-            .get(TOKEN_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .or_else(|| {
-                request
-                    .headers
-                    .get(http::header::AUTHORIZATION)
-                    .and_then(|value| value.to_str().ok())
-                    .and_then(|value| value.strip_prefix("Bearer "))
-            });
+        let header_str = |name| request.headers.get(name).and_then(|v| v.to_str().ok());
+        let candidate = header_str(http::header::HeaderName::from_static(TOKEN_HEADER))
+            .or_else(|| header_str(http::header::AUTHORIZATION)?.strip_prefix("Bearer "));
         let Some(candidate) = candidate else {
             return false;
         };
-        let expected = self.0.token.as_bytes();
-        let actual = candidate.as_bytes();
+        let (expected, actual) = (self.0.token.as_bytes(), candidate.as_bytes());
         let mut diff = expected.len() ^ actual.len();
         for index in 0..expected.len().min(actual.len()) {
             diff |= usize::from(expected[index] ^ actual[index]);
@@ -70,16 +59,13 @@ impl UiHttpBridgeOps<'_> {
         if self.0.allow_remote {
             return true;
         }
-        if request
-            .remote_addr
-            .is_some_and(|addr| !addr.ip().is_loopback())
-        {
+        if request.remote_addr.is_some_and(|a| !a.ip().is_loopback()) {
             return false;
         }
         let Some(host_header) = request
             .headers
             .get(http::header::HOST)
-            .and_then(|value| value.to_str().ok())
+            .and_then(|v| v.to_str().ok())
         else {
             return request.remote_addr.is_none();
         };
@@ -88,7 +74,7 @@ impl UiHttpBridgeOps<'_> {
         } else {
             host_header
                 .split_once(':')
-                .map(|(name, _)| name)
+                .map(|(n, _)| n)
                 .unwrap_or(host_header)
         };
         host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
@@ -99,7 +85,7 @@ impl UiHttpBridgeOps<'_> {
         let Some(origin) = request
             .headers
             .get(http::header::ORIGIN)
-            .and_then(|value| value.to_str().ok())
+            .and_then(|v| v.to_str().ok())
             .map(str::trim)
         else {
             return Ok(None);
@@ -112,14 +98,15 @@ impl UiHttpBridgeOps<'_> {
         {
             return Ok(Some(origin.to_string()));
         }
-        if let Some(host) = request
+        let host = request
             .headers
             .get(http::header::HOST)
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim)
-            && (origin.eq_ignore_ascii_case(&format!("http://{host}"))
-                || origin.eq_ignore_ascii_case(&format!("https://{host}")))
-        {
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim);
+        if host.is_some_and(|h| {
+            origin.eq_ignore_ascii_case(&format!("http://{h}"))
+                || origin.eq_ignore_ascii_case(&format!("https://{h}"))
+        }) {
             return Ok(Some(origin.to_string()));
         }
         Err(())

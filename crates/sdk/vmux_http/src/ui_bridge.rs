@@ -18,15 +18,14 @@ use crate::{
     HttpServerSet, Method, StatusCode,
 };
 
+pub use ops::{UiHttpBridge, UiHttpBridgeOps};
+pub use poll::UiHttpOutbox;
+use poll::{MAX_OUTBOX_FRAMES, PollPayload};
+
 mod ops;
 mod poll;
 #[cfg(test)]
 mod tests;
-
-pub use ops::{UiHttpBridge, UiHttpBridgeOps};
-pub use poll::UiHttpOutbox;
-
-use poll::{MAX_OUTBOX_FRAMES, PollPayload};
 
 struct PollTimeout;
 
