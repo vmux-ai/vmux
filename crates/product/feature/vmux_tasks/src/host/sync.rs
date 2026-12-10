@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, Last, Name, Plugin, Query, Res, Update, With,
+    App, Commands, Entity, Has, IntoScheduleConfigs, Last, Name, Plugin, Query, Res, Update, With,
 };
 use bevy::time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
 use vmux_session::{RunState, Session, SessionId};
 
@@ -12,11 +14,17 @@ use super::board::TasksBoard;
 use crate::driver::TasksIo;
 use crate::{TaskStatus, TasksUiState};
 
+struct TaskStartTimeout;
+
 pub(super) struct SyncPlugin;
 
 impl Plugin for SyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, sessions)
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<TaskStartTimeout>::default())
+            .add_systems(Update, sessions)
             .add_systems(Last, publish_state.before(UiStateEmitSet));
     }
 }
@@ -53,14 +61,17 @@ const STARTING_TIMEOUT_SECS: f64 = 15.0;
 
 fn sessions(
     sessions: Query<(&SessionId, &Name, Option<&RunState>), With<Session>>,
-    mut boards: Query<&mut TasksBoard>,
+    mut boards: Query<(Entity, &mut TasksBoard, Has<Deadline<TaskStartTimeout>>)>,
     time: Option<Res<Time>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
     let now = time.as_deref().map_or(0.0, Time::elapsed_secs_f64);
-    for mut board in &mut boards {
+    for (board_entity, mut board, has_deadline) in &mut boards {
         let board = &mut *board;
         let root = board.root.clone();
         let mut changed = false;
+        let mut earliest_start: Option<f64> = None;
         for task in &mut board.tasks {
             let needle = task.id.to_ascii_lowercase();
             let matched = sessions.iter().find(|(sid, name, _)| {
@@ -69,14 +80,16 @@ fn sessions(
             });
             let Some((sid, _, run_state)) = matched else {
                 if task.session_status == "starting" {
-                    let timed_out = board
-                        .starting_since
-                        .get(&task.id)
-                        .is_none_or(|started| now - *started >= STARTING_TIMEOUT_SECS);
+                    let started = board.starting_since.get(&task.id).copied();
+                    let timed_out =
+                        started.is_none_or(|started| now - started >= STARTING_TIMEOUT_SECS);
                     if timed_out {
                         task.session_status.clear();
                         board.starting_since.remove(&task.id);
                         changed = true;
+                    } else if let Some(started) = started {
+                        earliest_start =
+                            Some(earliest_start.map_or(started, |current| current.min(started)));
                     }
                 } else if !task.session_status.is_empty() {
                     task.session_status.clear();
@@ -108,6 +121,21 @@ fn sessions(
             if persist {
                 let _ = TasksIo::write(&root, task);
             }
+        }
+        if let Some(started) = earliest_start {
+            if !has_deadline && let Some(clock) = clock.as_deref() {
+                let remaining = (STARTING_TIMEOUT_SECS - (now - started)).clamp(0.01, 60.0);
+                commands
+                    .entity(board_entity)
+                    .insert(Deadline::<TaskStartTimeout>::after(
+                        clock,
+                        Duration::from_secs_f64(remaining),
+                    ));
+            }
+        } else if has_deadline {
+            commands
+                .entity(board_entity)
+                .remove::<Deadline<TaskStartTimeout>>();
         }
         if changed {
             board.dirty = true;
