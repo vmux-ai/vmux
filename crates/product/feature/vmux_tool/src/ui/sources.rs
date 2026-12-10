@@ -6,19 +6,26 @@ use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
-use crate::state::{McpRegisterRequest, ToolOpenRequest};
+use crate::state::{McpDraftState, McpDraftUpdateRequest, McpRegisterRequest, ToolOpenRequest};
 
 #[component]
-pub(super) fn McpRegistryCard(config_path: String) -> Element {
-    let mut id = use_signal(String::new);
-    let mut transport = use_signal(|| "http".to_string());
-    let mut target = use_signal(String::new);
-    let mut args = use_signal(String::new);
-    let mut bearer_env = use_signal(String::new);
-    let mut oauth = use_signal(|| false);
+pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Element {
     let open_path = config_path.clone();
-    let is_stdio = transport() == "stdio";
-    let can_submit = !id().trim().is_empty() && !target().trim().is_empty();
+    let transport = if draft.transport.is_empty() {
+        "http".to_string()
+    } else {
+        draft.transport.clone()
+    };
+    let is_stdio = transport == "stdio";
+    let can_submit = !draft.id.trim().is_empty() && !draft.target.trim().is_empty();
+    let draft_for_id = draft.clone();
+    let draft_for_transport = draft.clone();
+    let draft_for_target = draft.clone();
+    let draft_for_args = draft.clone();
+    let draft_for_bearer = draft.clone();
+    let draft_for_oauth = draft.clone();
+    let draft_for_submit = draft.clone();
+    let submit_transport = transport.clone();
     rsx! {
         div { class: "flex flex-col gap-3 rounded-2xl bg-foreground/[0.035] p-3 ring-1 ring-inset ring-foreground/10 sm:p-4",
             div { class: "flex flex-wrap items-center gap-3",
@@ -38,28 +45,40 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                     Input {
                         size: InputSize::Sm,
                         placeholder: "server-id",
-                        value: "{id}",
-                        oninput: move |event: FormEvent| id.set(event.value()),
+                        value: "{draft.id}",
+                        oninput: move |event: FormEvent| {
+                            let mut next = draft_for_id.clone();
+                            next.id = event.value();
+                            let _ = send(&McpDraftUpdateRequest { draft: next });
+                        },
                     }
                 }
                 div { class: "min-w-0 lg:col-span-2",
                     SelectField {
                         size: SelectSize::Sm,
-                        value: Some(transport()),
+                        value: Some(transport),
                         items: vec![
                             SelectOptionItem::new("http", "http"),
                             SelectOptionItem::new("stdio", "stdio"),
                             SelectOptionItem::new("sse", "sse"),
                         ],
-                        onselect: move |next| transport.set(next),
+                        onselect: move |value| {
+                            let mut next = draft_for_transport.clone();
+                            next.transport = value;
+                            let _ = send(&McpDraftUpdateRequest { draft: next });
+                        },
                     }
                 }
                 div { class: "min-w-0 sm:col-span-2 lg:col-span-4",
                     Input {
                         size: InputSize::Sm,
                         placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
-                        value: "{target}",
-                        oninput: move |event: FormEvent| target.set(event.value()),
+                        value: "{draft.target}",
+                        oninput: move |event: FormEvent| {
+                            let mut next = draft_for_target.clone();
+                            next.target = event.value();
+                            let _ = send(&McpDraftUpdateRequest { draft: next });
+                        },
                     }
                 }
                 if is_stdio {
@@ -67,8 +86,12 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                         Input {
                             size: InputSize::Sm,
                             placeholder: "-y @scope/mcp",
-                            value: "{args}",
-                            oninput: move |event: FormEvent| args.set(event.value()),
+                            value: "{draft.args}",
+                            oninput: move |event: FormEvent| {
+                                let mut next = draft_for_args.clone();
+                                next.args = event.value();
+                                let _ = send(&McpDraftUpdateRequest { draft: next });
+                            },
                         }
                     }
                 } else {
@@ -77,14 +100,22 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                             size: InputSize::Sm,
                             class: "min-w-0 flex-1",
                             placeholder: "TOKEN_ENV",
-                            disabled: oauth(),
-                            value: "{bearer_env}",
-                            oninput: move |event: FormEvent| bearer_env.set(event.value()),
+                            disabled: draft.oauth,
+                            value: "{draft.bearer_token_env_var}",
+                            oninput: move |event: FormEvent| {
+                                let mut next = draft_for_bearer.clone();
+                                next.bearer_token_env_var = event.value();
+                                let _ = send(&McpDraftUpdateRequest { draft: next });
+                            },
                         }
                         label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-muted-foreground",
                             Checkbox {
-                                checked: oauth(),
-                                on_checked_change: move |next| oauth.set(next),
+                                checked: draft.oauth,
+                                on_checked_change: move |checked| {
+                                    let mut next = draft_for_oauth.clone();
+                                    next.oauth = checked;
+                                    let _ = send(&McpDraftUpdateRequest { draft: next });
+                                },
                             }
                             "OAuth"
                         }
@@ -96,18 +127,13 @@ pub(super) fn McpRegistryCard(config_path: String) -> Element {
                         disabled: !can_submit,
                         onclick: move |_| {
                             let _ = send(&McpRegisterRequest {
-                                id: id(),
-                                transport: transport(),
-                                target: target(),
-                                args: args(),
-                                bearer_token_env_var: bearer_env(),
-                                oauth: !is_stdio && oauth(),
+                                id: draft_for_submit.id.clone(),
+                                transport: submit_transport.clone(),
+                                target: draft_for_submit.target.clone(),
+                                args: draft_for_submit.args.clone(),
+                                bearer_token_env_var: draft_for_submit.bearer_token_env_var.clone(),
+                                oauth: !is_stdio && draft_for_submit.oauth,
                             });
-                            id.set(String::new());
-                            target.set(String::new());
-                            args.set(String::new());
-                            bearer_env.set(String::new());
-                            oauth.set(false);
                         },
                         {translate("common-add")}
                     }

@@ -4,9 +4,10 @@ use vmux_ecs::{TaskWaker, TaskWakerMut, TaskWakerOps, UiStatePlugin};
 
 use crate::catalog::ProjectionSet;
 use crate::state::{
-    McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest, ToolForgetRequest, ToolImportRequest,
-    ToolInstallRequest, ToolLinkRequest, ToolOpenRequest, ToolUninstallRequest, ToolUnlinkRequest,
-    ToolUpdateRequest, ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest, ToolsUiState,
+    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
+    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
+    ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest, ToolsFilterRequest,
+    ToolsNavigateRequest, ToolsRefreshRequest, ToolsUiState,
 };
 use crate::tool_inventory::InventorySet;
 use crate::{ToolStore, ToolTaskSet};
@@ -44,6 +45,7 @@ impl Plugin for ToolHostPlugin {
                 ToolOpenRequest,
                 ToolsFilterRequest,
                 ToolsNavigateRequest,
+                McpDraftUpdateRequest,
                 McpRegisterRequest,
             )>::default(),
         ))

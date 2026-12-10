@@ -160,12 +160,23 @@ pub struct ToolOperationNotice {
     pub message: String,
 }
 
-#[vmux_api::ui_state(Default, Eq, version = 10)]
+#[vmux_api::contract(Default, Eq)]
+pub struct McpDraftState {
+    pub id: String,
+    pub transport: String,
+    pub target: String,
+    pub args: String,
+    pub bearer_token_env_var: String,
+    pub oauth: bool,
+}
+
+#[vmux_api::ui_state(Default, Eq, version = 11)]
 pub struct ToolsUiState {
     pub snapshot: ToolsSnapshot,
     pub view: ToolsView,
     pub pending: Vec<ToolOperationKey>,
     pub notice: Option<ToolOperationNotice>,
+    pub mcp_draft: McpDraftState,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -240,6 +251,11 @@ pub struct ToolApplyRequest {
 pub struct ToolImportRequest {
     pub provider: ToolProvider,
     pub value: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct McpDraftUpdateRequest {
+    pub draft: McpDraftState,
 }
 
 #[vmux_api::ui_event(Eq, version = 2)]

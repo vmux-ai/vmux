@@ -472,3 +472,49 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
             .is_none()
     );
 }
+
+#[test]
+fn mcp_draft_updates_project_into_ui_state_and_clear_on_register() {
+    let mut fixture = Fixture::new();
+    let page = fixture.page("vmux://tools/mcp/");
+    assert_eq!(fixture.state(page).mcp_draft.transport, "http");
+    assert!(fixture.state(page).mcp_draft.id.is_empty());
+
+    fixture.app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: McpDraftUpdateRequest {
+            draft: McpDraftState {
+                id: "my-mcp".into(),
+                transport: "stdio".into(),
+                target: "npx".into(),
+                args: "-y @scope/mcp".into(),
+                bearer_token_env_var: String::new(),
+                oauth: false,
+            },
+        },
+    });
+    fixture.app.update();
+    let updated = &fixture.state(page).mcp_draft;
+    assert_eq!(updated.id, "my-mcp");
+    assert_eq!(updated.transport, "stdio");
+    assert_eq!(updated.target, "npx");
+    assert_eq!(updated.args, "-y @scope/mcp");
+
+    fixture.app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: crate::state::McpRegisterRequest {
+            id: "my-mcp".into(),
+            transport: "stdio".into(),
+            target: "npx".into(),
+            args: "-y @scope/mcp".into(),
+            bearer_token_env_var: String::new(),
+            oauth: false,
+        },
+    });
+    fixture.app.update();
+    let cleared = &fixture.state(page).mcp_draft;
+    assert!(cleared.id.is_empty());
+    assert!(cleared.target.is_empty());
+    assert!(cleared.args.is_empty());
+    assert_eq!(cleared.transport, "stdio");
+}
