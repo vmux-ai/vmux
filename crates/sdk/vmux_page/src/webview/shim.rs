@@ -94,4 +94,9 @@ mod tests {
     fn composer_handoff_uses_native_browser_layout_and_animation() {
         RuntimeProbe::verify(include_str!("composer_handoff_browser_test.js"));
     }
+
+    #[test]
+    fn typed_dismiss_watches_handle_window_outside_dropdown_and_cancel() {
+        RuntimeProbe::verify(include_str!("dismiss_watches_test.js"));
+    }
 }

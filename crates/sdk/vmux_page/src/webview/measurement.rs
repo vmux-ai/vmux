@@ -51,14 +51,25 @@ impl PendingReads {
     }
 
     pub(crate) fn ask(&self) -> Measurement {
+        self.allocate(true)
+    }
+
+    pub(crate) fn ask_watch(&self) -> Measurement {
+        self.allocate(false)
+    }
+
+    fn allocate(&self, tracked: bool) -> Measurement {
         let token = self.last_token.get().wrapping_add(1);
         self.last_token.set(token);
         self.slots.borrow_mut().insert(token, Slot::Asked(None));
-        self.lifecycle.update(LifecycleUpdate::MeasurementStarted);
+        if tracked {
+            self.lifecycle.update(LifecycleUpdate::MeasurementStarted);
+        }
 
         Measurement {
             token,
             reads: self.clone(),
+            tracked,
         }
     }
 
@@ -79,6 +90,7 @@ impl PendingReads {
 pub(crate) struct Measurement {
     token: u64,
     reads: PendingReads,
+    tracked: bool,
 }
 
 impl Measurement {
@@ -97,9 +109,11 @@ impl Future for Measurement {
                 let measured = measured.take();
                 slots.remove(&self.token);
                 drop(slots);
-                self.reads
-                    .lifecycle
-                    .update(LifecycleUpdate::MeasurementFinished);
+                if self.tracked {
+                    self.reads
+                        .lifecycle
+                        .update(LifecycleUpdate::MeasurementFinished);
+                }
 
                 Poll::Ready(measured.ok_or_else(|| MountedError::OperationFailed(Box::new(Gone))))
             }
@@ -115,7 +129,7 @@ impl Future for Measurement {
 
 impl Drop for Measurement {
     fn drop(&mut self) {
-        if self.reads.slots.borrow_mut().remove(&self.token).is_some() {
+        if self.reads.slots.borrow_mut().remove(&self.token).is_some() && self.tracked {
             self.reads
                 .lifecycle
                 .update(LifecycleUpdate::MeasurementFinished);

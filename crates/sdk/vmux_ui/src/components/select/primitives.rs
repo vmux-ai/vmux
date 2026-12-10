@@ -207,10 +207,14 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
 #[component]
 fn SelectOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
     use_future(move || {
-        let script = Dismissal::outside_script(&root_id, Some("data-vmux-select-open"));
+        let root_id = root_id.clone();
         async move {
-            let mut eval = document::eval(&script);
-            if eval.recv::<bool>().await.is_ok_and(|dismiss| dismiss) {
+            if crate::transport::HostBinding::watch_outside_dismiss(
+                &root_id,
+                Some("data-vmux-select-open"),
+            )
+            .await
+            {
                 ondismiss.call(());
             }
         }

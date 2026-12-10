@@ -32,24 +32,9 @@ impl Surface {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Dismissal(u64);
+pub enum Dismissal {}
 
 impl Dismissal {
-    const RUNTIME: &str = include_str!("popup_dismissal.js");
-    const OUTSIDE_SCRIPT: &str = include_str!("outside_dismiss.js");
-
-    pub fn outside_script(root_id: &str, open_attribute: Option<&str>) -> String {
-        let root_json = format!("{root_id:?}");
-        let attr_json = match open_attribute {
-            Some(attr) => format!("{attr:?}"),
-            None => "null".to_string(),
-        };
-        Self::OUTSIDE_SCRIPT
-            .replace("__VMUX_ROOT_ID__", &root_json)
-            .replace("__VMUX_OPEN_ATTR__", &attr_json)
-    }
-
     pub fn use_open(
         open: ReadSignal<Option<bool>>,
         default_open: bool,
@@ -62,23 +47,18 @@ impl Dismissal {
     }
 
     pub fn use_listener(open: bool, on_dismiss: EventHandler<()>) {
-        let owner = use_hook(Self::next);
         let mut task = use_signal(|| None::<Task>);
         let dismiss = use_callback(move |()| on_dismiss.call(()));
         use_effect(use_reactive!(|open| {
             if let Some(task) = task.write().take() {
                 task.cancel();
             }
-            crate::transport::Host::run_script(owner.remove_script());
             if !open {
                 return;
             }
             task.set(Some(spawn(async move {
-                let mut eval = document::eval(&owner.listen_script());
-                while let Ok(dismissed) = eval.recv::<bool>().await {
-                    if dismissed {
-                        dismiss.call(());
-                    }
+                while crate::transport::HostBinding::watch_window_dismiss().await {
+                    dismiss.call(());
                 }
             })));
         }));
@@ -86,24 +66,7 @@ impl Dismissal {
             if let Some(task) = task.write().take() {
                 task.cancel();
             }
-            crate::transport::Host::run_script(owner.remove_script());
         });
-    }
-
-    fn next() -> Self {
-        Self(dioxus::core::current_scope_id().0 as u64)
-    }
-
-    fn listen_script(self) -> String {
-        format!(
-            "{}\nglobalThis.__vmuxPopupDismissal.subscribe({}, () => dioxus.send(true));",
-            Self::RUNTIME,
-            self.0
-        )
-    }
-
-    fn remove_script(self) -> String {
-        format!("globalThis.__vmuxPopupDismissal?.remove({});", self.0)
     }
 }
 
@@ -137,34 +100,14 @@ mod tests {
                 String::from_utf8_lossy(&output.stderr)
             );
         }
+
         fn verify_state() {
             Self::verify(include_str!("popup_state_test.js"), &Surface::runtime());
-        }
-
-        fn verify_dismissal() {
-            Self::verify(include_str!("popup_dismissal_test.js"), Dismissal::RUNTIME);
-        }
-
-        fn verify_outside_dismiss() {
-            Self::verify(
-                include_str!("outside_dismiss_test.js"),
-                Dismissal::OUTSIDE_SCRIPT,
-            );
         }
     }
 
     #[test]
     fn native_popup_close_updates_the_trigger_before_the_host_round_trip() {
         PopupProbe::verify_state();
-    }
-
-    #[test]
-    fn popups_share_deactivation_and_preserve_focus_moves_inside_the_page() {
-        PopupProbe::verify_dismissal();
-    }
-
-    #[test]
-    fn outside_dismiss_cleans_up_on_pointer_escape_and_attribute_change() {
-        PopupProbe::verify_outside_dismiss();
     }
 }

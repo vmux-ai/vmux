@@ -90,6 +90,22 @@ pub trait PageHost {
     fn resolves_keys(&self) -> bool {
         false
     }
+
+    fn watch_window_dismiss(&self) -> DismissAnswer {
+        Box::pin(std::future::ready(false))
+    }
+
+    fn watch_outside_dismiss(
+        &self,
+        _element_id: &str,
+        _open_attribute: Option<&str>,
+    ) -> DismissAnswer {
+        Box::pin(std::future::ready(false))
+    }
+
+    fn watch_dropdown_dismiss(&self, _popup_id: &str, _activation: u64) -> DismissAnswer {
+        Box::pin(std::future::ready(false))
+    }
 }
 
 pub type BytesListener = Box<dyn FnMut(&[u8]) -> bool>;
@@ -97,6 +113,8 @@ pub type BytesListener = Box<dyn FnMut(&[u8]) -> bool>;
 pub type TypedListener = Box<dyn FnMut(&dyn std::any::Any) -> bool>;
 
 pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<u32>>>>;
+
+pub type DismissAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>;
 
 pub struct HostScope(Option<Rc<dyn PageHost>>);
 
@@ -122,6 +140,27 @@ impl HostBinding {
             return Some(binding);
         }
         HostScope::binding()
+    }
+
+    pub(crate) fn watch_window_dismiss() -> DismissAnswer {
+        Self::current()
+            .map(|binding| binding.0.watch_window_dismiss())
+            .unwrap_or_else(|| Box::pin(std::future::ready(false)))
+    }
+
+    pub(crate) fn watch_outside_dismiss(
+        element_id: &str,
+        open_attribute: Option<&str>,
+    ) -> DismissAnswer {
+        Self::current()
+            .map(|binding| binding.0.watch_outside_dismiss(element_id, open_attribute))
+            .unwrap_or_else(|| Box::pin(std::future::ready(false)))
+    }
+
+    pub(crate) fn watch_dropdown_dismiss(popup_id: &str, activation: u64) -> DismissAnswer {
+        Self::current()
+            .map(|binding| binding.0.watch_dropdown_dismiss(popup_id, activation))
+            .unwrap_or_else(|| Box::pin(std::future::ready(false)))
     }
 }
 

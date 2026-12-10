@@ -95,6 +95,22 @@ pub(crate) enum DomRequest {
         token: u64,
         what: Measure,
     },
+    WatchWindowDismiss {
+        token: u64,
+    },
+    WatchOutsideDismiss {
+        token: u64,
+        element: String,
+        open_attribute: Option<String>,
+    },
+    WatchDropdownDismiss {
+        token: u64,
+        element: String,
+        activation: u64,
+    },
+    CancelWatch {
+        token: u64,
+    },
 }
 
 #[derive(Clone, Serialize)]
@@ -291,6 +307,18 @@ mod tests {
             DomRequest::RunScript {
                 script: "return;".into(),
             },
+            DomRequest::WatchWindowDismiss { token: 1 },
+            DomRequest::WatchOutsideDismiss {
+                token: 2,
+                element: "e".into(),
+                open_attribute: Some("data-open".into()),
+            },
+            DomRequest::WatchDropdownDismiss {
+                token: 3,
+                element: "e".into(),
+                activation: 1,
+            },
+            DomRequest::CancelWatch { token: 1 },
         ];
 
         for request in requests {
