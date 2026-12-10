@@ -26,6 +26,9 @@ use super::{
     OperationOutput, RepositoryOutput,
 };
 
+#[derive(Component)]
+struct ClearFetching;
+
 pub(super) struct DeliverPlugin;
 
 impl Plugin for DeliverPlugin {
@@ -33,14 +36,32 @@ impl Plugin for DeliverPlugin {
         app.add_systems(
             Update,
             (
-                repository_outputs,
-                branch_files_outputs,
-                diff_outputs,
-                operation_outputs,
-                failure_outputs,
+                (
+                    repository_outputs,
+                    branch_files_outputs,
+                    diff_outputs,
+                    operation_outputs,
+                    failure_outputs,
+                ),
+                clear_fetching,
             )
+                .chain()
                 .in_set(JobPhaseSet::Deliver),
         );
+    }
+}
+
+fn clear_fetching(
+    mut states: Query<(Entity, &mut GitState, Has<ClearFetching>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut state, forced) in &mut states {
+        if forced {
+            state.snapshot.fetching = false;
+            commands.entity(entity).remove::<ClearFetching>();
+        } else if state.snapshot.fetching && state.snapshot.repository.is_none() {
+            state.snapshot.fetching = false;
+        }
     }
 }
 
@@ -301,10 +322,8 @@ fn operation_outputs(
                     && let Ok(mut controller) = controllers.get_mut(webview)
                 {
                     controller.commit_pending.clear();
-                } else if output.result.operation == "fetch"
-                    && let Ok(mut state) = states.states.get_mut(webview)
-                {
-                    state.snapshot.fetching = false;
+                } else if output.result.operation == "fetch" {
+                    commands.entity(webview).try_insert(ClearFetching);
                 }
                 continue;
             }
@@ -404,10 +423,8 @@ fn failure_outputs(
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
         }
-        if fetch.is_some()
-            && let Ok(mut state) = states.states.get_mut(job.webview)
-        {
-            state.snapshot.fetching = false;
+        if fetch.is_some() {
+            commands.entity(job.webview).try_insert(ClearFetching);
         }
         if commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {

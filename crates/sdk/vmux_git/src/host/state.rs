@@ -168,7 +168,7 @@ impl GitStateMut<'_> {
 #[derive(SystemParam)]
 pub(super) struct GitStates<'w, 's> {
     sources: Query<'w, 's, &'static PageRepositorySource>,
-    pub(super) states: Query<'w, 's, &'static mut GitState>,
+    states: Query<'w, 's, &'static mut GitState>,
     load_revisions: Query<'w, 's, &'static mut GitRepositoryLoadRevision>,
     repository_revisions: Query<'w, 's, &'static mut GitRepositoryRevision>,
     catalog_revisions: Query<'w, 's, &'static mut GitCatalogRevision>,
@@ -316,7 +316,7 @@ impl GitStates<'_, '_> {
         };
         state.snapshot.workspace = path.to_string_lossy().into_owned();
         state.snapshot.repository_request_id = 0;
-        (state.snapshot.loading, state.snapshot.fetching) = (true, false);
+        state.snapshot.loading = true;
         state.snapshot.message.clear();
         state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
         self.advance_load_revision(entity);
@@ -327,7 +327,7 @@ impl GitStates<'_, '_> {
             return;
         };
         state.snapshot.repository = None;
-        (state.snapshot.loading, state.snapshot.fetching) = (false, false);
+        state.snapshot.loading = false;
         state.snapshot.message.clear();
     }
 
@@ -446,7 +446,7 @@ impl GitStates<'_, '_> {
         state.snapshot.branch_diff_paths.clear();
         state.snapshot.branch_files_loading = false;
         state.snapshot.diff_loading = false;
-        (state.snapshot.loading, state.snapshot.fetching) = (false, false);
+        state.snapshot.loading = false;
         state.snapshot.message.clone_from(&event.message);
     }
 
