@@ -167,20 +167,31 @@ fn MarkdownInlinesView(
                     }
                 },
                 Inline::Link { href, inlines: children } => {
-                    let target = href.clone();
-                    rsx! {
-                        a {
-                            key: "in-{idx}",
-                            href,
-                            class: "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary",
-                            onclick: move |event| {
-                                if let Some(handler) = on_link_click {
-                                    event.prevent_default();
-                                    handler.call(target.clone());
+                    match vmux_markdown::MarkdownUrl(&href).sanitize_link() {
+                        Some(safe_href) => {
+                            let safe_href = safe_href.to_string();
+                            let target = safe_href.clone();
+                            rsx! {
+                                a {
+                                    key: "in-{idx}",
+                                    href: safe_href,
+                                    rel: "noopener noreferrer",
+                                    class: "text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary",
+                                    onclick: move |event| {
+                                        if let Some(handler) = on_link_click {
+                                            event.prevent_default();
+                                            handler.call(target.clone());
+                                        }
+                                    },
+                                    MarkdownInlinesView { inlines: children, on_link_click }
                                 }
-                            },
-                            MarkdownInlinesView { inlines: children, on_link_click }
+                            }
                         }
+                        None => rsx! {
+                            span { key: "in-{idx}", class: "text-muted-foreground",
+                                MarkdownInlinesView { inlines: children, on_link_click }
+                            }
+                        },
                     }
                 }
                 Inline::WikiLink { target, inlines: children, .. } => {
@@ -210,5 +221,31 @@ fn MarkdownInlinesView(
                 Inline::HardBreak => rsx! { br { key: "in-{idx}" } },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[component]
+    fn MarkdownLinksFixture() -> Element {
+        rsx! {
+            MarkdownView {
+                source: "[bad](javascript:alert(1)) [bad2](data:text/html,<script>) [proto](/\\evil.com) [ok](https://vmux.ai)".to_string(),
+            }
+        }
+    }
+
+    #[test]
+    fn markdown_view_sanitizes_dangerous_link_schemes() {
+        let mut dom = VirtualDom::new(MarkdownLinksFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("https://vmux.ai"), "{html}");
+        assert!(!html.contains("javascript:"), "{html}");
+        assert!(!html.contains("data:text/html"), "{html}");
+        assert!(!html.contains("evil.com"), "{html}");
     }
 }

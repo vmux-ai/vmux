@@ -18,8 +18,16 @@ pub struct SplitClamp {
 
 impl SplitClamp {
     pub fn clamped(self) -> f32 {
-        let min = self.min_ratio.clamp(0.05, 0.95);
-        let max = self.max_ratio.clamp(min, 0.95);
+        let min = if self.min_ratio.is_finite() {
+            self.min_ratio.clamp(0.05, 0.95)
+        } else {
+            0.15
+        };
+        let max = if self.max_ratio.is_finite() {
+            self.max_ratio.clamp(min, 0.95)
+        } else {
+            0.85_f32.max(min)
+        };
         if self.ratio.is_finite() {
             self.ratio.clamp(min, max)
         } else {

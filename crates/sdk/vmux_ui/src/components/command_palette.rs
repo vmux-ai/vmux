@@ -174,6 +174,7 @@ pub fn CommandPalette(
                 item_height: row_height,
                 viewport_height,
                 scroll_to_index: (item_count > 0).then_some(active_idx),
+                scroll_align: crate::components::virtual_list::VirtualScrollAlign::Nearest,
                 empty: Some(empty),
                 render_row: move |vrow: VirtualListRow| {
                     let Some(item) = items.get(vrow.index) else {

@@ -195,6 +195,14 @@ pub fn VirtualList(
     #[props(default)] id: String,
     #[props(default)] class: String,
 ) -> Element {
+    let fallback_id = use_hook(|| {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        format!(
+            "vmux-vlist-{}",
+            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    });
+    let effective_id = if id.is_empty() { fallback_id } else { id };
     let mut scroll_top = use_signal(|| 0.0_f64);
     let mut measured_viewport = use_signal(|| viewport_height);
     let mut last_target = use_signal(|| None::<(usize, VirtualScrollAlign)>);
@@ -227,9 +235,7 @@ pub fn VirtualList(
             .resolve(&layout);
             scroll_top.set(offset);
             last_target.set(desired);
-            if !id.is_empty() {
-                ScrollIntoView::element_to(&id, offset);
-            }
+            ScrollIntoView::element_to(&effective_id, offset);
         }
     } else if last_target.peek().is_some() {
         last_target.set(None);
@@ -255,10 +261,9 @@ pub fn VirtualList(
         row_offset += height;
     }
 
-    let container_id = (!id.is_empty()).then_some(id);
     rsx! {
         div {
-            id: container_id,
+            id: "{effective_id}",
             "data-vmux-virtual-list": "",
             "data-vmux-virtual-start": "{range.start}",
             "data-vmux-virtual-end": "{range.end}",
