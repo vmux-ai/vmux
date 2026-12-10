@@ -1727,3 +1727,4 @@ knowledge-calendar-title = 일정
 knowledge-calendar-open = 열기
 knowledge-watch-title = 가격 또는 예약 가능 여부 추적
 knowledge-watch-detail = 항공권·호텔 요금이나 페이지 상태를 Knowledge에 기록하고 필요할 때 다시 확인
+agent-scroll-to-bottom = 최신으로

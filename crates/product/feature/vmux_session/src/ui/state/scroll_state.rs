@@ -96,4 +96,16 @@ impl Transcript {
             last_top.set(0);
         }
     }
+
+    pub(in super::super) fn jump_to_bottom(self) {
+        let mut initial_follow = self.initial_follow;
+        initial_follow.set(false);
+        let mut at_bottom = self.at_bottom;
+        at_bottom.set(true);
+        vmux_ui::scroll::ScrollIntoView::section(
+            "chat-scroll",
+            "chat-bottom",
+            dioxus::html::ScrollBehavior::Smooth,
+        );
+    }
 }

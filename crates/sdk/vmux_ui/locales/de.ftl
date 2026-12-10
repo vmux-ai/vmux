@@ -1730,3 +1730,4 @@ knowledge-calendar-title = Zeitplan
 knowledge-calendar-open = Öffnen
 knowledge-watch-title = Preis oder Verfügbarkeit beobachten
 knowledge-watch-detail = Flugpreise, Hotelraten oder Verfügbarkeit in Knowledge verfolgen und bei Bedarf erneut prüfen
+agent-scroll-to-bottom = Neueste

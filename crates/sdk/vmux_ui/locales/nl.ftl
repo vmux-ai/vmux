@@ -1730,3 +1730,4 @@ knowledge-calendar-title = Planning
 knowledge-calendar-open = Openen
 knowledge-watch-title = Prijs of beschikbaarheid volgen
 knowledge-watch-detail = Volg tarieven of beschikbaarheid in Knowledge en controleer op aanvraag opnieuw
+agent-scroll-to-bottom = Nieuwste

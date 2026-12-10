@@ -1730,3 +1730,4 @@ knowledge-calendar-title = Calendario
 knowledge-calendar-open = Abrir
 knowledge-watch-title = Vigilar precio o disponibilidad
 knowledge-watch-detail = Registra tarifas, hoteles o disponibilidad en Knowledge y vuelve a comprobar bajo demanda
+agent-scroll-to-bottom = Último

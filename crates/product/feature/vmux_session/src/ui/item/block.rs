@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use dioxus::prelude::*;
 use vmux_api::chat::{ChatDiffLineKind, ChatPlanStatus, ChatTurnRow};
 use vmux_api::protocol::{AgentDelegationEnvelope, AgentPromptEnvelope};
-use vmux_markdown::HtmlRenderer;
+use vmux_markdown::{HtmlRenderer, RichHtml};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -331,15 +331,16 @@ const CHAT_MD_CLASS: &str = "chat-md px-0.5 text-sm text-foreground/95 leading-[
 #[component]
 pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let previous = use_hook(|| RefCell::new(text.clone()));
+    let copy_label = translate("agent-copy");
     let html = if streaming {
         let previous_text = previous.borrow().clone();
         if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
-            HtmlRenderer::render(&text)
+            RichHtml::new(&text, &copy_label).render()
         } else {
-            HtmlRenderer::render_streaming(&text, &previous_text)
+            RichHtml::new(&text, &copy_label).render_streaming(&previous_text)
         }
     } else {
-        HtmlRenderer::render(&text)
+        RichHtml::new(&text, &copy_label).render()
     };
     previous.replace(text);
     rsx! {
