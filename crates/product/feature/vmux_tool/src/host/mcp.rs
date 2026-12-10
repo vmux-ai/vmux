@@ -58,6 +58,7 @@ fn register(
         Ok(mut page) => {
             crate::presentation::StateMut(&mut page).bind(registry, store, operation_id);
             crate::presentation::StateMut(&mut page).navigate(&route);
+            crate::presentation::StateMut(&mut page).clear_mcp_draft();
             crate::presentation::StateMut(&mut page).begin();
             page.generation
         }

@@ -64,6 +64,7 @@ pub(super) fn ToolManager(state: ToolsUiState, manager_view: Signal<ManagerView>
                     if !view.mcp_config.is_empty() {
                         McpRegistryCard {
                             config_path: view.mcp_config.clone(),
+                            draft: current.mcp_draft.clone(),
                         }
                     }
                     if let Some(result) = notice {

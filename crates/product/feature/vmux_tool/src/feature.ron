@@ -71,6 +71,7 @@
                 "ToolUnlinkRequest",
                 "ToolApplyRequest",
                 "ToolImportRequest",
+                "McpDraftUpdateRequest",
                 "McpRegisterRequest",
             ],
         ),

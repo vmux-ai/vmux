@@ -5,8 +5,8 @@ use vmux_ecs::{PageMetadata, UiState, UiStateWrite};
 use crate::catalog::{Catalog, Inventory, ProjectionSet};
 use crate::route::ToolRoute;
 use crate::state::{
-    ToolOperationKey, ToolOperationNotice, ToolsFilterRequest, ToolsNavigateRequest,
-    ToolsRefreshRequest, ToolsUiState,
+    McpDraftState, McpDraftUpdateRequest, ToolOperationKey, ToolOperationNotice,
+    ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest, ToolsUiState,
 };
 use crate::tool_inventory::{Registry, Sequence, SequenceMut};
 
@@ -21,6 +21,7 @@ impl Plugin for ToolPagePlugin {
             .add_observer(filter)
             .add_observer(navigate)
             .add_observer(refresh)
+            .add_observer(update_mcp_draft)
             .add_systems(Update, retire.before(ProjectionSet))
             .add_systems(Update, publish.in_set(ProjectionSet));
     }
@@ -34,6 +35,7 @@ pub(crate) struct State {
     route: String,
     query: String,
     notice: Option<ToolOperationNotice>,
+    mcp_draft: McpDraftState,
     revision: u64,
     emitted: u64,
     catalog: Option<u64>,
@@ -47,6 +49,10 @@ impl State {
             route: String::new(),
             query: String::new(),
             notice: None,
+            mcp_draft: McpDraftState {
+                transport: "http".to_string(),
+                ..Default::default()
+            },
             revision: 1,
             emitted: 0,
             catalog: None,
@@ -117,6 +123,33 @@ impl StateMut<'_> {
         self.touch();
     }
 
+    pub(crate) fn set_mcp_draft(&mut self, mut draft: McpDraftState) {
+        if draft.transport.is_empty() {
+            draft.transport = "http".to_string();
+        }
+        if self.0.mcp_draft == draft {
+            return;
+        }
+        self.0.mcp_draft = draft;
+        self.touch();
+    }
+
+    pub(crate) fn clear_mcp_draft(&mut self) {
+        let transport = if self.0.mcp_draft.transport.is_empty() {
+            "http".to_string()
+        } else {
+            self.0.mcp_draft.transport.clone()
+        };
+        let cleared = McpDraftState {
+            transport,
+            ..Default::default()
+        };
+        if self.0.mcp_draft != cleared {
+            self.0.mcp_draft = cleared;
+            self.touch();
+        }
+    }
+
     fn touch(&mut self) {
         self.0.revision = self.0.revision.wrapping_add(1).max(1);
     }
@@ -175,6 +208,12 @@ fn ready(
 fn filter(trigger: On<UiInput<ToolsFilterRequest>>, mut states: Query<&mut State>) {
     if let Ok(mut state) = states.get_mut(trigger.event().webview) {
         StateMut(&mut state).filter(&trigger.event().payload.query);
+    }
+}
+
+fn update_mcp_draft(trigger: On<UiInput<McpDraftUpdateRequest>>, mut states: Query<&mut State>) {
+    if let Ok(mut state) = states.get_mut(trigger.event().webview) {
+        StateMut(&mut state).set_mcp_draft(trigger.event().payload.draft.clone());
     }
 }
 
@@ -281,6 +320,7 @@ fn publish(
             view,
             notice: state.notice.clone(),
             pending: Vec::new(),
+            mcp_draft: state.mcp_draft.clone(),
         };
         for (_, operation) in pending {
             value.pending.push(operation);
