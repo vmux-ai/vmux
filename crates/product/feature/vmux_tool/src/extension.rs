@@ -76,10 +76,11 @@ pub(crate) fn ExtensionManager(state: ExtensionsUiState, view: ManagerView) -> E
                         translate("extensions-no-match-detail")
                     },
                 }
-            }
-            ManagerCollection { view,
-                for extension in state.visible.iter() {
-                    ExtensionRow { key: "{extension.id}", extension: extension.clone(), view }
+            } else {
+                ManagerCollection { view,
+                    for extension in state.visible.iter() {
+                        ExtensionRow { key: "{extension.id}", extension: extension.clone(), view }
+                    }
                 }
             }
         }

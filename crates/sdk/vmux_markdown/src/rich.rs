@@ -338,7 +338,7 @@ mod tests {
         assert!(html.contains("chat-url-chip"), "{html}");
         assert!(html.contains("chat-url-favicon"), "{html}");
         assert!(
-            html.contains("google.com/s2/favicons?domain=github.com"),
+            html.contains("vmux://favicon/host/github.com.png"),
             "{html}"
         );
         assert!(html.contains("vmux#1671"), "{html}");
