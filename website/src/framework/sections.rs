@@ -56,6 +56,13 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         summary_key: "dx-ex-service",
         code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        DaemonServicePlugin { bind_addr },\n    ))\n    .run();",
     },
+    CuratedExample {
+        target: "JS/TS",
+        name: "js_todo",
+        release_cmd: "cd packages/vmux-js && npm test",
+        summary_key: "dx-ex-js",
+        code: "let surface = UiSurface::new(page, \"todo\").json();\nApp::new()\n    .add_plugins((\n        ServerPlugins,\n        HttpServerPlugin,\n        UiPlugin::<TodoUiState, AddTodo>::default(),\n        UiHttpBridgePlugin,\n    ))\n    .run();",
+    },
 ];
 
 #[component]
@@ -82,9 +89,10 @@ pub fn ArchitectureDiagram() -> Element {
             rect { x: "24", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Host ECS" }
             text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "State & Systems (Bevy)" }
-            rect { x: "516", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Declarative UI" }
-            text { x: "646", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "Desktop · Web · TUI · Mobile (Dioxus)" }
+            rect { x: "516", y: "18", width: "260", height: "106", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "646", y: "48", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "Declarative UI (2 Tracks)" }
+            text { x: "646", y: "74", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Full Rust · Dioxus (Desktop · Web · TUI · Mobile)" }
+            text { x: "646", y: "98", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "JS / TS · @vmux/sdk (React · Vite · Next.js)" }
             rect { x: "24", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "External Drivers" }
             text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Wake I/O · 3rd-Party & FFI Adapters" }
@@ -98,10 +106,10 @@ pub fn ArchitectureDiagram() -> Element {
                 line { x1: "178", y1: "156", x2: "178", y2: "118", stroke: "currentColor", stroke_width: "1.5", marker_end: "url(#fw-arrow)" }
                 line { x1: "288", y1: "196", x2: "512", y2: "196", stroke: "currentColor", stroke_width: "1.4", stroke_dasharray: "5 4" }
             }
-            rect { x: "352", y: "40", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
-            text { x: "400", y: "57", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState" }
-            rect { x: "352", y: "75", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
-            text { x: "400", y: "92", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent" }
+            rect { x: "334", y: "40", width: "132", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "57", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState (rkyv·JSON)" }
+            rect { x: "334", y: "75", width: "132", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "92", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent (rkyv·JSON)" }
         }
     }
 }
@@ -445,13 +453,23 @@ pub fn ExamplesGrid() -> Element {
 
 #[component]
 fn ExampleCard(example: &'static CuratedExample) -> Element {
-    let command = format!("vmux example {}", example.name);
+    let command = if example.name == "js_todo" {
+        "cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo"
+            .to_string()
+    } else {
+        format!("vmux example {}", example.name)
+    };
+    let source_path = if example.name == "js_todo" {
+        "examples/apps/desktop/js_todo.rs".to_string()
+    } else {
+        format!("examples/apps/{}.rs", example.name)
+    };
     let highlighted = markdown::highlight_code("rust", example.code);
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
             div { class: "code-surface border-b border-border/80 px-4 py-3.5",
                 div { class: "mb-2 flex items-center justify-between font-mono text-[11px] text-[#9ca3af]",
-                    span { "examples/apps/{example.name}.rs" }
+                    span { "{source_path}" }
                     CopyButton {
                         text: example.code.to_string(),
                         toast_message: t("toast-code-copied").to_string(),

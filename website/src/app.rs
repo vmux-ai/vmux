@@ -674,8 +674,12 @@ mod tests {
         assert!(
             framework_html.contains("role=\"tablist\"")
                 && framework_html.contains(">Service<")
+                && framework_html.contains(">JS/TS<")
+                && framework_html.contains("@vmux/sdk")
+                && framework_html.contains("UiHttpBridgePlugin")
+                && framework_html.contains("QueryPlugin")
                 && framework_html.contains("vmux release --platform tui"),
-            "/framework#examples must render interactive 5-target client switcher"
+            "/framework must render 2-track Full Rust / JS SDK switchers, vmux_query, and JS/TS target"
         );
         let examples_start = framework_html
             .find("id=\"examples\"")
