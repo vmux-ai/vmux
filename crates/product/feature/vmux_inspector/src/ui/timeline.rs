@@ -5,6 +5,8 @@ use dioxus::prelude::*;
 use vmux_api::inspect::{TraceBoundary, TraceEntry};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
+use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -198,6 +200,42 @@ fn TraceRow(entry: TraceEntry, selected: bool) -> Element {
 
 #[component]
 fn TraceDetailPanel(entry: TraceEntry) -> Element {
+    let mut properties = vec![
+        PropertyEntry {
+            key: "type".into(),
+            label: "Type".into(),
+            value: entry.type_name.clone(),
+            monospace: true,
+        },
+        PropertyEntry {
+            key: "flow".into(),
+            label: "Flow".into(),
+            value: format!("{} → {}", entry.producer, entry.consumer),
+            monospace: true,
+        },
+    ];
+    if let Some(entity) = entry.entity {
+        properties.push(PropertyEntry {
+            key: "entity".into(),
+            label: "Entity".into(),
+            value: entity.to_string(),
+            monospace: true,
+        });
+    }
+    if let Some(corr) = entry.correlation_id {
+        properties.push(PropertyEntry {
+            key: "correlation".into(),
+            label: "Correlation".into(),
+            value: corr.to_string(),
+            monospace: true,
+        });
+    }
+    properties.push(PropertyEntry {
+        key: "bytes".into(),
+        label: "Bytes".into(),
+        value: ByteSizeFormat(entry.byte_size as u64).text(),
+        monospace: true,
+    });
     rsx! {
         div { class: "space-y-3",
             div { class: "flex items-center justify-between gap-2",
@@ -210,22 +248,7 @@ fn TraceDetailPanel(entry: TraceEntry) -> Element {
                     }
                 }
             }
-            dl { class: "grid grid-cols-[6rem_1fr] gap-y-1.5 font-mono text-[11px]",
-                dt { class: "text-muted-foreground", "Type" }
-                dd { class: "break-all text-foreground", "{entry.type_name}" }
-                dt { class: "text-muted-foreground", "Flow" }
-                dd { class: "text-foreground", "{entry.producer} → {entry.consumer}" }
-                if let Some(entity) = entry.entity {
-                    dt { class: "text-muted-foreground", "Entity" }
-                    dd { class: "text-foreground", "{entity}" }
-                }
-                if let Some(corr) = entry.correlation_id {
-                    dt { class: "text-muted-foreground", "Correlation" }
-                    dd { class: "text-foreground", "{corr}" }
-                }
-                dt { class: "text-muted-foreground", "Bytes" }
-                dd { class: "text-foreground", "{entry.byte_size}" }
-            }
+            PropertyGrid { entries: properties }
             pre { class: "max-h-60 overflow-auto rounded-lg bg-foreground/[0.04] p-2.5 font-mono text-[11px] text-foreground",
                 "{entry.summary}"
             }
