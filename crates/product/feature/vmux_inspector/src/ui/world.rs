@@ -370,7 +370,7 @@ fn EntityDetailPanel(
             div { class: "space-y-1.5",
                 for comp in detail.components {
                     ComponentCard {
-                        key: "{comp.id}",
+                        key: "{entity_bits}-{comp.id}",
                         comp,
                         runtime_label: runtime_label.clone(),
                         entity_bits,
