@@ -44,7 +44,11 @@ impl Plugin for TrayPlugin {
             )
             .add_systems(
                 Update,
-                (sync_menu_state, sync_recording).before(TraySet::Apply),
+                (
+                    sync_menu_state.after(crate::runtime::ShowAllWindowsSet),
+                    sync_recording,
+                )
+                    .before(TraySet::Apply),
             );
     }
 }

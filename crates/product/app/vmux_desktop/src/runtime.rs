@@ -39,7 +39,10 @@ impl Plugin for RuntimePlugin {
             .add_message::<HideAllWindowsRequest>()
             .add_message::<ShowAllWindowsRequest>()
             .add_message::<vmux_input::HideWindowsShortcut>()
-            .add_systems(Update, hide_all_windows)
+            .add_systems(
+                Update,
+                hide_all_windows.after(vmux_command::WriteCommandRequests),
+            )
             .add_systems(
                 Update,
                 show_all_windows
