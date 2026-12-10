@@ -57,6 +57,7 @@ pub struct FeatureStep {
 pub enum FeatureStage {
     StepScreenshots(Vec<(String, String)>),
     StepMedia,
+    LiveComponent(String),
     ChapterVideo {
         video_id: String,
         demo_slug: String,
@@ -151,6 +152,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let command = doc.field("command").map(str::to_string);
 
     let mut video: Option<FeatureStage> = None;
+    let mut live_component: Option<String> = None;
     let mut screenshots = Vec::new();
     let mut steps = Vec::new();
     let mut variants = Vec::new();
@@ -159,6 +161,13 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
 
     for block in doc.blocks {
         match block {
+            MdxBlock::Tag(tag) if tag.name == "LiveComponent" => {
+                live_component = Some(
+                    tag.attr("name")
+                        .ok_or_else(|| format!("{file}: LiveComponent missing name"))?
+                        .to_string(),
+                );
+            }
             MdxBlock::Tag(tag) if tag.name == "ChapterVideo" => {
                 video = Some(FeatureStage::ChapterVideo {
                     video_id: tag
@@ -213,7 +222,9 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     }
 
     let has_step_media = steps.iter().any(|step| step.media.is_some());
-    let stage = if has_step_media {
+    let stage = if let Some(name) = live_component {
+        FeatureStage::LiveComponent(name)
+    } else if has_step_media {
         FeatureStage::StepMedia
     } else if let Some(stage) = video {
         stage
@@ -318,6 +329,9 @@ mod tests {
                 FeatureStage::StepScreenshots(frames) => {
                     assert!(!frames.is_empty(), "{} missing screenshots", item.slug);
                 }
+                FeatureStage::LiveComponent(name) => {
+                    assert!(!name.is_empty(), "{} empty live component name", item.slug);
+                }
             }
         }
         let browser = features.iter().find(|f| f.slug == "browser").unwrap();
@@ -396,6 +410,7 @@ mod tests {
                 FeatureStage::ChapterVideo { poster, .. } => {
                     srcs.push(poster.clone());
                 }
+                FeatureStage::LiveComponent(_) => {}
             }
             for src in &srcs {
                 if let Some(rel) = src.strip_prefix('/') {

@@ -22,7 +22,6 @@ base64 = "0.22"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 sys-locale = { workspace = true }
-tokio = { workspace = true, features = ["time"] }
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
@@ -46,6 +45,13 @@ sha2 = { version = "0.10" }
 
 [lib]
 path = "src/lib.rs"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["time"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+js-sys = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
