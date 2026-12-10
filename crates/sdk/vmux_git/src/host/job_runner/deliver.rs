@@ -301,8 +301,10 @@ fn operation_outputs(
                     && let Ok(mut controller) = controllers.get_mut(webview)
                 {
                     controller.commit_pending.clear();
-                } else if output.result.operation == "fetch" {
-                    states.clear_fetching(webview);
+                } else if output.result.operation == "fetch"
+                    && let Ok(mut state) = states.states.get_mut(webview)
+                {
+                    state.snapshot.fetching = false;
                 }
                 continue;
             }
@@ -402,8 +404,10 @@ fn failure_outputs(
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
         }
-        if fetch.is_some() {
-            states.clear_fetching(job.webview);
+        if fetch.is_some()
+            && let Ok(mut state) = states.states.get_mut(job.webview)
+        {
+            state.snapshot.fetching = false;
         }
         if commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {
