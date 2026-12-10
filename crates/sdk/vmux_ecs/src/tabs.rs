@@ -1,13 +1,12 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use crate::{Active, Order};
 
-#[crate::plugin(configure)]
 pub struct TabsPlugin;
 
-impl TabsPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for TabsPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<TabOpenRequest>()
             .add_message::<TabActivateRequest>()
             .add_message::<TabCloseRequest>()

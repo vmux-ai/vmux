@@ -1,14 +1,16 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_time::{Clock, ClockOps, TimePlugin};
 
 use crate::Order;
 
-#[crate::plugin(requires(TimePlugin), configure)]
 pub struct ToastPlugin;
 
-impl ToastPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for ToastPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
         app.init_resource::<ToastSequence>()
             .add_message::<ToastPushRequest>()
             .add_message::<ToastDismissRequest>()
