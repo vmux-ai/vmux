@@ -87,15 +87,18 @@ pub fn AssistantTurn(
 #[component]
 fn MessageMeta(text: String, created_at_ms: u64, #[props(default)] right: bool) -> Element {
     let alignment = if right {
-        "justify-end"
+        "right-0 justify-end"
     } else {
-        "justify-start"
+        "left-0 justify-start"
     };
     let timestamp = MessageTimestamp(created_at_ms).format();
+    if timestamp.is_none() && text.is_empty() {
+        return rsx! {};
+    }
     rsx! {
-        div { class: "mt-1 flex h-6 items-center gap-1 {alignment} text-[11px] text-muted-foreground/45",
+        div { class: "pointer-events-none absolute -bottom-5 z-10 flex h-5 items-center gap-1 {alignment} text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
             if let Some(timestamp) = timestamp {
-                span { class: "pointer-events-none tabular-nums opacity-0 transition-opacity group-hover:opacity-100", "{timestamp}" }
+                span { class: "pointer-events-none tabular-nums", "{timestamp}" }
             }
             if !text.is_empty() {
                 MessageCopyButton { text }
