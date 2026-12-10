@@ -84,6 +84,29 @@ impl VaultOperationOutput {
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct OperationSubscribers<'w, 's> {
+    subscribers: Query<'w, 's, &'static mut VaultSubscriber>,
+}
+
+impl OperationSubscribers<'_, '_> {
+    fn complete_canceled(&mut self, context: &VaultOperationContext) {
+        if let Some(webview) = context.webview
+            && let Ok(mut subscriber) = self.subscribers.get_mut(webview)
+        {
+            super::SubscriberState(&mut subscriber).complete_operation(
+                context.operation_id,
+                context.kind,
+                VaultCompletion {
+                    success: false,
+                    message: "canceled".to_string(),
+                    pending_upload: false,
+                },
+            );
+        }
+    }
+}
+
 fn cancel_superseded(
     incoming: Query<
         (
@@ -102,12 +125,13 @@ fn cancel_superseded(
         With<PendingVaultOperation>,
     >,
     active: Query<
-        (Entity, Option<&VaultOperationTask>),
+        (Entity, &VaultOperationContext, Option<&VaultOperationTask>),
         (
             With<VaultOperationRequest<VaultConnectGithubRequest>>,
             Without<PendingVaultOperation>,
         ),
     >,
+    mut subscribers: OperationSubscribers,
     mut commands: Commands,
 ) {
     let mut latest = None;
@@ -123,10 +147,11 @@ fn cancel_superseded(
         return;
     };
     let connecting = !active.is_empty();
-    for (entity, task) in &active {
+    for (entity, context, task) in &active {
         if let Some(task) = task {
             task.canceled.store(true, Ordering::Release);
         } else {
+            subscribers.complete_canceled(context);
             commands.entity(entity).despawn();
         }
     }
@@ -135,6 +160,7 @@ fn cancel_superseded(
             continue;
         }
         if entity != latest && (connecting || (github && queued_github)) {
+            subscribers.complete_canceled(context);
             commands.entity(entity).despawn();
         }
     }
@@ -184,7 +210,7 @@ fn drain(
         &mut VaultRecoveryState,
         &Generation<VaultNamespace>,
     )>,
-    mut subscribers: Query<&mut VaultSubscriber>,
+    mut subscribers: OperationSubscribers,
     mut stack_requests: MessageWriter<vmux_layout::stack::OpenRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -198,7 +224,7 @@ fn drain(
         while let Ok(progress) = task.progress.get_mut().try_recv() {
             if valid
                 && let Some(webview) = webview
-                && let Ok(mut subscriber) = subscribers.get_mut(webview)
+                && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
                 && subscriber
                     .state
                     .operation
@@ -218,12 +244,15 @@ fn drain(
         commands.entity(entity).despawn();
         vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         if !valid {
+            subscribers.complete_canceled(context);
             continue;
         }
         let Ok((mut state, mut recovery, generation)) = registry.get_mut(target.entity()) else {
+            subscribers.complete_canceled(context);
             continue;
         };
         if generation.value != accepted.0 {
+            subscribers.complete_canceled(context);
             continue;
         }
         let (success, message, pending_upload, generated_recovery_key) = match result {
@@ -248,7 +277,7 @@ fn drain(
             state.revision = state.revision.wrapping_add(1);
         }
         if let Some(webview) = webview
-            && let Ok(mut subscriber) = subscribers.get_mut(webview)
+            && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
         {
             super::SubscriberState(&mut subscriber).complete_operation(
                 context.operation_id,
@@ -274,7 +303,7 @@ fn drain_outcomes(
         Has<VaultOperationRequest<VaultSyncRequest>>,
     )>,
     mut registry: Query<(&mut VaultRegistry, &Generation<VaultNamespace>)>,
-    mut subscribers: Query<&mut VaultSubscriber>,
+    mut subscribers: OperationSubscribers,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -282,12 +311,15 @@ fn drain_outcomes(
         commands.entity(entity).despawn();
         vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
+            subscribers.complete_canceled(context);
             continue;
         }
         let Ok((mut state, generation)) = registry.get_mut(target.entity()) else {
+            subscribers.complete_canceled(context);
             continue;
         };
         if generation.value != accepted.0 {
+            subscribers.complete_canceled(context);
             continue;
         }
         let (success, message, pending_upload) = match &outcome.0 {
@@ -304,7 +336,7 @@ fn drain_outcomes(
             state.revision = state.revision.wrapping_add(1);
         }
         if let Some(webview) = context.webview
-            && let Ok(mut subscriber) = subscribers.get_mut(webview)
+            && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
         {
             super::SubscriberState(&mut subscriber).complete_operation(
                 context.operation_id,

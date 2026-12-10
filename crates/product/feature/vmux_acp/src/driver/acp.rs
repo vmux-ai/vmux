@@ -306,18 +306,32 @@ impl AcpDriver {
             return responder.respond(RequestPermissionResponse::new(outcome));
         }
         let (tx, rx) = oneshot::channel();
-        perm_shared
-            .pending_perms
-            .lock()
-            .unwrap()
-            .insert(call_id.clone(), tx);
+        {
+            let mut pending = perm_shared
+                .pending_perms
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if perm_shared
+                .cancel_requested
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return responder.respond(RequestPermissionResponse::new(
+                    RequestPermissionOutcome::Cancelled,
+                ));
+            }
+            pending.insert(call_id.clone(), tx);
+        }
+        let _guard = PendingApprovalGuard {
+            shared: Arc::clone(perm_shared),
+            call_id: Some(call_id.clone()),
+        };
         perm_shared.projection.approval_requested(RemoteApproval {
             call_id: call_id.clone(),
             name,
             args: vmux_api::json::JsonValue::parse_or_string(&args_json),
         });
         let decision = rx.await.unwrap_or(ApprovalDecision::Deny);
-        perm_shared.projection.approval_resolved(call_id);
+        drop(_guard);
         let outcome = match AcpPermissionOptions(&req.options).select(decision) {
             Some(id) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(id)),
             None => RequestPermissionOutcome::Cancelled,
@@ -374,6 +388,24 @@ impl AcpDriver {
             }
         }
         shared.report_startup_exit();
+    }
+}
+
+struct PendingApprovalGuard {
+    shared: Arc<AcpShared>,
+    call_id: Option<String>,
+}
+
+impl Drop for PendingApprovalGuard {
+    fn drop(&mut self) {
+        if let Some(call_id) = self.call_id.take() {
+            self.shared
+                .pending_perms
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&call_id);
+            self.shared.projection.approval_resolved(call_id);
+        }
     }
 }
 
