@@ -8,9 +8,10 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::Active;
 use vmux_query::{
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
-    InfiniteQueryPlugin, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
-    MutationPlugin, MutationRecord, MutationRun, QueryClient, QueryFetch, QueryInFlight,
-    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySnapshot,
+    InfiniteQueryPlugin, InfiniteQuerySubscription, MutationClient, MutationCompleted,
+    MutationFailed, MutationPhase, MutationPlugin, MutationRecord, MutationRun, QueryClient,
+    QueryFetch, QueryInFlight, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy,
+    QuerySnapshot, QuerySubscription,
 };
 use vmux_time::{Clock, ClockOps};
 
@@ -514,4 +515,79 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
             .resource::<Messages<MutationCompleted<RenameMutation>>>(),
     );
     let _ = PhantomData::<RenameMutation>;
+}
+
+#[test]
+fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_ecs() {
+    let mut app = App::new();
+    app.add_plugins((
+        QueryPlugin::<ItemQuery>::default(),
+        InfiniteQueryPlugin::<FeedQuery>::default(),
+    ));
+    app.insert_resource(Clock::fake(60_000));
+
+    let page = app
+        .world_mut()
+        .spawn((
+            QuerySubscription::<ItemQuery> {
+                key: 101,
+                force: false,
+                policy: None,
+                tags: Vec::new(),
+                marker: PhantomData,
+            },
+            InfiniteQuerySubscription::<FeedQuery> {
+                key: "sub-feed".to_string(),
+                force: false,
+                policy: Some(QueryPolicy {
+                    stale_ms: 1_000,
+                    gc_ms: 5_000,
+                    ..QueryPolicy::default()
+                }),
+                tags: Vec::new(),
+                marker: PhantomData,
+            },
+        ))
+        .id();
+
+    wait_until(&mut app, |world| {
+        query_phase::<ItemQuery>(world, &101).is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+            && world
+                .query::<(
+                    &InfiniteQueryKey<FeedQuery>,
+                    &QueryPhase,
+                    &InfinitePages<FeedQuery>,
+                )>()
+                .iter(world)
+                .any(|(k, p, pages)| {
+                    k.key == "sub-feed" && *p == QueryPhase::Ready && pages.pages.len() == 1
+                })
+    });
+
+    app.world_mut()
+        .entity_mut(page)
+        .get_mut::<QuerySubscription<ItemQuery>>()
+        .unwrap()
+        .key = 202;
+
+    wait_until(&mut app, |world| {
+        query_phase::<ItemQuery>(world, &202).is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+    });
+
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.update();
+    assert!(query_phase::<ItemQuery>(app.world_mut(), &101).is_none());
+    assert!(query_phase::<ItemQuery>(app.world_mut(), &202).is_some());
+
+    app.world_mut().entity_mut(page).despawn();
+    app.update();
+    ClockOps(app.world().resource::<Clock>()).advance(Duration::from_millis(5_500));
+    app.update();
+    assert!(query_phase::<ItemQuery>(app.world_mut(), &202).is_none());
+    let feed_remaining = app
+        .world_mut()
+        .query::<&InfiniteQueryKey<FeedQuery>>()
+        .iter(app.world())
+        .any(|k| k.key == "sub-feed");
+    assert!(!feed_remaining);
 }

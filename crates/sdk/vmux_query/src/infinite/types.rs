@@ -137,10 +137,32 @@ pub struct InfiniteInFlight {
     pub started_at_ms: i64,
 }
 
+#[derive(Component, Debug, PartialEq, Eq)]
+pub struct InfiniteQuerySubscription<Q: InfiniteQueryFetch> {
+    pub key: Q::Key,
+    pub force: bool,
+    pub policy: Option<QueryPolicy>,
+    pub tags: Vec<String>,
+    pub marker: PhantomData<fn() -> Q>,
+}
+
+impl<Q: InfiniteQueryFetch> Clone for InfiniteQuerySubscription<Q> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            force: self.force,
+            policy: self.policy,
+            tags: self.tags.clone(),
+            marker: PhantomData,
+        }
+    }
+}
+
 #[derive(Message, Debug)]
 pub struct InfiniteFetchRequest<Q: InfiniteQueryFetch> {
     pub key: Q::Key,
     pub force: bool,
+    pub managed: bool,
     pub policy: Option<QueryPolicy>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
@@ -151,6 +173,7 @@ impl<Q: InfiniteQueryFetch> Clone for InfiniteFetchRequest<Q> {
         Self {
             key: self.key.clone(),
             force: self.force,
+            managed: self.managed,
             policy: self.policy,
             tags: self.tags.clone(),
             marker: PhantomData,
@@ -237,6 +260,7 @@ impl<Q: InfiniteQueryFetch> InfiniteQueryClient<'_, '_, Q> {
         self.fetch_writer.write(InfiniteFetchRequest {
             key,
             force: false,
+            managed: false,
             policy: None,
             tags: Vec::new(),
             marker: PhantomData,

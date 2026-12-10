@@ -8,9 +8,10 @@ use vmux_time::{Clock, ClockOps};
 
 use crate::{
     QueryGcDeadline, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet,
-    QueryTags,
+    QuerySubscriptionManaged, QueryTags,
 };
 
+use super::subscription::InfiniteQuerySubscriptionPlugin;
 use super::types::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
     InfinitePageDirection, InfinitePageJob, InfinitePages, InfiniteQueryFetch, InfiniteQueryKey,
@@ -31,7 +32,10 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
             return;
         }
         app.insert_resource(RegisteredInfiniteQuery::<Q>(PhantomData))
-            .add_plugins(JobPlugin::<InfinitePageJob<Q>>::default())
+            .add_plugins((
+                JobPlugin::<InfinitePageJob<Q>>::default(),
+                InfiniteQuerySubscriptionPlugin::<Q>::default(),
+            ))
             .add_message::<InfiniteFetchRequest<Q>>()
             .add_message::<FetchNextPage<Q>>()
             .add_message::<FetchPreviousPage<Q>>()
@@ -256,6 +260,11 @@ fn dispatch_initial<Q: InfiniteQueryFetch>(
                 tags.tags = request.tags.clone();
             }
             commands.entity(entity).remove::<QueryGcDeadline>();
+            if request.managed {
+                commands
+                    .entity(entity)
+                    .insert((Active, QuerySubscriptionManaged));
+            }
             let fresh = pages
                 .fetched_at_ms
                 .is_some_and(|fetched_at| now.saturating_sub(fetched_at) < policy.stale_ms);
@@ -306,22 +315,27 @@ fn dispatch_initial<Q: InfiniteQueryFetch>(
                     }),
                 ))
                 .id();
-            commands.spawn((
-                Active,
-                InfiniteQueryKey::<Q> {
-                    key: request.key.clone(),
-                    marker: PhantomData,
-                },
-                InfinitePages::<Q>::default(),
-                QueryPhase::Pending,
-                policy,
-                QueryTags { tags },
-                InfiniteInFlight {
-                    job,
-                    direction: InfinitePageDirection::Initial,
-                    started_at_ms: now,
-                },
-            ));
+            let spawned = commands
+                .spawn((
+                    Active,
+                    InfiniteQueryKey::<Q> {
+                        key: request.key.clone(),
+                        marker: PhantomData,
+                    },
+                    InfinitePages::<Q>::default(),
+                    QueryPhase::Pending,
+                    policy,
+                    QueryTags { tags },
+                    InfiniteInFlight {
+                        job,
+                        direction: InfinitePageDirection::Initial,
+                        started_at_ms: now,
+                    },
+                ))
+                .id();
+            if request.managed {
+                commands.entity(spawned).insert(QuerySubscriptionManaged);
+            }
         }
     }
 }

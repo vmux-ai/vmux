@@ -115,10 +115,35 @@ pub struct QueryGcDeadline {
     pub expires_at_ms: i64,
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct QuerySubscriptionManaged;
+
+#[derive(Component, Debug, PartialEq, Eq)]
+pub struct QuerySubscription<Q: QueryFetch> {
+    pub key: Q::Key,
+    pub force: bool,
+    pub policy: Option<QueryPolicy>,
+    pub tags: Vec<String>,
+    pub marker: PhantomData<fn() -> Q>,
+}
+
+impl<Q: QueryFetch> Clone for QuerySubscription<Q> {
+    fn clone(&self) -> Self {
+        Self {
+            key: self.key.clone(),
+            force: self.force,
+            policy: self.policy,
+            tags: self.tags.clone(),
+            marker: PhantomData,
+        }
+    }
+}
+
 #[derive(Message, Debug)]
 pub struct QueryFetchRequest<Q: QueryFetch> {
     pub key: Q::Key,
     pub force: bool,
+    pub managed: bool,
     pub policy: Option<QueryPolicy>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
@@ -129,6 +154,7 @@ impl<Q: QueryFetch> Clone for QueryFetchRequest<Q> {
         Self {
             key: self.key.clone(),
             force: self.force,
+            managed: self.managed,
             policy: self.policy,
             tags: self.tags.clone(),
             marker: PhantomData,
@@ -199,6 +225,7 @@ impl<Q: QueryFetch> QueryClient<'_, '_, Q> {
         self.fetch_writer.write(QueryFetchRequest {
             key,
             force: false,
+            managed: false,
             policy: None,
             tags: Vec::new(),
             marker: PhantomData,
@@ -209,6 +236,7 @@ impl<Q: QueryFetch> QueryClient<'_, '_, Q> {
         self.fetch_writer.write(QueryFetchRequest {
             key,
             force: true,
+            managed: false,
             policy: None,
             tags: Vec::new(),
             marker: PhantomData,
