@@ -4,13 +4,13 @@ use std::rc::Rc;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, PageHost, TextOffsetAnswer, TypedListener};
+use vmux_ui::transport::{BytesListener, DismissAnswer, PageHost, TextOffsetAnswer, TypedListener};
 
 use crate::EventRequest;
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox, Wake};
 use crate::webview::event_selection::EventSelection;
-use crate::webview::measurement::PendingReads;
+use crate::webview::measurement::{Measurement, PendingReads};
 
 type ListenerMap<L> = Rc<RefCell<HashMap<String, Vec<L>>>>;
 pub(super) type Listeners = ListenerMap<BytesListener>;
@@ -435,5 +435,68 @@ impl PageHost for SurfaceHost {
 
     fn run_script(&self, script: String) {
         self.request(DomRequest::RunScript { script });
+    }
+
+    fn watch_window_dismiss(&self) -> DismissAnswer {
+        let measurement = self.reads.ask_watch();
+        self.request(DomRequest::WatchWindowDismiss {
+            token: measurement.token(),
+        });
+        WatchCancelGuard::wait(measurement, self.requests.clone())
+    }
+
+    fn watch_outside_dismiss(
+        &self,
+        element_id: &str,
+        open_attribute: Option<&str>,
+    ) -> DismissAnswer {
+        let measurement = self.reads.ask_watch();
+        self.request(DomRequest::WatchOutsideDismiss {
+            token: measurement.token(),
+            element: element_id.to_string(),
+            open_attribute: open_attribute.map(str::to_string),
+        });
+        WatchCancelGuard::wait(measurement, self.requests.clone())
+    }
+
+    fn watch_dropdown_dismiss(&self, popup_id: &str, activation: u64) -> DismissAnswer {
+        let measurement = self.reads.ask_watch();
+        self.request(DomRequest::WatchDropdownDismiss {
+            token: measurement.token(),
+            element: popup_id.to_string(),
+            activation,
+        });
+        WatchCancelGuard::wait(measurement, self.requests.clone())
+    }
+}
+
+struct WatchCancelGuard {
+    token: u64,
+    requests: RequestQueue,
+    completed: bool,
+}
+
+impl WatchCancelGuard {
+    fn wait(measurement: Measurement, requests: RequestQueue) -> DismissAnswer {
+        let guard = Self {
+            token: measurement.token(),
+            requests,
+            completed: false,
+        };
+        Box::pin(async move {
+            let mut guard = guard;
+            let result = measurement.await;
+            guard.completed = true;
+            matches!(result, Ok([flag, ..]) if flag > 0.5)
+        })
+    }
+}
+
+impl Drop for WatchCancelGuard {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.requests
+                .push(DomRequest::CancelWatch { token: self.token });
+        }
     }
 }

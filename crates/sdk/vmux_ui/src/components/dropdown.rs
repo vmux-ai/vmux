@@ -89,18 +89,6 @@ impl DropdownPopupOwner {
             .replace("__VMUX_DROPDOWN_POPUP__", &self.id())
     }
 
-    const DISMISS_SCRIPT: &str = include_str!("dropdown_dismiss.js");
-
-    fn dismiss_script(self, activation: u64) -> String {
-        Self::DISMISS_SCRIPT
-            .replace("__VMUX_DROPDOWN_ID__", &self.id())
-            .replace("__VMUX_ACTIVATION__", &activation.to_string())
-            .replace(
-                "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
-                DropdownPopupOwner::CONNECTION_WATCHER,
-            )
-    }
-
     fn mount(self) {
         crate::transport::Host::show_dropdown_popover(&self.id());
         crate::transport::Host::run_script(self.install_script());
@@ -233,15 +221,11 @@ pub fn DropdownPopup(
             task.cancel();
         }
         registered.set(Some(activation));
-        let mut eval = document::eval(&owner.dismiss_script(activation));
+        let popup_id = owner.id();
+        let watch = crate::transport::HostBinding::watch_dropdown_dismiss(&popup_id, activation);
         owner.mount();
         listener.set(Some(spawn(async move {
-            if eval
-                .recv::<String>()
-                .await
-                .is_ok_and(|message| message == "dismissed")
-                && *context.activation.peek() == activation
-            {
+            if watch.await && *context.activation.peek() == activation {
                 context.dismiss.call(());
             }
         })));
@@ -289,20 +273,19 @@ pub fn DropdownPopup(
 
 #[component]
 fn DropdownKeyboardNavigation(root_id: String) -> Element {
-    use_future(move || {
-        let root_id = root_id.clone();
-        async move {
-            let script = DropdownPopupOwner::KEYBOARD_SCRIPT
-                .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
-                .replace(
-                    "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
-                    DropdownPopupOwner::CONNECTION_WATCHER,
-                )
-                .replace("__VMUX_DROPDOWN_ROOT__", &root_id);
-            let mut eval = document::eval(&script);
-            let _ = eval.recv::<bool>().await;
-        }
-    });
+    use_effect(use_reactive!(|root_id| {
+        let Ok(root_json) = serde_json::to_string(&root_id) else {
+            return;
+        };
+        let script = DropdownPopupOwner::KEYBOARD_SCRIPT
+            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
+            .replace(
+                "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
+                DropdownPopupOwner::CONNECTION_WATCHER,
+            )
+            .replace("__VMUX_DROPDOWN_ROOT__", &root_json);
+        crate::transport::Host::run_script(script);
+    }));
     rsx! {}
 }
 
@@ -327,12 +310,14 @@ mod tests {
                     "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
                     DropdownPopupOwner::CONNECTION_WATCHER,
                 )
-                .replace("__VMUX_DROPDOWN_ROOT__", "test-dropdown-root");
+                .replace(
+                    "__VMUX_DROPDOWN_ROOT__",
+                    &serde_json::to_string("test-dropdown-root").unwrap(),
+                );
             let source = serde_json::json!({
                 "runtime": runtime,
                 "mount": DropdownPopupOwner(0).install_script(),
                 "keyboard": keyboard,
-                "dismiss": DropdownPopupOwner(0).dismiss_script(0).replace("__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__", DropdownPopupOwner::CONNECTION_WATCHER),
             });
             let mut child = Command::new("node")
                 .args(["-e", include_str!("dropdown_placement_test.js")])

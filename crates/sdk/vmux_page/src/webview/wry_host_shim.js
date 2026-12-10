@@ -767,10 +767,169 @@
       }
     }
   }
+  const DismissWatches = (() => {
+    const active = new Map();
+    const byKey = new Map();
+    const reply = (token, dismissed) => {
+      postMessage('measured:' + token + ':' + (dismissed ? '1,0,0,0' : '0,0,0,0'));
+    };
+    const register = (token, key, cleanup) => {
+      if (key) {
+        const previous = byKey.get(key);
+        if (previous) previous();
+      }
+      let live = true;
+      const stop = () => {
+        if (!live) return;
+        live = false;
+        active.delete(token);
+        if (key && byKey.get(key) === stop) byKey.delete(key);
+        cleanup();
+      };
+      active.set(token, stop);
+      if (key) byKey.set(key, stop);
+      return (dismissed) => {
+        if (!live) return;
+        stop();
+        reply(token, dismissed);
+      };
+    };
+    const windowDismissListeners = new Map();
+    let windowDismissInstalled = false;
+    const ensureWindowDismiss = () => {
+      if (windowDismissInstalled) return;
+      windowDismissInstalled = true;
+      const fireAll = () => {
+        for (const [token, fire] of [...windowDismissListeners.entries()]) {
+          windowDismissListeners.delete(token);
+          try { fire(); } catch (_) {}
+        }
+      };
+      window.addEventListener('blur', (event) => {
+        if (event.target === window) fireAll();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') fireAll();
+      });
+      window.addEventListener('pagehide', fireAll);
+      window.addEventListener('vmux-deactivated', fireAll);
+    };
+    return {
+      watchWindow(token) {
+        ensureWindowDismiss();
+        const finish = register(token, null, () => {
+          windowDismissListeners.delete(token);
+        });
+        windowDismissListeners.set(token, () => finish(true));
+      },
+      watchOutside(token, elementId, openAttr) {
+        const root = document.getElementById(elementId);
+        if (!root || (openAttr && root.getAttribute(openAttr) !== 'true')) {
+          reply(token, false);
+          return;
+        }
+        let finish = () => {};
+        const pointerdown = (event) => {
+          if (event.composedPath().includes(root)) return;
+          finish(true);
+        };
+        const keydown = (event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          event.stopPropagation();
+          finish(true);
+        };
+        const observer = new MutationObserver(() => {
+          if (root.isConnected && (!openAttr || root.getAttribute(openAttr) === 'true')) return;
+          finish(false);
+        });
+        finish = register(token, 'outside:' + elementId, () => {
+          observer.disconnect();
+          document.removeEventListener('pointerdown', pointerdown, true);
+          document.removeEventListener('keydown', keydown, true);
+        });
+        observer.observe(document, {
+          childList: true,
+          subtree: true,
+          attributes: Boolean(openAttr),
+          attributeFilter: openAttr ? [openAttr] : undefined,
+        });
+        document.addEventListener('pointerdown', pointerdown, true);
+        document.addEventListener('keydown', keydown, true);
+      },
+      watchDropdown(token, popupId, activation) {
+        const popup = document.getElementById(popupId);
+        if (!popup) {
+          reply(token, false);
+          return;
+        }
+        let opened = popup.matches(':popover-open');
+        const root = popup.closest('[data-vmux-dropdown-root]');
+        const manual = popup.getAttribute('popover') === 'manual';
+        let finish = () => {};
+        const dismiss = () => {
+          const matchesActivation = Number(root?.dataset.vmuxDropdownActivation ?? 0) === activation;
+          finish(matchesActivation);
+        };
+        const beforetoggle = (event) => {
+          if (event.newState === 'open') opened = true;
+          if (event.newState === 'closed' && opened) dismiss();
+        };
+        const pointerdown = (event) => {
+          const path = event.composedPath();
+          if (path.includes(popup) || (root && path.includes(root))) return;
+          dismiss();
+        };
+        const keydown = (event) => {
+          if (event.key !== 'Escape' || popup.getAttribute('popover') !== 'manual') return;
+          event.preventDefault();
+          event.stopPropagation();
+          dismiss();
+        };
+        const observer = new MutationObserver(() => {
+          if (popup.isConnected) return;
+          finish(false);
+        });
+        finish = register(token, 'dropdown:' + popupId, () => {
+          observer.disconnect();
+          popup.removeEventListener('beforetoggle', beforetoggle);
+          document.removeEventListener('pointerdown', pointerdown, true);
+          document.removeEventListener('keydown', keydown, true);
+        });
+        observer.observe(document, { childList: true, subtree: true });
+        popup.addEventListener('beforetoggle', beforetoggle);
+        if (manual) {
+          document.addEventListener('pointerdown', pointerdown, true);
+          document.addEventListener('keydown', keydown, true);
+        }
+      },
+      cancel(token) {
+        const stop = active.get(token);
+        if (stop) stop();
+      },
+      clear() {
+        for (const stop of [...active.values()]) stop();
+        active.clear();
+        byKey.clear();
+      },
+    };
+  })();
   const applyDomRequest = (request) => {
     if (!requestMatchesDocument(request)) return;
     switch (request.kind) {
       case 'remount':
+        return;
+      case 'watchWindowDismiss':
+        DismissWatches.watchWindow(request.token);
+        return;
+      case 'watchOutsideDismiss':
+        DismissWatches.watchOutside(request.token, request.element, request.open_attribute ?? null);
+        return;
+      case 'watchDropdownDismiss':
+        DismissWatches.watchDropdown(request.token, request.element, request.activation);
+        return;
+      case 'cancelWatch':
+        DismissWatches.cancel(request.token);
         return;
       case 'preserveScroll':
       case 'animateHeight':
@@ -1032,6 +1191,7 @@
         applyingEpoch = responseEpoch;
         let navigated = false;
         if (remount) {
+          DismissWatches.clear();
           if (edits.byteLength) remount.interpreter.run_from_bytes(edits);
           navigated = commitRemount(remount, revision);
         } else if (edits.byteLength) {

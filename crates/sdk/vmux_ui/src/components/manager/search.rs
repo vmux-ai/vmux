@@ -4,7 +4,6 @@ use dioxus::prelude::*;
 use crate::components::dropdown::{Dropdown, DropdownPopup};
 use crate::components::filter::FilterTrigger;
 use crate::components::page::PageToolbarRow;
-use crate::components::popup::Dismissal;
 use crate::components::tooltip::Tooltip;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -242,10 +241,14 @@ pub fn ManagerExpandableSearch(
 #[component]
 fn ManagerSearchDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
     use_future(move || {
-        let script = Dismissal::outside_script(&root_id, Some("data-vmux-search-open"));
+        let root_id = root_id.clone();
         async move {
-            let mut eval = document::eval(&script);
-            if eval.recv::<bool>().await.is_ok_and(|dismiss| dismiss) {
+            if crate::transport::HostBinding::watch_outside_dismiss(
+                &root_id,
+                Some("data-vmux-search-open"),
+            )
+            .await
+            {
                 ondismiss.call(());
             }
         }

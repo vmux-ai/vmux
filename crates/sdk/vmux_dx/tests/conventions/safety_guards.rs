@@ -3,7 +3,10 @@ use std::path::Path;
 use std::process::Command;
 
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprMethodCall, Item, ItemFn, ItemMod, Path as SynPath};
+use syn::{
+    Attribute, Expr, ExprCall, ExprMethodCall, Item, ItemFn, ItemMod, ItemUse, Path as SynPath,
+    UseTree,
+};
 
 use super::Workspace;
 
@@ -74,6 +77,30 @@ fn production_code_does_not_add_blocking_poll_once_calls() {
     assert!(
         violations.is_empty(),
         "blocking poll_once calls drop JobWake wakers in reactive mode:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn production_code_does_not_call_document_eval() {
+    let root = Workspace::current().0;
+    let crates_dir = root.join("crates");
+    let mut violations = Vec::new();
+    walk_production_sources(&crates_dir, &root, &mut |rel_path, source| {
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
+        let Ok(file) = syn::parse_file(source) else {
+            return;
+        };
+        let current = count_document_eval_calls(&file);
+        if current > 0 {
+            violations.push(format!(
+                "{rel}: found {current} document::eval call/import(s); use typed PageHost/DomRequest operations or Dioxus DOM events instead"
+            ));
+        }
+    });
+    assert!(
+        violations.is_empty(),
+        "dioxus document::eval is banned (no-op on desktop PageDom and widens JS-eval attack surface):\n{}",
         violations.join("\n")
     );
 }
@@ -513,6 +540,90 @@ fn find_unflushed_chain_pairs(file: &syn::File) -> BTreeSet<(String, String)> {
     visitor.pairs
 }
 
+#[derive(Default)]
+struct DocumentEvalCounter {
+    count: usize,
+    imported_document_glob: bool,
+}
+
+impl DocumentEvalCounter {
+    fn inspect_use_tree(&mut self, tree: &UseTree, saw_document: bool) {
+        match tree {
+            UseTree::Path(path) => {
+                let ident = path.ident.to_string();
+                let next = saw_document || matches!(ident.as_str(), "document" | "dioxus_document");
+                self.inspect_use_tree(&path.tree, next);
+            }
+            UseTree::Name(name) if saw_document && name.ident == "eval" => {
+                self.count += 1;
+            }
+            UseTree::Rename(rename) if saw_document && rename.ident == "eval" => {
+                self.count += 1;
+            }
+            UseTree::Group(group) => {
+                for item in &group.items {
+                    self.inspect_use_tree(item, saw_document);
+                }
+            }
+            UseTree::Glob(_) if saw_document => {
+                self.imported_document_glob = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for DocumentEvalCounter {
+    fn visit_item_mod(&mut self, node: &'ast ItemMod) {
+        if !is_cfg_test(&node.attrs) {
+            visit::visit_item_mod(self, node);
+        }
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast ItemFn) {
+        if !is_cfg_test(&node.attrs) && !node.attrs.iter().any(|attr| attr.path().is_ident("test"))
+        {
+            visit::visit_item_fn(self, node);
+        }
+    }
+
+    fn visit_item_use(&mut self, node: &'ast ItemUse) {
+        if !is_cfg_test(&node.attrs) {
+            self.inspect_use_tree(&node.tree, false);
+        }
+    }
+
+    fn visit_expr_call(&mut self, node: &'ast ExprCall) {
+        if let Expr::Path(expr_path) = &*node.func {
+            let segments: Vec<String> = expr_path
+                .path
+                .segments
+                .iter()
+                .map(|seg| seg.ident.to_string())
+                .collect();
+            let last = segments.last().map(String::as_str);
+            let prev = segments
+                .len()
+                .checked_sub(2)
+                .and_then(|idx| segments.get(idx))
+                .map(String::as_str);
+            if last == Some("eval")
+                && (matches!(prev, Some("document" | "dioxus_document"))
+                    || (self.imported_document_glob && segments.len() == 1))
+            {
+                self.count += 1;
+            }
+        }
+        visit::visit_expr_call(self, node);
+    }
+}
+
+fn count_document_eval_calls(file: &syn::File) -> usize {
+    let mut counter = DocumentEvalCounter::default();
+    counter.visit_file(file);
+    counter.count
+}
+
 #[test]
 fn safety_guard_detectors_flag_unsafe_patterns_and_accept_safe_alternatives() {
     let bad_fs = syn::parse_file(
@@ -598,4 +709,45 @@ fn safety_guard_detectors_flag_unsafe_patterns_and_accept_safe_alternatives() {
     )
     .unwrap();
     assert!(find_unflushed_chain_pairs(&good_chain).is_empty());
+
+    let bad_eval = syn::parse_file(
+        r#"
+        use dioxus::document::eval as run_eval;
+        use dioxus_document::{eval};
+        fn run() {
+            let _ = document::eval("1");
+            let _ = dioxus::document::eval("2");
+            let _ = dioxus_document::eval("3");
+        }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(count_document_eval_calls(&bad_eval), 5);
+
+    let bad_glob_eval = syn::parse_file(
+        r#"
+        use dioxus::document::*;
+        fn run() {
+            let _ = eval("1");
+        }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(count_document_eval_calls(&bad_glob_eval), 1);
+
+    let good_eval = syn::parse_file(
+        r#"
+        fn run() {
+            let _ = HostBinding::watch_window_dismiss();
+        }
+        #[cfg(test)]
+        mod tests {
+            fn allowed() {
+                let _ = document::eval("ignored");
+            }
+        }
+        "#,
+    )
+    .unwrap();
+    assert_eq!(count_document_eval_calls(&good_eval), 0);
 }

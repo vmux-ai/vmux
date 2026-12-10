@@ -55,6 +55,7 @@ Use caveman mode: terse, direct, no filler. Execute first, then report.
 - Use skeletons or matrix rain instead of literal loading text. Layout, selection, focus, and routing respond in the input frame; do not wait for data, page readiness, fonts, or timers. Reserve loading geometry, preserve scroll/positions, and place initial transcripts before revealing messages.
 - Use themed page surfaces; pure black/white are reserved for media, QR codes, and scrims. Prefer flat hierarchy over decorative borders/shadows.
 - Anything returning `Element` is a PascalCase `#[component]`, rendered as `Foo { .. }`, with owned props. Do not inline plain `Element` helpers.
+- Never call or import `dioxus::document::eval` / `dioxus_document::eval` in production code (it is a no-op on desktop `PageDom` and widens the JS-eval attack surface; enforced by `safety_guards::production_code_does_not_call_document_eval`). Use typed `PageHost` / `DomRequest` operations or Dioxus DOM events instead.
 
 ## Validation
 

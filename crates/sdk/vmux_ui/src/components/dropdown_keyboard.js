@@ -3,7 +3,7 @@
     __VMUX_DropdownPopupOwner::CONNECTION_WATCHER__
     globalThis.__vmuxDropdownKeyboardCleanup?.();
     let active = true;
-    const root = document.getElementById('__VMUX_DROPDOWN_ROOT__');
+    const root = document.getElementById(__VMUX_DROPDOWN_ROOT__);
     let unwatch = () => {};
     const rootFor = event => event.target instanceof Element
       ? event.target.closest('[data-vmux-dropdown-keyboard="true"]')
@@ -66,7 +66,6 @@
     globalThis.__vmuxDropdownKeyboardCleanup = cleanup;
     if (!root || root.getAttribute('data-vmux-dropdown-open') !== 'true') {
       cleanup();
-      dioxus.send(false);
     } else {
       document.addEventListener('keydown', keydown, true);
       document.addEventListener('input', input, true);
@@ -76,6 +75,5 @@
         cleanup,
         () => root.isConnected && root.getAttribute('data-vmux-dropdown-open') === 'true',
       );
-      dioxus.send(true);
     }
     
