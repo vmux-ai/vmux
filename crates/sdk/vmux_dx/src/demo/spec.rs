@@ -114,6 +114,8 @@ pub(crate) struct StepSpec {
     pub section: Option<String>,
     #[serde(default)]
     pub mode: Option<String>,
+    #[serde(default)]
+    pub agent: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -127,6 +129,8 @@ pub(crate) struct DemoSpec {
     pub agent: Option<String>,
     #[serde(default)]
     pub use_repo_cwd: bool,
+    #[serde(default)]
+    pub seed_git_repo: bool,
     #[serde(default)]
     pub boot_vm: bool,
     #[serde(default)]
@@ -155,6 +159,12 @@ pub(crate) struct ScreenshotSpec {
     pub bookmarks: Vec<BookmarkSeed>,
     #[serde(default)]
     pub seed_notes: Vec<SeedNote>,
+    #[serde(default)]
+    pub seed_tasks: Vec<SeedNote>,
+    #[serde(default)]
+    pub seed_git_repo: bool,
+    #[serde(default)]
+    pub terminal_command: Option<String>,
     #[serde(default)]
     pub command_bar_mode: Option<String>,
     #[serde(default)]
@@ -553,6 +563,7 @@ mod tests {
                 search_engine: None,
                 agent: Some("claude".into()),
                 use_repo_cwd: true,
+                seed_git_repo: false,
                 boot_vm: false,
                 seed_note: None,
                 bookmarks: vec![],

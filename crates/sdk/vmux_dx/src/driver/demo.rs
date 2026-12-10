@@ -11,6 +11,7 @@ use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use self::publish::PublishDriver;
+use self::seed::SeedDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::DemoSession;
@@ -26,6 +27,7 @@ mod media;
 pub(crate) mod process;
 mod publish;
 mod screenshots;
+mod seed;
 
 pub(crate) struct DemoDriver;
 
@@ -255,12 +257,18 @@ impl DemoDriver {
             } else {
                 String::new()
             };
-            let app = ProcessDriver::spawn_app(&app_bin, &env_map)?;
+            let workspace_dir = data_dir.join("workspace");
+            fs::create_dir_all(&workspace_dir)?;
+            let app_cwd = if demo.seed_git_repo {
+                SeedDriver::seed_git_workspace(&workspace_dir)?;
+                Some(workspace_dir.as_path())
+            } else {
+                None
+            };
+            let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
             thread::sleep(Duration::from_secs(5));
             let _ = fs::remove_file(&raw_mp4);
 
-            let workspace_dir = data_dir.join("workspace");
-            fs::create_dir_all(&workspace_dir)?;
             let builder = LayoutBuilder {
                 repo: root,
                 workspace: workspace_dir,

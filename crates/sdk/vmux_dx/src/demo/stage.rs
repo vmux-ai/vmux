@@ -218,6 +218,7 @@ pub(crate) struct LayoutBuilder<'a> {
 impl LayoutBuilder<'_> {
     pub(crate) fn format_tpl(&self, raw: &str) -> String {
         raw.replace("{repo}", &self.repo.display().to_string())
+            .replace("{workspace}", &self.workspace.display().to_string())
             .replace("{docker_sock}", self.docker_sock)
     }
 

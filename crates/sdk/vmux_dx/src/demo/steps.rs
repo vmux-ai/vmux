@@ -9,7 +9,7 @@ use crate::Result;
 use super::browser_actions::DemoBrowserActions;
 use super::knowledge_actions::DemoKnowledgeActions;
 use super::quality::{RawSegment, SegmentKind};
-use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SpaceRenamer};
+use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
 use super::stage::{LayoutBuilder, StageLayout};
 
@@ -63,35 +63,64 @@ impl DemoTerminalRunner<'_> {
                 json!({ "tabs": snap["tabs"], "focused": focused }),
             );
         }
-        thread::sleep(Duration::from_millis(1800));
+        let baseline_lines = self.wait_for_prompt(pid.as_deref());
+        let full_cmd = format!("clear; {command}");
         let send_args = match pid.as_deref() {
-            Some(id) => json!({ "terminal": id, "text": command, "enter": true }),
-            None => json!({ "text": command, "enter": true }),
+            Some(id) => json!({ "terminal": id, "text": full_cmd, "enter": true }),
+            None => json!({ "text": full_cmd, "enter": true }),
         };
         let (serr, stxt) = self.session.call("terminal_send", send_args)?;
         if serr {
             return Err(format!("terminal_send failed: {stxt}").into());
         }
         if let Some(id) = pid.as_deref() {
-            let deadline = Instant::now() + Duration::from_secs(14);
-            while Instant::now() < deadline {
-                if let Ok((false, output)) = self
-                    .session
-                    .call("read_terminal", json!({ "terminal": id }))
-                    && output.lines().count() >= 3
-                {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(400));
-            }
+            self.wait_for_output(id, baseline_lines);
         } else {
-            thread::sleep(Duration::from_millis(1200));
+            thread::sleep(Duration::from_millis(1600));
             let _ = self.session.call(
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": saved_focused }),
             );
         }
         Ok(())
+    }
+
+    fn wait_for_prompt(&mut self, pid: Option<&str>) -> usize {
+        let Some(id) = pid else {
+            thread::sleep(Duration::from_millis(1800));
+            return 0;
+        };
+        let deadline = Instant::now() + Duration::from_secs(6);
+        let mut lines = 0;
+        while Instant::now() < deadline {
+            if let Ok((false, output)) = self
+                .session
+                .call("read_terminal", json!({ "terminal": id }))
+                && !output.trim().is_empty()
+            {
+                lines = output.lines().count();
+                break;
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+        thread::sleep(Duration::from_millis(500));
+        lines
+    }
+
+    fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
+        let deadline = Instant::now() + Duration::from_secs(14);
+        while Instant::now() < deadline {
+            if let Ok((false, output)) = self
+                .session
+                .call("read_terminal", json!({ "terminal": id }))
+            {
+                let non_empty = output.lines().filter(|l| !l.trim().is_empty()).count();
+                if non_empty >= 2 && output.lines().count() != baseline_lines {
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(400));
+        }
     }
 }
 
@@ -185,9 +214,12 @@ impl DemoNavRunner<'_> {
             }
             .open_internal_url(&url, kind)?;
         } else {
-            let _ = self
+            let (err, _) = self
                 .session
                 .call("browser_navigate", json!({ "url": url }))?;
+            if err {
+                SinglePaneNav(self.session).open_only(&url)?;
+            }
         }
         let _ = self.session.wait_settled(14.0);
         if url.starts_with("http://") || url.starts_with("https://") {
@@ -320,10 +352,11 @@ impl DemoStepExecutor<'_> {
             }
             .run_open_in_new_stack(step, hold),
             "start_session" => {
-                let agent = demo
+                let agent = step
                     .agent
                     .as_deref()
-                    .ok_or("start_session requires demo.agent")?;
+                    .or(demo.agent.as_deref())
+                    .ok_or("start_session requires demo.agent or step.agent")?;
                 let prompt = step
                     .prompt
                     .as_deref()
