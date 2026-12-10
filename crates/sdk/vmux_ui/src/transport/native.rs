@@ -20,7 +20,25 @@ impl Host {
         true
     }
 
-    pub(crate) fn set_root_radius(_radius: f32) {}
+    pub(crate) fn set_root_radius(radius: f32) {
+        if !radius.is_finite() {
+            return;
+        }
+        let clamped = radius.max(0.0);
+        Host::run_script(format!(
+            "document.documentElement.style.setProperty('--radius','{clamped}px');"
+        ));
+    }
 
-    pub(crate) fn set_root_language(_locale: &str, _direction: &str) {}
+    pub(crate) fn set_root_language(locale: &str, direction: &str) {
+        let Ok(locale) = serde_json::to_string(locale) else {
+            return;
+        };
+        let Ok(direction) = serde_json::to_string(direction) else {
+            return;
+        };
+        Host::run_script(format!(
+            "document.documentElement.lang={locale};document.documentElement.dir={direction};"
+        ));
+    }
 }

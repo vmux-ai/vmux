@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 pub fn use_theme() -> Signal<String> {
     let state = use_ui_state::<ThemeUiState>().state;
     let mut locale = use_signal(|| Locale::preferred().into_string());
-    Host::apply_locale(&Locale::from(locale().as_str()));
+    Locale::from(locale().as_str()).make_current();
     use_effect(move || {
         let data = state();
         if data.locale.is_empty() {
