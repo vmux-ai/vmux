@@ -186,12 +186,27 @@ fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces(
         match case {
             0 => {
                 let world = fixture.app.world_mut();
-                let (id, profile) = world
-                    .query_filtered::<(&SpaceId, &Profile), With<Space>>()
-                    .single(world)
-                    .unwrap();
-                assert_eq!(id.0, "space-1");
-                assert_eq!(profile.name, "Team");
+                let mut seeded: Vec<(u32, String, String, String, bool)> = world
+                    .query_filtered::<(&Order, &SpaceId, &Name, &Profile, Has<Active>), With<Space>>()
+                    .iter(world)
+                    .map(|(order, id, name, profile, active)| {
+                        (
+                            order.0,
+                            id.0.clone(),
+                            name.as_str().to_owned(),
+                            profile.name.clone(),
+                            active,
+                        )
+                    })
+                    .collect();
+                seeded.sort_by_key(|(order, _, _, _, _)| *order);
+                assert_eq!(
+                    seeded,
+                    vec![
+                        (0, "space-1".into(), "Personal".into(), "Team".into(), true),
+                        (1, "work".into(), "Work".into(), "Team".into(), false),
+                    ]
+                );
             }
             1 => assert_eq!(fixture.rows(), [("saved".into(), "Saved".into())]),
             _ => assert!(fixture.rows().is_empty()),
