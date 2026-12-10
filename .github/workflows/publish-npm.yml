@@ -1,0 +1,78 @@
+name: Publish JS SDK (@vmux/sdk)
+
+on:
+  pull_request:
+    paths:
+      - packages/vmux-js/**
+      - .github/workflows/publish-npm.yml
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run tests and npm pack verification without uploading to npm
+        type: boolean
+        default: true
+      dist_tag:
+        description: npm dist-tag to publish under (latest, next, alpha)
+        type: choice
+        default: latest
+        options:
+          - latest
+          - next
+          - alpha
+      confirm_publish:
+        description: Type PUBLISH to confirm uploading @vmux/sdk to npm (ignored when dry_run is true)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-npm-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-publish:
+    name: Verify & Publish @vmux/sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/vmux-js
+    steps:
+      - uses: actions/checkout@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Run @vmux/sdk unit tests and metadata checks
+        run: npm test
+      - name: Verify npm tarball contents
+        run: |
+          npm pack --dry-run 2>&1 | tee /tmp/npm-pack.log
+          grep -q "src/index.js" /tmp/npm-pack.log
+          grep -q "src/index.d.ts" /tmp/npm-pack.log
+          grep -q "src/react.js" /tmp/npm-pack.log
+          grep -q "src/react.d.ts" /tmp/npm-pack.log
+          grep -q "LICENSE-MIT" /tmp/npm-pack.log
+          grep -q "LICENSE-APACHE" /tmp/npm-pack.log
+      - name: Publish @vmux/sdk to npm
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          CONFIRM_PUBLISH: ${{ inputs.confirm_publish }}
+          DIST_TAG: ${{ inputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_PUBLISH" != "PUBLISH" ]; then
+            echo "::error::confirm_publish must equal PUBLISH when dry_run is false"
+            exit 1
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "@vmux/sdk@${VERSION}" version >/dev/null 2>&1; then
+            echo "Skipping @vmux/sdk@${VERSION} (already published)"
+            exit 0
+          fi
+          npm publish --access public --provenance --tag "${DIST_TAG}"

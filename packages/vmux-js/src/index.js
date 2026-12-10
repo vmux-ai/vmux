@@ -419,3 +419,147 @@ export function createVmuxClient(options = {}) {
     },
   };
 }
+
+export function createQueryView(snapshot = {}) {
+  const status = snapshot.status ?? "idle";
+  const data = snapshot.data ?? null;
+  const error = snapshot.error ?? null;
+  const revision = typeof snapshot.revision === "number" ? snapshot.revision : 0;
+  return Object.freeze({
+    status,
+    data,
+    error,
+    revision,
+    isLoading: status === "pending" && data === null,
+    isRefreshing: status === "refreshing",
+    isReady: status === "ready",
+    isError: status === "error",
+    hasData: data !== null,
+  });
+}
+
+export function createInfiniteQueryView(snapshot = {}) {
+  const status = snapshot.status ?? "idle";
+  const pages = Array.isArray(snapshot.pages) ? snapshot.pages : [];
+  const hasNext = Boolean(snapshot.hasNext ?? snapshot.has_next ?? false);
+  const hasPrev = Boolean(snapshot.hasPrev ?? snapshot.has_prev ?? false);
+  const error = snapshot.error ?? null;
+  const revision = typeof snapshot.revision === "number" ? snapshot.revision : 0;
+  return Object.freeze({
+    status,
+    pages,
+    hasNext,
+    hasPrev,
+    error,
+    revision,
+    isLoading: status === "pending" && pages.length === 0,
+    isLoadingMore: status === "refreshing" && pages.length > 0,
+    isReady: status === "ready",
+    isError: status === "error",
+    pageCount: pages.length,
+  });
+}
+
+export function paginationWindow(currentPage, totalPages, siblingCount = 1) {
+  const total = Math.max(0, Math.floor(Number(totalPages) || 0));
+  if (total === 0) {
+    return [];
+  }
+  const siblings = Math.max(0, Math.floor(Number(siblingCount) || 0));
+  const current = Math.min(total, Math.max(1, Math.floor(Number(currentPage) || 1)));
+  const maxVisible = siblings * 2 + 5;
+  if (total <= maxVisible) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+
+  const leftSibling = Math.max(1, current - siblings);
+  const rightSibling = Math.min(total, current + siblings);
+  const showLeftDots = leftSibling > 2;
+  const showRightDots = rightSibling < total - 1;
+
+  if (!showLeftDots && showRightDots) {
+    const leftEnd = siblings * 2 + 3;
+    const slots = [];
+    for (let page = 1; page <= leftEnd; page += 1) {
+      slots.push(page);
+    }
+    slots.push(null, total);
+    return slots;
+  }
+
+  if (showLeftDots && !showRightDots) {
+    const rightCount = siblings * 2 + 3;
+    const rightStart = Math.max(1, total - rightCount + 1);
+    const slots = [1, null];
+    for (let page = rightStart; page <= total; page += 1) {
+      slots.push(page);
+    }
+    return slots;
+  }
+
+  const slots = [1, null];
+  for (let page = leftSibling; page <= rightSibling; page += 1) {
+    slots.push(page);
+  }
+  slots.push(null, total);
+  return slots;
+}
+
+export function computeVirtualRange(options = {}) {
+  const itemCount = Math.max(0, Math.floor(Number(options.itemCount) || 0));
+  if (itemCount === 0) {
+    return { start: 0, end: 0, totalHeight: 0, offsetTop: 0 };
+  }
+  const rawHeight = Number(options.itemHeight);
+  const estimatedHeight = Number.isFinite(rawHeight) && rawHeight >= 1 ? rawHeight : 1;
+  const overscan = Math.max(0, Math.floor(Number(options.overscan ?? 4) || 0));
+  const rawTop = Number(options.scrollTop);
+  const top = Number.isFinite(rawTop) && rawTop > 0 ? rawTop : 0;
+  const rawViewport = Number(options.viewportHeight);
+  const viewport = Number.isFinite(rawViewport) && rawViewport > 0 ? rawViewport : 0;
+  const bottom = top + viewport;
+  const measured = Array.isArray(options.measuredHeights) ? options.measuredHeights : [];
+
+  const heightAt = (index) => {
+    const h = measured[index];
+    return typeof h === "number" && Number.isFinite(h) && h >= 1 ? h : estimatedHeight;
+  };
+
+  if (measured.length === 0) {
+    const totalHeight = itemCount * estimatedHeight;
+    const rawStart = Math.min(itemCount, Math.floor(top / estimatedHeight));
+    const rawEnd = Math.min(itemCount, Math.ceil(bottom / estimatedHeight));
+    const start = Math.max(0, rawStart - overscan);
+    const end = Math.min(itemCount, rawEnd + overscan);
+    return { start, end, totalHeight, offsetTop: start * estimatedHeight };
+  }
+
+  let offset = 0;
+  let rawStart = itemCount;
+  let rawEnd = itemCount;
+  const offsets = new Array(itemCount + 1);
+  offsets[0] = 0;
+  for (let index = 0; index < itemCount; index += 1) {
+    const next = offset + heightAt(index);
+    offsets[index + 1] = next;
+    if (rawStart === itemCount && next > top) {
+      rawStart = index;
+    }
+    if (rawStart !== itemCount && offset >= bottom && rawEnd === itemCount) {
+      rawEnd = index;
+    }
+    offset = next;
+  }
+  if (rawStart === itemCount) {
+    rawStart = Math.max(0, itemCount - 1);
+  }
+  rawEnd = Math.max(rawEnd, Math.min(itemCount, rawStart + 1));
+  const start = Math.max(0, rawStart - overscan);
+  const end = Math.min(itemCount, rawEnd + overscan);
+  return {
+    start,
+    end,
+    totalHeight: offsets[itemCount],
+    offsetTop: offsets[start],
+  };
+}

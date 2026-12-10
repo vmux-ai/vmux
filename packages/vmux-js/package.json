@@ -3,6 +3,22 @@
   "version": "0.0.35",
   "description": "JavaScript and TypeScript SDK for bridging Vmux Rust ECS Host UiState and UiEvent contracts to web and desktop JS runtimes",
   "license": "MIT OR Apache-2.0",
+  "homepage": "https://vmux.ai/docs/framework",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vmux-ai/vmux.git",
+    "directory": "packages/vmux-js"
+  },
+  "bugs": {
+    "url": "https://github.com/vmux-ai/vmux/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -17,7 +33,9 @@
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
   ],
   "peerDependencies": {
     "react": ">=18.0.0"
@@ -28,7 +46,9 @@
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "pack:check": "npm pack --dry-run",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "vmux",

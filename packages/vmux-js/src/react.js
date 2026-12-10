@@ -4,8 +4,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useState,
   useSyncExternalStore,
 } from "react";
+import {
+  computeVirtualRange,
+  createInfiniteQueryView,
+  createQueryView,
+} from "./index.js";
 
 const VmuxClientContext = createContext(null);
 
@@ -40,4 +47,53 @@ export function useUiState(stateDef) {
 export function useSendUiEvent(eventDef) {
   const client = useVmuxClient();
   return useCallback((payload) => client.send(eventDef, payload), [client, eventDef]);
+}
+
+export function useQueryView(stateDef, select) {
+  const state = useUiState(stateDef);
+  return useMemo(() => createQueryView(select ? select(state) : state), [state, select]);
+}
+
+export function useInfiniteQueryView(stateDef, select) {
+  const state = useUiState(stateDef);
+  return useMemo(() => createInfiniteQueryView(select ? select(state) : state), [state, select]);
+}
+
+export function useVirtualRange({
+  itemCount,
+  itemHeight,
+  viewportHeight = 320,
+  overscan = 4,
+  measuredHeights,
+}) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const [measuredViewport, setMeasuredViewport] = useState(viewportHeight);
+
+  const onScroll = useCallback((event) => {
+    const target = event?.currentTarget;
+    if (!target) {
+      return;
+    }
+    const nextTop = Math.max(0, Number(target.scrollTop) || 0);
+    setScrollTop(nextTop);
+    const nextViewport = Number(target.clientHeight) || 0;
+    if (nextViewport > 0) {
+      setMeasuredViewport((prev) => (Math.abs(prev - nextViewport) >= 1 ? nextViewport : prev));
+    }
+  }, []);
+
+  const range = useMemo(
+    () =>
+      computeVirtualRange({
+        itemCount,
+        itemHeight,
+        scrollTop,
+        viewportHeight: measuredViewport > 0 ? measuredViewport : viewportHeight,
+        overscan,
+        measuredHeights,
+      }),
+    [itemCount, itemHeight, scrollTop, measuredViewport, viewportHeight, overscan, measuredHeights],
+  );
+
+  return { ...range, scrollTop, onScroll };
 }
