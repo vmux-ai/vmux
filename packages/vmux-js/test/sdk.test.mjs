@@ -473,3 +473,75 @@ test("stateless UI math helpers cover table filtering/sorting, split clamping, d
   ]);
   assert.deepEqual(highlightMatches("abc", ""), [{ text: "abc", matched: false }]);
 });
+
+test("httpTransport long-poll mode sends wait_ms, delivers pushed frames, and aborts on dispose", async () => {
+  const PushState = defineUiState({
+    id: "push_ui@1",
+    initial: { step: 0 },
+  });
+  const seenWaitParams = [];
+  let aborted = false;
+  let resolvePush = null;
+  let pollCalls = 0;
+
+  const mockFetch = (url, init) => {
+    const parsed = new URL(url, "http://127.0.0.1:3030");
+    if (init.method === "GET" && parsed.pathname === "/__vmux/ui/poll") {
+      pollCalls += 1;
+      const wait = parsed.searchParams.get("wait_ms");
+      seenWaitParams.push(wait);
+      if (pollCalls === 1) {
+        return new Promise((resolve) => {
+          resolvePush = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              async json() {
+                return {
+                  cursor: 1,
+                  epoch: "ep-1",
+                  reset: false,
+                  frames: [
+                    {
+                      id: "push_ui@1",
+                      version: 1,
+                      kind: "snapshot",
+                      payload: { step: 7 },
+                    },
+                  ],
+                };
+              },
+            });
+        });
+      }
+      return new Promise((_, reject) => {
+        init.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new Error("aborted"));
+        });
+      });
+    }
+    return Promise.resolve({ ok: true, status: 200, async json() { return { ok: true }; } });
+  };
+
+  const transport = httpTransport({
+    baseUrl: "http://127.0.0.1:3030",
+    token: "tok",
+    waitMs: 15000,
+    fetch: mockFetch,
+  });
+  const client = createVmuxClient({ transport });
+  const received = [];
+  const unsub = client.subscribe(PushState, (state) => received.push(state.step));
+
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(seenWaitParams[0], "15000");
+  resolvePush();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(received, [7]);
+  assert.equal(seenWaitParams[1], "15000");
+
+  unsub();
+  client.dispose();
+  assert.equal(aborted, true);
+});
