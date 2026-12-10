@@ -306,7 +306,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                 rsx! {
                                     video {
                                         id: "{video_id}",
-                                        class: "block h-auto w-full cursor-pointer",
+                                        class: "block h-full w-full cursor-pointer object-cover",
                                         src: "{src}",
                                         poster: "{resolved_poster}",
                                         autoplay: true,
@@ -329,7 +329,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                             video {
                                                 key: "{video_id}",
                                                 id: "{video_id}",
-                                                class: "animate-panel-reveal block h-auto w-full cursor-pointer",
+                                                class: "media-blur-reveal block h-full w-full cursor-pointer object-cover",
                                                 src: "{src}",
                                                 poster: "{resolved_poster}",
                                                 autoplay: true,
@@ -348,7 +348,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 key: "{src}",
                                                 src: src.clone(),
                                                 alt: alt.clone(),
-                                                class: "animate-panel-reveal block h-auto w-full".to_string(),
+                                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                                             }
                                         }
                                     }
@@ -365,7 +365,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                     ExpandableImage {
                                         src: src.to_string(),
                                         alt: alt.to_string(),
-                                        class: "animate-panel-reveal block h-auto w-full".to_string(),
+                                        class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                                     }
                                 }
                             }

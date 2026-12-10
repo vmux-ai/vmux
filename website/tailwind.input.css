@@ -245,17 +245,83 @@
     }
 
     .media-window {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 1568 / 964;
         overflow: hidden;
         border-radius: 0.75rem;
+        background:
+            radial-gradient(68% 62% at 20% 24%, rgba(255, 255, 255, 0.94), transparent 72%),
+            radial-gradient(62% 58% at 84% 76%, color-mix(in oklab, var(--stage-b, #38bdf8) 20%, #f4f6fc), transparent 70%),
+            linear-gradient(145deg, #f8f9fd 0%, #eef1fa 52%, #e9eef8 100%);
         box-shadow:
             0 18px 44px rgba(0, 0, 0, 0.16),
             0 0 0 1px rgba(0, 0, 0, 0.08);
+    }
+
+    .media-window::before {
+        content: "";
+        position: absolute;
+        inset: -14%;
+        z-index: 0;
+        pointer-events: none;
+        background:
+            radial-gradient(circle at 22% 28%, rgba(255, 255, 255, 0.96) 0%, transparent 48%),
+            radial-gradient(circle at 78% 30%, color-mix(in oklab, var(--stage-a, #6366f1) 22%, #ffffff) 0%, transparent 52%),
+            radial-gradient(circle at 50% 82%, color-mix(in oklab, var(--stage-c, #a78bfa) 18%, #ffffff) 0%, transparent 54%);
+        filter: blur(30px);
+        opacity: 0.95;
+        animation: media-placeholder-pulse 2.4s ease-in-out infinite alternate;
+    }
+
+    .media-window > * {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        height: 100%;
     }
 
     html[data-theme="dark"] .media-window {
         box-shadow:
             0 20px 50px rgba(0, 0, 0, 0.45),
             0 0 0 1px rgba(255, 255, 255, 0.1);
+    }
+
+    .media-blur-reveal {
+        animation: media-blur-reveal 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    @keyframes media-placeholder-pulse {
+        0% {
+            opacity: 0.82;
+            transform: scale(1);
+        }
+        100% {
+            opacity: 1;
+            transform: scale(1.04);
+        }
+    }
+
+    @keyframes media-blur-reveal {
+        0% {
+            opacity: 0;
+            filter: blur(14px);
+            transform: scale(1.012);
+        }
+        100% {
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(1);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .media-window::before,
+        .media-blur-reveal {
+            animation: none;
+            filter: none;
+            transform: none;
+        }
     }
 
     .agent-icon-mono {

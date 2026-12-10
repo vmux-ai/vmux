@@ -520,7 +520,7 @@ fn StickyVisualStage(
                     ExpandableImage {
                         src: shot_src.to_string(),
                         alt: shot_alt.to_string(),
-                        class: "animate-panel-reveal block h-auto w-full".to_string(),
+                        class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                     }
                 }
             }
