@@ -1,82 +1,20 @@
-use std::collections::BTreeSet;
-
 use dioxus::prelude::*;
 
+use super::address_bar_ecs::{
+    AddressBarUiEvent, AddressBarUiState, FocusZone, SEARCH_ENGINES, WORKFLOWS,
+    project_address_bar, setup_address_bar,
+};
+use super::ecs_bridge::use_ecs_host;
 use crate::i18n::t;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FocusZone {
-    Address,
-    Privacy,
-    Bookmark,
-    AgentToolbar,
-}
-
-#[derive(Clone, Copy)]
-struct WorkflowPreset {
-    id: &'static str,
-    title: &'static str,
-    slash: &'static str,
-    description: &'static str,
-    tools: &'static [&'static str],
-}
-
-const WORKFLOWS: &[WorkflowPreset] = &[
-    WorkflowPreset {
-        id: "note",
-        title: "Take note from page",
-        slash: "note",
-        description: "Analyze the current web page with citations and save a structured Knowledge note.",
-        tools: &["browser_read_page", "write_knowledge", "patch_knowledge"],
-    },
-    WorkflowPreset {
-        id: "watch",
-        title: "Watch price or availability",
-        slash: "watch",
-        description: "Track fares, hotel rates, or stock in a Knowledge note and re-check on schedule.",
-        tools: &["browser_read_page", "browser_snapshot", "write_knowledge"],
-    },
-    WorkflowPreset {
-        id: "transcript",
-        title: "Extract timestamped transcript",
-        slash: "transcript",
-        description: "Capture lecture key points with clickable [MM:SS] jump links into Knowledge.",
-        tools: &["browser_read_page", "write_knowledge"],
-    },
-];
-
-const SEARCH_ENGINES: &[(&str, &str)] = &[
-    ("DuckDuckGo", "https://duckduckgo.com/?q="),
-    ("Google", "https://www.google.com/search?q="),
-    ("Brave", "https://search.brave.com/search?q="),
-];
 
 #[component]
 pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
-    let mut url_text = use_signal(|| "https://en.wikipedia.org/wiki/Kyoto".to_string());
-    let mut editing_url = use_signal(|| false);
-    let mut engine_idx = use_signal(|| 0usize);
-    let mut privacy_masked = use_signal(|| false);
-    let mut bookmarked = use_signal(|| true);
-    let mut pinned = use_signal(|| false);
-    let mut menu_open = use_signal(move || open_agent_menu);
-    let mut selected_wf = use_signal(|| "note".to_string());
-    let mut enabled_tools = use_signal(|| {
-        ["browser_read_page", "write_knowledge"]
-            .into_iter()
-            .map(str::to_string)
-            .collect::<BTreeSet<String>>()
-    });
-    let mut running_wf = use_signal(|| None::<String>);
-    let mut focus_zone = use_signal(move || {
-        if open_agent_menu {
-            FocusZone::AgentToolbar
-        } else {
-            FocusZone::Address
-        }
-    });
-
-    let active_zone = focus_zone();
+    let host = use_ecs_host::<AddressBarUiState, AddressBarUiEvent>(
+        move |world, schedule| setup_address_bar(open_agent_menu, world, schedule),
+        project_address_bar,
+    );
+    let state = host.state();
+    let active_zone = state.focus_zone;
     let ring_if = |zone: FocusZone| {
         if active_zone == zone {
             " ring-2 ring-text/30 bg-surface text-text"
@@ -84,8 +22,9 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
             ""
         }
     };
-    let (engine_label, _) = SEARCH_ENGINES[engine_idx() % SEARCH_ENGINES.len()];
-    let display_domain = url_text()
+    let (engine_label, _) = SEARCH_ENGINES[state.engine_idx % SEARCH_ENGINES.len()];
+    let display_domain = state
+        .url_text
         .trim_start_matches("https://")
         .trim_start_matches("http://")
         .split('/')
@@ -120,13 +59,16 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             "relative flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 transition-all{}",
                             ring_if(FocusZone::Address)
                         ),
-                        if editing_url() {
+                        if state.editing_url {
                             select {
                                 class: "rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-muted outline-none",
-                                value: "{engine_idx()}",
-                                onchange: move |ev| {
-                                    if let Ok(idx) = ev.value().parse::<usize>() {
-                                        engine_idx.set(idx);
+                                value: "{state.engine_idx}",
+                                onchange: {
+                                    let host = host.clone();
+                                    move |ev| {
+                                        if let Ok(idx) = ev.value().parse::<usize>() {
+                                            host.send(AddressBarUiEvent::SelectEngine(idx));
+                                        }
                                     }
                                 },
                                 for (idx, (name, _)) in SEARCH_ENGINES.iter().enumerate() {
@@ -136,33 +78,42 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             input {
                                 r#type: "text",
                                 class: "min-w-0 flex-1 bg-transparent font-mono text-xs text-text outline-none",
-                                value: "{url_text()}",
-                                oninput: move |ev| url_text.set(ev.value()),
-                                onkeydown: move |ev| {
-                                    if ev.key() == Key::Enter || ev.key() == Key::Escape {
-                                        editing_url.set(false);
+                                value: "{state.url_text}",
+                                oninput: {
+                                    let host = host.clone();
+                                    move |ev| host.send(AddressBarUiEvent::SetUrl(ev.value()))
+                                },
+                                onkeydown: {
+                                    let host = host.clone();
+                                    move |ev| {
+                                        if ev.key() == Key::Enter || ev.key() == Key::Escape {
+                                            host.send(AddressBarUiEvent::SetEditing(false));
+                                        }
                                     }
                                 },
                             }
                             button {
                                 r#type: "button",
                                 class: "rounded bg-text px-2 py-0.5 text-[10px] font-medium text-bg",
-                                onclick: move |_| editing_url.set(false),
+                                onclick: {
+                                    let host = host.clone();
+                                    move |_| host.send(AddressBarUiEvent::SetEditing(false))
+                                },
                                 "Go"
                             }
                         } else {
                             button {
                                 r#type: "button",
                                 class: "flex min-w-0 flex-1 cursor-text items-center gap-2 text-left",
-                                onclick: move |_| {
-                                    focus_zone.set(FocusZone::Address);
-                                    editing_url.set(true);
+                                onclick: {
+                                    let host = host.clone();
+                                    move |_| host.send(AddressBarUiEvent::SetEditing(true))
                                 },
                                 span { class: "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-surface font-serif text-[10px] font-semibold text-text",
                                     "W"
                                 }
                                 span { class: "truncate text-xs font-medium text-text",
-                                    "{url_text()}"
+                                    "{state.url_text}"
                                 }
                                 kbd { class: "ml-auto hidden shrink-0 rounded border border-border bg-code-bg px-1 py-0.25 font-mono text-[9px] text-text-faint sm:inline",
                                     "⌘L"
@@ -172,10 +123,10 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                     }
                     button {
                         r#type: "button",
-                        aria_pressed: if privacy_masked() { "true" } else { "false" },
+                        aria_pressed: if state.privacy_masked { "true" } else { "false" },
                         class: format!(
                             "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-[10px] font-medium transition-all{}{}",
-                            if privacy_masked() {
+                            if state.privacy_masked {
                                 " border border-border-strong bg-surface text-text"
                             } else {
                                 " text-text-muted hover:bg-surface hover:text-text"
@@ -183,21 +134,21 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             ring_if(FocusZone::Privacy)
                         ),
                         title: "Privacy Mask",
-                        onclick: move |_| {
-                            focus_zone.set(FocusZone::Privacy);
-                            privacy_masked.set(!privacy_masked());
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(AddressBarUiEvent::TogglePrivacy)
                         },
                         "🛡"
-                        if privacy_masked() {
+                        if state.privacy_masked {
                             span { class: "hidden sm:inline", "Read-only" }
                         }
                     }
                     button {
                         r#type: "button",
-                        aria_pressed: if bookmarked() { "true" } else { "false" },
+                        aria_pressed: if state.bookmarked { "true" } else { "false" },
                         class: format!(
                             "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-xs transition-all{}{}",
-                            if bookmarked() {
+                            if state.bookmarked {
                                 " text-text"
                             } else {
                                 " text-text-muted hover:bg-surface hover:text-text"
@@ -205,18 +156,18 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             ring_if(FocusZone::Bookmark)
                         ),
                         title: "Bookmark (⌘D)",
-                        onclick: move |_| {
-                            focus_zone.set(FocusZone::Bookmark);
-                            bookmarked.set(!bookmarked());
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(AddressBarUiEvent::ToggleBookmark)
                         },
-                        if bookmarked() { "★" } else { "☆" }
+                        if state.bookmarked { "★" } else { "☆" }
                     }
                     button {
                         r#type: "button",
-                        aria_pressed: if pinned() { "true" } else { "false" },
+                        aria_pressed: if state.pinned { "true" } else { "false" },
                         class: format!(
                             "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-xs transition-all{}{}",
-                            if pinned() {
+                            if state.pinned {
                                 " bg-surface text-text"
                             } else {
                                 " text-text-muted hover:bg-surface hover:text-text"
@@ -224,18 +175,18 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             ring_if(FocusZone::Bookmark)
                         ),
                         title: "Pin to Side Sheet",
-                        onclick: move |_| {
-                            focus_zone.set(FocusZone::Bookmark);
-                            pinned.set(!pinned());
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(AddressBarUiEvent::TogglePin)
                         },
                         "📌"
                     }
                     button {
                         r#type: "button",
-                        aria_expanded: if menu_open() { "true" } else { "false" },
+                        aria_expanded: if state.menu_open { "true" } else { "false" },
                         class: format!(
                             "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-xs transition-all{}{}",
-                            if menu_open() || running_wf().is_some() {
+                            if state.menu_open || state.running_wf.is_some() {
                                 " border border-border-strong bg-surface text-text"
                             } else {
                                 " text-text-muted hover:bg-surface hover:text-text"
@@ -243,12 +194,12 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             ring_if(FocusZone::AgentToolbar)
                         ),
                         title: "Agent Workflows",
-                        onclick: move |_| {
-                            focus_zone.set(FocusZone::AgentToolbar);
-                            menu_open.set(!menu_open());
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(AddressBarUiEvent::ToggleMenu)
                         },
                         "✦"
-                        if running_wf().is_some() {
+                        if state.running_wf.is_some() {
                             span { class: "absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-500" }
                         }
                     }
@@ -259,7 +210,7 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                 }
             }
 
-            if menu_open() {
+            if state.menu_open {
                 div { class: "ml-auto w-full max-w-md overflow-hidden rounded-xl border border-border-strong bg-bg shadow-lg",
                     div { class: "flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5",
                         div { class: "flex items-center gap-1.5 text-xs font-semibold text-text",
@@ -271,7 +222,7 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                         }
                     }
                     div { class: "flex flex-col gap-2 p-2.5",
-                        if let Some(active_title) = running_wf() {
+                        if let Some(active_title) = state.running_wf.clone() {
                             div { class: "rounded-lg border border-border-strong bg-surface p-2.5 text-xs",
                                 div { class: "flex items-center justify-between gap-2",
                                     span { class: "font-medium text-text", "{active_title}" }
@@ -287,7 +238,10 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                     button {
                                         r#type: "button",
                                         class: "inline-flex h-7 cursor-pointer items-center justify-center rounded-md border border-border bg-bg px-2.5 text-[11px] text-text-muted hover:text-text",
-                                        onclick: move |_| running_wf.set(None),
+                                        onclick: {
+                                            let host = host.clone();
+                                            move |_| host.send(AddressBarUiEvent::ResetRun)
+                                        },
                                         "{t(\"demo-interactive-reset\")}"
                                     }
                                 }
@@ -296,10 +250,11 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                         div { class: "divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface/40",
                             for wf in WORKFLOWS {
                                 {
-                                    let is_selected = selected_wf() == wf.id;
+                                    let is_selected = state.selected_wf == wf.id;
                                     let wf_id = wf.id;
                                     let wf_title = wf.title;
                                     let wf_tools = wf.tools;
+                                    let run_label = format!("/{} · {}", wf.slash, wf_title);
                                     rsx! {
                                         div {
                                             key: "{wf.id}",
@@ -308,11 +263,9 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                                 button {
                                                     r#type: "button",
                                                     class: "flex min-w-0 flex-1 cursor-pointer flex-col text-left",
-                                                    onclick: move |_| {
-                                                        selected_wf.set(wf_id.to_string());
-                                                        enabled_tools.set(
-                                                            wf_tools.iter().copied().map(str::to_string).collect(),
-                                                        );
+                                                    onclick: {
+                                                        let host = host.clone();
+                                                        move |_| host.send(AddressBarUiEvent::SelectWorkflow(wf_id, wf_tools))
                                                     },
                                                     div { class: "flex items-center gap-1.5",
                                                         span { class: "text-xs font-medium text-text", "{wf.title}" }
@@ -328,8 +281,10 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                                     button {
                                                         r#type: "button",
                                                         class: "mt-0.5 inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-border bg-bg px-2 text-[10px] font-medium text-text hover:bg-surface",
-                                                        onclick: move |_| {
-                                                            running_wf.set(Some(format!("/{} · {}", wf.slash, wf_title)));
+                                                        onclick: {
+                                                            let host = host.clone();
+                                                            let label = run_label.clone();
+                                                            move |_| host.send(AddressBarUiEvent::RunWorkflow(label.clone()))
                                                         },
                                                         "▶ {t(\"demo-toolbar-run\")}"
                                                     }
@@ -341,7 +296,7 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                                         for tool in wf.tools {
                                                             {
                                                                 let tool_name = (*tool).to_string();
-                                                                let checked = enabled_tools.read().contains(*tool);
+                                                                let checked = state.enabled_tools.contains(*tool);
                                                                 rsx! {
                                                                     label {
                                                                         key: "{tool}",
@@ -349,11 +304,10 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                                                         input {
                                                                             r#type: "checkbox",
                                                                             checked,
-                                                                            onchange: move |_| {
-                                                                                let mut set = enabled_tools.write();
-                                                                                if !set.remove(&tool_name) {
-                                                                                    set.insert(tool_name.clone());
-                                                                                }
+                                                                            onchange: {
+                                                                                let host = host.clone();
+                                                                                let name = tool_name.clone();
+                                                                                move |_| host.send(AddressBarUiEvent::ToggleTool(name.clone()))
                                                                             },
                                                                         }
                                                                         "{tool}"
@@ -365,8 +319,10 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                                     button {
                                                         r#type: "button",
                                                         class: "inline-flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-text px-3 text-[11px] font-medium text-bg hover:opacity-90",
-                                                        onclick: move |_| {
-                                                            running_wf.set(Some(format!("/{} · {}", wf.slash, wf_title)));
+                                                        onclick: {
+                                                            let host = host.clone();
+                                                            let label = run_label.clone();
+                                                            move |_| host.send(AddressBarUiEvent::RunWorkflow(label.clone()))
                                                         },
                                                         "▶ {t(\"demo-toolbar-run\")}"
                                                     }
@@ -395,13 +351,9 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                                 } else {
                                     "cursor-pointer rounded-full border border-border bg-bg px-2.5 py-1 text-[11px] font-medium text-text-muted hover:text-text"
                                 },
-                                onclick: move |_| {
-                                    focus_zone.set(zone);
-                                    if zone == FocusZone::AgentToolbar {
-                                        menu_open.set(true);
-                                    } else if zone == FocusZone::Address {
-                                        editing_url.set(true);
-                                    }
+                                onclick: {
+                                    let host = host.clone();
+                                    move |_| host.send(AddressBarUiEvent::SelectZone(zone))
                                 },
                                 "{label}"
                             }
@@ -415,16 +367,16 @@ pub fn AddressBarDemo(open_agent_menu: bool) -> Element {
                             },
                             FocusZone::Privacy => rsx! {
                                 p { class: "font-medium text-text",
-                                    if privacy_masked() { "Privacy Mask: Active (Read-only for agents)" } else { "Privacy Mask: Off (Shared live context)" }
+                                    if state.privacy_masked { "Privacy Mask: Active (Read-only for agents)" } else { "Privacy Mask: Off (Shared live context)" }
                                 }
                                 p { class: "mt-1", "Toggle the shield on sensitive tabs (banking, auth, mail) to block agent DOM reads and clicks in one click." }
                             },
                             FocusZone::Bookmark => rsx! {
                                 p { class: "font-medium text-text",
                                     "Bookmark: "
-                                    if bookmarked() { "Saved" } else { "Off" }
+                                    if state.bookmarked { "Saved" } else { "Off" }
                                     " · Pin: "
-                                    if pinned() { "Pinned to Side Sheet" } else { "Unpinned" }
+                                    if state.pinned { "Pinned to Side Sheet" } else { "Unpinned" }
                                 }
                                 p { class: "mt-1", "Bookmark any https:// or vmux:// page (⌘D) or pin it into the Side Sheet 5×3 quick-launch grid." }
                             },

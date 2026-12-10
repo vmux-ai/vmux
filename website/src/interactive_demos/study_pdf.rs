@@ -1,5 +1,8 @@
+use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 
+use super::ecs_bridge::use_ecs_host;
 use crate::i18n::t;
 
 const CARDS: &[(&str, &str, &str)] = &[
@@ -15,15 +18,60 @@ const CARDS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+#[derive(Resource, Clone, PartialEq, Eq)]
+struct StudyUiState {
+    card_idx: usize,
+    revealed: bool,
+    active_ts: &'static str,
+    mastered: usize,
+    review: usize,
+}
+
+#[derive(Message, Clone, Copy)]
+enum StudyUiEvent {
+    SelectTimestamp(&'static str),
+    Reveal,
+    Grade { mastered: bool },
+}
+
+fn handle_study(mut events: MessageReader<StudyUiEvent>, mut state: ResMut<StudyUiState>) {
+    for event in events.read() {
+        match *event {
+            StudyUiEvent::SelectTimestamp(ts) => state.active_ts = ts,
+            StudyUiEvent::Reveal => state.revealed = true,
+            StudyUiEvent::Grade { mastered } => {
+                if mastered {
+                    state.mastered += 1;
+                } else {
+                    state.review += 1;
+                }
+                state.card_idx = (state.card_idx + 1) % CARDS.len();
+                state.revealed = false;
+            }
+        }
+    }
+}
+
+fn setup_study(world: &mut World, schedule: &mut Schedule) {
+    world.insert_resource(StudyUiState {
+        card_idx: 0,
+        revealed: false,
+        active_ts: "04:18",
+        mastered: 1,
+        review: 0,
+    });
+    schedule.add_systems(handle_study);
+}
+
+fn project_study(world: &mut World) -> StudyUiState {
+    world.resource::<StudyUiState>().clone()
+}
+
 #[component]
 pub fn StudyPdfDemo() -> Element {
-    let mut card_idx = use_signal(|| 0usize);
-    let mut revealed = use_signal(|| false);
-    let mut active_ts = use_signal(|| "04:18");
-    let mut score = use_signal(|| (1usize, 0usize));
-
-    let (question, answer, citation) = CARDS[card_idx() % CARDS.len()];
-    let (mastered, review) = score();
+    let host = use_ecs_host::<StudyUiState, StudyUiEvent>(setup_study, project_study);
+    let state = host.state();
+    let (question, answer, citation) = CARDS[state.card_idx % CARDS.len()];
 
     rsx! {
         div { class: "flex flex-1 flex-col gap-3",
@@ -35,7 +83,7 @@ pub fn StudyPdfDemo() -> Element {
                     }
                 }
                 span { class: "font-mono text-[10px] text-text-muted",
-                    "Mastered: {mastered} · Review: {review}"
+                    "Mastered: {state.mastered} · Review: {state.review}"
                 }
             }
 
@@ -47,12 +95,15 @@ pub fn StudyPdfDemo() -> Element {
                 ] {
                     button {
                         r#type: "button",
-                        class: if active_ts() == ts {
+                        class: if state.active_ts == ts {
                             "cursor-pointer rounded-full bg-text px-2.5 py-0.5 font-mono text-[10px] font-medium text-bg"
                         } else {
                             "cursor-pointer rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[10px] text-text-muted hover:text-text"
                         },
-                        onclick: move |_| active_ts.set(ts),
+                        onclick: {
+                            let host = host.clone();
+                            move |_| host.send(StudyUiEvent::SelectTimestamp(ts))
+                        },
                         "[{ts}] {label}"
                     }
                 }
@@ -61,10 +112,10 @@ pub fn StudyPdfDemo() -> Element {
             div { class: "flex flex-1 flex-col justify-between gap-3 rounded-xl border border-border-strong bg-surface/40 p-4",
                 div {
                     p { class: "font-mono text-[10px] uppercase tracking-[0.08em] text-text-faint",
-                        "Active Recall · Card {(card_idx() % CARDS.len()) + 1}/{CARDS.len()}"
+                        "Active Recall · Card {(state.card_idx % CARDS.len()) + 1}/{CARDS.len()}"
                     }
                     p { class: "mt-1.5 text-sm font-medium text-text", "{question}" }
-                    if revealed() {
+                    if state.revealed {
                         p { class: "mt-2 rounded-lg border border-border bg-bg p-3 text-xs leading-relaxed text-text-muted",
                             "{answer}"
                         }
@@ -72,31 +123,32 @@ pub fn StudyPdfDemo() -> Element {
                 }
 
                 div { class: "flex flex-wrap items-center gap-2",
-                    if !revealed() {
+                    if !state.revealed {
                         button {
                             r#type: "button",
                             class: "cursor-pointer rounded-lg bg-text px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90",
-                            onclick: move |_| revealed.set(true),
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(StudyUiEvent::Reveal)
+                            },
                             "Reveal Answer"
                         }
                     } else {
                         button {
                             r#type: "button",
                             class: "cursor-pointer rounded-lg bg-text px-3 py-1.5 text-xs font-medium text-bg hover:opacity-90",
-                            onclick: move |_| {
-                                score.set((mastered + 1, review));
-                                card_idx.set((card_idx() + 1) % CARDS.len());
-                                revealed.set(false);
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(StudyUiEvent::Grade { mastered: true })
                             },
                             "Got it →"
                         }
                         button {
                             r#type: "button",
                             class: "cursor-pointer rounded-lg border border-border bg-bg px-3 py-1.5 text-xs font-medium text-text-muted hover:text-text",
-                            onclick: move |_| {
-                                score.set((mastered, review + 1));
-                                card_idx.set((card_idx() + 1) % CARDS.len());
-                                revealed.set(false);
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(StudyUiEvent::Grade { mastered: false })
                             },
                             "{t(\"demo-interactive-reset\")}"
                         }

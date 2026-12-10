@@ -1,33 +1,76 @@
+use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 
+use super::ecs_bridge::use_ecs_host;
 use crate::i18n::t;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KnowledgeTab {
     Note,
     Kanban,
     Diff,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Component, Clone, PartialEq, Eq)]
 struct KanbanCard {
     id: &'static str,
     title: &'static str,
     subtitle: &'static str,
     tag: &'static str,
     column: usize,
+    order: usize,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct ActiveKnowledgeTab(KnowledgeTab);
+
+#[derive(Message, Clone, Copy)]
+enum KnowledgeUiEvent {
+    SetTab(KnowledgeTab),
+    MoveCard { id: &'static str, delta: isize },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct KnowledgeUiState {
+    tab: KnowledgeTab,
+    cards: Vec<KanbanCard>,
 }
 
 const COLUMNS: &[&str] = &["Research", "Shortlist", "Booked"];
 
-fn initial_cards() -> Vec<KanbanCard> {
-    vec![
+fn handle_knowledge(
+    mut events: MessageReader<KnowledgeUiEvent>,
+    mut active_tab: ResMut<ActiveKnowledgeTab>,
+    mut cards: Query<&mut KanbanCard>,
+) {
+    for event in events.read() {
+        match *event {
+            KnowledgeUiEvent::SetTab(tab) => active_tab.0 = tab,
+            KnowledgeUiEvent::MoveCard { id, delta } => {
+                for mut card in &mut cards {
+                    if card.id == id {
+                        let next = (card.column as isize + delta)
+                            .clamp(0, (COLUMNS.len() - 1) as isize)
+                            as usize;
+                        card.column = next;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn setup_knowledge(initial_tab: KnowledgeTab, world: &mut World, schedule: &mut Schedule) {
+    world.insert_resource(ActiveKnowledgeTab(initial_tab));
+    for (order, card) in [
         KanbanCard {
             id: "flights",
             title: "Lisbon Weekend Flights",
             subtitle: "TAP €238 · 10kg cabin bag included",
             tag: "#flights",
             column: 1,
+            order: 0,
         },
         KanbanCard {
             id: "hotel",
@@ -35,6 +78,7 @@ fn initial_cards() -> Vec<KanbanCard> {
             subtitle: "Walkable to Tram 28 & Rossio",
             tag: "#hotel",
             column: 0,
+            order: 1,
         },
         KanbanCard {
             id: "cafe",
@@ -42,14 +86,32 @@ fn initial_cards() -> Vec<KanbanCard> {
             subtitle: "3 pinned stops · OpenStreetMap coords",
             tag: "#map",
             column: 2,
+            order: 2,
         },
     ]
+    .into_iter()
+    .enumerate()
+    {
+        world.spawn(KanbanCard { order, ..card });
+    }
+    schedule.add_systems(handle_knowledge);
+}
+
+fn project_knowledge(world: &mut World) -> KnowledgeUiState {
+    let tab = world.resource::<ActiveKnowledgeTab>().0;
+    let mut query = world.query::<&KanbanCard>();
+    let mut cards: Vec<KanbanCard> = query.iter(world).cloned().collect();
+    cards.sort_by_key(|c| c.order);
+    KnowledgeUiState { tab, cards }
 }
 
 #[component]
 pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
-    let mut tab = use_signal(move || initial_tab);
-    let mut cards = use_signal(initial_cards);
+    let host = use_ecs_host::<KnowledgeUiState, KnowledgeUiEvent>(
+        move |world, schedule| setup_knowledge(initial_tab, world, schedule),
+        project_knowledge,
+    );
+    let state = host.state();
 
     rsx! {
         div { class: "flex flex-1 flex-col gap-3",
@@ -65,19 +127,22 @@ pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
                     ] {
                         button {
                             r#type: "button",
-                            class: if tab() == target {
+                            class: if state.tab == target {
                                 "cursor-pointer rounded-md bg-text px-2.5 py-1 text-[11px] font-medium text-bg"
                             } else {
                                 "cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium text-text-muted hover:bg-bg hover:text-text"
                             },
-                            onclick: move |_| tab.set(target),
+                            onclick: {
+                                let host = host.clone();
+                                move |_| host.send(KnowledgeUiEvent::SetTab(target))
+                            },
                             "{t(label_key)}"
                         }
                     }
                 }
             }
 
-            match tab() {
+            match state.tab {
                 KnowledgeTab::Note => rsx! {
                     div { class: "flex flex-1 flex-col gap-3 rounded-xl border border-border bg-surface/30 p-3.5 text-xs",
                         div { class: "flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-bg px-3 py-2",
@@ -132,8 +197,8 @@ pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
                     div { class: "grid flex-1 gap-2.5 sm:grid-cols-3",
                         for (col_idx, col_name) in COLUMNS.iter().enumerate() {
                             {
-                                let col_cards: Vec<KanbanCard> = cards
-                                    .read()
+                                let col_cards: Vec<KanbanCard> = state
+                                    .cards
                                     .iter()
                                     .filter(|c| c.column == col_idx)
                                     .cloned()
@@ -168,10 +233,9 @@ pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
                                                                             r#type: "button",
                                                                             class: "cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface hover:text-text",
                                                                             aria_label: "Move left",
-                                                                            onclick: move |_| {
-                                                                                if let Some(item) = cards.write().iter_mut().find(|c| c.id == card_id) {
-                                                                                    item.column = item.column.saturating_sub(1);
-                                                                                }
+                                                                            onclick: {
+                                                                                let host = host.clone();
+                                                                                move |_| host.send(KnowledgeUiEvent::MoveCard { id: card_id, delta: -1 })
                                                                             },
                                                                             "←"
                                                                         }
@@ -181,10 +245,9 @@ pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
                                                                             r#type: "button",
                                                                             class: "cursor-pointer rounded border border-border px-1.5 py-0.5 text-[10px] text-text-muted hover:bg-surface hover:text-text",
                                                                             aria_label: "Move right",
-                                                                            onclick: move |_| {
-                                                                                if let Some(item) = cards.write().iter_mut().find(|c| c.id == card_id) {
-                                                                                    item.column = (item.column + 1).min(COLUMNS.len() - 1);
-                                                                                }
+                                                                            onclick: {
+                                                                                let host = host.clone();
+                                                                                move |_| host.send(KnowledgeUiEvent::MoveCard { id: card_id, delta: 1 })
                                                                             },
                                                                             "→"
                                                                         }
@@ -213,5 +276,29 @@ pub fn KnowledgeNoteDemo(initial_tab: KnowledgeTab) -> Element {
                 },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_ecs::message::Messages;
+
+    #[test]
+    fn knowledge_ecs_moves_kanban_card_entity_across_columns() {
+        let mut world = World::new();
+        world.insert_resource(Messages::<KnowledgeUiEvent>::default());
+        let mut schedule = Schedule::default();
+        setup_knowledge(KnowledgeTab::Kanban, &mut world, &mut schedule);
+
+        world.write_message(KnowledgeUiEvent::MoveCard {
+            id: "hotel",
+            delta: 1,
+        });
+        schedule.run(&mut world);
+
+        let snap = project_knowledge(&mut world);
+        let hotel = snap.cards.iter().find(|c| c.id == "hotel").unwrap();
+        assert_eq!(hotel.column, 1);
     }
 }
