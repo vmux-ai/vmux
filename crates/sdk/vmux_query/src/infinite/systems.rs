@@ -1,16 +1,64 @@
 use std::marker::PhantomData;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle, OperationState};
-use vmux_job::{JobReady, JobRequest, JobResult};
+use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
 use vmux_time::{Clock, ClockOps};
 
-use crate::{QueryGcDeadline, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryTags};
+use crate::{
+    QueryGcDeadline, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet,
+    QueryTags,
+};
 
 use super::types::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
     InfinitePageDirection, InfinitePageJob, InfinitePages, InfiniteQueryFetch, InfiniteQueryKey,
 };
+
+#[vmux_ecs::phantom_default]
+pub struct InfiniteQueryPlugin<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
+
+impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<QueryRuntimePlugin>() {
+            app.add_plugins(QueryRuntimePlugin);
+        }
+        if app
+            .world()
+            .contains_resource::<RegisteredInfiniteQuery<Q>>()
+        {
+            return;
+        }
+        app.insert_resource(RegisteredInfiniteQuery::<Q>(PhantomData))
+            .add_plugins(JobPlugin::<InfinitePageJob<Q>>::default())
+            .add_message::<InfiniteFetchRequest<Q>>()
+            .add_message::<FetchNextPage<Q>>()
+            .add_message::<FetchPreviousPage<Q>>()
+            .add_message::<InfiniteInvalidate<Q>>()
+            .add_systems(
+                Update,
+                (invalidate::<Q>, invalidate_by_tag::<Q>)
+                    .chain()
+                    .in_set(QuerySet::Invalidate),
+            )
+            .add_systems(
+                Update,
+                (dispatch_initial::<Q>, fetch_next::<Q>, fetch_previous::<Q>)
+                    .chain()
+                    .in_set(QuerySet::Dispatch),
+            )
+            .add_systems(Update, collect::<Q>.in_set(QuerySet::Collect))
+            .add_systems(Update, evict::<Q>.in_set(QuerySet::Evict));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Resource)]
+struct RegisteredInfiniteQuery<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
 
 type InvalidatePages<'w, 's, Q> = Query<
     'w,
@@ -102,7 +150,7 @@ type ActivePageDeadlines<'w, 's, Q> = Query<
     ),
 >;
 
-pub(super) fn invalidate<Q: InfiniteQueryFetch>(
+fn invalidate<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<InfiniteInvalidate<Q>>,
     mut entries: InvalidatePages<Q>,
     clock: Res<Clock>,
@@ -146,7 +194,7 @@ pub(super) fn invalidate<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn invalidate_by_tag<Q: InfiniteQueryFetch>(
+fn invalidate_by_tag<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<QueryInvalidateTag>,
     mut entries: TagInvalidatePages<Q>,
     clock: Res<Clock>,
@@ -187,7 +235,7 @@ pub(super) fn invalidate_by_tag<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn dispatch_initial<Q: InfiniteQueryFetch>(
+fn dispatch_initial<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<InfiniteFetchRequest<Q>>,
     mut entries: DispatchPages<Q>,
     clock: Res<Clock>,
@@ -278,7 +326,7 @@ pub(super) fn dispatch_initial<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn fetch_next<Q: InfiniteQueryFetch>(
+fn fetch_next<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<FetchNextPage<Q>>,
     mut entries: IdlePages<Q>,
     clock: Res<Clock>,
@@ -313,7 +361,7 @@ pub(super) fn fetch_next<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn fetch_previous<Q: InfiniteQueryFetch>(
+fn fetch_previous<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<FetchPreviousPage<Q>>,
     mut entries: IdlePages<Q>,
     clock: Res<Clock>,
@@ -348,7 +396,7 @@ pub(super) fn fetch_previous<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn collect<Q: InfiniteQueryFetch>(
+fn collect<Q: InfiniteQueryFetch>(
     mut ready: MessageReader<JobReady<InfinitePageJob<Q>>>,
     results: Query<&JobResult<InfinitePageJob<Q>>>,
     mut entries: CollectPages<Q>,
@@ -407,7 +455,7 @@ pub(super) fn collect<Q: InfiniteQueryFetch>(
     }
 }
 
-pub(super) fn evict<Q: InfiniteQueryFetch>(
+fn evict<Q: InfiniteQueryFetch>(
     inactive: InactivePages<Q>,
     active_deadlines: ActivePageDeadlines<Q>,
     clock: Res<Clock>,

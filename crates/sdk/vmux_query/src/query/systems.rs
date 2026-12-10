@@ -1,16 +1,57 @@
 use std::marker::PhantomData;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle, OperationState};
-use vmux_job::{JobReady, JobRequest, JobResult};
+use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
 use vmux_time::{Clock, ClockOps};
 
-use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryTags};
+use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet, QueryTags};
 
 use super::types::{
     QueryCancelRequest, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
     QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot,
 };
+
+#[vmux_ecs::phantom_default]
+pub struct QueryPlugin<Q: QueryFetch>(PhantomData<fn() -> Q>);
+
+impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<QueryRuntimePlugin>() {
+            app.add_plugins(QueryRuntimePlugin);
+        }
+        if app.world().contains_resource::<RegisteredQuery<Q>>() {
+            return;
+        }
+        app.insert_resource(RegisteredQuery::<Q>(PhantomData))
+            .add_plugins(JobPlugin::<QueryJob<Q>>::default())
+            .add_message::<QueryFetchRequest<Q>>()
+            .add_message::<QueryCancelRequest<Q>>()
+            .add_message::<QueryInvalidate<Q>>()
+            .add_systems(
+                Update,
+                (invalidate::<Q>, invalidate_by_tag::<Q>, cancel::<Q>)
+                    .chain()
+                    .in_set(QuerySet::Invalidate),
+            )
+            .add_systems(
+                Update,
+                (dispatch::<Q>, retry_due::<Q>)
+                    .chain()
+                    .in_set(QuerySet::Dispatch),
+            )
+            .add_systems(Update, collect::<Q>.in_set(QuerySet::Collect))
+            .add_systems(Update, evict::<Q>.in_set(QuerySet::Evict));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+#[derive(Resource)]
+struct RegisteredQuery<Q: QueryFetch>(PhantomData<fn() -> Q>);
 
 type InvalidateEntries<'w, 's, Q> = Query<
     'w,
@@ -108,7 +149,7 @@ type InactiveEntries<'w, 's, Q> = Query<
 type ActiveDeadlines<'w, 's, Q> =
     Query<'w, 's, Entity, (With<QueryKey<Q>>, With<Active>, With<QueryGcDeadline>)>;
 
-pub(super) fn invalidate<Q: QueryFetch>(
+fn invalidate<Q: QueryFetch>(
     mut requests: MessageReader<QueryInvalidate<Q>>,
     mut entries: InvalidateEntries<Q>,
     clock: Res<Clock>,
@@ -153,7 +194,7 @@ pub(super) fn invalidate<Q: QueryFetch>(
     }
 }
 
-pub(super) fn invalidate_by_tag<Q: QueryFetch>(
+fn invalidate_by_tag<Q: QueryFetch>(
     mut requests: MessageReader<QueryInvalidateTag>,
     mut entries: TagInvalidateEntries<Q>,
     clock: Res<Clock>,
@@ -194,7 +235,7 @@ pub(super) fn invalidate_by_tag<Q: QueryFetch>(
     }
 }
 
-pub(super) fn cancel<Q: QueryFetch>(
+fn cancel<Q: QueryFetch>(
     mut requests: MessageReader<QueryCancelRequest<Q>>,
     mut entries: CancelEntries<Q>,
     mut commands: Commands,
@@ -220,7 +261,7 @@ pub(super) fn cancel<Q: QueryFetch>(
     }
 }
 
-pub(super) fn dispatch<Q: QueryFetch>(
+fn dispatch<Q: QueryFetch>(
     mut requests: MessageReader<QueryFetchRequest<Q>>,
     mut entries: DispatchEntries<Q>,
     clock: Res<Clock>,
@@ -314,7 +355,7 @@ pub(super) fn dispatch<Q: QueryFetch>(
     }
 }
 
-pub(super) fn retry_due<Q: QueryFetch>(
+fn retry_due<Q: QueryFetch>(
     mut entries: RetryEntries<Q>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -349,7 +390,7 @@ pub(super) fn retry_due<Q: QueryFetch>(
     }
 }
 
-pub(super) fn collect<Q: QueryFetch>(
+fn collect<Q: QueryFetch>(
     mut ready: MessageReader<JobReady<QueryJob<Q>>>,
     results: Query<&JobResult<QueryJob<Q>>>,
     mut entries: CollectEntries<Q>,
@@ -405,7 +446,7 @@ pub(super) fn collect<Q: QueryFetch>(
     }
 }
 
-pub(super) fn evict<Q: QueryFetch>(
+fn evict<Q: QueryFetch>(
     inactive: InactiveEntries<Q>,
     active_deadlines: ActiveDeadlines<Q>,
     clock: Res<Clock>,
