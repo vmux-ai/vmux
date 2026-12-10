@@ -208,6 +208,10 @@
                 (id: "publish", long: Some("publish"), value_name: Some("PATH"), help: Some("Upload a recorded manifest.json to R2, verify live CDN delivery, and sync website/demos.ron")),
                 (id: "verify-cdn", long: Some("verify-cdn"), flag: true, help: Some("Verify every R2 video and poster referenced in website/demos.ron is reachable live")),
             ]),
+            (id: "dx.checks.bump-version", name: "bump-version", about: Some("Atomically bump workspace Rust crates and @vmux/sdk version"), arguments: [
+                (id: "version", index: Some(1), required: true, value_name: Some("SEMVER"), help: Some("Target semver version (e.g. 0.1.0)")),
+                (id: "dry-run", long: Some("dry-run"), flag: true, help: Some("Preview files to update without writing")),
+            ]),
         ])
     ])),
     demos: [

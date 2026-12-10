@@ -37,6 +37,15 @@ impl DxFsIo {
         fs::create_dir_all(path)
     }
 
+    #[cfg(feature = "development")]
+    pub(crate) fn read_dir_paths(path: &Path) -> std::io::Result<Vec<std::path::PathBuf>> {
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(path)? {
+            paths.push(entry?.path());
+        }
+        Ok(paths)
+    }
+
     pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
         fs::create_dir(path)?;
         #[cfg(unix)]
