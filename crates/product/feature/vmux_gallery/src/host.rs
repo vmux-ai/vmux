@@ -10,10 +10,11 @@ use crate::{
     ArgsPatch, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,
     GalleryCheckedRequest, GalleryChoiceRequest, GalleryClickRequest, GalleryConfigureRequest,
     GalleryCursorRequest, GalleryDialogRequest, GalleryDisabledRequest, GalleryEffortRequest,
-    GalleryMenuRequest, GalleryModelRequest, GalleryPasteRequest, GalleryPermissionRequest,
-    GalleryPresetRequest, GalleryProgressRequest, GalleryProjectRequest,
-    GalleryRemoveAttachmentRequest, GalleryResetRequest, GalleryStatusRequest, GalleryStopRequest,
-    GallerySubmitRequest, GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
+    GalleryIconFilterRequest, GalleryIconSizeRequest, GalleryMenuRequest, GalleryModelRequest,
+    GalleryPasteRequest, GalleryPermissionRequest, GalleryPresetRequest, GalleryProgressRequest,
+    GalleryProjectRequest, GalleryRemoveAttachmentRequest, GalleryResetRequest,
+    GallerySidebarFilterRequest, GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest,
+    GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
 };
 
 mod args;
@@ -61,6 +62,11 @@ impl Plugin for GalleryPlugin {
                 GalleryConfigureRequest,
                 GalleryPresetRequest,
             )>::default(),
+            UiEventPlugin::<(
+                GallerySidebarFilterRequest,
+                GalleryIconFilterRequest,
+                GalleryIconSizeRequest,
+            )>::default(),
             PreviewPlugin,
         ));
         #[cfg(ui)]
@@ -95,6 +101,9 @@ pub(super) struct Preview {
     pub(super) submitted: String,
     pub(super) button_variant: String,
     pub(super) button_size: String,
+    pub(super) sidebar_filter: String,
+    pub(super) icon_filter: String,
+    pub(super) icon_size: u16,
 }
 
 impl Default for Preview {
@@ -124,6 +133,9 @@ impl Default for Preview {
             submitted: String::new(),
             button_variant: "all".into(),
             button_size: "all".into(),
+            sidebar_filter: String::new(),
+            icon_filter: String::new(),
+            icon_size: 24,
         }
     }
 }

@@ -18,6 +18,7 @@
             "GalleryProjectRequest", "GalleryBranchRequest", "GallerySubmitRequest",
             "GalleryStopRequest", "GalleryAttachRequest", "GalleryRemoveAttachmentRequest",
             "GalleryPasteRequest", "GalleryStatusRequest", "GalleryConfigureRequest", "GalleryPresetRequest",
+            "GallerySidebarFilterRequest", "GalleryIconFilterRequest", "GalleryIconSizeRequest",
         ],
     )],
     demos: [

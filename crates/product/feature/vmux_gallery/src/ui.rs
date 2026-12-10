@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use crate::{GalleryUiState, RegisteredStory, Story};
+use crate::{GallerySidebarFilterRequest, GalleryUiState, RegisteredStory, Story};
 use controls::StoryControls;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
@@ -9,7 +9,7 @@ use vmux_ui::components::manager::{
 };
 use vmux_ui::components::page::PageContent;
 use vmux_ui::components::page_address::PageBreadcrumbs;
-use vmux_ui::hooks::{use_theme, use_ui_state};
+use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
 
@@ -30,9 +30,8 @@ pub fn Page() -> Element {
     use_theme();
     let binding = use_ui_state::<GalleryUiState>();
     let state = binding.state;
-    let mut filter = use_signal(String::new);
     let current = state();
-    let query = filter().to_ascii_lowercase();
+    let query = current.sidebar_filter.to_ascii_lowercase();
     rsx! {
         document::Title { "{current.story.name()}" }
         ManagerPage {
@@ -41,8 +40,10 @@ pub fn Page() -> Element {
                 resizable: true,
                 search: rsx! { ManagerSearchRow {
                     ManagerSearch {
-                        value: filter(), placeholder: translate("gallery-search"),
-                        onsearch: move |query| filter.set(query),
+                        value: current.sidebar_filter.clone(), placeholder: translate("gallery-search"),
+                        onsearch: move |filter| {
+                            let _ = send(&GallerySidebarFilterRequest { filter });
+                        },
                     }
                 } },
                 sidebar: rsx! {
