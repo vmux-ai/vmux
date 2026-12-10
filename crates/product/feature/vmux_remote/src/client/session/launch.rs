@@ -20,7 +20,7 @@ use crate::client::connection::{
     MobileRoot, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::io::{CreateChatJob, CreateChatReceipt, ReadSessionsJob, ReadSessionsReceipt};
-use crate::client::{DecideSet, MaterializeSet};
+use crate::client::{DecideSet, MaterializeAdoptSet};
 use crate::driver::remote::ApiError;
 
 pub(super) struct SessionLaunchPlugin;
@@ -38,7 +38,7 @@ impl BevyPlugin for SessionLaunchPlugin {
                 PreUpdate,
                 (adopt_create_chat, adopt_start_chat_poll)
                     .chain()
-                    .in_set(MaterializeSet),
+                    .in_set(MaterializeAdoptSet),
             )
             .add_systems(PreUpdate, poll_created.in_set(DecideSet));
     }

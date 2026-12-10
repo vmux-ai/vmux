@@ -140,13 +140,14 @@ fn stop(
     starts: Query<(Entity, &LaunchTicket, &OperationState)>,
     mut commands: Commands,
 ) {
+    let mut consumed = std::collections::HashSet::new();
     for request in requests.read() {
-        if !servers.contains(request.server) {
+        if !consumed.insert(request.server) || !servers.contains(request.server) {
             continue;
         }
         for (document, parent) in &documents {
             if parent.parent() == request.server {
-                commands.entity(document).despawn();
+                commands.entity(document).try_despawn();
             }
         }
         for (operation, ticket, state) in &starts {
@@ -327,5 +328,28 @@ fn retire(
         if connection.0 != identity {
             commands.entity(entity).despawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_stop_server_messages_in_one_frame_do_not_double_despawn_documents() {
+        let mut app = App::new();
+        app.add_message::<StopServer>().add_systems(Update, stop);
+        let server = app.world_mut().spawn(Server).id();
+        let document = app
+            .world_mut()
+            .spawn((Document { version: 1 }, ChildOf(server)))
+            .id();
+        app.world_mut().write_message(StopServer { server });
+        app.world_mut().write_message(StopServer { server });
+
+        app.update();
+
+        assert!(app.world().get::<Stopped>(server).is_some());
+        assert!(app.world().get_entity(document).is_err());
     }
 }

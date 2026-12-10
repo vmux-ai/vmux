@@ -17,7 +17,7 @@ use vmux_start::roster::Roster;
 use crate::client::connection::{
     ConnectionInvalidateSet, ConnectionSource, MobileRoot, SourceEpoch, SourceInvalidated,
 };
-use crate::client::{InvalidateSet, MaterializeSet, ProjectSet};
+use crate::client::{InvalidateSet, MaterializeCatalogSet, ProjectSet};
 
 pub(crate) struct MobileCatalogPlugin;
 
@@ -34,7 +34,7 @@ impl BevyPlugin for MobileCatalogPlugin {
                 PreUpdate,
                 (reconcile_sessions, reconcile_agents, update_session)
                     .chain()
-                    .in_set(MaterializeSet),
+                    .in_set(MaterializeCatalogSet),
             )
             .add_systems(PreUpdate, project.in_set(ProjectSet));
     }

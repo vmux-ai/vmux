@@ -14,7 +14,7 @@ use super::{
     ConnectionSource, CredentialsLoadOp, PairDraft, PostConnectReadsSynced, RefreshDeadline,
     SourceEpoch,
 };
-use crate::client::MaterializeSet;
+use crate::client::MaterializeAdoptSet;
 use crate::client::catalog::ReconcileSessions;
 use crate::client::credentials::CredentialsPath;
 use crate::client::io::{
@@ -35,7 +35,7 @@ impl BevyPlugin for ConnectionHandshakePlugin {
                 adopt_attempt_sessions,
                 retire_closed,
             )
-                .in_set(MaterializeSet),
+                .in_set(MaterializeAdoptSet),
         );
     }
 }
