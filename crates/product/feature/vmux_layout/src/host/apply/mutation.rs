@@ -150,6 +150,7 @@ impl Topology<'_, '_> {
             .insert((PaneSplit { direction }, ChildOf(parent)))
             .entry::<Node>()
             .and_modify(move |mut node| {
+                node.flex_basis = Val::Px(0.0);
                 node.flex_direction = direction.flex_direction();
                 let gap = direction.gaps(crate::event::PANE_GAP_PX);
                 node.column_gap = gap.column_gap;

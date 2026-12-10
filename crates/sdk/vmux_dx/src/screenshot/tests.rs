@@ -258,6 +258,25 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         multi_vmux["tabs"][0]["root"]["flex_weights"],
         json!([0.0, 1.0, 1.0])
     );
+
+    let anchored_col = StagedLayout {
+        arrangement: StageArrangement::PrimaryWithColumn,
+        pages: vec![
+            StagePage::browser("https://example.com/"),
+            StagePage::browser("vmux://a/"),
+            StagePage::browser("vmux://b/"),
+        ],
+    }
+    .build(&live)
+    .unwrap();
+    assert_eq!(
+        anchored_col["tabs"][0]["root"]["flex_weights"],
+        json!([1.0, 1.0])
+    );
+    assert_eq!(
+        anchored_col["tabs"][0]["root"]["children"][1]["flex_weights"],
+        json!([1.0, 1.0])
+    );
 }
 
 fn assert_valid_staged_node(node: &Value) {

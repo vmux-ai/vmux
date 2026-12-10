@@ -38,6 +38,7 @@ impl Pane {
             Visibility::default(),
             Node {
                 flex_grow: 1.0,
+                flex_basis: Val::Px(0.0),
                 flex_direction: direction.flex_direction(),
                 column_gap: gaps.column_gap,
                 row_gap: gaps.row_gap,

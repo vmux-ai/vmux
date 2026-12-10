@@ -183,7 +183,7 @@ impl StageTreeBuilder<'_> {
                     "kind": "split", "direction": "column", "flex_weights": [1.0, 1.0],
                     "children": [Self::pane(&rest[0]), Self::pane(&rest[1])],
                 }));
-                return (children, vec![1.15, 1.0]);
+                return (children, vec![1.0, 1.0]);
             }
             children.extend(rest.iter().map(Self::pane));
             let weights = vec![1.0; children.len()];
@@ -206,7 +206,7 @@ impl StageTreeBuilder<'_> {
     fn fallback_root(&self) -> Value {
         if self.arrangement == StageArrangement::PrimaryWithColumn && self.pages.len() == 3 {
             return json!({
-                "kind": "split", "direction": "row", "flex_weights": [1.2, 1.0],
+                "kind": "split", "direction": "row", "flex_weights": [1.0, 1.0],
                 "children": [
                     Self::pane(&self.pages[0]),
                     { "kind": "split", "direction": "column", "flex_weights": [1.0, 1.0], "children": [Self::pane(&self.pages[1]), Self::pane(&self.pages[2])] },

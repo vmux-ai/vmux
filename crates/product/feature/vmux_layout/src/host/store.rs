@@ -175,6 +175,7 @@ impl PersistedLayout<'_, '_> {
                 Transform::default(),
                 Node {
                     flex_grow,
+                    flex_basis: Val::Px(0.0),
                     min_height: Val::Px(0.0),
                     flex_direction: split.direction.flex_direction(),
                     column_gap: gap.column_gap,
