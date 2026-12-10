@@ -1,0 +1,36 @@
+---
+order: 173
+slug: linux-vm
+icon: containers
+group: tools
+subgroup: features-sub-dev
+title: Built-in Linux VM
+lead: Integrated Apple Silicon Linux VM and Docker Compose manager at vmux://vm/docker/containers with live logs and automatic localhost port forwarding.
+command: vmux container start && docker compose up -d
+---
+
+<ChapterVideo id="features-containers-video" demo="containers" poster="/screenshots/containers-vm.png" alt="Integrated Apple Silicon Linux VM and Docker Compose manager in Vmux" />
+
+<Step title="Apple Silicon Linux VM">
+Boot an isolated Linux guest with a native Docker daemon and persistent guest disks directly from Vmux—no separate Docker Desktop required.
+</Step>
+
+<Step title="Compose stack lifecycle">
+Discover Docker Compose stacks automatically and start, stop, or inspect individual container logs from `vmux://vm/docker/containers`.
+</Step>
+
+<Step title="Automatic localhost port forwarding">
+Wildcard guest bindings (`-p 8080:80`) forward automatically to macOS `localhost` for immediate inspection in Vmux Chromium or HTTP Explorer.
+</Step>
+
+<RelatedLink label="Run local containers" icon="containers" href="/use-cases#containers" />
+<RelatedLink label="HTTP Explorer" icon="tools" href="/features#http-explorer" />
+
+<ClientVariant client="cli" command="vmux container start && vmux container status" alt="Boot and inspect the built-in Linux VM and Docker runtime from the CLI">
+$ vmux container start
+  Linux VM  running (Apple Virtualization, 2 vCPU, 2 GiB)
+  Docker    ready · localhost:8080 forwarded automatically
+
+$ vmux container status
+  vmux-demo-web-1   Up 1m   0.0.0.0:8080->80/tcp
+</ClientVariant>

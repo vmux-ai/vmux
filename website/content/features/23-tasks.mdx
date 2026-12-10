@@ -1,24 +1,24 @@
 ---
 order: 165
 slug: tasks
-icon: workspace
+icon: workflows
 group: tools
 subgroup: features-sub-dev
-title: Tasks Kanban & Worktree Launch
-lead: Manage local Markdown-backed sprint tasks at vmux://tasks/ across Kanban, List, and Cycle views with one-click isolated Git worktree and ACP Session launch.
+title: Tasks Board
+lead: Local Markdown-backed sprint board at vmux://tasks/ with Kanban, List, and Cycle views, keyboard triage, and one-click Git worktree Session launch.
 ---
 
-<Step title="Keyboard-first sprint board" shortcut="vmux://tasks/" screenshot="/screenshots/projects-sessions.png" alt="Managing project tasks and persistent ACP Sessions in Vmux">
-Triage issues across Backlog, In Progress, In Review, and Done directly from the keyboard or card controls.
+<Step title="Kanban, List & Cycle views" shortcut="vmux://tasks/" screenshot="/screenshots/feature-tasks.png" alt="Live Vmux Tasks Board at vmux://tasks/ showing Backlog, In Progress, In Review, and Done sprint cards">
+Triage issues across Backlog, In Progress, In Review, and Done with keyboard shortcuts and instant priority, label, and cycle filtering.
 </Step>
 
-<Step title="Local Markdown persistence" screenshot="/screenshots/feature-knowledge.png" alt="Local frontmatter Markdown persistence with structured Properties and tags">
-Every task lives on disk as readable frontmatter Markdown—portable, diffable, and owned by your repository.
+<Step title="Plain Markdown task storage" screenshot="/screenshots/feature-tasks.png" alt="Markdown-backed task cards with linked branches and PR check badges in vmux://tasks/">
+Every card lives as a readable `.vmux/tasks/*.md` file with frontmatter for status, priority, cycle, branch, and PR check state.
 </Step>
 
-<Step title="1-click worktree & Session" screenshot="/screenshots/usecase-make-a-pr.png" alt="Isolated Git worktree Session launched from a task card alongside inline diffs and PR checks">
-Launch an ACP Session bound to the task card in a fresh Git worktree so branches, status, and PR checks stay in sync.
+<Step title="Launch worktree Session from a card" screenshot="/screenshots/feature-worktrees.png" alt="Isolated Git worktree and diff view launched from a sprint task">
+Start an isolated Git worktree and ACP Session straight from any task card so progress and diffs stay linked to the task.
 </Step>
 
-<RelatedLink label="Code Editor & Git" icon="code-and-git" href="/features#code-and-git" />
-<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
+<RelatedLink label="Git Worktrees" icon="make-a-pr" href="/features#worktrees" />
+<RelatedLink label="Git Review" icon="code-and-git" href="/features#git" />

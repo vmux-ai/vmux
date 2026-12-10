@@ -1,10 +1,11 @@
 ---
 slug: ecs-architecture
+parent: architecture
 icon: framework-core-concepts
 nav_title: Pure-Data ECS
 title_key: fw-ecs-title
 body_key: fw-ecs-body
-try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component data, private SystemSet phases, and stateless src/driver/ IO
+try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component data, private SystemSet phases, direct IoTask usage, and a third-party src/driver/ adapter
 ---
 
 <Cards cols="3" style="box">
@@ -13,7 +14,7 @@ try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component d
   <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
 </Cards>
 
-```rust label="src/todo/mod.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and a src/driver/ library boundary"
+```rust label="src/todo.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and direct IoTask async work"
 #[derive(Component, Clone)]
 pub struct TodoItem {
     pub title: String,
@@ -58,32 +59,37 @@ fn spawn_sync_tasks(
     for req in requests.read() {
         let (endpoint, items) = (req.endpoint.clone(), req.items.clone());
         let task = runtime.spawn(async move {
-            crate::driver::TodoSyncDriver::push(&endpoint, &items).await
+            let resp = reqwest::Client::new()
+                .post(&endpoint)
+                .json(&items)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+            resp.error_for_status()
+                .map(|r| r.status().as_u16() as u64)
+                .map_err(|e| e.to_string())
         });
         commands.entity(req.entity).insert(IoTask::new(task));
     }
 }
 ```
 
-```rust label="src/driver/todo_sync.rs" toast="toast-code-copied"
-pub(crate) struct TodoSyncDriver;
-
-impl TodoSyncDriver {
-    pub(crate) async fn push(endpoint: &str, items: &[TodoItem]) -> Result<u64, String> {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .map_err(|e| e.to_string())?;
-        let resp = client
-            .post(endpoint)
-            .json(items)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        resp.error_for_status()
-            .map(|r| r.status().as_u16() as u64)
-            .map_err(|e| e.to_string())
-    }
+```rust label="src/driver/fswatch.rs (Only for non-ECS 3rd-party / OS callbacks)" toast="toast-code-copied"
+pub(crate) fn bind_os_watcher(
+    root: &std::path::Path,
+    tx: vmux_channel::ChannelSender<FileChanged>,
+    waker: std::task::Waker,
+) -> Result<notify::RecommendedWatcher, notify::Error> {
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event {
+            for path in event.paths {
+                let _ = tx.send(FileChanged { path });
+            }
+            waker.wake_by_ref();
+        }
+    })?;
+    watcher.watch(root, notify::RecursiveMode::Recursive)?;
+    Ok(watcher)
 }
 ```
 

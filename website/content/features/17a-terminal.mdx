@@ -1,0 +1,27 @@
+---
+order: 170
+slug: terminal
+icon: terminal
+group: tools
+subgroup: features-sub-dev
+title: Persistent Terminal
+lead: Native local PTYs at vmux://terminal/ with persistent scrollback, split panes, copy-mode, and shared command execution beside your editor and agents.
+---
+
+<Step title="Persistent local PTYs" shortcut="vmux://terminal/" screenshot="/screenshots/feature-terminal.png" alt="Live Vmux Persistent Terminal running git status, git log, and directory listing inside a native PTY">
+Run your local shell with persistent scrollback that stays alive across Tab and Space switches without dropping running commands.
+</Step>
+
+<Step title="Docked beside Code & Git" screenshot="/screenshots/feature-worktrees.png" alt="Persistent Terminal split beside vmux://git/ checking worktrees and branches">
+Split a live terminal right next to Code Editor or `vmux://git/` to run `cargo test`, linters, and Git commands in context.
+</Step>
+
+<RelatedLink label="Built-in Linux VM" icon="containers" href="/features#linux-vm" />
+<RelatedLink label="Code Editor" icon="code-and-git" href="/features#code-editor" />
+
+<ClientVariant client="cli" command="vmux test && vmux lint" alt="Run headless workspace tests and lint checks from the CLI">
+$ vmux test && vmux lint
+  test result: ok. 20 passed; 0 failed
+  fmt       clean
+  clippy    0 warnings
+</ClientVariant>

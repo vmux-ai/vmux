@@ -452,8 +452,9 @@ pub fn SiteFooter() -> Element {
                         ul { class: "mt-4 space-y-2.5",
                             li { Link { class: "{link_cls}", to: Route::framework(current), "{t(\"nav-framework\")}" } }
                             li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#quickstart\")}", "{t(\"dx-quickstart\")}" } }
-                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#code-and-git\")}", "{t(\"cap-code-and-git\")}" } }
-                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#terminal-vm\")}", "{t(\"cap-terminal-vm\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#code-editor\")}", "{t(\"feat-code-editor-title\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#git\")}", "{t(\"feat-git-title\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#linux-vm\")}", "{t(\"feat-linux-vm-title\")}" } }
                             li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#extend-vmux\")}", "{t(\"fw-nav-extend\")}" } }
                             li {
                                 a {

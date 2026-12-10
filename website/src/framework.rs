@@ -26,6 +26,7 @@ mod tracks;
 #[derive(PartialEq)]
 struct FrameworkDoc {
     slug: String,
+    parent: Option<String>,
     icon_slug: String,
     nav_title: String,
     title_key: String,
@@ -86,6 +87,7 @@ fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
     Ok(FrameworkDoc {
         slug: doc.required("slug").map_err(|e| format!("{file}: {e}"))?,
+        parent: doc.field("parent").map(str::to_string),
         icon_slug: doc.required("icon").map_err(|e| format!("{file}: {e}"))?,
         nav_title: doc
             .required("nav_title")
@@ -159,6 +161,11 @@ pub fn Framework() -> Element {
                             ul { class: "space-y-0.5",
                                 for item in docs.iter() {
                                     li {
+                                        class: if item.parent.is_some() {
+                                            "ml-4 border-l border-border pl-2"
+                                        } else {
+                                            ""
+                                        },
                                         a {
                                             class: if current_slug == item.slug {
                                                 SIDEBAR_LINK_ACTIVE
@@ -169,7 +176,14 @@ pub fn Framework() -> Element {
                                             "data-sidebar-slug": "{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.clone()),
                                             DocIcon { slug: item.icon_slug.clone() }
-                                            span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)} }
+                                            span {
+                                                class: if item.parent.is_some() {
+                                                    "truncate text-xs"
+                                                } else {
+                                                    "truncate"
+                                                },
+                                                {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)}
+                                            }
                                         }
                                     }
                                 }
@@ -195,15 +209,26 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
         .try_url
         .clone()
         .or_else(|| section.try_prompt.as_deref().map(run_prompt_deep_link));
+    let is_subsection = section.parent.is_some();
     rsx! {
         section {
             id: "{section.slug}",
             "data-framework": "{section.slug}",
-            class: "scroll-mt-24 py-12 sm:py-16",
+            class: if is_subsection {
+                "scroll-mt-24 py-10 sm:py-12"
+            } else {
+                "scroll-mt-24 py-12 sm:py-16"
+            },
             div { class: "group/try flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        InlineText { text: t(&section.title_key).to_string() }
+                    if is_subsection {
+                        h3 { class: "text-xl font-semibold tracking-[-0.02em] text-text sm:text-2xl",
+                            InlineText { text: t(&section.title_key).to_string() }
+                        }
+                    } else {
+                        h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                            InlineText { text: t(&section.title_key).to_string() }
+                        }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                         InlineText { text: t(&section.body_key).to_string() }
