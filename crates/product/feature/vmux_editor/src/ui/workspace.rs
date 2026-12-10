@@ -32,6 +32,7 @@ mod model;
 mod note_pane;
 mod signals;
 mod text_pane;
+mod theme;
 
 #[component]
 pub fn Page() -> Element {

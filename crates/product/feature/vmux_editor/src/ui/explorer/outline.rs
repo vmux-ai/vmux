@@ -36,7 +36,7 @@ pub(super) fn ExplorerOutlineSection(
             .map(|outline| outline.items.clone())
             .unwrap_or_default()
     });
-    use_effect(move || {
+    use_effect(use_reactive!(|show_outline| {
         let _layout = (
             visible(),
             view().is_search(),
@@ -47,7 +47,7 @@ pub(super) fn ExplorerOutlineSection(
             Platform::sleep(TreeRows::MOTION_MS + 60).await;
             outline_sticky.measure();
         });
-    });
+    }));
     let caret_symbol = TreeFocus::caret_symbol(&outline.read(), caret_line);
     let followed_symbol = caret_symbol.clone();
     use_effect(use_reactive!(|(followed_symbol, show_outline)| {
