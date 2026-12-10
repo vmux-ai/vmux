@@ -39,14 +39,26 @@ impl Plugin for TodoPlugin {
         ));
     }
 }
+```
 
-fn main() {
-    App::new()
-        .add_plugins((
-            DefaultPlugins
-                .set(WindowHostPlugin::new(WindowHostConfig::new("Todo").page(&TODO_PAGE))),
-            TodoPlugin,
-        ))
-        .run();
+## t:fw-plug-query-title
+
+t:fw-plug-query-body
+
+```rust label="vmux_query · SWR Cache, Pagination & Mutations" toast="toast-code-copied" try_prompt="Run `cargo run -p vmux_query --example query_demo` to inspect headless Bevy ECS SWR query caching"
+use vmux_query::{QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QuerySnapshot};
+
+struct GreetingQuery;
+
+impl QueryFetch for GreetingQuery {
+    type Key = String;
+    type Value = String;
+    type Error = String;
+
+    fn fetch(key: Self::Key) -> Result<Self::Value, Self::Error> {
+        Ok(format!("Hello, {key}!"))
+    }
 }
+
+app.add_plugins(QueryPlugin::<GreetingQuery>::default());
 ```

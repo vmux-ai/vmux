@@ -18,8 +18,10 @@ pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
     ExtendWorkflowSteps, FooterLinks, HostDiagram, LicenseCards,
 };
+pub use self::tracks::{HostUiTrackSwitcher, QuickstartTrackSwitcher};
 
 mod sections;
+mod tracks;
 
 #[derive(PartialEq)]
 struct FrameworkDoc {
@@ -243,7 +245,7 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
             aria_label: "{target}",
             class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
             match target {
-                "Desktop" => rsx! {
+                "Desktop" | "Full Rust (Dioxus)" | "Rust Dioxus (rkyv)" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
@@ -258,7 +260,7 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         path { d: "M12 17v4" }
                     }
                 },
-                "Web" => rsx! {
+                "Web" | "JS/TS" | "Rust Host + JS/TS (@vmux/sdk)" | "React (@vmux/sdk/react)" | "Vanilla JS (@vmux/sdk)" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
