@@ -121,7 +121,14 @@ impl ScopedPath {
             return Err(ScopedPathError::ParentTraversal);
         }
 
-        let root = PathIdentity::through_existing_ancestor(root.as_ref())?;
+        let raw_root = root.as_ref();
+        if raw_root.as_os_str().is_empty() {
+            return Err(ScopedPathError::OutsideRoot);
+        }
+        let root = PathIdentity::through_existing_ancestor(raw_root)?;
+        if root.as_path().as_os_str().is_empty() || !root.as_path().is_absolute() {
+            return Err(ScopedPathError::OutsideRoot);
+        }
         let candidate = if path.is_absolute() {
             PathIdentity::through_existing_ancestor(path)?
         } else {
@@ -345,6 +352,22 @@ mod tests {
         assert_eq!(
             ScopedPath::resolve(root.path(), "hop_0"),
             Err(ScopedPathError::TooManySymlinks)
+        );
+    }
+
+    #[test]
+    fn scoped_path_rejects_empty_and_unresolved_relative_roots() {
+        assert_eq!(
+            ScopedPath::resolve("", "/etc/passwd"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+        assert_eq!(
+            ScopedPath::resolve("", "child"),
+            Err(ScopedPathError::OutsideRoot)
+        );
+        assert_eq!(
+            ScopedPath::resolve("nonexistent-relative-root-vmux", "/etc/passwd"),
+            Err(ScopedPathError::OutsideRoot)
         );
     }
 }
