@@ -186,8 +186,13 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
         active_tasks,
         queued_count,
     } = props;
+    let secondary_opacity = if opened.is_some() {
+        "opacity-100"
+    } else {
+        "opacity-65 transition-opacity group-hover/composer-bar:opacity-100 group-focus-within/composer-bar:opacity-100"
+    };
     rsx! {
-        div { class: "@container flex min-w-0 items-center justify-between gap-1",
+        div { class: "group/composer-bar @container flex min-w-0 items-center justify-between gap-1",
             div { class: "scrollbar-hidden flex min-w-0 flex-1 items-center gap-1 overflow-x-auto",
                 if let Some(chip) = agent {
                     ComposerChipSlot {
@@ -204,17 +209,21 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
                     }
                 }
                 if let Some(chip) = effort {
-                    ComposerChipSlot {
-                        kind: ComposerMenuKind::Effort,
-                        chip, compact,
-                        open: opened == Some(ComposerMenuKind::Effort),
+                    div { class: "shrink-0 {secondary_opacity}",
+                        ComposerChipSlot {
+                            kind: ComposerMenuKind::Effort,
+                            chip, compact,
+                            open: opened == Some(ComposerMenuKind::Effort),
+                        }
                     }
                 }
                 if let Some(chip) = project {
                     ComposerChipSlot { kind: ComposerMenuKind::Project, chip, compact, open: opened == Some(ComposerMenuKind::Project) }
                 }
                 if let Some(chip) = branch {
-                    ComposerChipSlot { kind: ComposerMenuKind::Branch, chip, compact, open: opened == Some(ComposerMenuKind::Branch) }
+                    div { class: "shrink-0 {secondary_opacity}",
+                        ComposerChipSlot { kind: ComposerMenuKind::Branch, chip, compact, open: opened == Some(ComposerMenuKind::Branch) }
+                    }
                 }
                 WorkspaceBadges {
                     is_git_repo,
@@ -225,17 +234,21 @@ pub fn ComposerBar(props: ComposerBarProps) -> Element {
             }
             div { class: "flex shrink-0 items-center gap-1",
                 if let Some(chip) = live_view {
-                    ComposerChipSlot {
-                        kind: ComposerMenuKind::LiveView,
-                        chip,
-                        open: opened == Some(ComposerMenuKind::LiveView),
+                    div { class: "shrink-0 {secondary_opacity}",
+                        ComposerChipSlot {
+                            kind: ComposerMenuKind::LiveView,
+                            chip,
+                            open: opened == Some(ComposerMenuKind::LiveView),
+                        }
                     }
                 }
                 if let Some(chip) = permission {
-                    ComposerChipSlot {
-                        kind: ComposerMenuKind::Permission,
-                        chip, compact,
-                        open: opened == Some(ComposerMenuKind::Permission),
+                    div { class: "shrink-0 {secondary_opacity}",
+                        ComposerChipSlot {
+                            kind: ComposerMenuKind::Permission,
+                            chip, compact,
+                            open: opened == Some(ComposerMenuKind::Permission),
+                        }
                     }
                 }
                 ComposerStatus { status, active_subagents, active_tasks, queued_count }

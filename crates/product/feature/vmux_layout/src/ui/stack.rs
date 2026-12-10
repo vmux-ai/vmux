@@ -162,21 +162,6 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
 }
 
 #[component]
-pub(super) fn NewStackRow(pane_id: u64) -> Element {
-    rsx! {
-        SheetNewButton {
-            label: translate("layout-new-stack"),
-            icon: rsx! {
-                LineIconView { icon: LineIcon::Plus, class: "h-4 w-4 shrink-0".to_string() }
-            },
-            onclick: move |_| {
-                let _ = send(&crate::event::SideSheetStackCreateRequest { pane_id });
-            },
-        }
-    }
-}
-
-#[component]
 pub(super) fn StackIcon(
     icon: PageIcon,
     url: String,
@@ -252,19 +237,6 @@ impl StackDisplayTitle<'_> {
             return translate("layout-new-stack");
         }
         self.0.title.clone()
-    }
-}
-
-#[component]
-fn SheetNewButton(label: String, icon: Element, onclick: EventHandler<MouseEvent>) -> Element {
-    rsx! {
-        button {
-            r#type: "button",
-            class: "group flex h-9 w-full cursor-pointer items-center gap-2 px-2 text-left text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
-            onclick: move |e| onclick.call(e),
-            {icon}
-            span { class: "min-w-0 flex-1 truncate text-ui font-medium", "{label}" }
-        }
     }
 }
 
