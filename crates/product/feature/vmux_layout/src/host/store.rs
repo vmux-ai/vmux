@@ -168,20 +168,14 @@ impl PersistedLayout<'_, '_> {
 
     fn restore_splits_and_panes(&self, primary_window: Entity, commands: &mut Commands) {
         for (entity, split) in &self.splits {
-            let gap = split.direction.gaps(crate::event::PANE_GAP_PX);
             let flex_grow = self.pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
+            let mut node = crate::geometry::PaneSplitOps(split)
+                .split_node(flex_grow, crate::event::PANE_GAP_PX);
+            node.min_height = Val::Px(0.0);
             commands.entity(entity).insert((
                 HostWindow(primary_window),
                 Transform::default(),
-                Node {
-                    flex_grow,
-                    min_height: Val::Px(0.0),
-                    flex_direction: split.direction.flex_direction(),
-                    column_gap: gap.column_gap,
-                    row_gap: gap.row_gap,
-                    align_items: AlignItems::Stretch,
-                    ..default()
-                },
+                node,
             ));
         }
 
