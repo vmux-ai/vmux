@@ -16,27 +16,17 @@ try_url: vmux://debug/
   <Card title_key="fw-ipc-effects-title" body_key="fw-ipc-effects-body" mono="true" />
 </Cards>
 
-```rust label="src/todo/ui.rs" toast="toast-code-copied" try_prompt="Show how TodoUiState and AddTodo flow through UiPlugin and TodoPageView"
+```rust label="src/todo/host.rs (Shared Rust ECS Host — Binary rkyv & JSON)" toast="toast-code-copied" try_prompt="Show how TodoUiState and AddTodo flow through UiPlugin and UiStateWriter"
 #[ui_state(Default, Eq, patch = TodoPatch)]
 struct TodoUiState {
     items: Vec<TodoRow>,
     focus_version: u64,
 }
 
-#[ui_state_patch]
-enum TodoPatch {
-    Items(Vec<TodoRow>),
-    FocusInput(u64),
-}
-
 #[ui_event(Eq)]
 struct AddTodo {
     title: String,
 }
-
-static TODO_PAGE: Page = Page::pane("app://todo/", TodoPageView)
-    .titled("Todo")
-    .with_permissions(&[TodoUiState::PERMISSION, AddTodo::PERMISSION]);
 
 impl Plugin for TodoUiPlugin {
     fn build(&self, app: &mut App) {
@@ -61,25 +51,18 @@ fn on_add_todo(
     rows.push(TodoRow { title, done: false });
     writer.push(page, TodoUiState { items: rows, focus_version: 1 });
 }
-
-#[component]
-fn TodoPageView() -> Element {
-    let binding = use_ui_state::<TodoUiState>();
-    let state = binding.state.read();
-    rsx! {
-        ul {
-            for row in &state.items {
-                li { "{row.title}" }
-            }
-        }
-        button {
-            onclick: move |_| {
-                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
-            },
-            "Add task"
-        }
-    }
-}
 ```
+
+## t:fw-ipc-ui-track-title
+
+<HostUiTrackSwitcher />
+
+## t:fw-ipc-transports-title
+
+| t:fw-ipc-col-transport | t:fw-ipc-col-where | t:fw-ipc-col-wire |
+| --- | --- | --- |
+| `window.vmux` | Native Vmux WebViews (`WindowHostPlugin`) | Binary `rkyv` (Dioxus) · JSON (`UiSurface::json()`) |
+| `window.cef` | Vmux Desktop Chromium panes | JSON envelopes (`UiEmitJsonEvent`) |
+| `UiHttpBridgePlugin` | Vite / Next.js dev servers & standalone browsers | `/__vmux/ui/{ready,event,poll}` + per-session token & CORS allowlist |
 
 <Callout kind="note" title="t:fw-state-rule-title">t:fw-state-rule-body</Callout>

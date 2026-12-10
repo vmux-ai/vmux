@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::demos;
 use crate::framework::{
     ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks,
-    HostDiagram, LicenseCards, TutorialFigure,
+    HostDiagram, HostUiTrackSwitcher, LicenseCards, QuickstartTrackSwitcher, TutorialFigure,
 };
 use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
@@ -242,15 +242,17 @@ fn MdxTagView(tag: MdxTag) -> Element {
                 HostDiagram {}
             }
         },
+        "QuickstartTrackSwitcher" => rsx! { QuickstartTrackSwitcher {} },
+        "HostUiTrackSwitcher" => rsx! { HostUiTrackSwitcher {} },
         "IpcFlow" => rsx! {
             div { class: "mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/60 px-4 py-3 font-mono text-[11px] text-text-muted",
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "Dioxus #[component]" }
-                span { class: "text-text-faint", "— send_ui_event →" }
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "UI (Dioxus · @vmux/sdk)" }
+                span { class: "text-text-faint", "— UiEvent →" }
                 span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "On<UiEvent<E>>" }
                 span { class: "text-text-faint", "→" }
                 span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "ECS Component" }
                 span { class: "text-text-faint", "— UiStateWriter →" }
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "use_ui_state::<S>()" }
+                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "useUiState / use_ui_state" }
             }
         },
         "Tip" => {

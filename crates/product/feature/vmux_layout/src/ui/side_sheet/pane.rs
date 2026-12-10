@@ -7,8 +7,9 @@ use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderChevron};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::ui::stack::{NewStackRow, SideSheetStackRow};
+use crate::ui::stack::SideSheetStackRow;
 use crate::ui::state::LayoutUi;
 
 #[component]
@@ -63,7 +64,17 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
                         "{label}"
                     }
                 }
-                div { class: "mr-2",
+                div { class: "mr-1.5 flex items-center gap-0.5",
+                    button {
+                        r#type: "button",
+                        aria_label: translate("layout-new-stack"),
+                        title: translate("layout-new-stack"),
+                        class: "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[color,background-color,opacity] hover:bg-foreground/[0.08] hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",
+                        onclick: move |_| {
+                            let _ = send(&crate::event::SideSheetStackCreateRequest { pane_id });
+                        },
+                        LineIconView { icon: LineIcon::Plus, class: "h-3.5 w-3.5".to_string() }
+                    }
                     SheetHeaderChevron {
                         expanded,
                         label: fold_title,
@@ -84,7 +95,6 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
                             for stack in pane.stacks.iter() {
                                 SideSheetStackRow { key: "{stack.id}", stack: stack.clone(), pane_id }
                             }
-                            NewStackRow { pane_id }
                         }
                     }
                 }

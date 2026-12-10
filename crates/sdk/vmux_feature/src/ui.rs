@@ -144,11 +144,11 @@ fn FeaturesBody(state: FeaturesUiState) -> Element {
                             }
                         }
                     }
-                    if let Some(flag)=selected { FeatureDetails { flag,state:state.clone() } }
+                    if let Some(flag)=selected { FeatureDetails { key:"{flag.key}", flag, state:state.clone() } }
                     else if let Some(row)=selected_inspection {
                         ManagerDetails { title:row.key.clone(),subtitle:translate("features-overview"),show_icon:false,icon:rsx! {},actions:rsx! {},
                             onclose:move |_| { let _=send(&FeatureSelectRequest {key:String::new(),tab:"overview".into()}); },
-                            div { class:"flex flex-col gap-5 px-4 pb-5 text-xs", InspectionFields { row, environment:state.environment.clone(), can_override:state.can_override } }
+                            div { class:"flex flex-col gap-5 px-4 pb-5 text-xs", InspectionFields { key:"{row.key}:{row.scope}:{row.local_override}:{row.default}", row, environment:state.environment.clone(), can_override:state.can_override } }
                         }
                     }
                 }
@@ -198,10 +198,10 @@ fn FeatureDetails(flag: FlagRow, state: FeaturesUiState) -> Element {
                         FeatureValue {value:Some(flag.proposed)} }
                     }
                 }
-                ConfigurationEditor { flag:flag.clone(),allowed:state.can_edit && !state.busy }
+                ConfigurationEditor { key:"{flag.key}:{flag.configuration}", flag:flag.clone(), allowed:state.can_edit && !state.busy }
                 p { class:"text-muted-foreground", {translate("features-draft-help")} }
                 for row in inspections {
-                    InspectionFields { key:"{row.scope}", row, environment:state.environment.clone(), can_override:state.can_override }
+                    InspectionFields { key:"{row.key}:{row.scope}:{row.local_override}:{row.default}", row, environment:state.environment.clone(), can_override:state.can_override }
                 }
             }
         }
@@ -251,7 +251,13 @@ fn InspectionFields(row: InspectionRow, environment: String, can_override: bool)
     } else {
         row.local_override.clone()
     };
-    let mut value = use_signal(move || initial);
+    let current = (row.key.clone(), row.scope.clone(), initial.clone());
+    let mut value = use_signal(|| initial);
+    let mut synced = use_signal(|| current.clone());
+    if *synced.peek() != current {
+        value.set(current.2.clone());
+        synced.set(current);
+    }
     let apply_key = row.key.clone();
     let apply_environment = environment.clone();
     let apply_scope = row.scope.clone();
@@ -321,8 +327,13 @@ fn ConfigurationValue(value: Option<String>) -> Element {
 
 #[component]
 fn ConfigurationEditor(flag: FlagRow, allowed: bool) -> Element {
-    let initial = flag.configuration.clone();
-    let mut configuration = use_signal(move || initial);
+    let current = (flag.key.clone(), flag.configuration.clone());
+    let mut configuration = use_signal(|| current.1.clone());
+    let mut synced = use_signal(|| current.clone());
+    if *synced.peek() != current {
+        configuration.set(current.1.clone());
+        synced.set(current);
+    }
     let key = flag.key.clone();
     rsx! {
         FeatureField { label:translate("features-configuration"),
@@ -530,6 +541,73 @@ mod tests {
         assert!(html.contains("other.flag"));
         assert!(html.contains(&translate("features-on")));
         assert!(html.contains(&translate("features-off")));
+    }
+
+    #[component]
+    fn SwitchHarness(initial: FeaturesUiState) -> Element {
+        let state = use_context::<Signal<FeaturesUiState>>();
+        let _ = initial;
+        rsx! { FeaturesBody { state: state() } }
+    }
+
+    #[test]
+    fn switching_selected_flag_replaces_configuration_and_override_signals() {
+        let _fixture = Fixture::new();
+        let make_flag = |key: &str, config: &str| FlagRow {
+            key: key.into(),
+            value_type: "Json".into(),
+            configuration: config.into(),
+            ..Default::default()
+        };
+        let make_inspection = |key: &str, override_val: &str| InspectionRow {
+            key: key.into(),
+            scope: "installation".into(),
+            default: "false".into(),
+            local_override: override_val.into(),
+            ..Default::default()
+        };
+        let state_a = FeaturesUiState {
+            loaded: true,
+            tab: "overview".into(),
+            selected: "flag.a".into(),
+            can_edit: true,
+            can_override: true,
+            flags: vec![
+                make_flag("flag.a", "config-alpha"),
+                make_flag("flag.b", "config-beta"),
+            ],
+            inspection: vec![
+                make_inspection("flag.a", "override-alpha"),
+                make_inspection("flag.b", "override-beta"),
+            ],
+            ..Default::default()
+        };
+        let mut state_b = state_a.clone();
+        state_b.selected = "flag.b".into();
+
+        let mut dom = VirtualDom::new_with_props(
+            SwitchHarness,
+            SwitchHarnessProps {
+                initial: state_a.clone(),
+            },
+        );
+        let mut shared = dom.in_scope(dioxus::core::ScopeId::ROOT, || {
+            let signal = Signal::new(state_a);
+            provide_context(signal)
+        });
+        dom.rebuild_in_place();
+        let html_a = dioxus_ssr::render(&dom);
+        assert!(html_a.contains("config-alpha"), "{html_a}");
+        assert!(html_a.contains("override-alpha"), "{html_a}");
+        assert!(!html_a.contains("config-beta"), "{html_a}");
+
+        dom.in_scope(dioxus::core::ScopeId::ROOT, || shared.set(state_b));
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        let html_b = dioxus_ssr::render(&dom);
+        assert!(html_b.contains("config-beta"), "{html_b}");
+        assert!(html_b.contains("override-beta"), "{html_b}");
+        assert!(!html_b.contains("config-alpha"), "{html_b}");
+        assert!(!html_b.contains("override-alpha"), "{html_b}");
     }
 }
 

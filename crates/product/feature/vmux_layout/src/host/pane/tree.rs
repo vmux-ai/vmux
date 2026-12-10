@@ -261,4 +261,127 @@ mod tests {
             .count();
         assert_eq!(empty_leaves, 2);
     }
+
+    #[test]
+    fn default_split_divides_pane_area_equally_excluding_side_sheet() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, FlexPlugin));
+        let root = app
+            .world_mut()
+            .spawn((
+                LayoutContext {
+                    physical_size: Vec2::new(1440.0, 900.0),
+                    scale_factor: 1.0,
+                },
+                Transform::default(),
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Row,
+                    column_gap: Val::Px(crate::event::SIDE_SHEET_GAP_PX),
+                    ..default()
+                },
+            ))
+            .id();
+        app.world_mut().spawn((
+            Transform::default(),
+            Node {
+                width: Val::Px(280.0),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            ChildOf(root),
+        ));
+        let pane_area = app
+            .world_mut()
+            .spawn((
+                Transform::default(),
+                Node {
+                    flex_grow: 1.0,
+                    flex_basis: Val::Px(0.0),
+                    min_width: Val::Px(0.0),
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let tab = app
+            .world_mut()
+            .spawn((Tab::bundle(), LastActivatedAt::now(), ChildOf(pane_area)))
+            .id();
+        let split_root = app
+            .world_mut()
+            .spawn((
+                Pane::split_bundle(PaneSplitDirection::Row),
+                LastActivatedAt::now(),
+                ChildOf(tab),
+            ))
+            .id();
+        let left = app
+            .world_mut()
+            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split_root)))
+            .id();
+        let right = app
+            .world_mut()
+            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split_root)))
+            .id();
+
+        app.update();
+
+        let area_rect = *app.world().get::<ComputedNode>(pane_area).unwrap();
+        let left_rect = *app.world().get::<ComputedNode>(left).unwrap();
+        let right_rect = *app.world().get::<ComputedNode>(right).unwrap();
+        let expected_area = 1440.0 - 280.0 - crate::event::SIDE_SHEET_GAP_PX;
+        let expected_half = (expected_area - crate::event::PANE_GAP_PX) * 0.5;
+        assert!(
+            (area_rect.size.x - expected_area).abs() <= 1.0,
+            "area={:?} expected_area={expected_area}",
+            area_rect.size
+        );
+        assert!(
+            (left_rect.size.x - right_rect.size.x).abs() <= 1.0,
+            "left={:?} right={:?}",
+            left_rect.size,
+            right_rect.size
+        );
+        assert!(
+            (left_rect.size.x - expected_half).abs() <= 1.0,
+            "area={:?} left={:?} right={:?} expected={expected_half}",
+            area_rect.size,
+            left_rect.size,
+            right_rect.size
+        );
+
+        let (nested_a, nested_b) = app
+            .world_mut()
+            .run_system_once(move |mut tree: PaneTree| {
+                tree.spawn_split(right, PaneSplitDirection::Row, &[], true, false)
+            })
+            .unwrap();
+        app.update();
+
+        let left_after = *app.world().get::<ComputedNode>(left).unwrap();
+        let right_after = *app.world().get::<ComputedNode>(right).unwrap();
+        let nested_a_rect = *app.world().get::<ComputedNode>(nested_a).unwrap();
+        let nested_b_rect = *app.world().get::<ComputedNode>(nested_b).unwrap();
+        assert!(
+            (left_after.size.x - right_after.size.x).abs() <= 1.0,
+            "left_after={:?} right_after={:?}",
+            left_after.size,
+            right_after.size
+        );
+        assert!(
+            (left_after.size.x - expected_half).abs() <= 1.0,
+            "area={:?} left_after={:?} right_after={:?} expected={expected_half}",
+            area_rect.size,
+            left_after.size,
+            right_after.size
+        );
+        assert!(
+            (nested_a_rect.size.x - nested_b_rect.size.x).abs() <= 1.0,
+            "nested_a={:?} nested_b={:?}",
+            nested_a_rect.size,
+            nested_b_rect.size
+        );
+    }
 }

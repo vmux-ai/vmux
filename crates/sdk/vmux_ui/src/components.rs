@@ -27,6 +27,7 @@ pub mod connector_link;
 pub mod context_menu;
 pub mod conversation;
 pub mod copy;
+pub mod data_table;
 pub mod dialog;
 pub mod dropdown;
 pub mod effort_menu;
@@ -49,6 +50,7 @@ pub mod motion;
 pub mod notice;
 pub mod page;
 pub mod page_address;
+pub mod pagination;
 #[cfg(feature = "product")]
 pub mod permission_menu;
 pub mod popup;
@@ -75,6 +77,7 @@ pub mod textarea;
 pub mod tooltip;
 pub mod tree_row;
 pub mod video_preview;
+pub mod virtual_list;
 
 #[cfg(test)]
 mod naming_policy {

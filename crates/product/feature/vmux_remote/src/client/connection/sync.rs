@@ -19,7 +19,7 @@ use crate::client::io::{
     PersistCredentialsJob, PersistCredentialsReceipt, ReadAgentsReceipt, ReadSessionsJob,
     ReadSessionsReceipt, ReadUpgradedCredentialReceipt, RemoveCredentialsReceipt,
 };
-use crate::client::{DecideSet, MaterializeSet};
+use crate::client::{DecideSet, MaterializeAdoptSet};
 use crate::driver::remote::ApiError;
 
 pub(super) struct ConnectionSyncPlugin;
@@ -35,7 +35,7 @@ impl BevyPlugin for ConnectionSyncPlugin {
                 adopt_persisted_credentials,
                 adopt_removed_credentials,
             )
-                .in_set(MaterializeSet),
+                .in_set(MaterializeAdoptSet),
         )
         .add_systems(PreUpdate, schedule_refresh.in_set(DecideSet));
     }
@@ -330,7 +330,8 @@ mod tests {
         OpenConnectionReceipt, ReadAgentsJob, ReadUpgradedCredentialJob,
     };
     use crate::client::{
-        AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeSet, ProjectSet, SubmitSet,
+        AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeAdoptSet, MaterializeCatalogSet,
+        MaterializeSet, ProjectSet, SubmitSet,
     };
 
     fn pending_jobs<T: bevy_ecs::component::Component>(app: &mut App) -> Vec<Entity> {
@@ -363,6 +364,12 @@ mod tests {
                     ProjectSet,
                 )
                     .chain(),
+            )
+            .configure_sets(
+                PreUpdate,
+                (MaterializeAdoptSet, MaterializeCatalogSet)
+                    .chain()
+                    .in_set(MaterializeSet),
             );
         app.update();
 

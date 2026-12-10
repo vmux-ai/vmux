@@ -322,3 +322,21 @@ fn initial_multi_enqueue_in_one_turn_preserves_all_prompts_under_one_root() {
     assert_eq!(fixture.take().unwrap().1, "first");
     assert_eq!(fixture.take().unwrap().1, "second");
 }
+
+#[test]
+fn despawning_session_with_queued_prompt_does_not_panic_on_child_root() {
+    let mut fixture = QueueFixture::new();
+    fixture.enqueue("queued before despawn", Vec::new(), false);
+    fixture.app.world_mut().despawn(fixture.session);
+    fixture.app.world_mut().flush();
+
+    assert_eq!(
+        fixture
+            .app
+            .world_mut()
+            .query_filtered::<Entity, With<Root>>()
+            .iter(fixture.app.world())
+            .count(),
+        0
+    );
+}

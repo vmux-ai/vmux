@@ -764,7 +764,6 @@ fn retired_dedicated_io_crates_enforce_driver_io_isolation() {
         "vmux_vm",
         "vmux_transport",
         "vmux_process",
-        "vmux_spawn",
     ] {
         let fixture = Fixture::new();
         let manifest = fixture.directory.path().join("Cargo.toml");

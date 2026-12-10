@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::blocking::Lane;
+use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 use vmux_job::{Job, JobPlugin};
-use vmux_spawn::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 
 pub(crate) struct IoPlugin;
 

@@ -24,7 +24,6 @@ dom = [
     "dep:unicode-segmentation",
     "dep:unicode-width",
     "dep:vmux_api",
-    "dep:vmux_clipboard",
     "dep:vmux_ecs",
     "dep:vmux_flex",
     "dep:vmux_ui",
@@ -45,8 +44,7 @@ tracing = { version = "0.1", optional = true }
 unicode-segmentation = { version = "1", optional = true }
 unicode-width = { version = "0.2", optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
-vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "ui"], optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli", "clipboard", "ui"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 

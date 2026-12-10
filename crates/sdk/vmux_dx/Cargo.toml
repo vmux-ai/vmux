@@ -29,7 +29,6 @@ bevy_tasks = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
-vmux_spawn = { version = "=0.0.35", path = "../vmux_spawn" }
 vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", default-features = false, features = ["theme"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

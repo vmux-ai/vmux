@@ -169,7 +169,7 @@ impl ServiceStart {
         }
         let binary = DaemonBinary::current()?;
         if mode.detached {
-            vmux_spawn::Reaper::start(crate::driver::service::ServiceFsIo::spawn_detached(
+            vmux_job::process::Reaper::start(crate::driver::service::ServiceFsIo::spawn_detached(
                 &binary.0,
             )?)?;
         } else {

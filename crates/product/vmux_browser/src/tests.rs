@@ -268,7 +268,7 @@ fn appearance_change_updates_cef_color_scheme() {
     app.add_plugins(MinimalPlugins)
         .insert_resource(test_app_settings_with_radius(0.0))
         .init_resource::<CefColorScheme>()
-        .add_message::<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>()
+        .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     app.update();
     app.world_mut()

@@ -80,6 +80,7 @@ impl TabSpawner<'_, '_> {
                 Transform::default(),
                 Node {
                     flex_grow: 1.0,
+                    flex_basis: Val::Px(0.0),
                     min_height: Val::Px(0.0),
                     column_gap: gap.column_gap,
                     row_gap: gap.row_gap,

@@ -57,6 +57,7 @@ mod tests {
                 gif: false,
                 max_secs: 30,
                 pane: None,
+                show_cursor: true,
             });
         app.world_mut()
             .resource_mut::<Messages<RecordStopRequest>>()

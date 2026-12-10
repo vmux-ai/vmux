@@ -7,35 +7,4 @@ body_key: fw-qs-body
 try_prompt: Scaffold a new Vmux SDK app with `vmux new my_app --template desktop` and start `vmux serve`
 ---
 
-```bash label="Terminal" toast="toast-command-copied" try_prompt="Scaffold a new Vmux SDK app with `vmux new todo_app --template desktop` and run `vmux serve`"
-vmux new todo_app --template desktop
-cd todo_app
-vmux serve
-```
-
-```rust label="src/main.rs" toast="toast-code-copied" try_prompt="Run `vmux example desktop_counter` to launch a minimal Vmux SDK desktop app"
-use bevy_ecs::prelude::*;
-use dioxus::prelude::*;
-use vmux_sdk::prelude::*;
-
-#[component]
-fn TodoPageView() -> Element {
-    rsx! { main { h1 { "Todo" } } }
-}
-
-static TODO_PAGE: Page = Page::pane("app://todo/", TodoPageView)
-    .titled("Todo");
-
-fn main() {
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(
-                WindowHostConfig::new("Todo")
-                    .size(960, 640)
-                    .page(&TODO_PAGE),
-            )),
-            TodoPlugin,
-        ))
-        .run();
-}
-```
+<QuickstartTrackSwitcher />

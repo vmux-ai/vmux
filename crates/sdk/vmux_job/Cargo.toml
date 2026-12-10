@@ -12,7 +12,11 @@ categories = ["concurrency", "asynchronous"]
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

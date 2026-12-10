@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use bevy::prelude::*;
-use bevy_cef_core::prelude::BinIpcEpoch;
+use bevy_cef::core::prelude::BinIpcEpoch;
 use vmux_ecs::PageOpenSet;
 
 use crate::native_focus::NativeFocusPlugin;

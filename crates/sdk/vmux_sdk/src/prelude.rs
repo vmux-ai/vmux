@@ -82,6 +82,15 @@ pub use vmux_page::{
 };
 #[cfg(feature = "page")]
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
+#[cfg(feature = "query")]
+pub use vmux_query::{
+    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
+    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryFetch, InfiniteQueryKey,
+    InfiniteQueryPlugin, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
+    MutationPlugin, MutationRecord, MutationRequest, MutationRun, QueryCancelRequest, QueryClient,
+    QueryFetch, QueryFetchRequest, QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase,
+    QueryPlugin, QueryPolicy, QueryRuntimePlugin, QuerySet, QuerySnapshot, QueryTags,
+};
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "store")]
@@ -90,7 +99,11 @@ pub use vmux_store::{
     StoreWriteResult,
 };
 #[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+pub use vmux_ui::hooks::{
+    InfiniteQueryBinding, InfiniteQueryHandle, InfiniteQueryView, MutationBinding, MutationHandle,
+    MutationView, MutationViewStatus, QueryBinding, QueryHandle, QueryView, QueryViewStatus,
+    UiEventExt, send as send_ui_event, use_infinite_query, use_mutation, use_query, use_ui_state,
+};
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,

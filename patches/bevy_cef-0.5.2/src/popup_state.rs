@@ -1,6 +1,6 @@
+use crate::core::prelude::WebviewPopupEvent;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::WebviewPopupEvent;
 
 #[derive(Resource, Debug, Deref)]
 pub struct WebviewPopupSender(pub Sender<WebviewPopupEvent>);

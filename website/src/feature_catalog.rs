@@ -2,7 +2,6 @@ use std::sync::LazyLock;
 
 use crate::demos::{ClientDemoVariant, DemoClient};
 use crate::generated::FEATURE_MDX_SOURCES;
-use crate::interactive_demos::InteractiveDemoKind;
 use crate::mdx::{MdxBlock, MdxDocument};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,10 +41,6 @@ pub enum StepMedia {
     },
     Screenshot {
         src: String,
-        alt: String,
-    },
-    Component {
-        kind: InteractiveDemoKind,
         alt: String,
     },
 }
@@ -120,14 +115,7 @@ fn parse_step_tag(file: &str, tag: crate::mdx::MdxTag) -> Result<FeatureStep, St
         .ok_or_else(|| format!("{file}: Step missing title"))?
         .to_string();
     let shortcut = tag.attr("shortcut").map(str::to_string);
-    let media = if let Some(component_slug) = tag.attr("component") {
-        let kind =
-            InteractiveDemoKind::parse(component_slug).map_err(|e| format!("{file}: {e}"))?;
-        Some(StepMedia::Component {
-            kind,
-            alt: tag.attr("alt").unwrap_or(&head).to_string(),
-        })
-    } else if let Some(demo_slug) = tag.attr("demo") {
+    let media = if let Some(demo_slug) = tag.attr("demo") {
         Some(StepMedia::Video {
             demo_slug: demo_slug.to_string(),
             poster: tag
@@ -319,14 +307,6 @@ mod tests {
                                     idx + 1
                                 );
                             }
-                            Some(StepMedia::Component { alt, .. }) => {
-                                assert!(
-                                    !alt.is_empty(),
-                                    "{} step {} empty component alt",
-                                    item.slug,
-                                    idx + 1
-                                );
-                            }
                             None => panic!(
                                 "{} uses StepMedia but step {} has no media",
                                 item.slug,
@@ -373,40 +353,6 @@ mod tests {
         assert!(features.iter().any(|f| f.slug == "approvals"));
         assert!(features.iter().any(|f| f.slug == "compare-sessions"));
         assert!(features.iter().any(|f| f.slug == "offline-spaces"));
-        let mounted_components: std::collections::BTreeSet<InteractiveDemoKind> = features
-            .iter()
-            .flat_map(|item| item.steps.iter())
-            .filter_map(|step| match step.media.as_ref() {
-                Some(StepMedia::Component { kind, .. }) => Some(*kind),
-                _ => None,
-            })
-            .collect();
-        for expected in [
-            InteractiveDemoKind::AddressBar,
-            InteractiveDemoKind::AgentToolbar,
-            InteractiveDemoKind::CommandBarAll,
-            InteractiveDemoKind::CommandBarUrl,
-            InteractiveDemoKind::CommandBarPath,
-            InteractiveDemoKind::ToolApproval,
-            InteractiveDemoKind::KnowledgeEmbeds,
-            InteractiveDemoKind::KnowledgeKanban,
-            InteractiveDemoKind::StudyPdf,
-            InteractiveDemoKind::TasksBoard,
-            InteractiveDemoKind::HttpExplorer,
-            InteractiveDemoKind::SqlExplorer,
-            InteractiveDemoKind::CompareSessions,
-            InteractiveDemoKind::OfflineSpace,
-        ] {
-            assert!(
-                mounted_components.contains(&expected),
-                "interactive Storybook demo {:?} must be mounted in /features",
-                expected
-            );
-            assert_eq!(
-                InteractiveDemoKind::parse(expected.slug()).unwrap(),
-                expected
-            );
-        }
     }
 
     #[test]

@@ -98,6 +98,7 @@ impl Fixture {
             temporary_root: self.directory.path().join("temp"),
             gif,
             max_secs: 30,
+            show_cursor: true,
         }
     }
 

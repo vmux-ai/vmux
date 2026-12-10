@@ -1,24 +1,26 @@
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
+pub(crate) use self::jobs::{
+    DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob,
+};
 use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use self::publish::PublishDriver;
-use self::screenshots::ScreenshotDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::session::DemoSession;
-use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog, ScreenshotSpec};
+use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
-use crate::demo::steps::{DemoRecorder, ParallelBatch};
+use crate::demo::steps::DemoRecorder;
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
 
+mod jobs;
 pub(crate) mod mcp;
 mod media;
 pub(crate) mod process;
@@ -28,7 +30,7 @@ mod screenshots;
 pub(crate) struct DemoDriver;
 
 impl DemoDriver {
-    pub(crate) fn execute(checkout: &Checkout, options: &DemoOptions) -> Result<()> {
+    pub(crate) fn execute_utility(checkout: &Checkout, options: &DemoOptions) -> Result<()> {
         let root = &checkout.root;
         let paths = DemoPaths(root);
         let spec_path = paths.resolve(&options.spec);
@@ -40,7 +42,6 @@ impl DemoDriver {
             catalog.screenshots.len(),
             spec_path.display()
         );
-
         if let Some(manifest_path) = options.publish_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
             let creds = PublishDriver::credentials_from_env(
@@ -62,77 +63,14 @@ impl DemoDriver {
                 entries.len(),
                 demos_ron_path.display()
             );
-            return Ok(());
         }
-        if options.validate_only {
-            return Ok(());
-        }
-
-        let out_dir = paths.resolve(&options.out_dir);
-        fs::create_dir_all(&out_dir)?;
-        let wallpaper = options
-            .wallpaper
-            .as_deref()
-            .map(|path| paths.resolve(path))
-            .unwrap_or_else(|| out_dir.join("frosted_wallpaper_light.png"));
-        MediaDriver::ensure_frosted_wallpaper(&wallpaper)?;
-
-        let selected: BTreeSet<&str> = options.only.iter().map(String::as_str).collect();
-        if !options.screenshots && options.jobs > 1 {
-            let slugs: Vec<String> = catalog
-                .demos
-                .iter()
-                .filter(|d| {
-                    !d.boot_vm && (selected.is_empty() || selected.contains(d.slug.as_str()))
-                })
-                .map(|d| d.slug.clone())
-                .collect();
-            let vm_slugs: Vec<String> = catalog
-                .demos
-                .iter()
-                .filter(|d| {
-                    d.boot_vm && (selected.is_empty() || selected.contains(d.slug.as_str()))
-                })
-                .map(|d| d.slug.clone())
-                .collect();
-            if slugs.len() > 1 {
-                return ParallelBatch {
-                    root,
-                    options,
-                    wallpaper: &wallpaper,
-                    out_dir: &out_dir,
-                }
-                .run(&vm_slugs, &slugs);
-            }
-        }
-
-        let demo_app = PathBuf::from(format!("/tmp/Vmux (demo-rec-{}).app", std::process::id()));
-        Self::stage_app_bundle(
-            root,
-            options.app_bundle.as_deref(),
-            options.web_dist.as_deref(),
-            &demo_app,
-        )?;
-        let result = if options.screenshots {
-            let shots: Vec<&ScreenshotSpec> = catalog
-                .screenshots
-                .iter()
-                .filter(|shot| selected.is_empty() || selected.contains(shot.slug.as_str()))
-                .collect();
-            ScreenshotDriver::capture(&shots, &catalog, &demo_app, root, &wallpaper)
-        } else {
-            let demos: Vec<&DemoSpec> = catalog
-                .demos
-                .iter()
-                .filter(|demo| selected.is_empty() || selected.contains(demo.slug.as_str()))
-                .collect();
-            Self::record_demos(&demos, &catalog, &demo_app, root, &wallpaper, &out_dir)
-        };
-        let _ = fs::remove_dir_all(&demo_app);
-        result
+        Ok(())
     }
 
-    fn load_and_validate(spec_path: &Path, demos_ron_path: &Path) -> Result<ScenarioCatalog> {
+    pub(super) fn load_and_validate(
+        spec_path: &Path,
+        demos_ron_path: &Path,
+    ) -> Result<ScenarioCatalog> {
         let raw = fs::read_to_string(spec_path)
             .map_err(|error| format!("Failed to read {}: {error}", spec_path.display()))?;
         let catalog: ScenarioCatalog = ron::from_str(&raw)
@@ -146,7 +84,7 @@ impl DemoDriver {
         Ok(catalog)
     }
 
-    fn stage_app_bundle(
+    pub(super) fn stage_app_bundle(
         root: &Path,
         app_bundle: Option<&Path>,
         web_dist: Option<&Path>,
@@ -286,50 +224,7 @@ impl DemoDriver {
         Ok(())
     }
 
-    fn record_demos(
-        demos: &[&DemoSpec],
-        catalog: &ScenarioCatalog,
-        base_app: &Path,
-        root: &Path,
-        wallpaper: &Path,
-        out_dir: &Path,
-    ) -> Result<()> {
-        let raw_dir = out_dir.join("raw");
-        fs::create_dir_all(&raw_dir)?;
-        let manifest_path = out_dir.join("manifest.json");
-        let mut existing: BTreeMap<String, RecordedDemo> = BTreeMap::new();
-        if manifest_path.is_file()
-            && let Ok(text) = fs::read_to_string(&manifest_path)
-            && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
-        {
-            for item in items {
-                existing.insert(item.slug.clone(), item);
-            }
-        }
-        for demo in demos {
-            println!(
-                "=== Recording {} (agent={}) ===",
-                demo.slug,
-                demo.agent.as_deref().unwrap_or("none")
-            );
-            let job = Self::capture_raw_demo(demo, catalog, base_app, root, wallpaper, &raw_dir)?;
-            let meta = MediaDriver::encode_and_audit(&job, out_dir)?;
-            println!(
-                "  -> {} ({:.1}s, audit={})",
-                meta.r2_key, meta.duration_sec, meta.audit_path
-            );
-            existing.insert(meta.slug.clone(), meta);
-            let list: Vec<&RecordedDemo> = existing.values().collect();
-            fs::write(&manifest_path, serde_json::to_string_pretty(&list)?)?;
-        }
-        println!(
-            "Done. Inspect every audit_*.png contact sheet before publishing! Manifest: {}",
-            manifest_path.display()
-        );
-        Ok(())
-    }
-
-    fn capture_raw_demo(
+    pub(super) fn capture_raw_demo(
         demo: &DemoSpec,
         catalog: &ScenarioCatalog,
         demo_app: &Path,

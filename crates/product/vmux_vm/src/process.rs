@@ -32,12 +32,12 @@ pub(crate) struct Process(Child, bool);
 
 impl Process {
     pub(crate) fn spawn(command: &mut Command) -> io::Result<Self> {
-        vmux_spawn::Descriptors::isolate(command)?;
+        vmux_job::process::Descriptors::isolate(command)?;
         Ok(Self(command.stdin(Stdio::null()).spawn()?, false))
     }
 
     pub(crate) fn supervised(command: &mut Command) -> io::Result<Self> {
-        vmux_spawn::Descriptors::isolate(command)?;
+        vmux_job::process::Descriptors::isolate(command)?;
         command.process_group(0);
         Ok(Self(command.stdin(Stdio::piped()).spawn()?, true))
     }
@@ -63,7 +63,7 @@ impl ProcessControl<'_> {
 
     pub(crate) fn kill(&mut self) -> io::Result<()> {
         if self.0.1 {
-            vmux_spawn::ProcessGroup::of(self.0.0.id())?.kill()?;
+            vmux_job::process::ProcessGroup::of(self.0.0.id())?.kill()?;
         } else if !matches!(self.poll(), Ok(Some(_))) {
             self.0.0.kill()?;
         }
@@ -115,15 +115,15 @@ impl NetworkProxy {
     pub fn run(settings: Settings, ssh_port: u16) -> io::Result<()> {
         let _lease = Lease::named(&settings.directory, "network.lock")?;
         let mut command = Command::new(Executable::find("gvproxy")?);
-        vmux_spawn::Descriptors::isolate(&mut command)?;
+        vmux_job::process::Descriptors::isolate(&mut command)?;
         let paths = SettingsPaths(&settings);
+        let sock = format!("unixgram://{}", paths.network_socket().display());
+        let api = format!("unix://{}", paths.network_api().display());
+        let port = ssh_port.to_string();
         let child = command
-            .arg("-ssh-port")
-            .arg(ssh_port.to_string())
-            .arg("-listen-vfkit")
-            .arg(format!("unixgram://{}", paths.network_socket().display()))
-            .arg("-services")
-            .arg(format!("unix://{}", paths.network_api().display()))
+            .args(["-ssh-port", &port])
+            .args(["-listen-vfkit", &sock])
+            .args(["-services", &api])
             .stdin(Stdio::null())
             .spawn()?;
         Self::watch(child, io::stdin())
@@ -135,24 +135,19 @@ impl NetworkProxy {
         std::thread::Builder::new()
             .name("vmux-network-parent".into())
             .spawn(move || {
-                let _ = io::copy(&mut input, &mut io::sink());
-                let _ = sender.send(());
+                let _ = (io::copy(&mut input, &mut io::sink()), sender.send(()));
             })?;
         loop {
             if let Some(status) = ProcessControl(&mut process).poll()? {
-                return if status.success() {
-                    Ok(())
-                } else {
-                    Err(io::Error::other(format!("network helper exited: {status}")))
-                };
+                return status
+                    .success()
+                    .then_some(())
+                    .ok_or_else(|| io::Error::other(format!("network helper exited: {status}")));
             }
-            match receiver.try_recv() {
-                Ok(()) | Err(TryRecvError::Disconnected) => {
-                    ProcessControl(&mut process).terminate()?;
-                    process.0.wait()?;
-                    return Ok(());
-                }
-                Err(TryRecvError::Empty) => {}
+            if !matches!(receiver.try_recv(), Err(TryRecvError::Empty)) {
+                ProcessControl(&mut process).terminate()?;
+                process.0.wait()?;
+                return Ok(());
             }
             std::thread::sleep(Duration::from_millis(25));
         }

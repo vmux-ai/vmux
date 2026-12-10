@@ -1,6 +1,6 @@
+use crate::core::prelude::WebviewRendererTerminatedEvent;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
-use bevy_cef_core::prelude::WebviewRendererTerminatedEvent;
 
 #[derive(Resource, Debug, Deref)]
 pub struct WebviewRendererTerminatedSender(pub Sender<WebviewRendererTerminatedEvent>);

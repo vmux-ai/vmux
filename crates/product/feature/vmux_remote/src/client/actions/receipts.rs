@@ -20,7 +20,7 @@ use crate::client::io::{
     SelectRemoteModelReceipt, SendPromptReceipt, SetRemoteEffortReceipt,
 };
 use crate::client::session::{SelectedSession, SessionGeneration};
-use crate::client::{DecideSet, MaterializeSet};
+use crate::client::{DecideSet, MaterializeAdoptSet};
 use crate::driver::remote::ApiError;
 
 pub(super) struct ModelPoll;
@@ -32,7 +32,7 @@ impl BevyPlugin for ActionsReceiptsPlugin {
         app.add_plugins(DeadlinePlugin::<ModelPoll>::default())
             .add_systems(
                 PreUpdate,
-                (adopt_prompt_send, adopt_simple, adopt_models).in_set(MaterializeSet),
+                (adopt_prompt_send, adopt_simple, adopt_models).in_set(MaterializeAdoptSet),
             )
             .add_systems(PreUpdate, poll_models.in_set(DecideSet));
     }

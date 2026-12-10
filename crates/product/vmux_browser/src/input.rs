@@ -51,7 +51,7 @@ pub(crate) struct CefHoverPosition {
 pub(crate) enum PointerEffect {
     Move {
         target: Entity,
-        buttons: bevy_cef_core::prelude::NativeMouseButtons,
+        buttons: bevy_cef::core::prelude::NativeMouseButtons,
         position: Vec2,
         leave: bool,
     },
@@ -357,7 +357,7 @@ fn track_interaction(
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
-    use bevy_cef_core::prelude::NativeMouseButtons;
+    use bevy_cef::core::prelude::NativeMouseButtons;
     use vmux_input::PointerStateMut;
     use vmux_layout::event::LayoutOverlayKind;
     use vmux_layout::state::LayoutUiState;

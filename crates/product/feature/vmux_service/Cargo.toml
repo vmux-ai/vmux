@@ -48,7 +48,6 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["host"] }
-vmux_spawn = { version = "=0.0.35", path = "../../../sdk/vmux_spawn" }
 tempfile = "3.27.0"
 uuid = { workspace = true }
 url = { workspace = true }

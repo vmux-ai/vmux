@@ -83,7 +83,7 @@ fn drain_committed(
     infrastructure: Query<(), With<crate::InfrastructureWebview>>,
     retired_infrastructure: Query<&crate::RetiredInfrastructureWebview>,
     mut commands: Commands,
-    mut writer: MessageWriter<bevy_cef_core::prelude::WebviewCommittedNavigationEvent>,
+    mut writer: MessageWriter<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
 ) {
     while let Ok(ev) = receiver.0.try_recv() {
         if infrastructure.contains(ev.webview)
@@ -532,10 +532,10 @@ mod visit_tests {
 #[cfg(test)]
 mod committed_navigation_tests {
     use super::*;
-    use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
-    use bevy_cef_core::prelude::{
+    use bevy_cef::core::prelude::{
         CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
     };
+    use bevy_cef::prelude::WebviewCommittedNavigationReceiver;
 
     #[derive(Resource, Default)]
     struct Collected(Vec<Entity>);

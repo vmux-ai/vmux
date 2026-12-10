@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   PAGE_READY_EVENT_ID,
   cefTransport,
+  computeVirtualRange,
+  createInfiniteQueryView,
+  createQueryView,
   createVmuxClient,
+  defineInfiniteQuery,
+  defineMutation,
+  defineQuery,
   defineUiEvent,
   defineUiState,
   httpTransport,
   memoryTransport,
+  paginationWindow,
   vmuxBridgeTransport,
 } from "../src/index.js";
 
@@ -337,4 +347,126 @@ test("httpTransport hydrates late subscribers, recovers from server restart, and
   } finally {
     client.dispose();
   }
+});
+
+test("createQueryView and createInfiniteQueryView expose SWR and pagination predicates", () => {
+  const pending = createQueryView({ status: "pending", data: null, revision: 0 });
+  assert.equal(pending.isLoading, true);
+  assert.equal(pending.isRefreshing, false);
+  assert.equal(pending.hasData, false);
+
+  const refreshing = createQueryView({ status: "refreshing", data: ["a"], revision: 2 });
+  assert.equal(refreshing.isLoading, false);
+  assert.equal(refreshing.isRefreshing, true);
+  assert.equal(refreshing.hasData, true);
+
+  const infinite = createInfiniteQueryView({
+    status: "refreshing",
+    pages: [["a", "b"]],
+    has_next: true,
+    has_prev: false,
+    revision: 3,
+  });
+  assert.equal(infinite.isLoading, false);
+  assert.equal(infinite.isLoadingMore, true);
+  assert.equal(infinite.hasNext, true);
+  assert.equal(infinite.hasPrev, false);
+  assert.equal(infinite.pageCount, 1);
+});
+
+test("paginationWindow produces balanced ellipsis ranges matching Rust PaginationWindow", () => {
+  assert.deepEqual(paginationWindow(1, 0), []);
+  assert.deepEqual(paginationWindow(1, 1), [1]);
+  assert.deepEqual(paginationWindow(3, 7), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(paginationWindow(1, 12), [1, 2, 3, 4, 5, null, 12]);
+  assert.deepEqual(paginationWindow(6, 12), [1, null, 5, 6, 7, null, 12]);
+  assert.deepEqual(paginationWindow(12, 12), [1, null, 8, 9, 10, 11, 12]);
+  assert.deepEqual(paginationWindow(99, 12), paginationWindow(12, 12));
+});
+
+test("computeVirtualRange windows fixed and variable measured heights", () => {
+  assert.deepEqual(computeVirtualRange({ itemCount: 0, itemHeight: 40, scrollTop: 50, viewportHeight: 200 }), {
+    start: 0,
+    end: 0,
+    totalHeight: 0,
+    offsetTop: 0,
+  });
+
+  const middle = computeVirtualRange({
+    itemCount: 100,
+    itemHeight: 40,
+    scrollTop: 1000,
+    viewportHeight: 200,
+    overscan: 2,
+  });
+  assert.deepEqual(middle, { start: 23, end: 32, totalHeight: 4000, offsetTop: 920 });
+
+  const variable = computeVirtualRange({
+    itemCount: 5,
+    itemHeight: 40,
+    scrollTop: 150,
+    viewportHeight: 90,
+    overscan: 1,
+    measuredHeights: [100, null, 80, null, null],
+  });
+  assert.deepEqual(variable, { start: 1, end: 5, totalHeight: 300, offsetTop: 100 });
+});
+
+test("package.json publish metadata and license files stay aligned with workspace version", () => {
+  const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const repoRoot = path.resolve(pkgDir, "..", "..");
+  const pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
+  const cargoToml = fs.readFileSync(path.join(repoRoot, "Cargo.toml"), "utf8");
+  const versionMatch = cargoToml.match(/^\[workspace\.package\][\s\S]*?^version\s*=\s*"([^"]+)"/m);
+  assert.ok(versionMatch, "root Cargo.toml must declare [workspace.package] version");
+  assert.equal(pkg.name, "@vmux/sdk");
+  assert.equal(pkg.version, versionMatch[1]);
+  assert.equal(pkg.license, "MIT OR Apache-2.0");
+  assert.equal(pkg.publishConfig?.access, "public");
+  assert.ok(fs.existsSync(path.join(pkgDir, "LICENSE-MIT")));
+  assert.ok(fs.existsSync(path.join(pkgDir, "LICENSE-APACHE")));
+  assert.ok(pkg.files.includes("LICENSE-MIT"));
+  assert.ok(pkg.files.includes("LICENSE-APACHE"));
+});
+
+test("defineQuery, defineInfiniteQuery, and defineMutation derive typed state and event contracts", async () => {
+  const ItemsQuery = defineQuery({ id: "items@1", initial: [] });
+  assert.equal(ItemsQuery.state.id, "items@1:state");
+  assert.equal(ItemsQuery.fetchEvent.id, "items@1:fetch");
+  assert.equal(ItemsQuery.invalidateEvent.id, "items@1:invalidate");
+  assert.equal(ItemsQuery.cancelEvent.id, "items@1:cancel");
+  assert.deepEqual(ItemsQuery.state.initial, {
+    status: "idle",
+    data: [],
+    error: null,
+    revision: 0,
+  });
+
+  const FeedQuery = defineInfiniteQuery({ id: "feed@1" });
+  assert.equal(FeedQuery.state.id, "feed@1:state");
+  assert.equal(FeedQuery.nextPageEvent.id, "feed@1:next");
+  assert.equal(FeedQuery.prevPageEvent.id, "feed@1:prev");
+
+  const RenameMutation = defineMutation({ id: "rename@1" });
+  assert.equal(RenameMutation.state.id, "rename@1:state");
+  assert.equal(RenameMutation.triggerEvent.id, "rename@1:trigger");
+
+  const transport = memoryTransport();
+  const client = createVmuxClient({ transport });
+  const unsub = client.subscribe(ItemsQuery.state, () => {});
+  await client.send(ItemsQuery.fetchEvent, { key: "proj-1", force: false });
+  transport.pushSnapshot(ItemsQuery.state.id, {
+    status: "ready",
+    data: ["a", "b"],
+    error: null,
+    revision: 1,
+  });
+  const view = createQueryView(client.getSnapshot(ItemsQuery.state));
+  assert.equal(view.isReady, true);
+  assert.deepEqual(view.data, ["a", "b"]);
+  assert.deepEqual(transport.sent, [
+    { id: "items@1:fetch", payload: { key: "proj-1", force: false } },
+  ]);
+  unsub();
+  client.dispose();
 });

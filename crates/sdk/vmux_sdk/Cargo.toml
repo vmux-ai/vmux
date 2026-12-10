@@ -26,8 +26,9 @@ window-diagnostics = ["window", "vmux_window/diagnostics"]
 window-relaunch = ["window", "vmux_window/relaunch"]
 window-shutdown-signal = ["window", "vmux_window/shutdown-signal"]
 window-macos-glass = ["window", "vmux_window/macos-glass"]
-watch = ["ecs", "dep:vmux_watch", "vmux_ecs/watch"]
+watch = ["ecs", "vmux_ecs/watch"]
 jobs = ["ecs", "dep:vmux_job"]
+query = ["ecs", "jobs", "dep:vmux_query"]
 store = ["ecs", "dep:vmux_store", "vmux_ecs/store"]
 runner = ["ecs", "dep:vmux_runner"]
 http-server = ["ecs", "dep:vmux_http"]
@@ -43,12 +44,11 @@ test-harness = ["contracts", "vmux_ecs/ui", "dep:vmux_test"]
 host = ["dep:vmux_profile"]
 markdown = ["dep:vmux_markdown"]
 syntax = ["dep:vmux_ui", "vmux_ui/syntax"]
-clipboard = ["dep:vmux_clipboard"]
+clipboard = ["ecs", "vmux_ecs/clipboard"]
 capture-screenshots = ["ecs", "dep:vmux_capture", "vmux_capture/screenshots"]
 capture-recording = ["ecs", "dep:vmux_capture", "vmux_capture/recording"]
 capture = ["capture-screenshots", "capture-recording"]
 path = ["dep:vmux_path"]
-spawn = ["dep:vmux_spawn"]
 transport = ["dep:vmux_transport"]
 artifact = ["dep:vmux_artifact"]
 artifact-jobs = ["artifact", "ecs", "jobs", "vmux_artifact/jobs"]
@@ -69,7 +69,6 @@ vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], opt
 vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", optional = true }
 vmux_capture = { version = "=0.0.35", path = "../vmux_capture", optional = true }
 vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
-vmux_clipboard = { version = "=0.0.35", path = "../vmux_clipboard", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", optional = true }
@@ -83,9 +82,9 @@ vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../vmux_project", default-features = false, optional = true }
+vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
 vmux_quic = { version = "=0.0.35", path = "../vmux_quic", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
-vmux_spawn = { version = "=0.0.35", path = "../vmux_spawn", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
@@ -93,7 +92,6 @@ vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", default-features = false, optional = true }
 vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
-vmux_watch = { version = "=0.0.35", path = "../vmux_watch", optional = true }
 vmux_window = { version = "=0.0.35", path = "../vmux_window", optional = true }
 
 [dev-dependencies]

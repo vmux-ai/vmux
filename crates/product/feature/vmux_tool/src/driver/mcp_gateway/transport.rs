@@ -9,8 +9,8 @@ use reqwest::Client;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use url::Url;
+use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_profile::{Profile, ProfilePaths};
-use vmux_spawn::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use crate::driver::mcp_proxy::McpProxy;
 use crate::driver::proxy::ProxyTransport;

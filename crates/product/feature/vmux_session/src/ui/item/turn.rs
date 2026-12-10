@@ -21,6 +21,7 @@ pub fn TurnView(
     agent_name: String,
     agent_avatar: Option<String>,
     agent_color: String,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
     #[props(default)] latest: bool,
 ) -> Element {
     let _ = latest;
@@ -98,6 +99,7 @@ pub fn TurnView(
                     avatar_background: agent_color,
                     copy_text: turn.copy_text.clone(),
                     created_at_ms: turn.created_at_ms,
+                    retry_action: (!turn.running).then_some(retry_action).flatten(),
                     for segment in segments.items {
                         if let Some(label) = segment.label {
                             ActivityLog {

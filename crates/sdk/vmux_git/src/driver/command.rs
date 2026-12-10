@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use bevy_tasks::{IoTaskPool, TaskPool};
-use vmux_spawn::{
+use vmux_job::process::{
     BoundedProcess, BoundedProcessOptions, OwnedProcessGroup, OwnedProcessGroupIo, ProcessError,
 };
 
@@ -67,7 +67,7 @@ impl GitCommand {
                 })
                 .filter(|vars| !vars.is_empty())
                 .unwrap_or_else(|| {
-                    vmux_spawn::GIT_ISOLATED_ENV_VARS
+                    vmux_job::process::GIT_ISOLATED_ENV_VARS
                         .iter()
                         .map(|variable| (*variable).to_string())
                         .collect()
@@ -87,7 +87,7 @@ impl GitCommand {
             "-c",
             "protocol.fd.allow=never",
         ]);
-        vmux_spawn::GitEnv.scrub(&mut command);
+        vmux_job::process::GitEnv.scrub(&mut command);
         for variable in Self::local_env_vars() {
             command.env_remove(variable);
         }
@@ -274,7 +274,7 @@ impl GitCommand {
             options,
             vmux_job::blocking::BlockingCancellation::canceled,
         )
-        .map(vmux_spawn::BoundedOutput::into_std_output)
+        .map(vmux_job::process::BoundedOutput::into_std_output)
         .map_err(|error| match error {
             ProcessError::Spawn(error) => GitError(format!("failed to run git: {error}")),
             ProcessError::Io(error) => GitError(format!("failed to read git output: {error}")),

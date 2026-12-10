@@ -418,6 +418,10 @@ mod tests {
         terminal_command: Option<String>,
         #[serde(default)]
         preserve_terminal: bool,
+        #[serde(default)]
+        weights: Vec<f64>,
+        #[serde(default)]
+        column_weights: Vec<f64>,
     }
 
     #[derive(Deserialize)]
@@ -542,6 +546,23 @@ mod tests {
                     demo.slug,
                     idx + 1
                 );
+                for (field, pair) in [
+                    ("weights", &step.weights),
+                    ("column_weights", &step.column_weights),
+                ] {
+                    if let Some((&first, rest)) = pair.split_first() {
+                        assert!(
+                            first.is_finite()
+                                && first > 0.0
+                                && rest
+                                    .iter()
+                                    .all(|&w| w.is_finite() && w > 0.0 && (w - first).abs() < 1e-6),
+                            "{} step {} must use equal 50:50 {field} (got {pair:?})",
+                            demo.slug,
+                            idx + 1
+                        );
+                    }
+                }
                 for p in &step.panes {
                     urls.push(p.url.as_str());
                 }
@@ -632,6 +653,21 @@ mod tests {
             spec.screenshots
                 .iter()
                 .any(|s| s.slug == "feature-simulator" && s.output.ends_with(".png"))
+        );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-tools-acp" && s.output.ends_with(".png"))
+        );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-http" && s.output.ends_with(".png"))
+        );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-sql" && s.output.ends_with(".png"))
         );
     }
 

@@ -1,6 +1,6 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::window::PrimaryWindow;
-use bevy_cef_core::prelude::CefEmbeddedHosts;
+use bevy_cef::core::prelude::CefEmbeddedHosts;
 use vmux_command::{CommandDefinitionOps, CommandShortcutsOps};
 use vmux_ecs::page::PageManifest;
 use vmux_feature::manifest::FeatureManifestOps;
@@ -48,7 +48,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let hosts = CefEmbeddedHosts(
         query
             .iter(app.world())
-            .map(|manifest| bevy_cef_core::prelude::CefEmbeddedHost {
+            .map(|manifest| bevy_cef::core::prelude::CefEmbeddedHost {
                 host: manifest.asset_host.to_string(),
                 default_document: vmux_ecs::page::PageManifestOps(manifest).default_document(),
             })

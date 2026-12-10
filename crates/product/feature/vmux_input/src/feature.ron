@@ -48,6 +48,10 @@
                         type: String,
                         description: Some("Optional pane:<id> or stack:<id> to crop to; whole window if omitted."),
                     ),
+                    "show_cursor": (
+                        type: Boolean,
+                        description: Some("Include the macOS mouse cursor in the recording (default true; pass false for clean automated demos)."),
+                    ),
                 },
             ),
         ),

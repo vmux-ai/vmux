@@ -103,6 +103,162 @@ impl<'a> MarkdownUrl<'a> {
     }
 }
 
+pub struct RichLinkLabel<'a>(pub &'a str);
+
+impl<'a> RichLinkLabel<'a> {
+    pub fn host(self) -> Option<&'a str> {
+        let trimmed = self.0.trim();
+        let rest = trimmed
+            .split_at_checked(8)
+            .filter(|(p, _)| p.eq_ignore_ascii_case("https://"))
+            .map(|(_, r)| r)
+            .or_else(|| {
+                trimmed
+                    .split_at_checked(7)
+                    .filter(|(p, _)| p.eq_ignore_ascii_case("http://"))
+                    .map(|(_, r)| r)
+            })?;
+        let authority = rest.split(['/', '?', '#', '\\']).next()?;
+        let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+        let host = host_port
+            .strip_prefix('[')
+            .and_then(|r| r.split_once(']').map(|(ip, _)| ip))
+            .unwrap_or_else(|| host_port.split_once(':').map_or(host_port, |(h, _)| h));
+        let valid = !host.is_empty()
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':'));
+        valid.then_some(host)
+    }
+
+    pub fn favicon_url(self) -> Option<String> {
+        let trimmed = self.0.trim();
+        if let Some(rest) = trimmed
+            .split_at_checked(7)
+            .filter(|(p, _)| p.eq_ignore_ascii_case("vmux://"))
+            .map(|(_, r)| r)
+        {
+            let host = rest.split(['/', '?', '#']).next().filter(|h| {
+                !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })?;
+            return Some(format!(
+                "vmux://{}/assets/favicons/{}.svg",
+                host.to_ascii_lowercase(),
+                host.to_ascii_lowercase()
+            ));
+        }
+        let host = self.host()?;
+        Some(format!(
+            "https://www.google.com/s2/favicons?domain={host}&sz=64"
+        ))
+    }
+
+    pub fn compact_title(self) -> Option<String> {
+        let trimmed = self.0.trim();
+        if let Some(rest) = trimmed
+            .split_at_checked(7)
+            .filter(|(p, _)| p.eq_ignore_ascii_case("vmux://"))
+            .map(|(_, r)| r)
+        {
+            let clean = rest
+                .split(['?', '#'])
+                .next()
+                .unwrap_or(rest)
+                .trim_end_matches('/');
+            return (!clean.is_empty()).then(|| clean.to_string());
+        }
+        let host = self.host()?;
+        let short_host = host.strip_prefix("www.").unwrap_or(host);
+        let after_scheme = trimmed.split_once("://")?.1;
+        let path = after_scheme
+            .split_once('/')
+            .map(|(_, p)| p)
+            .unwrap_or("")
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .trim_matches('/');
+        let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+        if short_host.eq_ignore_ascii_case("github.com") {
+            if let [_, repo, kind, number, ..] = segments.as_slice()
+                && matches!(*kind, "pull" | "issues")
+                && number.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Some(format!("{repo}#{number}"));
+            }
+            if let [owner, repo, ..] = segments.as_slice() {
+                return Some(format!("{owner}/{repo}"));
+            }
+        }
+        if short_host.eq_ignore_ascii_case("linear.app")
+            && let [_, "issue", id, ..] = segments.as_slice()
+        {
+            return Some((*id).to_string());
+        }
+        if path.is_empty() {
+            return Some(short_host.to_string());
+        }
+        let combined = format!("{short_host}/{path}");
+        if combined.chars().count() <= 36 {
+            Some(combined)
+        } else {
+            let truncated: String = combined.chars().take(35).collect();
+            Some(format!("{truncated}\u{2026}"))
+        }
+    }
+}
+
+pub struct TextUrlParts<'a>(pub &'a str);
+
+impl<'a> TextUrlParts<'a> {
+    pub fn split(self) -> Vec<(bool, &'a str)> {
+        let mut out = Vec::new();
+        let mut cursor = 0;
+        let bytes = self.0;
+        while let Some(rest) = bytes.get(cursor..) {
+            let next = ["https://", "http://", "vmux://"]
+                .iter()
+                .filter_map(|scheme| rest.find(scheme).map(|pos| cursor + pos))
+                .min();
+            let Some(start) = next else {
+                if !rest.is_empty() {
+                    out.push((false, rest));
+                }
+                break;
+            };
+            if start > cursor
+                && let Some(plain) = bytes.get(cursor..start)
+            {
+                out.push((false, plain));
+            }
+            let tail = bytes.get(start..).unwrap_or_default();
+            let raw_len = tail
+                .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`'))
+                .unwrap_or(tail.len());
+            let mut url_slice = tail.get(..raw_len).unwrap_or_default();
+            while let Some(last) = url_slice.chars().next_back() {
+                if matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}') {
+                    let next_len = url_slice.len().saturating_sub(last.len_utf8());
+                    url_slice = url_slice.get(..next_len).unwrap_or_default();
+                } else {
+                    break;
+                }
+            }
+            if RichLinkLabel(url_slice).compact_title().is_some() {
+                out.push((true, url_slice));
+                cursor = start + url_slice.len();
+            } else {
+                let step = start + raw_len.max(1);
+                if let Some(plain) = bytes.get(start..step) {
+                    out.push((false, plain));
+                }
+                cursor = step;
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

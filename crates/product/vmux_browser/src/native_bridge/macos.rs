@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use bevy_cef::core::prelude::NativeMouseButtons;
 use bevy_cef::prelude::PointerButton;
-use bevy_cef_core::prelude::NativeMouseButtons;
 use std::sync::{LazyLock, Mutex};
 
 use super::NativeBridge;

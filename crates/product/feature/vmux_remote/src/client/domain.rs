@@ -4,8 +4,9 @@ use vmux_ui::nav::NavigationPlugin;
 
 use crate::client::presentation::MobileScreenRoute;
 use crate::client::{
-    AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeSet, ProjectSet, SubmitSet, actions,
-    catalog, connection, presentation, runtime, session, stream,
+    AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeAdoptSet, MaterializeCatalogSet,
+    MaterializeSet, ProjectSet, SubmitSet, actions, catalog, connection, presentation, runtime,
+    session, stream,
 };
 
 pub struct RemoteClientDomainPlugin;
@@ -42,6 +43,12 @@ impl Plugin for RemoteClientDomainPlugin {
             )
                 .chain()
                 .in_set(InvalidateSet),
+        )
+        .configure_sets(
+            PreUpdate,
+            (MaterializeAdoptSet, MaterializeCatalogSet)
+                .chain()
+                .in_set(MaterializeSet),
         )
         .add_plugins((
             runtime::RuntimePlugin,

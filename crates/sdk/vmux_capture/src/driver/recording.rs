@@ -322,7 +322,7 @@ impl Backend {
             config.setHeight(request.height as usize);
             config.setPixelFormat(PIXEL_FORMAT_BGRA);
             config.setMinimumFrameInterval(CMTime::new(1, request.frame_rate as i32));
-            config.setShowsCursor(true);
+            config.setShowsCursor(request.show_cursor);
             config.setQueueDepth(6);
             if let Some(crop) = request.crop {
                 config.setSourceRect(CGRect::new(

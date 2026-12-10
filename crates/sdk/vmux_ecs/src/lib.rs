@@ -24,8 +24,6 @@ pub use vmux_task::{
     TokioTaskOutcome,
 };
 pub use vmux_time as time;
-#[cfg(all(host, feature = "watch"))]
-pub use vmux_watch as watch;
 
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use archive::{
@@ -221,6 +219,14 @@ pub mod types;
 pub mod ui;
 #[cfg(feature = "ui")]
 mod ui_state;
+#[cfg(feature = "clipboard")]
+pub mod clipboard {
+    pub use crate::driver::clipboard::Clipboard;
+}
+#[cfg(all(host, feature = "watch"))]
+pub mod watch;
+#[cfg(all(host, feature = "watch"))]
+mod watch_runtime;
 #[cfg(all(feature = "contracts", feature = "product"))]
 mod workflow;
 pub mod workspace;

@@ -1,9 +1,9 @@
 use crate::common::custom_scheme::asset_loader::CefResponseHandle;
 use crate::common::{ResolvedWebviewUri, WebviewSource};
+use crate::core::prelude::*;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef_core::prelude::*;
 use std::collections::VecDeque;
 
 const MAX_RETAINED_SCHEME_ASSETS: usize = 512;

@@ -2,7 +2,7 @@ use super::state::PointerInput;
 #[cfg(target_os = "macos")]
 use super::state::PointerState;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::NativeMouseButtons;
+use bevy_cef::core::prelude::NativeMouseButtons;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 

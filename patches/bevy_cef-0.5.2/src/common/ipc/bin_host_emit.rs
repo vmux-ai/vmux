@@ -1,5 +1,5 @@
+use crate::core::prelude::*;
 use bevy::prelude::*;
-use bevy_cef_core::prelude::*;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;

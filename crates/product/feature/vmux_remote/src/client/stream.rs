@@ -24,7 +24,7 @@ use crate::client::io::{
 use crate::client::session::{
     SelectedSession, SessionGeneration, SessionInvalidateSet, StreamConnected, StreamRestartPending,
 };
-use crate::client::{DecideSet, InvalidateSet, MaterializeSet};
+use crate::client::{DecideSet, InvalidateSet, MaterializeAdoptSet};
 use crate::driver::remote::ApiError;
 
 pub(crate) struct MobileStreamPlugin;
@@ -42,7 +42,7 @@ impl BevyPlugin for MobileStreamPlugin {
                 PreUpdate,
                 (adopt_reset, adopt_open, adopt_read)
                     .chain()
-                    .in_set(MaterializeSet),
+                    .in_set(MaterializeAdoptSet),
             )
             .add_systems(
                 PreUpdate,

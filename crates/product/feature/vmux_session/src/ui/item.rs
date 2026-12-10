@@ -1,15 +1,21 @@
 use dioxus::prelude::*;
 use vmux_api::chat::ChatItem;
+use vmux_api::command_bar::OpenRequest;
+use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_api::prompt_media::ChatAttachment;
+use vmux_markdown::{RichLinkLabel, TextUrlParts};
 use vmux_ui::components::avatar::{AgentThumbnail, Avatar};
+use vmux_ui::components::context_menu::ContextMenuTrigger;
 use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::message::MessageFrame;
+use vmux_ui::favicon::Favicon;
 use vmux_ui::file_icon::FilePath;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::navigation::NavigationGesture;
 
-use tool::ToolFileLink;
 pub(super) use tool::ToolFileMenu;
+use tool::{FileMenu, ToolFileLink};
 use turn::DisclosureIcon;
 pub use turn::TurnView;
 
@@ -27,6 +33,7 @@ pub fn UserBubble(
     #[props(default)] copy_text: String,
     #[props(default)] created_at_ms: u64,
     #[props(default)] compact: bool,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
@@ -47,7 +54,7 @@ pub fn UserBubble(
             }
             div { class: "relative min-w-0 max-w-[80%] flex-none",
                 div { class: "flex min-w-0 flex-col gap-2 rounded-2xl bg-foreground/[0.045] px-4 {padding} text-left", {children} }
-                if !compact { MessageMeta { text: copy_text, created_at_ms, right: true } }
+                if !compact { MessageMeta { text: copy_text, created_at_ms, right: true, edit_action } }
             }
         }
     }
@@ -62,6 +69,7 @@ pub fn AssistantTurn(
     #[props(default)] copy_text: String,
     #[props(default)] created_at_ms: u64,
     #[props(default)] compact: bool,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
@@ -72,24 +80,61 @@ pub fn AssistantTurn(
                 src: avatar_src, seed: agent_id, background: avatar_background,
                 alt: name.clone(), class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),
             } }),
-            metadata: (!compact).then(|| rsx! { MessageMeta { text: copy_text, created_at_ms } }),
+            metadata: (!compact).then(|| rsx! { MessageMeta { text: copy_text, created_at_ms, retry_action } }),
             {children}
         }
     }
 }
 
 #[component]
-fn MessageMeta(text: String, created_at_ms: u64, #[props(default)] right: bool) -> Element {
+fn MessageMeta(
+    text: String,
+    created_at_ms: u64,
+    #[props(default)] right: bool,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
+) -> Element {
     let alignment = if right {
-        "justify-end"
+        "right-0 justify-end"
     } else {
-        "justify-start"
+        "left-0 justify-start"
     };
     let timestamp = MessageTimestamp(created_at_ms).format();
+    if timestamp.is_none() && text.is_empty() && edit_action.is_none() && retry_action.is_none() {
+        return rsx! {};
+    }
+    let edit_label = translate("agent-edit-prompt");
+    let retry_label = translate("common-retry");
     rsx! {
-        div { class: "mt-1 flex h-6 items-center gap-1 {alignment} text-[11px] text-muted-foreground/45",
+        div { class: "pointer-events-none absolute -bottom-5 z-10 flex h-5 items-center gap-1 {alignment} text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
             if let Some(timestamp) = timestamp {
-                span { class: "pointer-events-none tabular-nums opacity-0 transition-opacity group-hover:opacity-100", "{timestamp}" }
+                span { class: "pointer-events-none tabular-nums", "{timestamp}" }
+            }
+            if let Some(edit_action) = edit_action {
+                button {
+                    r#type: "button",
+                    class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+                    title: "{edit_label}",
+                    aria_label: "{edit_label}",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        edit_action.call(());
+                    },
+                    LineIconView { icon: LineIcon::Pencil, class: "h-3 w-3".to_string() }
+                }
+            }
+            if let Some(retry_action) = retry_action {
+                button {
+                    r#type: "button",
+                    class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+                    title: "{retry_label}",
+                    aria_label: "{retry_label}",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        retry_action.call(());
+                    },
+                    LineIconView { icon: LineIcon::RotateCcw, class: "h-3 w-3".to_string() }
+                }
             }
             if !text.is_empty() {
                 MessageCopyButton { text }
@@ -138,6 +183,8 @@ pub fn ChatItemRow(
     user_name: String,
     user_color: String,
     on_media_load: EventHandler<()>,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
     #[props(default)] latest: bool,
 ) -> Element {
     let key = absolute_index;
@@ -158,6 +205,7 @@ pub fn ChatItemRow(
                 avatar_color: user_color,
                 copy_text: text.clone(),
                 created_at_ms: *created_at_ms,
+                edit_action,
                 if let Some(context) = context {
                     details { class: "disclosure user-context-panel rounded-xl border",
                         summary { class: "flex cursor-pointer select-none items-center gap-2 px-2.5 py-2 text-xs list-none [&::-webkit-details-marker]:hidden",
@@ -178,7 +226,7 @@ pub fn ChatItemRow(
                     }
                 }
                 if !text.is_empty() {
-                    div { class: "whitespace-pre-wrap break-words", "{text}" }
+                    UserMessageText { text: text.clone() }
                 }
                 if !attachments.is_empty() {
                     div { class: "flex w-full flex-col gap-2",
@@ -202,6 +250,7 @@ pub fn ChatItemRow(
                 agent_name,
                 agent_avatar,
                 agent_color,
+                retry_action,
                 latest,
             }
         },
@@ -278,6 +327,78 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
             span { class: "font-mono text-[10px] font-semibold tracking-wide text-muted-foreground", "{FilePath(&attachment.name).extension_label()}" }
             span { class: "truncate text-xs text-muted-foreground", ToolFileLink { path: attachment.path.clone() } }
         }
+    }
+}
+
+#[component]
+fn UserMessageText(text: String) -> Element {
+    let segments: Vec<(bool, String)> = TextUrlParts(&text)
+        .split()
+        .into_iter()
+        .map(|(is_url, part)| (is_url, part.to_string()))
+        .collect();
+    rsx! {
+        div { class: "whitespace-pre-wrap break-words",
+            for (index, (is_url, part)) in segments.into_iter().enumerate() {
+                if is_url {
+                    RichUrlChip { key: "url-{index}", url: part }
+                } else {
+                    span { key: "txt-{index}", "{part}" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn RichUrlChip(url: String) -> Element {
+    let menu = try_consume_context::<FileMenu>();
+    let label = RichLinkLabel(&url)
+        .compact_title()
+        .unwrap_or_else(|| url.clone());
+    let clicked_url = url.clone();
+    let context_url = url.clone();
+    let chip = rsx! {
+        a {
+            href: "{url}",
+            title: "{url}",
+            class: "chat-url-chip",
+            onclick: move |event: MouseEvent| {
+                event.prevent_default();
+                event.stop_propagation();
+                let gesture = NavigationGesture::from_mouse(&event).open_target();
+                let target = if gesture == OpenTarget::InPlace {
+                    OpenTarget::InPane {
+                        direction: PaneDirection::Right,
+                        target: PaneTarget::Existing,
+                        mode: PaneOpenMode::NewStack,
+                    }
+                } else {
+                    gesture
+                };
+                let _ = vmux_ui::hooks::send(&OpenRequest {
+                    value: clicked_url.clone(),
+                    open: Some(target),
+                });
+            },
+            oncontextmenu: move |_| {
+                if let Some(menu) = menu {
+                    menu.select(context_url.clone());
+                }
+            },
+            Favicon {
+                favicon_url: String::new(),
+                url: url.clone(),
+                class: Some("chat-url-favicon".to_string()),
+                globe_class: Some("chat-url-favicon text-muted-foreground".to_string()),
+            }
+            span { class: "chat-url-label", "{label}" }
+        }
+    };
+    if menu.is_some() {
+        rsx! { ContextMenuTrigger { {chip} } }
+    } else {
+        chip
     }
 }
 

@@ -402,7 +402,7 @@ impl PageHost for SurfaceHost {
     }
 
     fn write_to_clipboard(&self, text: &str) {
-        vmux_clipboard::Clipboard::write(text.to_string());
+        vmux_ecs::clipboard::Clipboard::write(text.to_string());
     }
 
     fn event_field_selection(&self, element_id: &str) -> (usize, usize) {

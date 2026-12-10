@@ -71,7 +71,7 @@ impl ReconcileIo {
             Self::write_private_temp(&local_path, local)?;
             Self::write_private_temp(&remote_path, remote)?;
             let mut command = Command::new("git");
-            vmux_spawn::GitEnv.scrub(&mut command);
+            vmux_job::process::GitEnv.scrub(&mut command);
             let output = command
                 .arg("merge-file")
                 .arg(strategy_flag)

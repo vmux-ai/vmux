@@ -53,6 +53,8 @@ pub enum Story {
     ContextMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/copy.stories.ron", component = crate::ui::previews::SurfacePreview)]
     CopyButton,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/data_table.stories.ron", component = crate::ui::previews::CollectionPreview)]
+    DataTable,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dialog.stories.ron", component = crate::ui::previews::BasicPreview)]
     Dialog,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dropdown.stories.ron", component = crate::ui::previews::NavigationPreview)]
@@ -89,6 +91,8 @@ pub enum Story {
     Page,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/page_address.stories.ron", component = crate::ui::previews::NavigationPreview)]
     PageAddress,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/pagination.stories.ron", component = crate::ui::previews::CollectionPreview)]
+    Pagination,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/permission_menu.stories.ron", component = crate::ui::previews::MenuPreview)]
     PermissionMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/popup.stories.ron", component = crate::ui::previews::SurfacePreview)]
@@ -123,4 +127,6 @@ pub enum Story {
     FileTree,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/video_preview.stories.ron", component = crate::ui::previews::BasicPreview)]
     VideoPreview,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/virtual_list.stories.ron", component = crate::ui::previews::CollectionPreview)]
+    VirtualList,
 }

@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "virtual-list",
+    title: "VirtualList",
+    category: "gallery-category-composition",
+    components: ["VirtualList"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

@@ -151,7 +151,7 @@ impl PageHost for TuiPageHost {
     }
 
     fn write_to_clipboard(&self, text: &str) {
-        vmux_clipboard::Clipboard::write(text.to_string());
+        vmux_ecs::clipboard::Clipboard::write(text.to_string());
         self.state
             .borrow_mut()
             .effects

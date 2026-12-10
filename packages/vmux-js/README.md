@@ -2,6 +2,12 @@
 
 Zero-dependency JavaScript & TypeScript SDK for connecting JS web/desktop UIs (vanilla JS, React, Vite, Next.js) to a Vmux Rust Bevy ECS Host using the same `UiState` and `UiEvent` contracts as Rust Dioxus pages.
 
+## Install
+
+```bash
+npm install @vmux/sdk
+```
+
 ## Architecture
 
 - **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>` with the standard `UiPlugin<States, Events>`. Surfaces opt into JSON wire format via `UiSurface::new(...).json()` (`UiWireFormat::Json`), serializing snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) emitted as `UiEmitJsonEvent` (while Rust Dioxus surfaces stay on `UiWireFormat::Binary` / `UiEmitEvent`).
@@ -69,8 +75,37 @@ cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_tod
 
 Then open `http://127.0.0.1:3030` in Vmux Browser or any browser.
 
-## Testing
+## 1-Line Queries, Pagination & Virtualization
+
+`@vmux/sdk` provides TanStack-style `useQuery`, `useInfiniteQuery`, and `useMutation` backed by Vmux's Rust ECS `UiState` + `UiEvent` contracts:
+
+```tsx
+import { defineInfiniteQuery, defineMutation, defineQuery, paginationWindow } from "@vmux/sdk";
+import { useInfiniteQuery, useMutation, useQuery, useVirtualRange } from "@vmux/sdk/react";
+
+const ItemsQuery = defineQuery<Item[], { projectId: string }>({ id: "items@1" });
+const FeedQuery = defineInfiniteQuery<Item[], string>({ id: "feed@1" });
+const RenameItem = defineMutation<{ id: string; title: string }, Item>({ id: "rename_item@1" });
+
+function ProjectItems({ projectId }: { projectId: string }) {
+  const { data, isLoading, isRefreshing, refetch } = useQuery(ItemsQuery, { projectId });
+  const { pages, hasNext, isLoadingMore, fetchNext } = useInfiniteQuery(FeedQuery, projectId);
+  const { mutate, isPending } = useMutation(RenameItem);
+  const { start, end, totalHeight, offsetTop, onScroll } = useVirtualRange({
+    itemCount: data?.length ?? 0,
+    itemHeight: 40,
+    viewportHeight: 320,
+  });
+  const pageSlots = paginationWindow(currentPage, totalPages);
+}
+```
+
+## Testing & Packaging
 
 ```bash
-cd packages/vmux-js && npm test
+cd packages/vmux-js && npm test && npm run pack:check
 ```
+
+## License
+
+Dual-licensed under `MIT OR Apache-2.0`.

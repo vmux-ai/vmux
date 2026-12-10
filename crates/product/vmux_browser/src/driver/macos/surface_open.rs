@@ -1,10 +1,10 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
-use bevy_cef::prelude::BinIpcEventRawSender;
-use bevy_cef_core::prelude::{
+use bevy_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers, Requester,
 };
+use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};

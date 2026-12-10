@@ -22,6 +22,7 @@ struct AgentRecordStart {
     gif: bool,
     max_secs: u32,
     pane: Option<String>,
+    show_cursor: bool,
 }
 
 #[vmux_api::agent(Eq)]
@@ -86,6 +87,7 @@ pub struct RecordStartRequest {
     pub gif: bool,
     pub max_secs: u32,
     pub pane: Option<String>,
+    pub show_cursor: bool,
 }
 
 #[derive(Message, Clone)]
@@ -131,6 +133,7 @@ struct RecordStartTool {
     gif: bool,
     max_secs: Option<u32>,
     pane: Option<String>,
+    show_cursor: Option<bool>,
 }
 
 #[vmux_tool::input]
@@ -192,6 +195,7 @@ fn record_start(
                 gif: args.gif,
                 max_secs: args.max_secs.unwrap_or(600),
                 pane,
+                show_cursor: args.show_cursor.unwrap_or(true),
             })));
     }
 }
@@ -268,6 +272,7 @@ fn route_queries(
                         gif: query.gif,
                         max_secs: query.max_secs,
                         pane: query.pane,
+                        show_cursor: query.show_cursor,
                     });
                 }),
             AgentRecordStop::ID => request
@@ -448,11 +453,12 @@ mod tests {
                 gif: false,
                 max_secs: 600,
                 pane: None,
+                show_cursor: true,
             })
         );
         let request = CaptureFixture::dispatch(
             "record_start",
-            serde_json::json!({"gif": true, "max_secs": 30, "pane": "pane:3"}),
+            serde_json::json!({"gif": true, "max_secs": 30, "pane": "pane:3", "show_cursor": false}),
         )
         .unwrap();
         assert_eq!(
@@ -461,6 +467,7 @@ mod tests {
                 gif: true,
                 max_secs: 30,
                 pane: Some("pane:3".to_string()),
+                show_cursor: false,
             })
         );
         let request = CaptureFixture::dispatch(

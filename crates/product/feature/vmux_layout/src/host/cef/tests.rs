@@ -1,7 +1,7 @@
 use super::*;
 use bevy::ecs::system::Commands;
+use bevy_cef::core::prelude::WebviewCefStateEvent;
 use bevy_cef::prelude::Browsers;
-use bevy_cef_core::prelude::WebviewCefStateEvent;
 use vmux_api::{BinEvent, BuiltinIcon, PageIcon, UiEventPermissions};
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, PrimitivesPlugin, Url, VisitCount};
 

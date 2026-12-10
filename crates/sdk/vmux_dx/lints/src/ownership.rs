@@ -806,7 +806,7 @@ impl<'tcx> Ownership<'tcx> {
 
     pub(super) fn is_exempt_package(package: &str) -> bool {
         !package.starts_with("vmux_")
-            || matches!(package, "vmux_macro" | "vmux_cef" | "vmux_cef_core")
+            || matches!(package, "vmux_macro" | "vmux_cef")
     }
 
     pub(super) fn calls_dioxus(&self, target: DefId) -> bool {
@@ -1257,7 +1257,6 @@ impl<'tcx> Ownership<'tcx> {
             "vmux_job",
             "vmux_quic",
             "vmux_runner",
-            "vmux_watch",
             "async_io",
             "async_lock",
             "socket2",
