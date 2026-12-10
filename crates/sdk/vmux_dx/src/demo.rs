@@ -1,17 +1,14 @@
 use std::path::PathBuf;
 
-use bevy_app::{App, Update};
+use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
-
-use crate::ExecutionSet;
-use crate::driver::demo::DemoDriver;
-use crate::host_steps::{NativeReady, NativeRunner};
 
 pub(crate) mod browser_actions;
 pub(crate) mod knowledge_actions;
 pub(crate) mod publish;
 pub(crate) mod quality;
+mod scheduler;
 pub(crate) mod session;
 pub(crate) mod spec;
 pub(crate) mod stage;
@@ -22,7 +19,7 @@ pub(crate) struct DemoPlugin;
 
 impl bevy_app::Plugin for DemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, run.in_set(ExecutionSet::RunNative));
+        app.add_plugins(scheduler::DemoSchedulerPlugin);
     }
 }
 
@@ -102,21 +99,3 @@ impl DemoOptions {
 
 #[derive(Component, Clone, Debug)]
 pub struct DemoRecordStep(pub DemoOptions);
-
-fn run(steps: NativeReady<DemoRecordStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let options = step.0.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Run declarative website demo pipeline",
-            move |checkout, _, _, _, _| DemoDriver::execute(checkout, &options),
-        ) {
-            break;
-        }
-    }
-}
