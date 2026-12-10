@@ -16,6 +16,7 @@ use vmux_page::{
 };
 use vmux_ui::hooks::EventListenerError;
 
+use super::map_tile::MapTileRequest;
 use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::page_mailbox::{
     PageLifecycleEnvelope, PageLifecycleSender, PageMetadataSender, PageMetadataUpdate,
@@ -266,6 +267,18 @@ struct PageAssets {
 
 impl RendererAssets for PageAssets {
     fn fetch(&self, url: &str, reply: AssetReply) {
+        match MapTileRequest::parse(url) {
+            Ok(Some(request)) => {
+                request.fetch(reply);
+                return;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                error!("map tile asset rejected url={url}: {error}");
+                reply.fail(error);
+                return;
+            }
+        }
         match SimulatorFrameRequest::parse(url, &self.page_url.borrow()) {
             Ok(Some(request)) => {
                 self.simulator_frames.fetch(request, reply);

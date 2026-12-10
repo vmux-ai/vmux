@@ -17,6 +17,7 @@ use renderer::{PageRenderer, PageRendererPlugin};
 use surface_open::SurfaceOpenPlugin;
 
 mod embedder;
+mod map_tile;
 mod presentation;
 mod renderer;
 mod simulator_frame;

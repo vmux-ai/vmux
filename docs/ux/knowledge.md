@@ -13,6 +13,7 @@
 
 - Notes persist locally as Markdown files and can be searched, outlined, and read permissionlessly by any ACP agent across future Sessions.
 - Notes support manual browsing, editing, and cross-linking directly inside the Knowledge page.
+- Fenced `map`, `route`, and `itinerary` blocks render Mercator tile route maps with numbered pins and OpenStreetMap links in both Knowledge notes and Agent Sessions, falling back cleanly to a coordinate grid when offline.
 
 ## Knowledge vs. Bookmarks
 
