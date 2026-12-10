@@ -99,6 +99,8 @@ mod routing;
 #[cfg(feature = "development")]
 mod scaffold;
 #[cfg(feature = "development")]
+mod scaffold_react_vite;
+#[cfg(feature = "development")]
 pub mod screenshot;
 #[cfg(feature = "development")]
 mod serve;

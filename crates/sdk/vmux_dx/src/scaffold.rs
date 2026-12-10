@@ -4,6 +4,7 @@ use vmux_ecs::cli::CliInvocation;
 
 use crate::Result;
 use crate::driver::fs::DxFsIo;
+use crate::scaffold_react_vite::{REACT_VITE_MAIN, ReactViteTemplate};
 
 const RUST_KEYWORDS: &[&str] = &[
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -216,6 +217,7 @@ pub enum ScaffoldTemplate {
     Tui,
     Mobile,
     Service,
+    ReactVite,
 }
 
 impl ScaffoldTemplate {
@@ -226,8 +228,9 @@ impl ScaffoldTemplate {
             "tui" => Ok(Self::Tui),
             "mobile" => Ok(Self::Mobile),
             "service" => Ok(Self::Service),
+            "react-vite" => Ok(Self::ReactVite),
             other => Err(format!(
-                "Unknown template '{other}'; expected one of: desktop, web, tui, mobile, service"
+                "Unknown template '{other}'; expected one of: desktop, web, tui, mobile, service, react-vite"
             )
             .into()),
         }
@@ -240,6 +243,7 @@ impl ScaffoldTemplate {
             Self::Tui => "tui",
             Self::Mobile => "mobile",
             Self::Service => "service",
+            Self::ReactVite => "react-vite",
         }
     }
 
@@ -256,6 +260,7 @@ impl ScaffoldTemplate {
             Self::Tui => ("\"ecs\", \"flex\"", ""),
             Self::Mobile => ("\"ui\"", ui_deps),
             Self::Service => ("\"http-server\", \"runner\"", ""),
+            Self::ReactVite => ("\"ui-bridge\"", ""),
         };
         format!(
             "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbevy_ecs = \"0.20\"\n{extra}vmux_sdk = {{ version = \"{version}\", features = [{features}] }}\n"
@@ -270,7 +275,7 @@ impl ScaffoldTemplate {
             Self::Web => format!("[targets.web]\npackage = \"{name}\"\n"),
             Self::Tui => format!("[targets.tui]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
             Self::Mobile => format!("[targets.mobile]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
-            Self::Service => {
+            Self::Service | Self::ReactVite => {
                 format!("[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n")
             }
         };
@@ -289,6 +294,7 @@ impl ScaffoldTemplate {
             Self::Tui => TUI_MAIN,
             Self::Mobile => MOBILE_MAIN,
             Self::Service => SERVICE_MAIN,
+            Self::ReactVite => REACT_VITE_MAIN,
         };
         template.replace("__NAME__", name)
     }
@@ -340,6 +346,15 @@ impl ScaffoldPlan {
                 relative: PathBuf::from("assets/tailwind.css"),
                 contents: "@import \"tailwindcss\";\n".into(),
             });
+        }
+        if template == ScaffoldTemplate::ReactVite {
+            files.extend(
+                ReactViteTemplate {
+                    name,
+                    version: env!("CARGO_PKG_VERSION"),
+                }
+                .extra_files(),
+            );
         }
         Ok(Self {
             name: name.to_owned(),
@@ -537,5 +552,21 @@ mod tests {
         let plan = ScaffoldPlan::build(dir.path(), "empty_app", ScaffoldTemplate::Tui).unwrap();
         plan.write().unwrap();
         assert!(empty.join("Cargo.toml").is_file());
+    }
+
+    #[test]
+    fn react_vite_template_scaffolds_rust_host_and_dumb_react_frontend() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan =
+            ScaffoldPlan::build(dir.path(), "demo_react", ScaffoldTemplate::ReactVite).unwrap();
+        plan.write().unwrap();
+        assert!(plan.root.join("Cargo.toml").is_file());
+        assert!(plan.root.join("src/main.rs").is_file());
+        assert!(plan.root.join("web/package.json").is_file());
+        assert!(plan.root.join("web/src/App.tsx").is_file());
+        let app_tsx = fs::read_to_string(plan.root.join("web/src/App.tsx")).unwrap();
+        assert!(app_tsx.contains("useUiState"));
+        assert!(app_tsx.contains("useSendUiEvent"));
+        assert!(!app_tsx.contains("__NAME__"));
     }
 }
