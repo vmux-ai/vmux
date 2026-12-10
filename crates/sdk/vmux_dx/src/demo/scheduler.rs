@@ -79,7 +79,6 @@ struct DemoRunBound {
     only: Vec<String>,
     app_bundle: Option<PathBuf>,
     web_dist: Option<PathBuf>,
-    phase: DemoRunPhase,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -100,7 +99,6 @@ enum DemoTaskPhase {
 struct DemoTask {
     slug: String,
     exclusive: bool,
-    phase: DemoTaskPhase,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -111,6 +109,30 @@ struct DemoTaskVideo(DemoSpec);
 
 #[derive(Component, Clone, Debug)]
 struct DemoTaskRecorded(RecordedDemo);
+
+type DispatchTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static DemoTask,
+        &'static mut DemoTaskPhase,
+        Option<&'static DemoTaskShot>,
+        Option<&'static DemoTaskVideo>,
+    ),
+>;
+
+type FinalizeTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static DemoTaskPhase,
+        Option<&'static DemoTaskRecorded>,
+    ),
+>;
 
 fn intake(
     steps: NativeReady<DemoRecordStep>,
@@ -141,6 +163,7 @@ fn intake(
         }
         commands.entity(entity).insert((
             NativeSubmitted,
+            DemoRunPhase::Loading,
             DemoRunBound {
                 root_op: captured.root,
                 attempt: attempt.0,
@@ -151,7 +174,6 @@ fn intake(
                 only: options.only.clone(),
                 app_bundle: options.app_bundle.clone(),
                 web_dist: options.web_dist.clone(),
-                phase: DemoRunPhase::Loading,
             },
             JobRequest(DemoLoadJob {
                 root: checkout.root.clone(),
@@ -169,18 +191,23 @@ fn intake(
 }
 
 fn collect_load(
-    mut runs: Query<(Entity, &mut DemoRunBound, &JobResult<DemoLoadJob>)>,
+    mut runs: Query<(
+        Entity,
+        &mut DemoRunBound,
+        &mut DemoRunPhase,
+        &JobResult<DemoLoadJob>,
+    )>,
     mailbox: Option<Res<Mailbox>>,
     mut commands: Commands,
 ) {
-    for (run_entity, mut run, result) in &mut runs {
+    for (run_entity, mut run, mut phase, result) in &mut runs {
         commands
             .entity(run_entity)
             .remove::<JobResult<DemoLoadJob>>();
         let loaded = match &result.0 {
             Ok(Ok(loaded)) => loaded.clone(),
             Ok(Err(error)) | Err(error) => {
-                run.phase = DemoRunPhase::Done;
+                *phase = DemoRunPhase::Done;
                 if let Some(mailbox) = mailbox.as_ref() {
                     let _ = mailbox.sender.send(Completion {
                         entity: run_entity,
@@ -205,8 +232,8 @@ fn collect_load(
                     DemoTask {
                         slug: shot.slug.clone(),
                         exclusive: shot._kind == "simulator",
-                        phase: DemoTaskPhase::Queued,
                     },
+                    DemoTaskPhase::Queued,
                     DemoTaskShot(shot.clone()),
                 ));
             }
@@ -221,14 +248,14 @@ fn collect_load(
                     DemoTask {
                         slug: demo.slug.clone(),
                         exclusive: demo.boot_vm,
-                        phase: DemoTaskPhase::Queued,
                     },
+                    DemoTaskPhase::Queued,
                     DemoTaskVideo(demo.clone()),
                 ));
             }
         }
         run.out_dir = loaded.out_dir;
-        run.phase = DemoRunPhase::Executing;
+        *phase = DemoRunPhase::Executing;
         commands.entity(run_entity).insert(DemoRunCatalog {
             catalog: loaded.catalog,
             wallpaper: loaded.wallpaper,
@@ -237,14 +264,19 @@ fn collect_load(
 }
 
 fn collect_shot_tasks(
-    mut tasks: Query<(Entity, &mut DemoTask, &JobResult<DemoCaptureShotJob>)>,
+    mut tasks: Query<(
+        Entity,
+        &DemoTask,
+        &mut DemoTaskPhase,
+        &JobResult<DemoCaptureShotJob>,
+    )>,
     mut commands: Commands,
 ) {
-    for (entity, mut task, result) in &mut tasks {
+    for (entity, task, mut phase, result) in &mut tasks {
         commands
             .entity(entity)
             .remove::<JobResult<DemoCaptureShotJob>>();
-        task.phase = match &result.0 {
+        *phase = match &result.0 {
             Ok(Ok(_)) => DemoTaskPhase::Succeeded,
             Ok(Err(error)) | Err(error) => {
                 DemoTaskPhase::Failed(format!("[{}] {error}", task.slug))
@@ -254,57 +286,50 @@ fn collect_shot_tasks(
 }
 
 fn collect_video_tasks(
-    mut tasks: Query<(Entity, &mut DemoTask, &JobResult<DemoRecordVideoJob>)>,
+    mut tasks: Query<(
+        Entity,
+        &DemoTask,
+        &mut DemoTaskPhase,
+        &JobResult<DemoRecordVideoJob>,
+    )>,
     mut commands: Commands,
 ) {
-    for (entity, mut task, result) in &mut tasks {
+    for (entity, task, mut phase, result) in &mut tasks {
         commands
             .entity(entity)
             .remove::<JobResult<DemoRecordVideoJob>>();
         match &result.0 {
             Ok(Ok(recorded)) => {
-                task.phase = DemoTaskPhase::Succeeded;
+                *phase = DemoTaskPhase::Succeeded;
                 commands
                     .entity(entity)
                     .insert(DemoTaskRecorded(recorded.clone()));
             }
             Ok(Err(error)) | Err(error) => {
-                task.phase = DemoTaskPhase::Failed(format!("[{}] {error}", task.slug));
+                *phase = DemoTaskPhase::Failed(format!("[{}] {error}", task.slug));
             }
         }
     }
 }
 
-type DispatchTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static mut DemoTask,
-        Option<&'static DemoTaskShot>,
-        Option<&'static DemoTaskVideo>,
-    ),
->;
-
 fn dispatch(
-    runs: Query<(Entity, &DemoRunBound, &DemoRunCatalog)>,
+    runs: Query<(Entity, &DemoRunBound, &DemoRunPhase, &DemoRunCatalog)>,
     mut tasks: DispatchTasks,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (run_entity, run, catalog_res) in &runs {
-        if run.phase != DemoRunPhase::Executing {
+    for (run_entity, run, run_phase, catalog_res) in &runs {
+        if *run_phase != DemoRunPhase::Executing {
             continue;
         }
         let mut running = 0usize;
         let mut exclusive_running = false;
         let mut has_failed = false;
-        for (_, parent, task, _, _) in &tasks {
+        for (_, parent, task, phase, _, _) in &tasks {
             if parent.parent() != run_entity {
                 continue;
             }
-            match task.phase {
+            match *phase {
                 DemoTaskPhase::Running => {
                     running += 1;
                     if task.exclusive {
@@ -319,8 +344,8 @@ fn dispatch(
             continue;
         }
         let limit = run.jobs.max(1);
-        for (task_entity, parent, mut task, shot, video) in &mut tasks {
-            if parent.parent() != run_entity || task.phase != DemoTaskPhase::Queued {
+        for (task_entity, parent, task, mut phase, shot, video) in &mut tasks {
+            if parent.parent() != run_entity || *phase != DemoTaskPhase::Queued {
                 continue;
             }
             if task.exclusive {
@@ -335,7 +360,7 @@ fn dispatch(
                 }
                 running += 1;
             }
-            task.phase = DemoTaskPhase::Running;
+            *phase = DemoTaskPhase::Running;
             if let Some(shot) = shot {
                 commands
                     .entity(task_entity)
@@ -371,26 +396,26 @@ fn dispatch(
 }
 
 fn finalize(
-    mut runs: Query<(Entity, &mut DemoRunBound)>,
-    tasks: Query<(Entity, &ChildOf, &DemoTask, Option<&DemoTaskRecorded>)>,
+    mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
+    tasks: FinalizeTasks,
     mailbox: Option<Res<Mailbox>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (run_entity, mut run) in &mut runs {
-        if run.phase != DemoRunPhase::Executing {
+    for (run_entity, run, mut run_phase) in &mut runs {
+        if *run_phase != DemoRunPhase::Executing {
             continue;
         }
         let mut active = false;
         let mut first_error = None;
         let mut recorded = Vec::new();
         let mut child_entities = Vec::new();
-        for (task_entity, parent, task, meta) in &tasks {
+        for (task_entity, parent, phase, meta) in &tasks {
             if parent.parent() != run_entity {
                 continue;
             }
             child_entities.push(task_entity);
-            match &task.phase {
+            match phase {
                 DemoTaskPhase::Queued | DemoTaskPhase::Running => active = true,
                 DemoTaskPhase::Succeeded => {
                     if let Some(meta) = meta {
@@ -408,8 +433,8 @@ fn finalize(
             continue;
         }
         if first_error.is_some() && active {
-            let still_running = tasks.iter().any(|(_, parent, task, _)| {
-                parent.parent() == run_entity && task.phase == DemoTaskPhase::Running
+            let still_running = tasks.iter().any(|(_, parent, phase, _)| {
+                parent.parent() == run_entity && *phase == DemoTaskPhase::Running
             });
             if still_running {
                 continue;
@@ -419,7 +444,7 @@ fn finalize(
             commands.entity(child).despawn();
         }
         if let Some(err) = first_error {
-            run.phase = DemoRunPhase::Done;
+            *run_phase = DemoRunPhase::Done;
             if let Some(mailbox) = mailbox.as_ref() {
                 let _ = mailbox.sender.send(Completion {
                     entity: run_entity,
@@ -432,7 +457,7 @@ fn finalize(
             continue;
         }
         if !run.screenshots && !recorded.is_empty() {
-            run.phase = DemoRunPhase::Finalizing;
+            *run_phase = DemoRunPhase::Finalizing;
             commands
                 .entity(run_entity)
                 .insert(JobRequest(DemoFinalizeManifestJob {
@@ -444,7 +469,7 @@ fn finalize(
             }
             continue;
         }
-        run.phase = DemoRunPhase::Done;
+        *run_phase = DemoRunPhase::Done;
         if let Some(mailbox) = mailbox.as_ref() {
             let _ = mailbox.sender.send(Completion {
                 entity: run_entity,
@@ -460,17 +485,18 @@ fn finalize(
 fn collect_finalize(
     mut runs: Query<(
         Entity,
-        &mut DemoRunBound,
+        &DemoRunBound,
+        &mut DemoRunPhase,
         &JobResult<DemoFinalizeManifestJob>,
     )>,
     mailbox: Option<Res<Mailbox>>,
     mut commands: Commands,
 ) {
-    for (run_entity, mut run, result) in &mut runs {
+    for (run_entity, run, mut run_phase, result) in &mut runs {
         commands
             .entity(run_entity)
             .remove::<JobResult<DemoFinalizeManifestJob>>();
-        run.phase = DemoRunPhase::Done;
+        *run_phase = DemoRunPhase::Done;
         let outcome = match &result.0 {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) | Err(error) => Err(Failure::message(error.clone())),
@@ -520,6 +546,7 @@ mod tests {
         let run = app
             .world_mut()
             .spawn((
+                DemoRunPhase::Executing,
                 DemoRunBound {
                     root_op: Entity::PLACEHOLDER,
                     attempt: 1,
@@ -530,7 +557,6 @@ mod tests {
                     only: vec![],
                     app_bundle: None,
                     web_dist: None,
-                    phase: DemoRunPhase::Executing,
                 },
                 DemoRunCatalog {
                     catalog: test_catalog(),
@@ -546,8 +572,8 @@ mod tests {
                 DemoTask {
                     slug: "sim".into(),
                     exclusive: true,
-                    phase: DemoTaskPhase::Queued,
                 },
+                DemoTaskPhase::Queued,
             ))
             .id();
         let a = app
@@ -557,8 +583,8 @@ mod tests {
                 DemoTask {
                     slug: "a".into(),
                     exclusive: false,
-                    phase: DemoTaskPhase::Queued,
                 },
+                DemoTaskPhase::Queued,
             ))
             .id();
         let b = app
@@ -568,8 +594,8 @@ mod tests {
                 DemoTask {
                     slug: "b".into(),
                     exclusive: false,
-                    phase: DemoTaskPhase::Queued,
                 },
+                DemoTaskPhase::Queued,
             ))
             .id();
         let c = app
@@ -579,32 +605,33 @@ mod tests {
                 DemoTask {
                     slug: "c".into(),
                     exclusive: false,
-                    phase: DemoTaskPhase::Queued,
                 },
+                DemoTaskPhase::Queued,
             ))
             .id();
 
         app.update();
         assert_eq!(
-            app.world().get::<DemoTask>(sim).unwrap().phase,
+            *app.world().get::<DemoTaskPhase>(sim).unwrap(),
             DemoTaskPhase::Running
         );
         assert_eq!(
-            app.world().get::<DemoTask>(a).unwrap().phase,
+            *app.world().get::<DemoTaskPhase>(a).unwrap(),
             DemoTaskPhase::Queued
         );
         assert_eq!(
-            app.world().get::<DemoTask>(b).unwrap().phase,
+            *app.world().get::<DemoTaskPhase>(b).unwrap(),
             DemoTaskPhase::Queued
         );
 
-        app.world_mut().get_mut::<DemoTask>(sim).unwrap().phase = DemoTaskPhase::Succeeded;
+        *app.world_mut().get_mut::<DemoTaskPhase>(sim).unwrap() = DemoTaskPhase::Succeeded;
         app.update();
         let running: Vec<&str> = [a, b, c]
             .into_iter()
             .filter_map(|e| {
                 let t = app.world().get::<DemoTask>(e)?;
-                (t.phase == DemoTaskPhase::Running).then_some(t.slug.as_str())
+                let p = app.world().get::<DemoTaskPhase>(e)?;
+                (*p == DemoTaskPhase::Running).then_some(t.slug.as_str())
             })
             .collect();
         assert_eq!(running.len(), 2);
