@@ -110,6 +110,23 @@ fn list(mut commands: Commands, calls: Query<Entity, AddedTool<BookmarkListTool>
     }
 }
 
+struct BookmarkUrlPolicy<'a>(&'a str);
+
+impl BookmarkUrlPolicy<'_> {
+    fn is_allowed(&self) -> bool {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+            return false;
+        }
+        let Some((scheme, _)) = trimmed.split_once("://") else {
+            return false;
+        };
+        ["http", "https", "vmux", "file", "git"]
+            .iter()
+            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+    }
+}
+
 fn add(
     mut commands: Commands,
     requests: Query<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
@@ -117,6 +134,8 @@ fn add(
     for (entity, args) in &requests {
         let command = if args.url.trim().is_empty() {
             Err("bookmark_add.url is required".to_string())
+        } else if !BookmarkUrlPolicy(&args.url).is_allowed() {
+            Err("bookmark_add.url scheme is not allowed".to_string())
         } else {
             AgentRequest::encode(&AddRequest {
                 metadata: PageMetadata {
@@ -166,6 +185,8 @@ fn pin(
             BookmarkPinTool::Page(args) => {
                 if args.url.trim().is_empty() {
                     Err("bookmark_pin.url is required".to_string())
+                } else if !BookmarkUrlPolicy(&args.url).is_allowed() {
+                    Err("bookmark_pin.url scheme is not allowed".to_string())
                 } else {
                     AgentRequest::encode(&PinUrlRequest {
                         metadata: PageMetadata {

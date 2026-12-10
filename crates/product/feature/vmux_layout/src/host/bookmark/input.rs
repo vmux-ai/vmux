@@ -120,6 +120,9 @@ fn request_open(
         .native_root()
         .unwrap_or(&trigger.event().payload.url)
         .to_string();
+    if !super::entry::BookmarkUrlCheck(&url).is_allowed() {
+        return;
+    }
     let force_new = trigger.event().payload.force_new;
     if url.trim_end_matches('/') == "vmux://projects" {
         commands.trigger(vmux_ecs::workspace::ProjectContextOpenRequest {
