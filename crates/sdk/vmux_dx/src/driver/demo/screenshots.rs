@@ -1,9 +1,14 @@
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
 use crate::Result;
+use crate::demo::browser_actions::DemoBrowserActions;
 use crate::demo::session::{
     DemoPageActions, DemoSession, ScreenshotStager, SinglePaneNav, SpaceRenamer,
 };
@@ -13,8 +18,61 @@ use crate::demo::steps::DemoTerminalRunner;
 
 use super::DemoDriver;
 use super::mcp::DemoMcp;
+use super::media::MediaDriver;
 use super::process::ProcessDriver;
 use super::seed::SeedDriver;
+
+struct MockHttpServer {
+    base_url: String,
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl MockHttpServer {
+    fn start() -> Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            let body = "{\n  \"service\": \"pulse-api\",\n  \"status\": \"ok\",\n  \"version\": \"0.4.0\",\n  \"region\": \"eu-west-1\",\n  \"uptime_sec\": 42819,\n  \"checks\": {\n    \"postgres\": \"healthy\",\n    \"redis\": \"healthy\",\n    \"queue_depth\": 0\n  }\n}\n";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Request-Id: req_01J9PULSE\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            while !stop_flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                        let mut buf = [0u8; 2048];
+                        let _ = stream.read(&mut buf);
+                        let _ = stream.write_all(response.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(30));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Ok(Self {
+            base_url: format!("http://127.0.0.1:{port}"),
+            stop,
+            handle: Some(handle),
+        })
+    }
+}
+
+impl Drop for MockHttpServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
 
 pub(super) struct ScreenshotDriver;
 
@@ -34,9 +92,70 @@ impl ScreenshotDriver {
             .join("Contents/MacOS")
             .join(&catalog.defaults.desktop_binary);
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-shot-{}", shot.slug));
+        let workspace_dir = Self::stage_data_dir(&data_dir, shot, catalog)?;
+        let app_cwd =
+            (shot.seed_git_repo || !shot.seed_tasks.is_empty()).then_some(workspace_dir.as_path());
+        let is_dark = shot
+            .settings
+            .iter()
+            .any(|(key, value)| key == "appearance.mode" && value == "dark");
+        let shot_wallpaper = if is_dark {
+            let dark_path = wallpaper.with_file_name("frosted_wallpaper_dark.png");
+            MediaDriver::ensure_dark_wallpaper(&dark_path)?;
+            dark_path
+        } else {
+            wallpaper.to_path_buf()
+        };
+        let mock_http = if shot.mock_http {
+            Some(MockHttpServer::start()?)
+        } else {
+            None
+        };
+        let mock_http_url = mock_http
+            .as_ref()
+            .map(|server| server.base_url.as_str())
+            .unwrap_or("");
+        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
+        let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
+        thread::sleep(Duration::from_secs(5));
+        let outcome = (|| -> Result<()> {
+            let mut session = DemoSession::new(DemoMcp::connect(
+                &cli_bin,
+                &catalog.defaults.profile,
+                &env_map,
+            )?);
+            if session.wait_settled(24.0).is_none() {
+                return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
+            }
+            Self::capture_one(
+                &mut session,
+                shot,
+                root,
+                &workspace_dir,
+                mock_http_url,
+                &paths,
+            )
+        })();
+        drop(mock_http);
+        ProcessDriver::stop_app(app, demo_app, &data_dir);
         let _ = fs::remove_dir_all(&data_dir);
-        fs::create_dir_all(&data_dir)?;
-        DemoDriver::seed_config(&data_dir, catalog, None)?;
+        outcome
+    }
+
+    fn stage_data_dir(
+        data_dir: &Path,
+        shot: &ScreenshotSpec,
+        catalog: &ScenarioCatalog,
+    ) -> Result<PathBuf> {
+        let _ = fs::remove_dir_all(data_dir);
+        fs::create_dir_all(data_dir)?;
+        DemoDriver::seed_config(data_dir, catalog, None)?;
+        if shot.seed_extensions {
+            SeedDriver::seed_extensions(data_dir, &catalog.defaults.profile)?;
+        }
+        if shot.seed_vault {
+            SeedDriver::seed_vault(data_dir)?;
+        }
         if !shot.seed_notes.is_empty() {
             let kdir = data_dir.join("test/config/knowledge/projects");
             fs::create_dir_all(&kdir)?;
@@ -57,8 +176,8 @@ impl ScreenshotDriver {
                 0o644,
             )?;
         }
-        let workspace_dir = data_dir.join("workspace");
-        let app_cwd = if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
+        let workspace_dir = data_dir.join("pulse-api");
+        if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
             fs::create_dir_all(&workspace_dir)?;
             if shot.seed_git_repo {
                 SeedDriver::seed_git_workspace(&workspace_dir)?;
@@ -74,27 +193,8 @@ impl ScreenshotDriver {
                     )?;
                 }
             }
-            Some(workspace_dir.as_path())
-        } else {
-            None
-        };
-        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-        let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
-        thread::sleep(Duration::from_secs(5));
-        let outcome = (|| -> Result<()> {
-            let mut session = DemoSession::new(DemoMcp::connect(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-            )?);
-            if session.wait_settled(24.0).is_none() {
-                return Err(format!("desktop never settled for screenshot {}", shot.slug).into());
-            }
-            Self::capture_one(&mut session, shot, root, &workspace_dir, &paths)
-        })();
-        ProcessDriver::stop_app(app, demo_app, &data_dir);
-        let _ = fs::remove_dir_all(&data_dir);
-        outcome
+        }
+        Ok(workspace_dir)
     }
 
     fn capture_one(
@@ -102,11 +202,13 @@ impl ScreenshotDriver {
         shot: &ScreenshotSpec,
         root: &Path,
         workspace_dir: &Path,
+        mock_http_url: &str,
         paths: &DemoPaths<'_>,
     ) -> Result<()> {
         let resolve = |raw: &str| {
             raw.replace("{repo}", &root.display().to_string())
                 .replace("{workspace}", &workspace_dir.display().to_string())
+                .replace("{mock_http}", mock_http_url)
         };
         SpaceRenamer(session).rename_active(shot.space_name.as_deref());
         if !shot.settings.is_empty() {
@@ -134,6 +236,22 @@ impl ScreenshotDriver {
         }
         if let Some(cmd) = shot.terminal_command.as_deref() {
             DemoTerminalRunner { session }.run(&resolve(cmd))?;
+        }
+        for raw_step in &shot.steps {
+            let mut step = raw_step.clone();
+            if let Some(value) = step.value.as_deref() {
+                step.value = Some(resolve(value));
+            }
+            if let Some(step_url) = step.url.as_deref() {
+                step.url = Some(resolve(step_url));
+            }
+            let hold = if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
+                Duration::try_from_secs_f64(step.hold_sec.min(60.0))
+                    .unwrap_or(Duration::from_millis(800))
+            } else {
+                Duration::from_millis(800)
+            };
+            DemoBrowserActions { session }.run(&step, hold)?;
         }
         let wait = if shot.wait_sec.is_finite() && shot.wait_sec > 0.0 {
             Duration::try_from_secs_f64(shot.wait_sec.min(3600.0))

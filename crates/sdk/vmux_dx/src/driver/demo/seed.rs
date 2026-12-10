@@ -83,6 +83,111 @@ impl SeedDriver {
         Ok(())
     }
 
+    pub(super) fn seed_extensions(data_dir: &Path, profile: &str) -> Result<()> {
+        let ext_dir = data_dir.join("test/extensions");
+        let specs = [
+            (
+                "bcjindcccaagfpapjjmafapmmgkkhgoa",
+                "JSON Formatter",
+                "0.7.1",
+                true,
+            ),
+            (
+                "fmkadmapgofadopljbjfkapdkoienihi",
+                "React Developer Tools",
+                "6.1.1",
+                true,
+            ),
+            (
+                "hlepfoohegkhhmjieoechaddaejaokhf",
+                "Refined GitHub",
+                "26.4.12",
+                false,
+            ),
+        ];
+        let mut entries = Vec::with_capacity(specs.len());
+        for (id, name, version, enabled) in specs {
+            let source_dir = ext_dir
+                .join("packages")
+                .join(id)
+                .join(version)
+                .join("source");
+            fs::create_dir_all(&source_dir)?;
+            let manifest = serde_json::json!({
+                "manifest_version": 3,
+                "name": name,
+                "version": version,
+                "background": { "service_worker": "bg.js" }
+            });
+            vmux_path::AtomicFile::write_with_mode(
+                source_dir.join("manifest.json"),
+                serde_json::to_string_pretty(&manifest)?.as_bytes(),
+                0o644,
+            )?;
+            vmux_path::AtomicFile::write_with_mode(source_dir.join("bg.js"), b"\n", 0o644)?;
+            let mut profile_enabled = serde_json::Map::new();
+            profile_enabled.insert(profile.to_owned(), serde_json::json!(enabled));
+            let mut approved_grants = serde_json::Map::new();
+            if enabled {
+                approved_grants.insert(
+                    profile.to_owned(),
+                    serde_json::json!({ "permissions": [], "host_permissions": [] }),
+                );
+            }
+            entries.push(serde_json::json!({
+                "id": id,
+                "name": name,
+                "version": version,
+                "popup": null,
+                "icon": null,
+                "enabled": false,
+                "profile_enabled": profile_enabled,
+                "profile_pinned": {},
+                "permissions": [],
+                "optional_permissions": [],
+                "host_permissions": [],
+                "optional_host_permissions": [],
+                "approved_grants": approved_grants,
+                "source_hash": "",
+                "public_key_b64": null
+            }));
+        }
+        let index = serde_json::json!({ "version": 3, "entries": entries });
+        vmux_path::AtomicFile::write_with_mode(
+            ext_dir.join("index.json"),
+            serde_json::to_string_pretty(&index)?.as_bytes(),
+            0o644,
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn seed_vault(data_dir: &Path) -> Result<()> {
+        let vault_dir = data_dir.join("test/vault");
+        let _ = fs::remove_dir_all(&vault_dir);
+        fs::create_dir_all(&vault_dir)?;
+        Self::git(&vault_dir, &["init", "-b", "main"])?;
+        Self::git(&vault_dir, &["config", "user.name", "Gregor"])?;
+        Self::git(&vault_dir, &["config", "user.email", "gregor@vmux.ai"])?;
+        Self::git(
+            &vault_dir,
+            &[
+                "remote",
+                "add",
+                "origin",
+                "https://github.com/gregor-dev/vmux-vault.git",
+            ],
+        )?;
+        let manifest = "(\n    version: 3,\n    cipher: \"AES-256-GCM\",\n    vault_id: \"demo-vault-01\",\n    index: \"index.enc\",\n)\n";
+        vmux_path::AtomicFile::write_with_mode(
+            vault_dir.join("vault.ron"),
+            manifest.as_bytes(),
+            0o644,
+        )?;
+        Self::git(&vault_dir, &["add", "vault.ron"])?;
+        Self::git(&vault_dir, &["commit", "-m", "chore: initialize vault"])?;
+        Ok(())
+    }
+
     fn git(dir: &Path, args: &[&str]) -> Result<()> {
         let out = Command::new("git").args(args).current_dir(dir).output()?;
         if !out.status.success() {

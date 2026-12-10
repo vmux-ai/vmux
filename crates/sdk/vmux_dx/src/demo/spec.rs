@@ -53,6 +53,8 @@ pub(crate) struct BookmarkSeed {
     pub title: String,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub folder: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -175,6 +177,14 @@ pub(crate) struct ScreenshotSpec {
     pub split_kind: Option<String>,
     #[serde(default)]
     pub mcp_ron: Option<String>,
+    #[serde(default)]
+    pub seed_extensions: bool,
+    #[serde(default)]
+    pub seed_vault: bool,
+    #[serde(default)]
+    pub mock_http: bool,
+    #[serde(default)]
+    pub steps: Vec<StepSpec>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

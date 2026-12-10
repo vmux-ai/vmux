@@ -38,6 +38,21 @@ impl MediaDriver {
         Ok(())
     }
 
+    pub(crate) fn ensure_dark_wallpaper(path: &Path) -> Result<()> {
+        if fs::metadata(path).is_ok_and(|meta| meta.len() > 10_000) {
+            return Ok(());
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let spec = WallpaperSpec {
+            width: 1600,
+            height: 1000,
+        };
+        vmux_path::AtomicFile::write_with_mode(path, &spec.render_dark_png()?, 0o644)?;
+        Ok(())
+    }
+
     pub(crate) fn encode_and_audit(job: &EncodeJob, out_dir: &Path) -> Result<RecordedDemo> {
         let slug = &job.slug;
         let raw_dur = Self::probe_duration(&job.raw_mp4)?;
