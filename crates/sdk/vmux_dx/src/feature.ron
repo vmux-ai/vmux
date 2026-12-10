@@ -212,8 +212,9 @@
                 (id: "version", index: Some(1), required: true, value_name: Some("SEMVER"), help: Some("Target semver version (e.g. 0.1.0)")),
                 (id: "dry-run", long: Some("dry-run"), flag: true, help: Some("Preview files to update without writing")),
             ]),
-            (id: "dx.checks.codegen", name: "codegen", about: Some("Generate TypeScript @vmux/sdk contracts from JSON Schema"), arguments: [
+            (id: "dx.checks.codegen", name: "codegen", about: Some("Generate TypeScript @vmux/sdk contracts from JSON Schema or Rust source"), arguments: [
                 (id: "input", long: Some("input"), short: Some('i'), value_name: Some("PATH"), help: Some("JSON contract catalog file")),
+                (id: "from-rust", long: Some("from-rust"), value_name: Some("PATH"), help: Some("Rust source file or directory to scan for #[ui_state] and #[ui_event] contracts")),
                 (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH"), help: Some("Output .ts file path (defaults to stdout)")),
                 (id: "check", long: Some("check"), flag: true, help: Some("Fail if output file differs from generated TypeScript")),
             ]),

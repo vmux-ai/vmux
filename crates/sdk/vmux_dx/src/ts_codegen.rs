@@ -7,6 +7,7 @@ use serde_json::Value;
 use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
 
 use crate::driver::fs::DxFsIo;
+use crate::ts_codegen_rust::RustContractScanner;
 use crate::{Result, Stage};
 
 pub struct TsCodegenPlugin;
@@ -103,7 +104,15 @@ pub(crate) struct TsCodegenRun<'a> {
 impl TsCodegenRun<'_> {
     pub(crate) fn execute(&self) -> Result<()> {
         let ops = CliInvocationOps(self.invocation);
-        let contracts: Vec<TsContractSpec> = if let Some(input_path) = ops.value("input") {
+        let contracts: Vec<TsContractSpec> = if let Some(rust_path) = ops.value("from-rust") {
+            let full = PathBuf::from(rust_path);
+            let target = if full.is_absolute() {
+                full
+            } else {
+                self.root.join(full)
+            };
+            RustContractScanner(&target).scan()?
+        } else if let Some(input_path) = ops.value("input") {
             let full = PathBuf::from(input_path);
             let target = if full.is_absolute() {
                 full
@@ -323,5 +332,32 @@ mod tests {
         assert!(output.contains("note?: string | null;"));
         assert!(output.contains("export const TodoUiState = defineUiState<TodoUiStateData>({"));
         assert!(output.contains("export const AddTodoEvent = defineUiEvent<AddTodoEventData>({"));
+    }
+
+    #[test]
+    fn rust_scanner_extracts_ui_state_and_ui_event_structs_directly_to_typescript() {
+        let rust_source = r#"
+#[vmux_api::ui_state(Default, Eq)]
+pub struct ProjectUiState {
+    pub name: String,
+    pub count: u32,
+    pub tags: Vec<String>,
+    pub detail: Option<String>,
+}
+
+#[ui_event(Eq)]
+pub struct RenameProjectEvent {
+    pub next_name: String,
+}
+"#;
+        let specs = RustContractScanner::parse_source(rust_source);
+        assert_eq!(specs.len(), 2);
+        let ts = TsCodegen(&specs).render_module();
+        assert!(ts.contains("id: \"project_ui_state@1\""));
+        assert!(ts.contains("count: number;"));
+        assert!(ts.contains("tags: Array<string>;"));
+        assert!(ts.contains("detail?: string | null;"));
+        assert!(ts.contains("id: \"rename_project_event@1\""));
+        assert!(ts.contains("next_name: string;"));
     }
 }
