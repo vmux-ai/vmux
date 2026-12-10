@@ -216,9 +216,12 @@ impl Mercator {
         let zoom = self.0;
         let n = 1i64 << zoom;
         let tx_min = (origin_x / TILE_SIZE).floor() as i64;
-        let tx_max = ((origin_x + width) / TILE_SIZE).floor() as i64;
+        let tx_max = ((origin_x + width) / TILE_SIZE)
+            .floor()
+            .min(tx_min as f64 + 32.0) as i64;
         let ty_min = ((origin_y / TILE_SIZE).floor() as i64).clamp(0, n - 1);
-        let ty_max = (((origin_y + height) / TILE_SIZE).floor() as i64).clamp(0, n - 1);
+        let ty_max = (((origin_y + height) / TILE_SIZE).floor() as i64)
+            .clamp(ty_min, (ty_min + 32).min(n - 1));
         let width_pct = (TILE_SIZE / width) * 100.0;
         let height_pct = (TILE_SIZE / height) * 100.0;
         let mut tiles = Vec::new();
@@ -245,12 +248,19 @@ impl Mercator {
 
 impl MapViewport {
     pub fn fit(stops: &[MapStop], width: f64, height: f64) -> Option<Self> {
+        if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+            return None;
+        }
         let plotted: Vec<(usize, f64, f64)> = stops
             .iter()
             .enumerate()
-            .filter_map(|(idx, stop)| stop.coords.map(|(lat, lon)| (idx + 1, lat, lon)))
+            .filter_map(|(idx, stop)| {
+                stop.coords
+                    .filter(|(lat, lon)| lat.is_finite() && lon.is_finite())
+                    .map(|(lat, lon)| (idx + 1, lat, lon))
+            })
             .collect();
-        if plotted.is_empty() || width <= 0.0 || height <= 0.0 {
+        if plotted.is_empty() {
             return None;
         }
         let proj = Mercator::choose_zoom(&plotted, width, height);
@@ -431,5 +441,21 @@ mod tests {
             assert!(tile.light_url.starts_with("vmux://map/tiles/light/"));
             assert!(tile.dark_url.starts_with("vmux://map/tiles/dark/"));
         }
+    }
+
+    #[test]
+    fn mercator_viewport_rejects_non_finite_dimensions_and_nan_coords() {
+        let valid = MapStop::parse_block("Day 1 | Alfama | 38.7117, -9.1303 | View");
+        assert!(MapViewport::fit(&valid, f64::NAN, 220.0).is_none());
+        assert!(MapViewport::fit(&valid, f64::INFINITY, 220.0).is_none());
+        assert!(MapViewport::fit(&valid, 560.0, f64::INFINITY).is_none());
+
+        let nan_stop = vec![MapStop {
+            day: None,
+            name: "Broken".into(),
+            coords: Some((f64::NAN, 0.0)),
+            note: None,
+        }];
+        assert!(MapViewport::fit(&nan_stop, 560.0, 220.0).is_none());
     }
 }

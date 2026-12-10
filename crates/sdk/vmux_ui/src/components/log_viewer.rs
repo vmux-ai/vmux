@@ -172,7 +172,7 @@ pub fn LogViewer(
     } else {
         highlight
     };
-    let scroll_to_index = follow_tail.then(|| visible_len.saturating_sub(1));
+    let scroll_to_index = (follow_tail && visible_len > 0).then(|| visible_len - 1);
     let copy_text: String = visible
         .iter()
         .filter_map(|&idx| entries.get(idx))
@@ -226,6 +226,7 @@ pub fn LogViewer(
                 viewport_height,
                 overscan,
                 scroll_to_index,
+                scroll_align: crate::components::virtual_list::VirtualScrollAlign::End,
                 header: Some(header),
                 empty: Some(empty),
                 render_row: move |vrow: VirtualListRow| {
