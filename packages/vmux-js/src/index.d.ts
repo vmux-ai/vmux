@@ -72,6 +72,70 @@ export function defineUiEvent<TPayload = Record<string, never>>(spec: {
   id: string;
 }): UiEventDef<TPayload>;
 
+export interface QueryDef<TData, TKey = void, TError = string> {
+  readonly id: string;
+  readonly state: UiStateDef<QueryViewSnapshot<TData, TError>>;
+  readonly fetchEvent: UiEventDef<{ key: TKey; force?: boolean }>;
+  readonly invalidateEvent: UiEventDef<{ key: TKey }>;
+  readonly cancelEvent: UiEventDef<{ key: TKey }>;
+}
+
+export interface InfiniteQueryDef<TPage, TKey = void, TError = string> {
+  readonly id: string;
+  readonly state: UiStateDef<InfiniteQueryViewSnapshot<TPage, TError>>;
+  readonly fetchEvent: UiEventDef<{ key: TKey; force?: boolean }>;
+  readonly nextPageEvent: UiEventDef<{ key: TKey }>;
+  readonly prevPageEvent: UiEventDef<{ key: TKey }>;
+  readonly invalidateEvent: UiEventDef<{ key: TKey }>;
+}
+
+export type MutationStatus = "idle" | "pending" | "running" | "succeeded" | "failed";
+
+export interface MutationStateSnapshot<TOutput, TError = string> {
+  status?: MutationStatus;
+  data?: TOutput | null;
+  error?: TError | null;
+}
+
+export interface MutationDef<TInput, TOutput = unknown, TError = string, TRollback = unknown> {
+  readonly id: string;
+  readonly state: UiStateDef<MutationStateSnapshot<TOutput, TError>>;
+  readonly triggerEvent: UiEventDef<{
+    input: TInput;
+    rollback?: TRollback;
+    invalidateTags?: string[];
+  }>;
+}
+
+export function defineQuery<TData, TKey = void, TError = string>(spec: {
+  id: string;
+  initial?: TData | null;
+  stateId?: string;
+  fetchId?: string;
+  invalidateId?: string;
+  cancelId?: string;
+}): QueryDef<TData, TKey, TError>;
+
+export function defineInfiniteQuery<TPage, TKey = void, TError = string>(spec: {
+  id: string;
+  stateId?: string;
+  fetchId?: string;
+  nextId?: string;
+  prevId?: string;
+  invalidateId?: string;
+}): InfiniteQueryDef<TPage, TKey, TError>;
+
+export function defineMutation<
+  TInput,
+  TOutput = unknown,
+  TError = string,
+  TRollback = unknown,
+>(spec: {
+  id: string;
+  stateId?: string;
+  triggerId?: string;
+}): MutationDef<TInput, TOutput, TError, TRollback>;
+
 export function vmuxBridgeTransport(bridge?: {
   emit: (id: string, payload: unknown) => unknown;
   listen: (id: string, cb: (raw: unknown) => void) => (() => void) | void;
