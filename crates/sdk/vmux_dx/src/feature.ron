@@ -217,6 +217,7 @@
                 (id: "from-rust", long: Some("from-rust"), value_name: Some("PATH"), help: Some("Rust source file or directory to scan for #[ui_state] and #[ui_event] contracts")),
                 (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH"), help: Some("Output .ts file path (defaults to stdout)")),
                 (id: "check", long: Some("check"), flag: true, help: Some("Fail if output file differs from generated TypeScript")),
+                (id: "watch", long: Some("watch"), flag: true, help: Some("Watch input files and regenerate TypeScript contracts on change")),
             ]),
         ])
     ])),
