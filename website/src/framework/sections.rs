@@ -90,15 +90,15 @@ pub fn ArchitectureDiagram() -> Element {
             text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Host ECS" }
             text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "State & Systems (Bevy)" }
             rect { x: "516", y: "18", width: "260", height: "106", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "48", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "Declarative UI (2 Tracks)" }
-            text { x: "646", y: "74", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Full Rust · Dioxus (Desktop · Web · TUI · Mobile)" }
-            text { x: "646", y: "98", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "JS / TS · @vmux/sdk (React · Vite · Next.js)" }
+            text { x: "646", y: "48", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "Declarative UI" }
+            text { x: "646", y: "74", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Dioxus Rust UI (Desktop · Web · TUI · Mobile)" }
+            text { x: "646", y: "98", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "React / JS UI (@vmux/sdk · Vite · Next.js)" }
             rect { x: "24", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "External Drivers" }
             text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Wake I/O · 3rd-Party & FFI Adapters" }
             rect { x: "516", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "646", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "Headless" }
-            text { x: "646", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "CLI · Daemon · Tests" }
+            text { x: "646", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "CLI · Service · Tests" }
             g { class: "text-text-muted",
                 line { x1: "288", y1: "54", x2: "508", y2: "54", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
                 line { x1: "508", y1: "88", x2: "288", y2: "88", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
@@ -140,10 +140,10 @@ pub fn HostDiagram() -> Element {
             text { x: "154", y: "82", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Same Rust app logic anywhere" }
             rect { x: "48", y: "102", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
             text { x: "154", y: "123", text_anchor: "middle", fill: "var(--foreground)", font_size: "13", font_weight: "600", "Local" }
-            text { x: "154", y: "139", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Embedded Desktop · Daemon" }
+            text { x: "154", y: "139", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Embedded Desktop · Local Service" }
             rect { x: "48", y: "162", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
             text { x: "154", y: "183", text_anchor: "middle", fill: "var(--foreground)", font_size: "13", font_weight: "600", "Cloud" }
-            text { x: "154", y: "199", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Remote Linux Server · Container" }
+            text { x: "154", y: "199", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Cloud Service · Linux Container" }
 
             rect { x: "516", y: "24", width: "260", height: "208", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "646", y: "60", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Thin Clients" }
@@ -220,7 +220,7 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
             "running 3 tests",
             "test todo::add_todo_spawns_item ... ok",
             "test todo::toggle_updates_ui_state ... ok",
-            "test todo::sync_runs_driver_task ... ok",
+            "test todo::sync_posts_via_io_task ... ok",
             "test result: ok. 3 passed; 0 failed (0.08s)",
             "",
             "$ vmux lint",

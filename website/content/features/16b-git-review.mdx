@@ -1,0 +1,32 @@
+---
+order: 158
+slug: git
+icon: code-and-git
+group: tools
+subgroup: features-sub-code-git
+title: Git Review
+lead: Inspect modified files, syntax-highlighted inline hunk diffs, viewed checkboxes, hunk staging, Push, and PR Review natively at vmux://git/.
+---
+
+<Step title="Changed files & inline hunk diffs" shortcut="⌘G" demo="git-review" poster="/screenshots/feature-git.png" alt="Native Git Review at vmux://git/ showing changed Rust files, inline hunk diffs, Viewed checkboxes, and Push controls">
+Review every modified file at `vmux://git/` with syntax-highlighted additions and deletions, per-file Viewed toggles, and one-click Push or PR Review.
+</Step>
+
+<Step title="Review diffs beside full source" screenshot="/screenshots/feature-git-split.png" alt="Native vmux://git/ diff viewer split beside the full Rust source file in Code Editor">
+Split the full source file right beside `vmux://git/` to inspect surrounding context or make immediate follow-up edits.
+</Step>
+
+<Step title="Stage hunks & commit natively" screenshot="/screenshots/feature-git.png" alt="Changed files sidebar and hunk diff review inside vmux://git/">
+Stage or unstage individual hunks inline, inspect branch status, and prepare clean commits without jumping to an external Git GUI.
+</Step>
+
+<RelatedLink label="Code Editor" icon="code-and-git" href="/features#code-editor" />
+<RelatedLink label="Git Worktrees" icon="make-a-pr" href="/features#worktrees" />
+<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
+
+<ClientVariant client="tui" command="vmux tui git" alt="Inspect inline Git diffs, branches, and stashes in the terminal TUI">
+$ vmux tui git
+  Branch    main  (+14 -3 across 2 files)
+  Files     src/router.rs  ·  src/cache.rs
+  Keys      j/k move · s stage hunk · c commit · q quit
+</ClientVariant>

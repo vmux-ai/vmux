@@ -1,0 +1,25 @@
+---
+order: 161
+slug: worktrees
+icon: make-a-pr
+group: tools
+subgroup: features-sub-code-git
+title: Git Worktrees
+lead: Isolate every feature branch and agent Session in its own Git worktree so parallel tasks build, test, and open PRs without touching your primary checkout.
+---
+
+<Step title="Isolated branch per task" demo="make-a-pr" poster="/screenshots/usecase-make-a-pr.png" alt="End-to-end PR workflow inside an isolated Git worktree with Code Editor, inline diffs, Terminal tests, and GitHub PR">
+Create a dedicated branch worktree (`create_worktree`) for each task or agent Session so edits and builds never collide with your working tree.
+</Step>
+
+<Step title="Inspect active worktrees beside diffs" screenshot="/screenshots/feature-worktrees.png" alt="Native vmux://git/ diff view split beside Terminal listing active Git worktrees and branches">
+Track linked worktrees, branch states, and inline diffs side by side before pushing or opening a pull request.
+</Step>
+
+<Step title="Clean merge & worktree handoff" screenshot="/screenshots/usecase-make-a-pr.png" alt="Reviewing GitHub PR checks alongside isolated worktree code and passing cargo test output">
+Verify tests inside the isolated worktree, open the GitHub PR in Chromium, and remove the worktree cleanly once merged.
+</Step>
+
+<RelatedLink label="Git Review" icon="code-and-git" href="/features#git" />
+<RelatedLink label="Tasks Board" icon="workflows" href="/features#tasks" />
+<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />

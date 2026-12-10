@@ -102,7 +102,7 @@ const PILLARS: &[Pillar] = &[
         ],
         links: &[
             ("Agents", "agents", "/features#agents"),
-            ("Projects & Sessions", "workspace", "/features#workspace"),
+            ("Projects", "workspace", "/features#projects"),
             ("Layout", "layout", "/features#layout"),
         ],
     },
@@ -132,9 +132,10 @@ const PILLARS: &[Pillar] = &[
             },
         ],
         links: &[
-            ("Code & Git", "code-and-git", "/features#code-and-git"),
-            ("Terminal & VM", "containers", "/features#terminal-vm"),
-            ("Remote access", "remote", "/features#remote"),
+            ("Code Editor", "code-and-git", "/features#code-editor"),
+            ("Git Review", "code-and-git", "/features#git"),
+            ("Built-in Linux VM", "containers", "/features#linux-vm"),
+            ("iOS Companion", "remote", "/features#remote"),
         ],
     },
 ];
@@ -519,7 +520,7 @@ fn StickyVisualStage(
                     ExpandableImage {
                         src: shot_src.to_string(),
                         alt: shot_alt.to_string(),
-                        class: "animate-panel-reveal block h-auto w-full".to_string(),
+                        class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                     }
                 }
             }

@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
-        assert_eq!(features.len(), 27);
+        assert_eq!(features.len(), 39);
         assert_eq!(features[0].slug, "start-page");
         assert_eq!(features[1].slug, "browser");
         let mut seen_subgroups = Vec::new();
@@ -324,16 +324,16 @@ mod tests {
         assert!(browser.command.is_none());
         assert_eq!(browser.stage, FeatureStage::StepMedia);
         assert!(browser.variants.is_empty());
-        let code_git = features.iter().find(|f| f.slug == "code-and-git").unwrap();
-        assert!(code_git.command.is_none());
-        assert_eq!(code_git.stage, FeatureStage::StepMedia);
+        let code_editor = features.iter().find(|f| f.slug == "code-editor").unwrap();
+        assert!(code_editor.command.is_none());
+        assert_eq!(code_editor.stage, FeatureStage::StepMedia);
+        let git = features.iter().find(|f| f.slug == "git").unwrap();
+        assert_eq!(git.stage, FeatureStage::StepMedia);
         assert!(
-            code_git
-                .variants
-                .iter()
-                .any(|v| v.client == DemoClient::Tui),
-            "code-and-git should expose opt-in TUI variant"
+            git.variants.iter().any(|v| v.client == DemoClient::Tui),
+            "git should expose opt-in TUI variant"
         );
+        assert!(features.iter().any(|f| f.slug == "worktrees"));
         let agents = features.iter().find(|f| f.slug == "agents").unwrap();
         assert!(agents.variants.iter().any(|v| v.client == DemoClient::Tui));
         assert!(agents.variants.iter().any(|v| v.client == DemoClient::Cli));
@@ -352,7 +352,16 @@ mod tests {
         );
         assert!(features.iter().any(|f| f.slug == "approvals"));
         assert!(features.iter().any(|f| f.slug == "compare-sessions"));
-        assert!(features.iter().any(|f| f.slug == "offline-spaces"));
+        assert!(features.iter().any(|f| f.slug == "local-only-spaces"));
+        assert!(features.iter().any(|f| f.slug == "privacy-mask"));
+        for item in features {
+            assert!(
+                !item.title.contains(" & "),
+                "feature '{}' uses combined A & B title '{}'; split into single-topic features",
+                item.slug,
+                item.title
+            );
+        }
     }
 
     #[test]

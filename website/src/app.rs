@@ -598,7 +598,12 @@ mod tests {
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("vmux new todo_app"));
         assert!(framework_html.contains("TodoPlugin"));
-        assert!(framework_html.contains("TodoSyncDriver"));
+        assert!(framework_html.contains("bind_os_watcher"));
+        assert!(!framework_html.contains("TodoSyncDriver"));
+        assert!(!framework_html.contains("(2 Tracks)"));
+        assert!(!framework_html.contains("in 2 commands"));
+        assert!(framework_html.contains("Dioxus Rust UI"));
+        assert!(framework_html.contains("React / JS UI"));
         assert!(framework_html.contains("TodoUiState"));
         assert!(framework_html.contains("AddTodo"));
         assert!(framework_html.contains("vmux release"));

@@ -15,7 +15,7 @@ pub fn provide_lightbox() -> Signal<Option<LightboxImage>> {
 pub fn ExpandableImage(
     src: String,
     alt: String,
-    #[props(default = "block h-auto w-full".to_string())] class: String,
+    #[props(default = "block h-full w-full object-cover".to_string())] class: String,
 ) -> Element {
     let lightbox = try_use_context::<Signal<Option<LightboxImage>>>();
     let click_src = src.clone();
@@ -25,7 +25,7 @@ pub fn ExpandableImage(
         button {
             r#type: "button",
             aria_label: "{alt}",
-            class: "group/zoom relative block w-full cursor-zoom-in border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50",
+            class: "group/zoom relative block h-full w-full cursor-zoom-in border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50",
             onclick: move |event| {
                 event.stop_propagation();
                 if let Some(mut slot) = lightbox {
@@ -39,7 +39,9 @@ pub fn ExpandableImage(
                 key: "{src}",
                 src: "{src}",
                 alt: "{alt}",
-                loading: "lazy",
+                width: "1568",
+                height: "964",
+                decoding: "async",
                 class: "{class}",
             }
             span {

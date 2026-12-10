@@ -128,7 +128,7 @@ pub fn QuickstartTrackSwitcher() -> Element {
     rsx! {
         div { class: "mt-6 space-y-4",
             ClientSwitcherBar {
-                clients: vec!["Full Rust (Dioxus)", "Rust Host + JS/TS (@vmux/sdk)"],
+                clients: vec!["Dioxus Rust UI", "React / JS UI (@vmux/sdk)"],
                 active: current,
                 onselect: move |idx| active.set(idx),
             }

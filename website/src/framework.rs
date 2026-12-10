@@ -26,9 +26,9 @@ mod tracks;
 #[derive(PartialEq)]
 struct FrameworkDoc {
     slug: String,
+    parent: Option<String>,
     icon_slug: String,
     nav_title: String,
-    title_key: String,
     body_key: String,
     try_url: Option<String>,
     try_prompt: Option<String>,
@@ -86,12 +86,10 @@ fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
     Ok(FrameworkDoc {
         slug: doc.required("slug").map_err(|e| format!("{file}: {e}"))?,
+        parent: doc.field("parent").map(str::to_string),
         icon_slug: doc.required("icon").map_err(|e| format!("{file}: {e}"))?,
         nav_title: doc
             .required("nav_title")
-            .map_err(|e| format!("{file}: {e}"))?,
-        title_key: doc
-            .required("title_key")
             .map_err(|e| format!("{file}: {e}"))?,
         body_key: doc
             .required("body_key")
@@ -152,13 +150,18 @@ pub fn Framework() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6",
+                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
                         nav {
                             aria_label: "Framework sections",
-                            class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
+                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
                             ul { class: "space-y-0.5",
                                 for item in docs.iter() {
                                     li {
+                                        class: if item.parent.is_some() {
+                                            "ml-4 border-l border-border pl-2"
+                                        } else {
+                                            ""
+                                        },
                                         a {
                                             class: if current_slug == item.slug {
                                                 SIDEBAR_LINK_ACTIVE
@@ -169,7 +172,14 @@ pub fn Framework() -> Element {
                                             "data-sidebar-slug": "{item.slug}",
                                             onclick: move |_| active_slug.set(item.slug.clone()),
                                             DocIcon { slug: item.icon_slug.clone() }
-                                            span { class: "truncate", {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)} }
+                                            span {
+                                                class: if item.parent.is_some() {
+                                                    "truncate text-xs"
+                                                } else {
+                                                    "truncate"
+                                                },
+                                                {t_or(&format!("fw-nav-{}", item.slug), &item.nav_title)}
+                                            }
                                         }
                                     }
                                 }
@@ -195,15 +205,27 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
         .try_url
         .clone()
         .or_else(|| section.try_prompt.as_deref().map(run_prompt_deep_link));
+    let is_subsection = section.parent.is_some();
+    let heading = t_or(&format!("fw-nav-{}", section.slug), &section.nav_title);
     rsx! {
         section {
             id: "{section.slug}",
             "data-framework": "{section.slug}",
-            class: "scroll-mt-24 py-12 sm:py-16",
+            class: if is_subsection {
+                "scroll-mt-24 py-10 sm:py-12"
+            } else {
+                "scroll-mt-24 py-12 sm:py-16"
+            },
             div { class: "group/try flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        InlineText { text: t(&section.title_key).to_string() }
+                    if is_subsection {
+                        h3 { class: "text-xl font-semibold tracking-[-0.02em] text-text sm:text-2xl",
+                            InlineText { text: heading }
+                        }
+                    } else {
+                        h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                            InlineText { text: heading }
+                        }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                         InlineText { text: t(&section.body_key).to_string() }
@@ -367,6 +389,11 @@ mod tests {
         assert_eq!(FRAMEWORK_DOCS.len(), 11);
         for section in FRAMEWORK_DOCS.iter() {
             assert!(!section.slug.is_empty());
+            let nav_key = format!("fw-nav-{}", section.slug);
+            assert!(
+                !crate::i18n::Locale::EnUs.lookup(&nav_key).is_empty(),
+                "missing sidebar/section heading key {nav_key}"
+            );
             assert!(
                 !section.doc.blocks.is_empty(),
                 "{} has empty MDX body",
