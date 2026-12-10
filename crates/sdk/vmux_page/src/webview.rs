@@ -195,7 +195,8 @@ impl WebView {
             self.dom.update_instance(instance);
         }
         self.outbox.set_page(url);
-        if document_changed && let Err(error) = self.webview.load_url(page.document_url()) {
+        let target_url = PageRoutes::platform_document_url(page);
+        if document_changed && let Err(error) = self.webview.load_url(&target_url) {
             error!("vmux_page: navigation failed for {}: {error}", page.url);
         }
         remounted
