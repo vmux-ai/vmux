@@ -13,7 +13,7 @@ use super::super::controller::PendingBranchCheckout;
 use super::super::diff::{
     BranchDiffs, GitBranchFilesQuery, GitDiffQuery, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, RepositoryJob};
+use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
 use super::super::repository::GitRepository;
 use super::super::state::{
@@ -301,6 +301,8 @@ fn operation_outputs(
                     && let Ok(mut controller) = controllers.get_mut(webview)
                 {
                     controller.commit_pending.clear();
+                } else if output.result.operation == "fetch" {
+                    states.clear_fetching(webview);
                 }
                 continue;
             }
@@ -371,6 +373,7 @@ type Failures<'w, 's> = Query<
         Option<&'static BranchFilesJob>,
         Option<&'static DiffJob>,
         Option<&'static CommitJob>,
+        Option<&'static FetchJob>,
         Option<&'static GitRepository>,
     ),
 >;
@@ -386,7 +389,7 @@ fn failure_outputs(
     operations: Query<(), With<GitMutation>>,
     mut commands: Commands,
 ) {
-    for (entity, job, output, repository, catalog, branch_files, diff, commit, authority) in
+    for (entity, job, output, repository, catalog, branch_files, diff, commit, fetch, authority) in
         &outputs
     {
         let operation = operations.contains(entity);
@@ -398,6 +401,9 @@ fn failure_outputs(
             commands
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
+        }
+        if fetch.is_some() {
+            states.clear_fetching(job.webview);
         }
         if commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {

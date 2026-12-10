@@ -217,8 +217,10 @@ fn receive_remote_responses(
     pending: Query<(Entity, &RemoteInspectOperation)>,
     mut catalog: ResMut<ServiceRuntimeCatalog>,
     mut sessions: Query<&mut InspectorSession>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
+    let mut should_wake = false;
     for event in inbound.read() {
         let ServiceMessage::InspectResponse {
             correlation_id,
@@ -260,6 +262,9 @@ fn receive_remote_responses(
                     row.status = ConnectionStatus::Connected;
                     catalog.target = Some(row);
                     for mut session in &mut sessions {
+                        if session.remote_refresh_needed {
+                            should_wake = true;
+                        }
                         session.dirty = true;
                     }
                 }
@@ -283,6 +288,7 @@ fn receive_remote_responses(
                     InspectRemoteResponse::TraceControl { recording } => {
                         session.trace.recording = recording;
                         session.remote_refresh_needed = true;
+                        should_wake = true;
                     }
                     InspectRemoteResponse::SnapshotsList(snapshots) => {
                         session.snapshots = snapshots;
@@ -295,6 +301,9 @@ fn receive_remote_responses(
                 session.dirty = true;
             }
         }
+    }
+    if should_wake {
+        vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
     }
 }
 

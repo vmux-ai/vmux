@@ -74,7 +74,7 @@ impl BlockingRuntimeOps<'_> {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.0.process.enqueue(wake, run, false)
+        self.0.process.enqueue(wake, run, true)
     }
 }
 

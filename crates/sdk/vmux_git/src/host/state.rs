@@ -317,6 +317,7 @@ impl GitStates<'_, '_> {
         state.snapshot.workspace = path.to_string_lossy().into_owned();
         state.snapshot.repository_request_id = 0;
         state.snapshot.loading = true;
+        state.snapshot.fetching = false;
         state.snapshot.message.clear();
         state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
         self.advance_load_revision(entity);
@@ -328,6 +329,7 @@ impl GitStates<'_, '_> {
         };
         state.snapshot.repository = None;
         state.snapshot.loading = false;
+        state.snapshot.fetching = false;
         state.snapshot.message.clear();
     }
 
@@ -447,7 +449,14 @@ impl GitStates<'_, '_> {
         state.snapshot.branch_files_loading = false;
         state.snapshot.diff_loading = false;
         state.snapshot.loading = false;
+        state.snapshot.fetching = false;
         state.snapshot.message.clone_from(&event.message);
+    }
+
+    pub(super) fn clear_fetching(&mut self, entity: Entity) {
+        if let Ok(mut state) = self.states.get_mut(entity) {
+            state.snapshot.fetching = false;
+        }
     }
 
     pub(super) fn apply_workspace_error(&mut self, entity: Entity, message: String) {
