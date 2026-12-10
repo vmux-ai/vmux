@@ -633,6 +633,21 @@ mod tests {
                 .iter()
                 .any(|s| s.slug == "feature-simulator" && s.output.ends_with(".png"))
         );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-tools-acp" && s.output.ends_with(".png"))
+        );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-http" && s.output.ends_with(".png"))
+        );
+        assert!(
+            spec.screenshots
+                .iter()
+                .any(|s| s.slug == "feature-sql" && s.output.ends_with(".png"))
+        );
     }
 
     #[test]
