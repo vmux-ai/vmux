@@ -5,16 +5,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import * as sdk from "../src/index.js";
 import {
   PAGE_READY_EVENT_ID,
   cefTransport,
   computeVirtualRange,
-  createInfiniteQueryView,
-  createQueryView,
   createVmuxClient,
-  defineInfiniteQuery,
-  defineMutation,
-  defineQuery,
   defineUiEvent,
   defineUiState,
   httpTransport,
@@ -233,31 +229,6 @@ test("httpTransport round-trips ready, poll, and event against a live HTTP bridg
   }
 });
 
-test("createQueryView and createInfiniteQueryView expose SWR and pagination predicates", () => {
-  const pending = createQueryView({ status: "pending", data: null, revision: 0 });
-  assert.equal(pending.isLoading, true);
-  assert.equal(pending.isRefreshing, false);
-  assert.equal(pending.hasData, false);
-
-  const refreshing = createQueryView({ status: "refreshing", data: ["a"], revision: 2 });
-  assert.equal(refreshing.isLoading, false);
-  assert.equal(refreshing.isRefreshing, true);
-  assert.equal(refreshing.hasData, true);
-
-  const infinite = createInfiniteQueryView({
-    status: "refreshing",
-    pages: [["a", "b"]],
-    has_next: true,
-    has_prev: false,
-    revision: 3,
-  });
-  assert.equal(infinite.isLoading, false);
-  assert.equal(infinite.isLoadingMore, true);
-  assert.equal(infinite.hasNext, true);
-  assert.equal(infinite.hasPrev, false);
-  assert.equal(infinite.pageCount, 1);
-});
-
 test("paginationWindow produces balanced ellipsis ranges matching Rust PaginationWindow", () => {
   assert.deepEqual(paginationWindow(1, 0), []);
   assert.deepEqual(paginationWindow(1, 1), [1]);
@@ -313,44 +284,33 @@ test("package.json publish metadata and license files stay aligned with workspac
   assert.ok(pkg.files.includes("LICENSE-APACHE"));
 });
 
-test("defineQuery, defineInfiniteQuery, and defineMutation derive typed state and event contracts", async () => {
-  const ItemsQuery = defineQuery({ id: "items@1", initial: [] });
-  assert.equal(ItemsQuery.state.id, "items@1:state");
-  assert.equal(ItemsQuery.fetchEvent.id, "items@1:fetch");
-  assert.equal(ItemsQuery.invalidateEvent.id, "items@1:invalidate");
-  assert.equal(ItemsQuery.cancelEvent.id, "items@1:cancel");
-  assert.deepEqual(ItemsQuery.state.initial, {
-    status: "idle",
-    data: [],
-    error: null,
-    revision: 0,
-  });
-
-  const FeedQuery = defineInfiniteQuery({ id: "feed@1" });
-  assert.equal(FeedQuery.state.id, "feed@1:state");
-  assert.equal(FeedQuery.nextPageEvent.id, "feed@1:next");
-  assert.equal(FeedQuery.prevPageEvent.id, "feed@1:prev");
-
-  const RenameMutation = defineMutation({ id: "rename@1" });
-  assert.equal(RenameMutation.state.id, "rename@1:state");
-  assert.equal(RenameMutation.triggerEvent.id, "rename@1:trigger");
-
-  const transport = memoryTransport();
-  const client = createVmuxClient({ transport });
-  const unsub = client.subscribe(ItemsQuery.state, () => {});
-  await client.send(ItemsQuery.fetchEvent, { key: "proj-1", force: false });
-  transport.pushSnapshot(ItemsQuery.state.id, {
-    status: "ready",
-    data: ["a", "b"],
-    error: null,
-    revision: 1,
-  });
-  const view = createQueryView(client.getSnapshot(ItemsQuery.state));
-  assert.equal(view.isReady, true);
-  assert.deepEqual(view.data, ["a", "b"]);
-  assert.deepEqual(transport.sent, [
-    { id: "items@1:fetch", payload: { key: "proj-1", force: false } },
-  ]);
-  unsub();
-  client.dispose();
+test("JS SDK stays a dumb client without client-side query/mutation orchestration", () => {
+  const pkgDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const reactSource = fs.readFileSync(path.join(pkgDir, "src/react.js"), "utf8");
+  for (const forbidden of [
+    "defineQuery",
+    "defineInfiniteQuery",
+    "defineMutation",
+    "createQueryView",
+    "createInfiniteQueryView",
+  ]) {
+    assert.equal(
+      forbidden in sdk,
+      false,
+      `@vmux/sdk must not export client-side data orchestration helper ${forbidden}; own query lifecycle in Rust ECS (vmux_query)`,
+    );
+  }
+  for (const forbiddenHook of [
+    "export function useQuery(",
+    "export function useInfiniteQuery(",
+    "export function useMutation(",
+    "export function useQueryView(",
+    "export function useInfiniteQueryView(",
+  ]) {
+    assert.equal(
+      reactSource.includes(forbiddenHook),
+      false,
+      `@vmux/sdk/react must stay a dumb client without ${forbiddenHook}`,
+    );
+  }
 });
