@@ -401,6 +401,7 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
 
 #[cfg(all(feature = "native", feature = "menu-native", target_os = "windows"))]
 fn attach_windows_menu_bar(
+    _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
     bars: Query<
         Entity,

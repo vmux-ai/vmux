@@ -85,20 +85,49 @@ impl RelaunchProcess {
     pub fn spawn_current_exe(profile: &str) -> Result<(), String> {
         let exe =
             std::env::current_exe().map_err(|_| "current_exe() is unavailable".to_string())?;
-        let dyld = std::env::var("DYLD_LIBRARY_PATH").ok();
         let data_dir = std::env::var("VMUX_DATA_DIR").ok();
-        let args = Self::plan(
-            &exe,
-            std::process::id(),
-            dyld.as_deref(),
-            Some(profile),
-            data_dir.as_deref(),
-        );
-        std::process::Command::new("sh")
-            .args(&args)
-            .spawn()
-            .map_err(|error| error.to_string())?;
-        Ok(())
+        #[cfg(unix)]
+        {
+            let dyld = std::env::var("DYLD_LIBRARY_PATH").ok();
+            let args = Self::plan(
+                &exe,
+                std::process::id(),
+                dyld.as_deref(),
+                Some(profile),
+                data_dir.as_deref(),
+            );
+            std::process::Command::new("sh")
+                .args(&args)
+                .spawn()
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let mut command = std::process::Command::new("powershell.exe");
+            command
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-Command",
+                    "try { Wait-Process -Id ([int]$env:VMUX_RELAUNCH_PID) -ErrorAction SilentlyContinue } catch {}; Start-Process -FilePath $env:VMUX_RELAUNCH_EXE",
+                ])
+                .env("VMUX_RELAUNCH_PID", std::process::id().to_string())
+                .env("VMUX_RELAUNCH_EXE", &exe)
+                .env("VMUX_PROFILE", profile);
+            if let Some(data_dir) = data_dir {
+                command.env("VMUX_DATA_DIR", data_dir);
+            }
+            command.spawn().map_err(|error| error.to_string())?;
+            Ok(())
+        }
+        #[cfg(not(any(unix, target_os = "windows")))]
+        {
+            let _ = (exe, profile, data_dir);
+            Err("relaunch is unsupported on this platform".to_string())
+        }
     }
 }
 

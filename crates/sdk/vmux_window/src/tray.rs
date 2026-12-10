@@ -239,6 +239,7 @@ fn apply_updates(
     {
         tracing::error!(%error, "failed to update tray icon");
     }
+    runtime.pump_events();
 }
 
 #[cfg(test)]
