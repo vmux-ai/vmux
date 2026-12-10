@@ -1,0 +1,14 @@
+#![enable(implicit_some)]
+(
+    id: "pagination",
+    title: "Pagination",
+    category: "gallery-category-navigation",
+    components: ["Pagination", "InfiniteSentinel"],
+    controls: ["disabled", "checked", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Running", args: (checked: true)),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)
