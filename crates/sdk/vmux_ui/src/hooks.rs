@@ -10,7 +10,9 @@ pub use use_key_claim::{KeyClaim, Unclaimed, use_key_claim};
 #[cfg(ui)]
 pub use use_optimistic::{OptimisticMap, use_optimistic_map};
 pub use use_query_state::{
-    InfiniteQueryView, QueryView, QueryViewStatus, use_infinite_query_view, use_query_view,
+    InfiniteQueryBinding, InfiniteQueryHandle, InfiniteQueryView, MutationBinding, MutationHandle,
+    MutationView, MutationViewStatus, QueryBinding, QueryHandle, QueryView, QueryViewStatus,
+    use_infinite_query, use_infinite_query_view, use_mutation, use_query, use_query_view,
 };
 pub use use_selector::use_selector;
 pub use use_theme::use_theme;

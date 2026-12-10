@@ -99,7 +99,11 @@ pub use vmux_store::{
     StoreWriteResult,
 };
 #[cfg(feature = "ui")]
-pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
+pub use vmux_ui::hooks::{
+    InfiniteQueryBinding, InfiniteQueryHandle, InfiniteQueryView, MutationBinding, MutationHandle,
+    MutationView, MutationViewStatus, QueryBinding, QueryHandle, QueryView, QueryViewStatus,
+    UiEventExt, send as send_ui_event, use_infinite_query, use_mutation, use_query, use_ui_state,
+};
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
