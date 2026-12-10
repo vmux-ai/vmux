@@ -598,7 +598,7 @@ mod tests {
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
         assert!(framework_html.contains("vmux new todo_app"));
         assert!(framework_html.contains("TodoPlugin"));
-        assert!(framework_html.contains("bind_os_watcher"));
+        assert!(framework_html.contains("IoTask"));
         assert!(!framework_html.contains("TodoSyncDriver"));
         assert!(!framework_html.contains("(2 Tracks)"));
         assert!(!framework_html.contains("in 2 commands"));

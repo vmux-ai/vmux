@@ -70,10 +70,10 @@ pub fn ArchitectureDiagram() -> Element {
     rsx! {
         svg {
             class: "block h-auto w-full min-w-[520px]",
-            view_box: "0 0 800 248",
+            view_box: "0 0 800 286",
             fill: "none",
             role: "img",
-            "aria-label": "Vmux Framework architecture: Host ECS (Bevy) exchanges UiState and UiEvent with Declarative UI (Dioxus), plugs in External Drivers for wake I/O and 3rd-party/FFI adapters, and runs headlessly for CLI, Daemons, and Tests",
+            "aria-label": "Vmux Framework architecture: Host ECS (Entity + Component state, Systems & Observers behavior, External Drivers) connects via typed UiState and UiEvent to Dioxus Rust UI, React / JS UI, and Headless Service / CLI runtimes",
             defs {
                 marker {
                     id: "fw-arrow",
@@ -86,30 +86,90 @@ pub fn ArchitectureDiagram() -> Element {
                     path { d: "M 0 1 L 10 5 L 0 9 z", fill: "currentColor" }
                 }
             }
-            rect { x: "24", y: "24", width: "260", height: "92", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "64", text_anchor: "middle", fill: "var(--foreground)", font_size: "17", font_weight: "600", "Host ECS" }
-            text { x: "154", y: "90", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12.5", "State & Systems (Bevy)" }
-            rect { x: "516", y: "18", width: "260", height: "106", rx: "16", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "48", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "Declarative UI" }
-            text { x: "646", y: "74", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Dioxus Rust UI (Desktop · Web · TUI · Mobile)" }
-            text { x: "646", y: "98", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "React / JS UI (@vmux/sdk · Vite · Next.js)" }
-            rect { x: "24", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "154", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "External Drivers" }
-            text { x: "154", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Wake I/O · 3rd-Party & FFI Adapters" }
-            rect { x: "516", y: "162", width: "260", height: "68", rx: "14", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
-            text { x: "646", y: "192", text_anchor: "middle", fill: "var(--foreground)", font_size: "14.5", font_weight: "600", "Headless" }
-            text { x: "646", y: "214", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "CLI · Service · Tests" }
+            rect { x: "24", y: "20", width: "260", height: "246", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "154", y: "52", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Host ECS" }
+            text { x: "154", y: "72", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "State & Systems (Bevy)" }
+            rect { x: "48", y: "90", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "110", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Entity + Component" }
+            text { x: "154", y: "126", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Canonical State" }
+            rect { x: "48", y: "148", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "168", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Systems & Observers" }
+            text { x: "154", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Behavior · IoTask · TokioTask" }
+            rect { x: "48", y: "206", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "226", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "External Drivers" }
+            text { x: "154", y: "242", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "3rd-Party · OS · FFI Adapters" }
+
+            rect { x: "516", y: "20", width: "260", height: "246", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "646", y: "52", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Declarative UI & Headless" }
+            text { x: "646", y: "72", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "12", "Render state or run headless" }
+            rect { x: "540", y: "90", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "110", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Dioxus Rust UI" }
+            text { x: "646", y: "126", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Desktop · Web · TUI · Mobile" }
+            rect { x: "540", y: "148", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "168", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "React / JS UI" }
+            text { x: "646", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "@vmux/sdk · Vite · Next.js" }
+            rect { x: "540", y: "206", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "226", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Service & Headless" }
+            text { x: "646", y: "242", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Service · CLI · Tests" }
+
             g { class: "text-text-muted",
-                line { x1: "288", y1: "54", x2: "508", y2: "54", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
-                line { x1: "508", y1: "88", x2: "288", y2: "88", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
-                line { x1: "130", y1: "118", x2: "130", y2: "156", stroke: "currentColor", stroke_width: "1.5", marker_end: "url(#fw-arrow)" }
-                line { x1: "178", y1: "156", x2: "178", y2: "118", stroke: "currentColor", stroke_width: "1.5", marker_end: "url(#fw-arrow)" }
-                line { x1: "288", y1: "196", x2: "512", y2: "196", stroke: "currentColor", stroke_width: "1.4", stroke_dasharray: "5 4" }
+                line { x1: "288", y1: "122", x2: "508", y2: "122", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
+                line { x1: "508", y1: "164", x2: "288", y2: "164", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#fw-arrow)" }
             }
-            rect { x: "334", y: "40", width: "132", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
-            text { x: "400", y: "57", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState (rkyv·JSON)" }
-            rect { x: "334", y: "75", width: "132", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
-            text { x: "400", y: "92", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent (rkyv·JSON)" }
+            rect { x: "352", y: "108", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "125", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState" }
+            rect { x: "352", y: "151", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "168", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent" }
+            text { x: "400", y: "202", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", font_family: "ui-monospace, SFMono-Regular, monospace", "rkyv · JSON" }
+        }
+    }
+}
+
+#[component]
+pub fn IpcFlowDiagram() -> Element {
+    rsx! {
+        svg {
+            class: "block h-auto w-full min-w-[520px]",
+            view_box: "0 0 800 184",
+            fill: "none",
+            role: "img",
+            "aria-label": "UI clients send typed UiEvent intents to Host ECS observers, which update canonical ECS components and push read-only UiState snapshots back through UiStateWriter",
+            defs {
+                marker {
+                    id: "ipc-arrow",
+                    view_box: "0 0 10 10",
+                    ref_x: "8",
+                    ref_y: "5",
+                    marker_width: "6",
+                    marker_height: "6",
+                    orient: "auto-start-reverse",
+                    path { d: "M 0 1 L 10 5 L 0 9 z", fill: "currentColor" }
+                }
+            }
+            rect { x: "24", y: "18", width: "260", height: "148", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "154", y: "50", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "UI Client" }
+            text { x: "154", y: "70", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Dioxus · React · Vanilla JS" }
+            rect { x: "48", y: "88", width: "212", height: "56", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "154", y: "112", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "use_ui_state / useUiState" }
+            text { x: "154", y: "130", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Render & emit user intent" }
+
+            rect { x: "516", y: "18", width: "260", height: "148", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
+            text { x: "646", y: "50", text_anchor: "middle", fill: "var(--foreground)", font_size: "16", font_weight: "600", "Host ECS" }
+            text { x: "646", y: "70", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11.5", "Bevy World" }
+            rect { x: "540", y: "84", width: "212", height: "30", rx: "8", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "103", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "On<UiEvent<E>> → ECS State" }
+            rect { x: "540", y: "122", width: "212", height: "30", rx: "8", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
+            text { x: "646", y: "141", text_anchor: "middle", fill: "var(--foreground)", font_size: "11.5", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiStateWriter<S>" }
+
+            g { class: "text-text-muted",
+                line { x1: "288", y1: "72", x2: "508", y2: "72", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#ipc-arrow)" }
+                line { x1: "508", y1: "116", x2: "288", y2: "116", stroke: "currentColor", stroke_width: "1.6", marker_end: "url(#ipc-arrow)" }
+            }
+            rect { x: "352", y: "58", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "75", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiEvent" }
+            rect { x: "352", y: "103", width: "96", height: "26", rx: "13", fill: "var(--muted)", stroke: "var(--input)", stroke_width: "1.2" }
+            text { x: "400", y: "120", text_anchor: "middle", fill: "var(--foreground)", font_size: "12", font_family: "ui-monospace, SFMono-Regular, monospace", font_weight: "500", "UiState" }
+            text { x: "400", y: "152", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", font_family: "ui-monospace, SFMono-Regular, monospace", "Typed · Permission-gated" }
         }
     }
 }

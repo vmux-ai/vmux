@@ -719,7 +719,7 @@ fw-host-portable-title = 호스트 이동 시 코드 수정 없음
 fw-host-portable-body = 호스트가 노트북에서 클라우드로 옮겨져도 플러그인과 화면 컴포넌트는 그대로입니다.
 fw-host-transport-title = 타입 안전한 암호화 전송
 fw-host-transport-body = 로컬은 프로세스 내 IPC, 원격은 암호화된 QUIC·WebSocket으로 동일한 계약을 주고받습니다.
-fw-ecs-rule-title = 순수 데이터 규칙 (PR 리뷰 포인트)
+fw-ecs-rule-title = 왜 상태와 동작을 분리할까요?
 fw-ecs-rule-body = Entity + Component = 상태, System = 동작. `Component`, `Resource`, `Message`, `Event`는 데이터만 담으며 고유 `impl` 메서드를 두지 않습니다. 시스템이 상태 전이와 `IoTask` / `TokioTask` 직접 실행을 맡고, 동기 헬퍼는 `#[derive(SystemParam)]`, `src/driver/`는 비-ECS 외부·OS·FFI 어댑터에만 사용합니다.
 fw-state-rule-title = 반응형 런타임 및 UI 컴포넌트 규칙
 fw-state-rule-body = 호스트는 반응형으로만 깨어나며(`UpdateMode::Continuous` 금지) `Clock`으로 시간을 읽어 `Clock::fake()` 테스트를 결정적으로 유지합니다. `Element`를 반환하는 모든 Dioxus 뷰는 소유 props를 가진 PascalCase `#[component]`입니다.

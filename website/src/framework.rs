@@ -13,7 +13,7 @@ use crate::site::{CopyButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_d
 
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
-    ExtendWorkflowSteps, FooterLinks, HostDiagram, LicenseCards,
+    ExtendWorkflowSteps, FooterLinks, HostDiagram, IpcFlowDiagram, LicenseCards,
 };
 pub use self::tracks::{HostUiTrackSwitcher, QuickstartTrackSwitcher};
 
@@ -251,7 +251,50 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
             aria_label: "{target}",
             class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
             match target {
-                "Desktop" | "Full Rust (Dioxus)" | "Rust Dioxus (rkyv)" => rsx! {
+                "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        circle { cx: "12", cy: "12", r: "3.5" }
+                        path { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }
+                    }
+                },
+                "React (@vmux/sdk/react)" | "React / JS UI (@vmux/sdk)" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.6",
+                        "aria-hidden": "true",
+                        circle { cx: "12", cy: "12", r: "1.9", fill: "currentColor", stroke: "none" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(60 12 12)" }
+                        ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(120 12 12)" }
+                    }
+                },
+                "Vanilla JS (@vmux/sdk)" | "JS/TS" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.7",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        rect { x: "3", y: "3", width: "18", height: "18", rx: "3" }
+                        path { d: "M10.5 9.5v5a1.5 1.5 0 0 1-1.5 1.5h-.5" }
+                        path { d: "M16.5 10.5c-.4-.7-1.1-1-1.8-1-1 0-1.7.6-1.7 1.4 0 1 1 1.3 2 1.7 1 .4 1.8.8 1.8 1.9 0 1-.8 1.6-2 1.6-1 0-1.8-.4-2.2-1.1" }
+                    }
+                },
+                "Desktop" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
@@ -266,7 +309,7 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         path { d: "M12 17v4" }
                     }
                 },
-                "Web" | "JS/TS" | "Rust Host + JS/TS (@vmux/sdk)" | "React (@vmux/sdk/react)" | "Vanilla JS (@vmux/sdk)" => rsx! {
+                "Web" => rsx! {
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",

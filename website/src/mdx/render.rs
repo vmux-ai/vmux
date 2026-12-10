@@ -3,7 +3,8 @@ use dioxus::prelude::*;
 use crate::demos;
 use crate::framework::{
     ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks,
-    HostDiagram, HostUiTrackSwitcher, LicenseCards, QuickstartTrackSwitcher, TutorialFigure,
+    HostDiagram, HostUiTrackSwitcher, IpcFlowDiagram, LicenseCards, QuickstartTrackSwitcher,
+    TutorialFigure,
 };
 use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
@@ -245,14 +246,8 @@ fn MdxTagView(tag: MdxTag) -> Element {
         "QuickstartTrackSwitcher" => rsx! { QuickstartTrackSwitcher {} },
         "HostUiTrackSwitcher" => rsx! { HostUiTrackSwitcher {} },
         "IpcFlow" => rsx! {
-            div { class: "mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/60 px-4 py-3 font-mono text-[11px] text-text-muted",
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "UI (Dioxus · @vmux/sdk)" }
-                span { class: "text-text-faint", "— UiEvent →" }
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "On<UiEvent<E>>" }
-                span { class: "text-text-faint", "→" }
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "ECS Component" }
-                span { class: "text-text-faint", "— UiStateWriter →" }
-                span { class: "rounded-md border border-border bg-bg px-2 py-1 text-text", "useUiState / use_ui_state" }
+            div { class: "mt-6 overflow-x-auto rounded-2xl border border-border bg-surface/60 p-4 sm:p-6",
+                IpcFlowDiagram {}
             }
         },
         "Tip" => {
@@ -288,6 +283,7 @@ fn MdxTagView(tag: MdxTag) -> Element {
         "Cards" => {
             let cols = tag.attr("cols").unwrap_or("2");
             let grid_class = match cols {
+                "1" => "mt-6 grid grid-cols-1 gap-3",
                 "3" => "mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3",
                 _ => "mt-6 grid gap-4 sm:grid-cols-2",
             };

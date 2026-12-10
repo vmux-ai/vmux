@@ -719,7 +719,7 @@ fw-host-portable-title = بدون إعادة كتابة عند النقل
 fw-host-portable-body = تبقى الإضافات والواجهات كما هي سواء عمل المضيف على جهازك أو في السحابة.
 fw-host-transport-title = نقل مشفر ومكتوب بالأنواع
 fw-host-transport-body = اتصال IPC محلي على نفس الجهاز أو QUIC وWebSocket مشفران عن بُعد بنفس العقد.
-fw-ecs-rule-title = قاعدة البيانات الصافية (لمراجعة PR)
+fw-ecs-rule-title = لماذا نفصل الحالة عن السلوك؟
 fw-ecs-rule-body = Entity + Component = الحالة؛ System = السلوك. هياكل `Component` و`Resource` و`Message` و`Event` تحفظ البيانات فقط دون دوال `impl` ذاتية. تتولى الأنظمة الانتقالات وتشغيل `IoTask` / `TokioTask` مباشرة، وتعيش المساعدات المتزامنة في `#[derive(SystemParam)]`، ويُقصر `src/driver/` على محولات الجهات الخارجية وOS وFFI.
 fw-state-rule-title = التشغيل التفاعلي وقاعدة مكونات الواجهة
 fw-state-rule-body = يستيقظ المضيف تفاعلياً فقط (يُمنع `UpdateMode::Continuous`) ويقرأ الوقت عبر `Clock` لضمان حتمية الاختبارات باستخدام `Clock::fake()`. كل دالة Dioxus تعيد `Element` يجب أن تكون `#[component]` بنمط PascalCase وخصائص مملوكة.
