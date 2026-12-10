@@ -111,12 +111,13 @@ impl ScreenshotDriver {
             ScreenshotStager(session).split_beside_url(&split_resolved, split_kind);
             let _ = session.wait_settled(10.0);
         }
-        let wait_sec = if shot.wait_sec > 0.0 {
-            shot.wait_sec
+        let wait = if shot.wait_sec.is_finite() && shot.wait_sec > 0.0 {
+            Duration::try_from_secs_f64(shot.wait_sec.min(3600.0))
+                .unwrap_or(Duration::from_millis(2500))
         } else {
-            2.5
+            Duration::from_millis(2500)
         };
-        thread::sleep(Duration::from_secs_f64(wait_sec));
+        thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
             let _ = session.call("open_command_bar", serde_json::json!({ "mode": mode }));
             thread::sleep(Duration::from_millis(900));
