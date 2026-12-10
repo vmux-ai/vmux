@@ -36,6 +36,7 @@ export interface HttpTransportOptions {
   baseUrl?: string;
   token?: string;
   pollIntervalMs?: number;
+  waitMs?: number;
   fetch?: typeof globalThis.fetch;
 }
 

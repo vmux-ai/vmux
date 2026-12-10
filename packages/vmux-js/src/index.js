@@ -144,6 +144,7 @@ export function httpTransport(options = {}) {
   }
   const token = resolveBridgeToken(options.token);
   const pollIntervalMs = Number(options.pollIntervalMs ?? 50);
+  const waitMs = Math.max(0, Math.min(25_000, Math.floor(Number(options.waitMs ?? 0) || 0)));
   const fetchImpl = options.fetch ?? globalThis.fetch?.bind(globalThis);
   if (typeof fetchImpl !== "function") {
     throw new Error("fetch is unavailable; provide options.fetch to httpTransport");
@@ -158,6 +159,8 @@ export function httpTransport(options = {}) {
   let pollPromise = null;
   let needsFollowUp = false;
   let resyncing = false;
+  let longPollRunning = false;
+  let activeAbort = null;
   let disposed = false;
 
   const cacheEnvelope = (envelope) => {
@@ -201,14 +204,29 @@ export function httpTransport(options = {}) {
     }
   };
 
-  const runSinglePoll = async () => {
+  const runSinglePoll = async (requestWaitMs = 0) => {
     let shouldResync = false;
+    let ok = false;
+    const controller =
+      requestWaitMs > 0 && typeof AbortController === "function" ? new AbortController() : null;
+    if (controller) {
+      activeAbort = controller;
+    }
     try {
-      const response = await fetchImpl(`${baseUrl}/__vmux/ui/poll?since=${cursor}`, {
+      const waitSuffix = requestWaitMs > 0 ? `&wait_ms=${requestWaitMs}` : "";
+      const init = {
         method: "GET",
         headers: authHeaders({ accept: "application/json" }),
-      });
+      };
+      if (controller) {
+        init.signal = controller.signal;
+      }
+      const response = await fetchImpl(
+        `${baseUrl}/__vmux/ui/poll?since=${cursor}${waitSuffix}`,
+        init,
+      );
       if (response.ok) {
+        ok = true;
         const data = await response.json();
         const epochChanged =
           data?.epoch !== undefined &&
@@ -232,6 +250,10 @@ export function httpTransport(options = {}) {
         }
       }
     } catch {
+    } finally {
+      if (activeAbort === controller) {
+        activeAbort = null;
+      }
     }
     if (shouldResync && !disposed) {
       resyncing = true;
@@ -243,6 +265,16 @@ export function httpTransport(options = {}) {
         resyncing = false;
       }
     }
+    return ok;
+  };
+
+  const hasSubscribers = () => {
+    for (const bucket of listenersById.values()) {
+      if (bucket.size > 0) {
+        return true;
+      }
+    }
+    return false;
   };
 
   const pollOnce = () => {
@@ -261,7 +293,7 @@ export function httpTransport(options = {}) {
     pollPromise = (async () => {
       do {
         needsFollowUp = false;
-        await runSinglePoll();
+        await runSinglePoll(0);
       } while (needsFollowUp && !disposed);
     })().finally(() => {
       pollPromise = null;
@@ -269,8 +301,34 @@ export function httpTransport(options = {}) {
     return pollPromise;
   };
 
+  const runLongPollLoop = () => {
+    if (longPollRunning || disposed) {
+      return;
+    }
+    longPollRunning = true;
+    void (async () => {
+      while (!disposed && hasSubscribers()) {
+        const ok = await runSinglePoll(waitMs);
+        if (disposed || !hasSubscribers()) {
+          break;
+        }
+        if (!ok) {
+          await new Promise((resolve) => setTimeout(resolve, Math.max(50, pollIntervalMs)));
+        }
+      }
+      longPollRunning = false;
+    })();
+  };
+
   const ensurePolling = () => {
-    if (timer !== null || disposed) {
+    if (disposed) {
+      return;
+    }
+    if (waitMs > 0) {
+      runLongPollLoop();
+      return;
+    }
+    if (timer !== null) {
       return;
     }
     void pollOnce();
@@ -280,13 +338,16 @@ export function httpTransport(options = {}) {
   };
 
   const stopPollingIfIdle = () => {
-    let active = 0;
-    for (const bucket of listenersById.values()) {
-      active += bucket.size;
+    if (hasSubscribers()) {
+      return;
     }
-    if (active === 0 && timer !== null) {
+    if (timer !== null) {
       clearInterval(timer);
       timer = null;
+    }
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
     }
   };
 
@@ -335,6 +396,10 @@ export function httpTransport(options = {}) {
       if (timer !== null) {
         clearInterval(timer);
         timer = null;
+      }
+      if (activeAbort) {
+        activeAbort.abort();
+        activeAbort = null;
       }
       listenersById.clear();
       cachedById.clear();
@@ -419,6 +484,7 @@ export function detectTransport(options = {}) {
     baseUrl: options.baseUrl ?? "",
     token: options.token,
     pollIntervalMs: options.pollIntervalMs,
+    waitMs: options.waitMs,
     fetch: options.fetch,
   });
 }
