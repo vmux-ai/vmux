@@ -78,6 +78,8 @@ jobs:
       - name: Build website (SSG)
         if: steps.target.outputs.should_run == 'true'
         working-directory: website
+        env:
+          VMUX_SKIP_DX_BUILD: "1"
         run: |
           rm -rf target/dx
           dx build --platform web --ssg --release

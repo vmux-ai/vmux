@@ -784,6 +784,8 @@ jobs:
 
       - name: Build website
         working-directory: website
+        env:
+          VMUX_SKIP_DX_BUILD: "1"
         run: dx build --platform web --release
 
       - name: Verify R2 demo media reachability

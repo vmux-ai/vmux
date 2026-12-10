@@ -139,6 +139,27 @@ fn parse_step_tag(file: &str, tag: crate::mdx::MdxTag) -> Result<FeatureStep, St
     })
 }
 
+fn parse_chapter_video_tag(file: &str, tag: &crate::mdx::MdxTag) -> Result<FeatureStage, String> {
+    Ok(FeatureStage::ChapterVideo {
+        video_id: tag
+            .attr("id")
+            .ok_or_else(|| format!("{file}: ChapterVideo missing id"))?
+            .to_string(),
+        demo_slug: tag
+            .attr("demo")
+            .ok_or_else(|| format!("{file}: ChapterVideo missing demo"))?
+            .to_string(),
+        poster: tag
+            .attr("poster")
+            .ok_or_else(|| format!("{file}: ChapterVideo missing poster"))?
+            .to_string(),
+        alt: tag
+            .attr("alt")
+            .ok_or_else(|| format!("{file}: ChapterVideo missing alt"))?
+            .to_string(),
+    })
+}
+
 fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
     let slug = doc.required("slug").map_err(|e| format!("{file}: {e}"))?;
@@ -169,24 +190,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
                 );
             }
             MdxBlock::Tag(tag) if tag.name == "ChapterVideo" => {
-                video = Some(FeatureStage::ChapterVideo {
-                    video_id: tag
-                        .attr("id")
-                        .ok_or_else(|| format!("{file}: ChapterVideo missing id"))?
-                        .to_string(),
-                    demo_slug: tag
-                        .attr("demo")
-                        .ok_or_else(|| format!("{file}: ChapterVideo missing demo"))?
-                        .to_string(),
-                    poster: tag
-                        .attr("poster")
-                        .ok_or_else(|| format!("{file}: ChapterVideo missing poster"))?
-                        .to_string(),
-                    alt: tag
-                        .attr("alt")
-                        .ok_or_else(|| format!("{file}: ChapterVideo missing alt"))?
-                        .to_string(),
-                });
+                video = Some(parse_chapter_video_tag(file, &tag)?);
             }
             MdxBlock::Tag(tag) if tag.name == "Screenshot" => {
                 screenshots.push((
