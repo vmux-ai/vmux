@@ -1743,3 +1743,5 @@ layout-tab-action-explain-command = Wyjaśnij ostatnie polecenie
 layout-tab-action-review-diff = Przejrzyj zmiany
 layout-tab-action-commit-summary = Przygotuj opis commita
 layout-tab-action-ask-tab = Zapytaj agenta o tę kartę
+agent-edit-prompt = Edytuj prompt
+agent-jump-to-turn = Przejdź do tury

@@ -3,7 +3,10 @@ use dioxus::prelude::*;
 use std::collections::HashMap;
 use vmux_api::chat::ChatItem;
 use vmux_markdown::HtmlRenderer;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+
+use crate::event::ChatSubmit;
 
 use super::item::{ChatItemRow, UserBubble};
 use super::state::Chat;
@@ -17,6 +20,7 @@ pub(super) fn Section(
     chat: Chat,
 ) -> Element {
     let prompt = turn.prompt();
+    let prompt_text = prompt.as_ref().map(|excerpt| excerpt.text.clone());
     let has_header = prompt.is_some();
     let start = turn.start;
     let turn_key = turn.key();
@@ -57,6 +61,32 @@ pub(super) fn Section(
                         let item_key = turn.item_keys.get(offset).cloned().unwrap_or_else(|| index.to_string());
                         let item_id = Turn::anchor(&item_key);
                         let user_anchor = matches!(&item, ChatItem::User { .. });
+                        let edit_action: Option<EventHandler<()>> = match &item {
+                            ChatItem::User { text, .. } if !text.trim().is_empty() && !chat.in_use() => {
+                                let draft_text = text.clone();
+                                Some(EventHandler::new(move |()| {
+                                    chat.edit_draft(draft_text.clone());
+                                }))
+                            }
+                            _ => None,
+                        };
+                        let retry_action: Option<EventHandler<()>> = match &item {
+                            ChatItem::Turn(turn_data) if !turn_data.running && !chat.in_use() => {
+                                prompt_text.clone().map(|retry_text| {
+                                    EventHandler::new(move |()| {
+                                        let text = retry_text.trim().to_string();
+                                        if !text.is_empty()
+                                            && !chat.in_use()
+                                            && send(&ChatSubmit { text }).is_ok()
+                                        {
+                                            let mut at_bottom = chat.transcript.at_bottom;
+                                            at_bottom.set(true);
+                                        }
+                                    })
+                                })
+                            }
+                            _ => None,
+                        };
                         rsx! {
                             div {
                                 key: "{item_key}",
@@ -71,6 +101,8 @@ pub(super) fn Section(
                                     agent_color: agent_color.clone(),
                                     user_name: user_name.clone(),
                                     user_color: user_color.clone(),
+                                    edit_action,
+                                    retry_action,
                                     latest: index == latest_index,
                                     on_media_load: move |_| {
                                         if *chat.transcript.at_bottom.peek() {
@@ -162,7 +194,7 @@ impl Turn {
         format!("chat-item-{key}")
     }
 
-    fn prompt(&self) -> Option<Excerpt> {
+    pub(super) fn prompt(&self) -> Option<Excerpt> {
         for (offset, item) in self.items.iter().enumerate() {
             let ChatItem::User {
                 text, attachments, ..
@@ -249,13 +281,13 @@ impl Keys {
 }
 
 #[derive(Clone, PartialEq)]
-struct Excerpt {
-    target: String,
-    text: String,
+pub(super) struct Excerpt {
+    pub(super) target: String,
+    pub(super) text: String,
 }
 
 impl Excerpt {
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         for line in self.text.lines() {
             if line.trim().is_empty() {
                 continue;

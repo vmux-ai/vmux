@@ -1740,3 +1740,5 @@ layout-tab-action-explain-command = 解释上一条命令
 layout-tab-action-review-diff = 审查更改差异
 layout-tab-action-commit-summary = 起草提交说明
 layout-tab-action-ask-tab = 向智能体询问此标签页
+agent-edit-prompt = 编辑提示词
+agent-jump-to-turn = 跳转到轮次

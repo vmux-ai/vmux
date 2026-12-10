@@ -1731,3 +1731,5 @@ layout-tab-action-explain-command = Explain last command
 layout-tab-action-review-diff = Review changes
 layout-tab-action-commit-summary = Draft commit message
 layout-tab-action-ask-tab = Ask agent about this tab
+agent-edit-prompt = Edit prompt
+agent-jump-to-turn = Jump to turn

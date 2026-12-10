@@ -33,6 +33,7 @@ pub fn UserBubble(
     #[props(default)] copy_text: String,
     #[props(default)] created_at_ms: u64,
     #[props(default)] compact: bool,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
@@ -53,7 +54,7 @@ pub fn UserBubble(
             }
             div { class: "relative min-w-0 max-w-[80%] flex-none",
                 div { class: "flex min-w-0 flex-col gap-2 rounded-2xl bg-foreground/[0.045] px-4 {padding} text-left", {children} }
-                if !compact { MessageMeta { text: copy_text, created_at_ms, right: true } }
+                if !compact { MessageMeta { text: copy_text, created_at_ms, right: true, edit_action } }
             }
         }
     }
@@ -68,6 +69,7 @@ pub fn AssistantTurn(
     #[props(default)] copy_text: String,
     #[props(default)] created_at_ms: u64,
     #[props(default)] compact: bool,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
@@ -78,27 +80,61 @@ pub fn AssistantTurn(
                 src: avatar_src, seed: agent_id, background: avatar_background,
                 alt: name.clone(), class: "mt-0.5 h-6 w-6 text-[8px]".to_string(),
             } }),
-            metadata: (!compact).then(|| rsx! { MessageMeta { text: copy_text, created_at_ms } }),
+            metadata: (!compact).then(|| rsx! { MessageMeta { text: copy_text, created_at_ms, retry_action } }),
             {children}
         }
     }
 }
 
 #[component]
-fn MessageMeta(text: String, created_at_ms: u64, #[props(default)] right: bool) -> Element {
+fn MessageMeta(
+    text: String,
+    created_at_ms: u64,
+    #[props(default)] right: bool,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
+) -> Element {
     let alignment = if right {
         "right-0 justify-end"
     } else {
         "left-0 justify-start"
     };
     let timestamp = MessageTimestamp(created_at_ms).format();
-    if timestamp.is_none() && text.is_empty() {
+    if timestamp.is_none() && text.is_empty() && edit_action.is_none() && retry_action.is_none() {
         return rsx! {};
     }
+    let edit_label = translate("agent-edit-prompt");
+    let retry_label = translate("common-retry");
     rsx! {
         div { class: "pointer-events-none absolute -bottom-5 z-10 flex h-5 items-center gap-1 {alignment} text-[11px] text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
             if let Some(timestamp) = timestamp {
                 span { class: "pointer-events-none tabular-nums", "{timestamp}" }
+            }
+            if let Some(edit_action) = edit_action {
+                button {
+                    r#type: "button",
+                    class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+                    title: "{edit_label}",
+                    aria_label: "{edit_label}",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        edit_action.call(());
+                    },
+                    LineIconView { icon: LineIcon::Pencil, class: "h-3 w-3".to_string() }
+                }
+            }
+            if let Some(retry_action) = retry_action {
+                button {
+                    r#type: "button",
+                    class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+                    title: "{retry_label}",
+                    aria_label: "{retry_label}",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        retry_action.call(());
+                    },
+                    LineIconView { icon: LineIcon::RotateCcw, class: "h-3 w-3".to_string() }
+                }
             }
             if !text.is_empty() {
                 MessageCopyButton { text }
@@ -147,6 +183,8 @@ pub fn ChatItemRow(
     user_name: String,
     user_color: String,
     on_media_load: EventHandler<()>,
+    #[props(default)] edit_action: Option<EventHandler<()>>,
+    #[props(default)] retry_action: Option<EventHandler<()>>,
     #[props(default)] latest: bool,
 ) -> Element {
     let key = absolute_index;
@@ -167,6 +205,7 @@ pub fn ChatItemRow(
                 avatar_color: user_color,
                 copy_text: text.clone(),
                 created_at_ms: *created_at_ms,
+                edit_action,
                 if let Some(context) = context {
                     details { class: "disclosure user-context-panel rounded-xl border",
                         summary { class: "flex cursor-pointer select-none items-center gap-2 px-2.5 py-2 text-xs list-none [&::-webkit-details-marker]:hidden",
@@ -211,6 +250,7 @@ pub fn ChatItemRow(
                 agent_name,
                 agent_avatar,
                 agent_color,
+                retry_action,
                 latest,
             }
         },

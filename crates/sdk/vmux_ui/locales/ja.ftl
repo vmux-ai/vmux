@@ -1723,3 +1723,5 @@ layout-tab-action-explain-command = 直前のコマンドを解説
 layout-tab-action-review-diff = 変更差分をレビュー
 layout-tab-action-commit-summary = コミットメッセージを作成
 layout-tab-action-ask-tab = このタブについて相談
+agent-edit-prompt = プロンプトを編集
+agent-jump-to-turn = ターンへ移動

@@ -1743,3 +1743,5 @@ layout-tab-action-explain-command = Laatste opdracht uitleggen
 layout-tab-action-review-diff = Wijzigingen bekijken
 layout-tab-action-commit-summary = Commitbericht opstellen
 layout-tab-action-ask-tab = Agent vragen over dit tabblad
+agent-edit-prompt = Prompt bewerken
+agent-jump-to-turn = Naar beurt gaan

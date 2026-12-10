@@ -1743,3 +1743,5 @@ layout-tab-action-explain-command = شرح الأمر الأخير
 layout-tab-action-review-diff = مراجعة التغييرات
 layout-tab-action-commit-summary = صياغة رسالة التزام
 layout-tab-action-ask-tab = اسأل الوكيل عن هذا التبويب
+agent-edit-prompt = تعديل الطلب
+agent-jump-to-turn = الانتقال إلى دور
