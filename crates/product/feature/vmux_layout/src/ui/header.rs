@@ -92,13 +92,14 @@ fn HeaderContent() -> Element {
             ui.header.clone(),
             ui.extensions.clone(),
             ui.remote.clone(),
+            ui.active_session.clone(),
         )
     });
     let url_bar_hidden = layout.use_selector(|ui| {
         ui.layout
             .is_some_and(|geometry| geometry.url_bar_hidden && !geometry.header_peek)
     })();
-    let (stacks_state, tab_strip, header, extensions, remote) = header();
+    let (stacks_state, tab_strip, header, extensions, remote, active_session) = header();
     let active_loading = layout.use_selector(|state| {
         state
             .side_sheet
@@ -332,6 +333,7 @@ fn HeaderContent() -> Element {
                     super::workflow::AgentWorkflowMenu {
                         workflows,
                         active_workflow,
+                        active_session,
                         active_url: active_url.clone(),
                     }
                     TeamFacepile { user, profiles }
