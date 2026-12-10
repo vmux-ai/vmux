@@ -118,7 +118,7 @@ type OwnedDialers<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static TokioTask,
+        &'static mut TokioTask,
         &'static ChildOf,
         Option<&'static RemoteState>,
         Has<Stopping>,
@@ -126,19 +126,39 @@ type OwnedDialers<'w, 's> = Query<
     With<Dialer>,
 >;
 
+struct DialerWaker(tokio::sync::mpsc::UnboundedSender<()>);
+
+impl std::task::Wake for DialerWaker {
+    fn wake(self: Arc<Self>) {
+        let _ = self.0.send(());
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let _ = self.0.send(());
+    }
+}
+
+type RetireRuntimes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static RemoteExposure,
+        &'static RemoteLiveness,
+        &'static RemoteSessionPublisher,
+        Option<&'static AccountRelayCredential>,
+        Option<&'static Wake>,
+    ),
+>;
+
 fn retire(
-    tasks: OwnedDialers,
-    runtimes: Query<(
-        &RemoteExposure,
-        &RemoteLiveness,
-        &RemoteSessionPublisher,
-        Option<&AccountRelayCredential>,
-    )>,
+    mut tasks: OwnedDialers,
+    runtimes: RetireRuntimes,
     sessions: Query<&ChildOf, With<RemoteSession>>,
     mut commands: Commands,
 ) {
-    for (entity, task, owner, state, stopping) in &tasks {
-        let Ok((exposure, liveness, publisher, credential)) = runtimes.get(owner.parent()) else {
+    for (entity, mut task, owner, state, stopping) in &mut tasks {
+        let Ok((exposure, liveness, publisher, credential, wake)) = runtimes.get(owner.parent())
+        else {
             continue;
         };
         let stale_credential = match (state, credential) {
@@ -153,7 +173,16 @@ fn retire(
             liveness.0.send_replace(false);
             commands.entity(entity).insert(Stopping);
         }
-        if vmux_ecs::TokioTaskOps(task).is_finished()
+        let finished = match wake {
+            Some(wake) => {
+                let waker = std::task::Waker::from(Arc::new(DialerWaker(wake.0.clone())));
+                vmux_ecs::TokioTaskMut(&mut task)
+                    .poll_outcome(&waker)
+                    .is_some()
+            }
+            None => vmux_ecs::TokioTaskOps(&task).is_finished(),
+        };
+        if finished
             && !sessions
                 .iter()
                 .any(|session| session.parent() == owner.parent())

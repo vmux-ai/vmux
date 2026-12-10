@@ -259,9 +259,35 @@ fn dispatch_clients(
     }
 }
 
-fn reap_clients(clients: Query<(Entity, &TokioTask), With<Client>>, mut commands: Commands) {
-    for (entity, task) in &clients {
-        if vmux_ecs::TokioTaskOps(task).is_finished() {
+struct DaemonWaker(mpsc::UnboundedSender<()>);
+
+impl std::task::Wake for DaemonWaker {
+    fn wake(self: Arc<Self>) {
+        let _ = self.0.send(());
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let _ = self.0.send(());
+    }
+}
+
+fn reap_clients(
+    mut clients: Query<(Entity, &ChildOf, &mut TokioTask), With<Client>>,
+    wakes: Query<&Wake, With<Daemon>>,
+    mut commands: Commands,
+) {
+    for (entity, parent, mut task) in &mut clients {
+        let waker = wakes
+            .get(parent.parent())
+            .ok()
+            .map(|wake| std::task::Waker::from(Arc::new(DaemonWaker(wake.0.clone()))));
+        let finished = match waker.as_ref() {
+            Some(waker) => vmux_ecs::TokioTaskMut(&mut task)
+                .poll_outcome(waker)
+                .is_some(),
+            None => vmux_ecs::TokioTaskOps(&task).is_finished(),
+        };
+        if finished {
             commands.entity(entity).despawn();
         }
     }
