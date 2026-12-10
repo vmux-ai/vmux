@@ -554,7 +554,9 @@ mod tests {
                         assert!(
                             first.is_finite()
                                 && first > 0.0
-                                && rest.iter().all(|&w| (w - first).abs() < 1e-6),
+                                && rest
+                                    .iter()
+                                    .all(|&w| w.is_finite() && w > 0.0 && (w - first).abs() < 1e-6),
                             "{} step {} must use equal 50:50 {field} (got {pair:?})",
                             demo.slug,
                             idx + 1
