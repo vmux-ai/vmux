@@ -13,9 +13,9 @@ use crate::execution::Failure;
 use crate::host_steps::{NativeReady, NativeRunner};
 use crate::{Completion, ExecutionSet, Mailbox, NativeSubmitted};
 
-use super::DemoRecordStep;
 use super::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use super::sync::RecordedDemo;
+use super::{DemoOptions, DemoRecordStep};
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 enum DemoPhase {
@@ -73,12 +73,7 @@ struct DemoRunBound {
     root_op: Entity,
     attempt: u64,
     root: PathBuf,
-    out_dir: PathBuf,
-    jobs: usize,
-    screenshots: bool,
-    only: Vec<String>,
-    app_bundle: Option<PathBuf>,
-    web_dist: Option<PathBuf>,
+    options: DemoOptions,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -161,6 +156,13 @@ fn intake(
             }
             continue;
         }
+        let load_job = DemoLoadJob {
+            root: checkout.root.clone(),
+            spec: options.spec.clone(),
+            demos_ron: options.demos_ron.clone(),
+            out_dir: options.out_dir.clone(),
+            wallpaper: options.wallpaper.clone(),
+        };
         commands.entity(entity).insert((
             NativeSubmitted,
             OperationBundle::named("demo.run"),
@@ -169,20 +171,9 @@ fn intake(
                 root_op: captured.root,
                 attempt: attempt.0,
                 root: checkout.root.clone(),
-                out_dir: options.out_dir.clone(),
-                jobs: options.jobs.max(1),
-                screenshots: options.screenshots,
-                only: options.only.clone(),
-                app_bundle: options.app_bundle.clone(),
-                web_dist: options.web_dist.clone(),
+                options,
             },
-            JobRequest(DemoLoadJob {
-                root: checkout.root.clone(),
-                spec: options.spec,
-                demos_ron: options.demos_ron,
-                out_dir: options.out_dir,
-                wallpaper: options.wallpaper,
-            }),
+            JobRequest(load_job),
         ));
         if let Some(wake) = wake.as_ref() {
             wake.0.wake_by_ref();
@@ -209,55 +200,55 @@ fn collect_load(
             Ok(Ok(loaded)) => loaded.clone(),
             Ok(Err(error)) | Err(error) => {
                 *phase = DemoRunPhase::Done;
-                if let Some(mailbox) = mailbox.as_ref() {
-                    let _ = mailbox.sender.send(Completion {
-                        entity: run_entity,
-                        context: run.root_op,
-                        attempt: run.attempt,
-                        result: Err(Failure::message(error.clone())),
-                    });
-                    mailbox.wake.unpark();
-                }
+                finish_run(
+                    mailbox.as_deref(),
+                    run_entity,
+                    &run,
+                    Err(Failure::message(error.clone())),
+                    &mut commands,
+                );
                 continue;
             }
         };
-        let selected: BTreeSet<&str> = run.only.iter().map(String::as_str).collect();
-        if run.screenshots {
-            for shot in &loaded.catalog.screenshots {
-                if !selected.is_empty() && !selected.contains(shot.slug.as_str()) {
-                    continue;
-                }
+        let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
+        let wanted = |slug: &str| selected.is_empty() || selected.contains(slug);
+        if run.options.screenshots {
+            for shot in loaded
+                .catalog
+                .screenshots
+                .iter()
+                .filter(|s| wanted(&s.slug))
+            {
+                let task = DemoTask {
+                    slug: shot.slug.clone(),
+                    exclusive: shot._kind == "simulator",
+                };
                 commands.spawn((
                     OperationBundle::named("demo.shot"),
                     Name::new(format!("demo-shot-{}", shot.slug)),
                     ChildOf(run_entity),
-                    DemoTask {
-                        slug: shot.slug.clone(),
-                        exclusive: shot._kind == "simulator",
-                    },
+                    task,
                     DemoTaskPhase::Queued,
                     DemoTaskShot(shot.clone()),
                 ));
             }
         } else {
-            for demo in &loaded.catalog.demos {
-                if !selected.is_empty() && !selected.contains(demo.slug.as_str()) {
-                    continue;
-                }
+            for demo in loaded.catalog.demos.iter().filter(|d| wanted(&d.slug)) {
+                let task = DemoTask {
+                    slug: demo.slug.clone(),
+                    exclusive: demo.boot_vm,
+                };
                 commands.spawn((
                     OperationBundle::named("demo.video"),
                     Name::new(format!("demo-video-{}", demo.slug)),
                     ChildOf(run_entity),
-                    DemoTask {
-                        slug: demo.slug.clone(),
-                        exclusive: demo.boot_vm,
-                    },
+                    task,
                     DemoTaskPhase::Queued,
                     DemoTaskVideo(demo.clone()),
                 ));
             }
         }
-        run.out_dir = loaded.out_dir;
+        run.options.out_dir = loaded.out_dir;
         *phase = DemoRunPhase::Executing;
         commands.entity(run_entity).insert(DemoRunCatalog {
             catalog: loaded.catalog,
@@ -352,7 +343,7 @@ fn dispatch(
         if exclusive_running || has_failed {
             continue;
         }
-        let limit = run.jobs.max(1);
+        let limit = run.options.jobs.max(1);
         for (task_entity, parent, task, mut phase, shot, video) in &mut tasks {
             if parent.parent() != run_entity || *phase != DemoTaskPhase::Queued {
                 continue;
@@ -378,8 +369,8 @@ fn dispatch(
                         catalog: catalog_res.catalog.clone(),
                         root: run.root.clone(),
                         wallpaper: catalog_res.wallpaper.clone(),
-                        app_bundle: run.app_bundle.clone(),
-                        web_dist: run.web_dist.clone(),
+                        app_bundle: run.options.app_bundle.clone(),
+                        web_dist: run.options.web_dist.clone(),
                     }),
                 ));
             } else if let Some(video) = video {
@@ -390,9 +381,9 @@ fn dispatch(
                         catalog: catalog_res.catalog.clone(),
                         root: run.root.clone(),
                         wallpaper: catalog_res.wallpaper.clone(),
-                        out_dir: run.out_dir.clone(),
-                        app_bundle: run.app_bundle.clone(),
-                        web_dist: run.web_dist.clone(),
+                        out_dir: run.options.out_dir.clone(),
+                        app_bundle: run.options.app_bundle.clone(),
+                        web_dist: run.options.web_dist.clone(),
                     }),
                 ));
             }
@@ -456,23 +447,21 @@ fn finalize(
         }
         if let Some(err) = first_error {
             *run_phase = DemoRunPhase::Done;
-            if let Some(mailbox) = mailbox.as_ref() {
-                let _ = mailbox.sender.send(Completion {
-                    entity: run_entity,
-                    context: run.root_op,
-                    attempt: run.attempt,
-                    result: Err(Failure::message(err)),
-                });
-                mailbox.wake.unpark();
-            }
+            finish_run(
+                mailbox.as_deref(),
+                run_entity,
+                run,
+                Err(Failure::message(err)),
+                &mut commands,
+            );
             continue;
         }
-        if !run.screenshots && !recorded.is_empty() {
+        if !run.options.screenshots && !recorded.is_empty() {
             *run_phase = DemoRunPhase::Finalizing;
             commands.entity(run_entity).insert((
                 OperationState::Running,
                 JobRequest(DemoFinalizeManifestJob {
-                    out_dir: run.out_dir.clone(),
+                    out_dir: run.options.out_dir.clone(),
                     recorded,
                 }),
             ));
@@ -482,18 +471,7 @@ fn finalize(
             continue;
         }
         *run_phase = DemoRunPhase::Done;
-        commands
-            .entity(run_entity)
-            .insert(OperationState::Succeeded);
-        if let Some(mailbox) = mailbox.as_ref() {
-            let _ = mailbox.sender.send(Completion {
-                entity: run_entity,
-                context: run.root_op,
-                attempt: run.attempt,
-                result: Ok(()),
-            });
-            mailbox.wake.unpark();
-        }
+        finish_run(mailbox.as_deref(), run_entity, run, Ok(()), &mut commands);
     }
 }
 
@@ -513,26 +491,34 @@ fn collect_finalize(
             .remove::<JobResult<DemoFinalizeManifestJob>>();
         *run_phase = DemoRunPhase::Done;
         let outcome = match &result.0 {
-            Ok(Ok(())) => {
-                commands
-                    .entity(run_entity)
-                    .insert(OperationState::Succeeded);
-                Ok(())
-            }
-            Ok(Err(error)) | Err(error) => {
-                commands.entity(run_entity).insert(OperationState::Failed);
-                Err(Failure::message(error.clone()))
-            }
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) | Err(error) => Err(Failure::message(error.clone())),
         };
-        if let Some(mailbox) = mailbox.as_ref() {
-            let _ = mailbox.sender.send(Completion {
-                entity: run_entity,
-                context: run.root_op,
-                attempt: run.attempt,
-                result: outcome,
-            });
-            mailbox.wake.unpark();
-        }
+        finish_run(mailbox.as_deref(), run_entity, run, outcome, &mut commands);
+    }
+}
+
+fn finish_run(
+    mailbox: Option<&Mailbox>,
+    run_entity: Entity,
+    run: &DemoRunBound,
+    result: Result<(), Failure>,
+    commands: &mut Commands,
+) {
+    let op_state = if result.is_ok() {
+        OperationState::Succeeded
+    } else {
+        OperationState::Failed
+    };
+    commands.entity(run_entity).insert(op_state);
+    if let Some(mailbox) = mailbox {
+        let _ = mailbox.sender.send(Completion {
+            entity: run_entity,
+            context: run.root_op,
+            attempt: run.attempt,
+            result,
+        });
+        mailbox.wake.unpark();
     }
 }
 
@@ -574,12 +560,11 @@ mod tests {
                     root_op: Entity::PLACEHOLDER,
                     attempt: 1,
                     root: PathBuf::from("/tmp"),
-                    out_dir: PathBuf::from("/tmp/out"),
-                    jobs: 2,
-                    screenshots: true,
-                    only: vec![],
-                    app_bundle: None,
-                    web_dist: None,
+                    options: DemoOptions {
+                        jobs: 2,
+                        screenshots: true,
+                        ..Default::default()
+                    },
                 },
                 DemoRunCatalog {
                     catalog: test_catalog(),
@@ -699,12 +684,12 @@ mod tests {
                     root_op: Entity::PLACEHOLDER,
                     attempt: 1,
                     root: dir.path().to_path_buf(),
-                    out_dir: dir.path().join("out"),
-                    jobs: 1,
-                    screenshots: true,
-                    only: vec![],
-                    app_bundle: None,
-                    web_dist: None,
+                    options: DemoOptions {
+                        jobs: 1,
+                        screenshots: true,
+                        out_dir: dir.path().join("out"),
+                        ..Default::default()
+                    },
                 },
                 JobRequest(DemoLoadJob {
                     root: dir.path().to_path_buf(),

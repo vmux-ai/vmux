@@ -90,9 +90,8 @@ impl DemoTerminalRunner<'_> {
             thread::sleep(Duration::from_millis(1800));
             return 0;
         };
-        let deadline = Instant::now() + Duration::from_secs(6);
         let mut lines = 0;
-        while Instant::now() < deadline {
+        for _ in 0..20 {
             if let Ok((false, output)) = self
                 .session
                 .call("read_terminal", json!({ "terminal": id }))
@@ -108,16 +107,14 @@ impl DemoTerminalRunner<'_> {
     }
 
     fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
-        let deadline = Instant::now() + Duration::from_secs(14);
-        while Instant::now() < deadline {
+        for _ in 0..35 {
             if let Ok((false, output)) = self
                 .session
                 .call("read_terminal", json!({ "terminal": id }))
+                && output.lines().filter(|l| !l.trim().is_empty()).count() >= 2
+                && output.lines().count() != baseline_lines
             {
-                let non_empty = output.lines().filter(|l| !l.trim().is_empty()).count();
-                if non_empty >= 2 && output.lines().count() != baseline_lines {
-                    break;
-                }
+                break;
             }
             thread::sleep(Duration::from_millis(400));
         }
