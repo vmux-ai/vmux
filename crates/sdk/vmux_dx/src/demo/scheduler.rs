@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{JobPlugin, JobRequest, JobResult};
 
@@ -182,6 +183,32 @@ fn intake(
     }
 }
 
+#[derive(SystemParam)]
+struct DemoRunFinisher<'w, 's> {
+    mailbox: Option<Res<'w, Mailbox>>,
+    commands: Commands<'w, 's>,
+}
+
+impl DemoRunFinisher<'_, '_> {
+    fn complete(&mut self, run_entity: Entity, run: &DemoRunBound, result: Result<(), Failure>) {
+        let op_state = if result.is_ok() {
+            OperationState::Succeeded
+        } else {
+            OperationState::Failed
+        };
+        self.commands.entity(run_entity).insert(op_state);
+        if let Some(mailbox) = self.mailbox.as_ref() {
+            let _ = mailbox.sender.send(Completion {
+                entity: run_entity,
+                context: run.root_op,
+                attempt: run.attempt,
+                result,
+            });
+            mailbox.wake.unpark();
+        }
+    }
+}
+
 fn collect_load(
     mut runs: Query<(
         Entity,
@@ -189,24 +216,18 @@ fn collect_load(
         &mut DemoRunPhase,
         &JobResult<DemoLoadJob>,
     )>,
-    mailbox: Option<Res<Mailbox>>,
-    mut commands: Commands,
+    mut finisher: DemoRunFinisher,
 ) {
     for (run_entity, mut run, mut phase, result) in &mut runs {
-        commands
+        finisher
+            .commands
             .entity(run_entity)
             .remove::<JobResult<DemoLoadJob>>();
         let loaded = match &result.0 {
             Ok(Ok(loaded)) => loaded.clone(),
             Ok(Err(error)) | Err(error) => {
                 *phase = DemoRunPhase::Done;
-                finish_run(
-                    mailbox.as_deref(),
-                    run_entity,
-                    &run,
-                    Err(Failure::message(error.clone())),
-                    &mut commands,
-                );
+                finisher.complete(run_entity, &run, Err(Failure::message(error.clone())));
                 continue;
             }
         };
@@ -223,7 +244,7 @@ fn collect_load(
                     slug: shot.slug.clone(),
                     exclusive: shot._kind == "simulator",
                 };
-                commands.spawn((
+                finisher.commands.spawn((
                     OperationBundle::named("demo.shot"),
                     Name::new(format!("demo-shot-{}", shot.slug)),
                     ChildOf(run_entity),
@@ -238,7 +259,7 @@ fn collect_load(
                     slug: demo.slug.clone(),
                     exclusive: demo.boot_vm,
                 };
-                commands.spawn((
+                finisher.commands.spawn((
                     OperationBundle::named("demo.video"),
                     Name::new(format!("demo-video-{}", demo.slug)),
                     ChildOf(run_entity),
@@ -250,7 +271,7 @@ fn collect_load(
         }
         run.options.out_dir = loaded.out_dir;
         *phase = DemoRunPhase::Executing;
-        commands.entity(run_entity).insert(DemoRunCatalog {
+        finisher.commands.entity(run_entity).insert(DemoRunCatalog {
             catalog: loaded.catalog,
             wallpaper: loaded.wallpaper,
         });
@@ -400,9 +421,8 @@ fn dispatch(
 fn finalize(
     mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
     tasks: FinalizeTasks,
-    mailbox: Option<Res<Mailbox>>,
     wake: Option<Res<JobWake>>,
-    mut commands: Commands,
+    mut finisher: DemoRunFinisher,
 ) {
     for (run_entity, run, mut run_phase) in &mut runs {
         if *run_phase != DemoRunPhase::Executing {
@@ -443,22 +463,16 @@ fn finalize(
             }
         }
         for child in child_entities {
-            commands.entity(child).despawn();
+            finisher.commands.entity(child).despawn();
         }
         if let Some(err) = first_error {
             *run_phase = DemoRunPhase::Done;
-            finish_run(
-                mailbox.as_deref(),
-                run_entity,
-                run,
-                Err(Failure::message(err)),
-                &mut commands,
-            );
+            finisher.complete(run_entity, run, Err(Failure::message(err)));
             continue;
         }
         if !run.options.screenshots && !recorded.is_empty() {
             *run_phase = DemoRunPhase::Finalizing;
-            commands.entity(run_entity).insert((
+            finisher.commands.entity(run_entity).insert((
                 OperationState::Running,
                 JobRequest(DemoFinalizeManifestJob {
                     out_dir: run.options.out_dir.clone(),
@@ -471,7 +485,7 @@ fn finalize(
             continue;
         }
         *run_phase = DemoRunPhase::Done;
-        finish_run(mailbox.as_deref(), run_entity, run, Ok(()), &mut commands);
+        finisher.complete(run_entity, run, Ok(()));
     }
 }
 
@@ -482,11 +496,11 @@ fn collect_finalize(
         &mut DemoRunPhase,
         &JobResult<DemoFinalizeManifestJob>,
     )>,
-    mailbox: Option<Res<Mailbox>>,
-    mut commands: Commands,
+    mut finisher: DemoRunFinisher,
 ) {
     for (run_entity, run, mut run_phase, result) in &mut runs {
-        commands
+        finisher
+            .commands
             .entity(run_entity)
             .remove::<JobResult<DemoFinalizeManifestJob>>();
         *run_phase = DemoRunPhase::Done;
@@ -494,31 +508,7 @@ fn collect_finalize(
             Ok(Ok(())) => Ok(()),
             Ok(Err(error)) | Err(error) => Err(Failure::message(error.clone())),
         };
-        finish_run(mailbox.as_deref(), run_entity, run, outcome, &mut commands);
-    }
-}
-
-fn finish_run(
-    mailbox: Option<&Mailbox>,
-    run_entity: Entity,
-    run: &DemoRunBound,
-    result: Result<(), Failure>,
-    commands: &mut Commands,
-) {
-    let op_state = if result.is_ok() {
-        OperationState::Succeeded
-    } else {
-        OperationState::Failed
-    };
-    commands.entity(run_entity).insert(op_state);
-    if let Some(mailbox) = mailbox {
-        let _ = mailbox.sender.send(Completion {
-            entity: run_entity,
-            context: run.root_op,
-            attempt: run.attempt,
-            result,
-        });
-        mailbox.wake.unpark();
+        finisher.complete(run_entity, run, outcome);
     }
 }
 
