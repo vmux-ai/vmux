@@ -27,6 +27,7 @@ pub mod connector_link;
 pub mod context_menu;
 pub mod conversation;
 pub mod copy;
+pub mod data_table;
 pub mod dialog;
 pub mod dropdown;
 pub mod effort_menu;

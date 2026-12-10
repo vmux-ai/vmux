@@ -53,6 +53,8 @@ pub enum Story {
     ContextMenu,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/copy.stories.ron", component = crate::ui::previews::SurfacePreview)]
     CopyButton,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/data_table.stories.ron", component = crate::ui::previews::CollectionPreview)]
+    DataTable,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dialog.stories.ron", component = crate::ui::previews::BasicPreview)]
     Dialog,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/dropdown.stories.ron", component = crate::ui::previews::NavigationPreview)]

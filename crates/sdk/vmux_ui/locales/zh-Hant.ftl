@@ -1747,3 +1747,5 @@ pagination-prev = 上一頁
 pagination-next = 下一頁
 pagination-page = 第 { $page } 頁
 pagination-load-more = 載入更多
+data-table-empty = 沒有可顯示的列
+data-table-select-row = 選取列

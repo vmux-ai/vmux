@@ -1750,3 +1750,5 @@ pagination-prev = Назад
 pagination-next = Далі
 pagination-page = Сторінка { $page }
 pagination-load-more = Завантажити ще
+data-table-empty = Немає рядків для відображення
+data-table-select-row = Вибрати рядок

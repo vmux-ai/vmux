@@ -1747,3 +1747,5 @@ pagination-prev = 이전
 pagination-next = 다음
 pagination-page = { $page }페이지
 pagination-load-more = 더 불러오기
+data-table-empty = 표시할 행이 없습니다
+data-table-select-row = 행 선택
