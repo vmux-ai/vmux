@@ -151,16 +151,36 @@ export function httpTransport(options = {}) {
   const authHeaders = (extra = {}) =>
     token ? { ...extra, "x-vmux-token": token } : { ...extra };
   const listenersById = new Map();
+  const cachedById = new Map();
   let cursor = 0;
+  let serverEpoch = null;
   let timer = null;
-  let inFlight = false;
+  let pollPromise = null;
+  let needsFollowUp = false;
+  let resyncing = false;
   let disposed = false;
+
+  const cacheEnvelope = (envelope) => {
+    if (envelope.kind === "snapshot") {
+      cachedById.set(envelope.id, { snapshot: envelope, updates: [] });
+      return;
+    }
+    if (envelope.kind === "updates") {
+      const entry = cachedById.get(envelope.id);
+      if (entry) {
+        entry.updates.push(envelope);
+      } else {
+        cachedById.set(envelope.id, { snapshot: null, updates: [envelope] });
+      }
+    }
+  };
 
   const dispatchFrame = (raw) => {
     const envelope = parseEnvelope(raw);
     if (!envelope) {
       return;
     }
+    cacheEnvelope(envelope);
     const bucket = listenersById.get(envelope.id);
     if (!bucket) {
       return;
@@ -170,11 +190,19 @@ export function httpTransport(options = {}) {
     }
   };
 
-  const pollOnce = async () => {
-    if (disposed || inFlight) {
-      return;
+  const postReady = async () => {
+    const response = await fetchImpl(`${baseUrl}/__vmux/ui/ready`, {
+      method: "POST",
+      headers: authHeaders({ "content-type": "application/json" }),
+      body: "{}",
+    });
+    if (!response.ok) {
+      throw new Error(`Vmux HTTP ready failed with status ${response.status}`);
     }
-    inFlight = true;
+  };
+
+  const runSinglePoll = async () => {
+    let shouldResync = false;
     try {
       const response = await fetchImpl(`${baseUrl}/__vmux/ui/poll?since=${cursor}`, {
         method: "GET",
@@ -182,19 +210,63 @@ export function httpTransport(options = {}) {
       });
       if (response.ok) {
         const data = await response.json();
-        if (typeof data?.cursor === "number" && data.cursor > cursor) {
+        const epochChanged =
+          data?.epoch !== undefined &&
+          data?.epoch !== null &&
+          serverEpoch !== null &&
+          data.epoch !== serverEpoch;
+        if (data?.epoch !== undefined && data?.epoch !== null) {
+          serverEpoch = data.epoch;
+        }
+        const cursorRegressed = typeof data?.cursor === "number" && data.cursor < cursor;
+        if (epochChanged || data?.reset === true || cursorRegressed) {
+          cursor = 0;
+          shouldResync = !resyncing;
+        } else if (typeof data?.cursor === "number" && data.cursor > cursor) {
           cursor = data.cursor;
         }
-        if (Array.isArray(data?.frames)) {
+        if (!shouldResync && Array.isArray(data?.frames)) {
           for (const frame of data.frames) {
             dispatchFrame(frame);
           }
         }
       }
     } catch {
-    } finally {
-      inFlight = false;
     }
+    if (shouldResync && !disposed) {
+      resyncing = true;
+      try {
+        await postReady();
+        needsFollowUp = true;
+      } catch {
+      } finally {
+        resyncing = false;
+      }
+    }
+  };
+
+  const pollOnce = () => {
+    if (disposed) {
+      return Promise.resolve();
+    }
+    if (pollPromise) {
+      needsFollowUp = true;
+      return pollPromise.then(() => {
+        if (disposed || !needsFollowUp) {
+          return;
+        }
+        return pollOnce();
+      });
+    }
+    pollPromise = (async () => {
+      do {
+        needsFollowUp = false;
+        await runSinglePoll();
+      } while (needsFollowUp && !disposed);
+    })().finally(() => {
+      pollPromise = null;
+    });
+    return pollPromise;
   };
 
   const ensurePolling = () => {
@@ -221,14 +293,7 @@ export function httpTransport(options = {}) {
   return {
     name: "http",
     async ready() {
-      const response = await fetchImpl(`${baseUrl}/__vmux/ui/ready`, {
-        method: "POST",
-        headers: authHeaders({ "content-type": "application/json" }),
-        body: "{}",
-      });
-      if (!response.ok) {
-        throw new Error(`Vmux HTTP ready failed with status ${response.status}`);
-      }
+      await postReady();
       await pollOnce();
     },
     async send(id, payload) {
@@ -249,6 +314,15 @@ export function httpTransport(options = {}) {
         listenersById.set(id, bucket);
       }
       bucket.add(onEnvelope);
+      const cached = cachedById.get(id);
+      if (cached) {
+        if (cached.snapshot) {
+          onEnvelope(cached.snapshot);
+        }
+        for (const update of cached.updates) {
+          onEnvelope(update);
+        }
+      }
       ensurePolling();
       return () => {
         bucket.delete(onEnvelope);
@@ -263,6 +337,7 @@ export function httpTransport(options = {}) {
         timer = null;
       }
       listenersById.clear();
+      cachedById.clear();
     },
   };
 }
@@ -352,7 +427,7 @@ export function createVmuxClient(options = {}) {
   const transport = detectTransport(options);
   const channels = new Map();
 
-  const ensureChannel = (stateDef) => {
+  const getOrCreateChannel = (stateDef) => {
     let channel = channels.get(stateDef.id);
     if (!channel) {
       channel = {
@@ -363,7 +438,12 @@ export function createVmuxClient(options = {}) {
       };
       channels.set(stateDef.id, channel);
     }
+    return channel;
+  };
+
+  const attachChannel = (channel) => {
     if (!channel.unsubTransport) {
+      const stateDef = channel.def;
       channel.unsubTransport = transport.subscribe(stateDef.id, (envelope) => {
         if (envelope.kind === "snapshot") {
           channel.value = envelope.payload;
@@ -377,7 +457,6 @@ export function createVmuxClient(options = {}) {
         }
       });
     }
-    return channel;
   };
 
   return {
@@ -396,8 +475,9 @@ export function createVmuxClient(options = {}) {
       return channel ? channel.value : stateDef.initial;
     },
     subscribe(stateDef, listener) {
-      const channel = ensureChannel(stateDef);
+      const channel = getOrCreateChannel(stateDef);
       channel.listeners.add(listener);
+      attachChannel(channel);
       return () => {
         channel.listeners.delete(listener);
         if (channel.listeners.size === 0 && channel.unsubTransport) {
