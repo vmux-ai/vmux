@@ -39,7 +39,9 @@ impl Plugin for StagePlugin {
             .add_message::<ProviderStageChangeRequest>()
             .add_systems(
                 Update,
-                (ensure, change, change_provider).in_set(crate::mutation::ReceiveSet),
+                (ensure, (change, change_provider))
+                    .chain()
+                    .in_set(crate::mutation::ReceiveSet),
             );
     }
 }

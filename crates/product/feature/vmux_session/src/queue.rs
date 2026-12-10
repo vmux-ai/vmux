@@ -141,7 +141,7 @@ fn remove(
 ) {
     for (entity, parent) in &roots {
         if parent.parent() == event.entity {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
         }
     }
 }
