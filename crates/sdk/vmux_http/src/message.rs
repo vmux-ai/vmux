@@ -127,6 +127,11 @@ impl HttpResponder {
 pub struct HttpReply<'a>(pub &'a mut HttpResponder);
 
 impl HttpReply<'_> {
+    pub fn channel() -> (HttpResponder, oneshot::Receiver<HttpResponse>) {
+        let (tx, rx) = oneshot::channel();
+        (HttpResponder::new(tx), rx)
+    }
+
     pub fn respond(&mut self, response: HttpResponse) -> bool {
         let Some(tx) = self.0.tx.take() else {
             return false;

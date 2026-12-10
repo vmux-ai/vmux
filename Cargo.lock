@@ -12126,10 +12126,13 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
+ "http",
  "rkyv",
  "serde",
+ "serde_json",
  "vmux_api",
  "vmux_ecs",
+ "vmux_http",
  "vmux_time",
 ]
 

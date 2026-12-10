@@ -9,13 +9,19 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["bevy", "ecs", "testing", "harness", "vmux"]
 categories = ["development-tools::testing"]
+[features]
+http-bridge = ["dep:http", "dep:serde_json", "dep:vmux_http"]
+
 [dependencies]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
+http = { workspace = true, optional = true }
 rkyv = { workspace = true }
+serde_json = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
+vmux_http = { version = "=0.0.35", path = "../vmux_http", features = ["ui-bridge"], optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 
 [dev-dependencies]
