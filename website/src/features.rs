@@ -83,10 +83,10 @@ pub fn Features() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6",
+                    aside { class: "hidden lg:block lg:border-r lg:border-border lg:pr-6 lg:pt-6",
                         nav {
                             aria_label: "Feature categories",
-                            class: "scrollbar-hidden sticky top-20 max-h-[calc(100vh-5rem)] overflow-y-auto py-10",
+                            class: "scrollbar-hidden sticky top-24 max-h-[calc(100vh-7.5rem)] overflow-y-auto scroll-py-10 pt-6 pb-12",
                             for bucket in &index {
                                 div { class: "mb-6 last:mb-0",
                                     p { class: "mb-2 px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-text-faint",
