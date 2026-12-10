@@ -57,6 +57,9 @@ pub use identity::{
     IdentityLookupError,
 };
 pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
+pub use kanban::{
+    KanbanCardEntry, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin, KanbanSet,
+};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarContributionOps,
@@ -85,6 +88,10 @@ pub use page_open::{
     PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
     PageTransition,
 };
+pub use palette::{
+    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
+    PaletteState, PaletteStepDirection, PaletteStepSelectionRequest,
+};
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
 pub use process_id::ProcessId;
@@ -101,6 +108,9 @@ pub use shutdown::{
     ShutdownRequest, ShutdownSet, ShutdownState, ShutdownStateMut, ShutdownStateOps,
     ShutdownTimeout,
 };
+pub use split::{
+    SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest, SplitSet,
+};
 pub use status::{
     Busy, Failure, FailureOps, Loading, Progress, ProgressOps, Ready, Retired, StatusPlugin,
 };
@@ -109,12 +119,24 @@ pub use store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
+pub use tabs::{
+    TabActivateRequest, TabCloseRequest, TabDirty, TabEntry, TabOpenRequest, TabReorderRequest,
+    TabsPlugin, TabsSet,
+};
 pub use timestamp::{
     ActivateRequest, ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, ExpiresAtOps,
     LastActivatedAt, LastActivatedAtOps, LastVisitedAt, TimestampPlugin, Touch, UnarchiveRequest,
     UnixMillis, UpdatedAt,
 };
+pub use toast::{
+    ToastDismissAllRequest, ToastDismissRequest, ToastEntry, ToastExpiresAt, ToastPlugin,
+    ToastPushRequest, ToastSet, ToastTone,
+};
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
+pub use tree::{
+    TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet, TreeSetExpandedRequest,
+    TreeToggleExpandRequest,
+};
 #[cfg(feature = "ui")]
 pub use ui::{
     UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
@@ -155,6 +177,7 @@ mod generation;
 pub mod host_spawn;
 mod identity;
 mod job_wake;
+mod kanban;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod launcher;
 mod lease;
@@ -172,6 +195,7 @@ pub mod page_location;
 pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod page_open;
+mod palette;
 mod primitives;
 #[cfg(feature = "contracts")]
 pub mod process_id;
@@ -191,7 +215,9 @@ mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
 mod shutdown;
+mod split;
 mod status;
+mod tabs;
 #[cfg(feature = "store")]
 pub mod store {
     pub use crate::workspace_store::{
@@ -213,7 +239,9 @@ pub mod team;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod terminal;
 mod timestamp;
+mod toast;
 mod toggle;
+mod tree;
 pub mod types;
 #[cfg(feature = "ui")]
 pub mod ui;
