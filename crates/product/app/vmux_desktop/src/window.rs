@@ -416,11 +416,17 @@ fn toggle_fullscreen(
     if toggle_count == 0 && !exit {
         return;
     }
-    let Some(mut window) = windows
-        .iter_mut()
-        .find(|w| w.focused)
-        .or_else(|| windows.iter_mut().next())
-    else {
+    let mut target = None;
+    for window in &mut windows {
+        if window.focused {
+            target = Some(window);
+            break;
+        }
+        if target.is_none() {
+            target = Some(window);
+        }
+    }
+    let Some(mut window) = target else {
         return;
     };
     if exit {
