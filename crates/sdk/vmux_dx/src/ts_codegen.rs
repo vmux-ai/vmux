@@ -419,8 +419,31 @@ pub struct RenameProjectEvent {
         assert!(ts.contains("count: number;"));
         assert!(ts.contains("tags: Array<string>;"));
         assert!(ts.contains("detail?: string | null;"));
-        assert!(ts.contains("id: \"rename_project_event@1\""));
+        assert!(ts.contains("id: \"rename_project@1\""));
         assert!(ts.contains("next_name: string;"));
+    }
+
+    #[test]
+    fn rust_scanner_matches_bin_event_ids_multiline_attrs_and_single_line_structs() {
+        let rust_source = r#"
+#[vmux_api::ui_state(
+    Default,
+    Eq,
+    version = 5,
+)]
+pub struct URLState { pub href: String, pub code: u32 }
+
+#[ui_event(version = 2, Eq)]
+pub struct HTTPConnectRequest { pub host: String }
+"#;
+        let specs = RustContractScanner::parse_source(rust_source);
+        assert_eq!(specs.len(), 2);
+        let ts = TsCodegen(&specs).render_module();
+        assert!(ts.contains("id: \"url_state@5\""), "{ts}");
+        assert!(ts.contains("href: string;"), "{ts}");
+        assert!(ts.contains("code: number;"), "{ts}");
+        assert!(ts.contains("id: \"http_connect@2\""), "{ts}");
+        assert!(ts.contains("host: string;"), "{ts}");
     }
 
     #[test]
