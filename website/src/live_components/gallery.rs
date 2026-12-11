@@ -5,6 +5,7 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::checkbox::Checkbox;
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::switch::Switch;
+use vmux_ui::i18n::Locale as VmuxLocale;
 use vmux_ui::theme::ThemePreset;
 
 #[component]
@@ -256,6 +257,130 @@ pub(super) fn ThemesPreview() -> Element {
                                     }
                                     "{swatch.id}"
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub(super) fn LocalizationPreview() -> Element {
+    let initial_tag = crate::i18n::current_locale().code().to_string();
+    let mut active_tag = use_signal(move || initial_tag.clone());
+    let mut query = use_signal(String::new);
+    let mut saved = use_signal(|| false);
+
+    let current_tag = active_tag();
+    let locale = VmuxLocale::from(current_tag.as_str());
+    let is_rtl =
+        crate::i18n::Locale::from_tag(locale.as_str()).is_some_and(crate::i18n::Locale::is_rtl);
+    let dir = if is_rtl { "rtl" } else { "ltr" };
+    let locales: Vec<VmuxLocale> = VmuxLocale::available().collect();
+    let surface_labels = [
+        locale.translate("start-title"),
+        locale.translate("spaces-title"),
+        locale.translate("layout-bookmark"),
+        locale.translate("command-terminal"),
+        locale.translate("shortcuts-title"),
+        locale.translate("settings-title"),
+    ];
+
+    rsx! {
+        div { class: "overflow-hidden rounded-2xl border border-border bg-surface/60",
+            div { class: "bg-bg/70 px-6 py-8",
+                div {
+                    dir: "{dir}",
+                    lang: "{locale.as_str()}",
+                    class: "mx-auto max-w-xl rounded-xl border border-border bg-card p-5 shadow-xs",
+                    div { class: "flex flex-wrap items-center justify-between gap-3",
+                        div {
+                            p { class: "text-xs text-muted-foreground",
+                                "{locale.translate(\"schema-language\")}"
+                            }
+                            p { class: "mt-0.5 text-sm font-semibold text-foreground",
+                                "{locale.name()}"
+                            }
+                        }
+                        div { class: "flex items-center gap-1.5",
+                            Badge { tone: BadgeTone::Info, "{locale.as_str()}" }
+                            Badge {
+                                tone: if is_rtl { BadgeTone::Primary } else { BadgeTone::Neutral },
+                                if is_rtl { "RTL" } else { "LTR" }
+                            }
+                            if saved() {
+                                Badge { tone: BadgeTone::Success, dot: true,
+                                    "{locale.translate(\"settings-saved\")}"
+                                }
+                            }
+                        }
+                    }
+
+                    div { class: "mt-4",
+                        Input {
+                            size: InputSize::Sm,
+                            value: query(),
+                            placeholder: locale.translate("command-new-tab-placeholder"),
+                            oninput: move |e: FormEvent| query.set(e.value()),
+                        }
+                    }
+
+                    div { class: "mt-4 flex flex-wrap items-center gap-1.5",
+                        for label in surface_labels {
+                            Badge {
+                                key: "{label}",
+                                tone: BadgeTone::Neutral,
+                                variant: BadgeVariant::Outline,
+                                "{label}"
+                            }
+                        }
+                    }
+
+                    div { class: "mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5",
+                        p { class: "text-xs text-muted-foreground",
+                            "{locale.translate(\"start-tagline\")}"
+                        }
+                        div { class: "flex items-center gap-2",
+                            Button {
+                                variant: ButtonVariant::Primary,
+                                size: ButtonSize::Sm,
+                                onclick: move |_| saved.set(true),
+                                "{locale.translate(\"common-save\")}"
+                            }
+                            Button {
+                                variant: ButtonVariant::Secondary,
+                                size: ButtonSize::Sm,
+                                onclick: move |_| {
+                                    active_tag.set(crate::i18n::current_locale().code().to_string());
+                                    query.set(String::new());
+                                    saved.set(false);
+                                },
+                                "{locale.translate(\"common-reset\")}"
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "flex flex-wrap items-center gap-1.5 border-t border-border px-5 py-3 text-xs",
+                span { class: "mr-1 font-mono text-[11px] text-text-faint", "locale" }
+                for item in locales {
+                    {
+                        let tag = item.as_str().to_string();
+                        let selected = tag == current_tag;
+                        let name = item.name().to_string();
+                        rsx! {
+                            Button {
+                                key: "{tag}",
+                                variant: if selected { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                onclick: move |_| {
+                                    active_tag.set(tag.clone());
+                                    saved.set(false);
+                                },
+                                "{name}"
                             }
                         }
                     }
