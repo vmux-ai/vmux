@@ -18,10 +18,19 @@ impl VirtualWindows<'_, '_> {
         model: &ExtensionModel,
         authorization: &BridgeAuthorization,
     ) -> Result<Value, ExtensionApiError> {
+        let caller_id = request.caller_context.extension_id();
+        let own_focused = || {
+            self.windows
+                .iter()
+                .filter(|(e, _, s, ..)| s.focused && self.is_owned_by(*e, caller_id))
+                .map(|(_, wid, ..)| wid.0)
+                .min()
+        };
         let id = self
             .last_focused
             .0
-            .filter(|id| self.contains_id(*id, model))
+            .filter(|id| self.contains_id_for(*id, caller_id, model))
+            .or_else(own_focused)
             .or_else(|| Self::focused_host_id(model))
             .or_else(|| model.windows.first().map(|window| window.id))
             .unwrap_or(ExtensionWindowSequence::FALLBACK_HOST_ID);
@@ -36,16 +45,15 @@ impl VirtualWindows<'_, '_> {
     ) -> Result<Value, ExtensionApiError> {
         let options = request.argument(0);
         let populate = options
-            .and_then(|options| options.get("populate"))
-            .and_then(Value::as_bool)
+            .and_then(|o| o.get("populate").and_then(Value::as_bool))
             .unwrap_or(false);
         let caller_id = request.caller_context.extension_id();
-        let mut ordered = Vec::new();
-        for (entity, wid, ..) in &self.windows {
-            if self.is_owned_by(entity, caller_id) {
-                ordered.push((wid.0, entity));
-            }
-        }
+        let mut ordered: Vec<_> = self
+            .windows
+            .iter()
+            .filter(|(entity, ..)| self.is_owned_by(*entity, caller_id))
+            .map(|(entity, wid, ..)| (wid.0, entity))
+            .collect();
         ordered.sort_unstable_by_key(|(id, _)| *id);
         let mut claimed = HashSet::new();
         let mut focused_hosts = HashSet::new();

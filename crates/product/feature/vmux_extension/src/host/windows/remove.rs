@@ -19,6 +19,12 @@ impl VirtualWindows<'_, '_> {
             .and_then(|id| i32::try_from(id).ok())
             .ok_or_else(|| ExtensionApiError::new("invalid_arguments", "windowId is required"))?;
         let id = self.resolve_id(id, &request.caller_context, model)?;
+        let mut claimed: HashSet<i32> = self
+            .windows
+            .iter()
+            .filter(|(_, wid, ..)| wid.0 != id)
+            .flat_map(|(_, _, _, _, _, _, tabs)| tabs.0.iter().copied())
+            .collect();
         let Some((entity, _, snapshot, host, urls, popup_url, mut tabs)) =
             self.windows.iter_mut().find(|(_, wid, ..)| wid.0 == id)
         else {
@@ -38,7 +44,7 @@ impl VirtualWindows<'_, '_> {
             ));
         }
         let has_popup = popup_url.is_some();
-        VirtualWindowTabSync(&mut tabs).refresh(id, &urls.0, has_popup, model, &mut HashSet::new());
+        VirtualWindowTabSync(&mut tabs).refresh(id, &urls.0, has_popup, model, &mut claimed);
         let tab_ids = tabs.0.clone();
         let caller_prefix = format!(
             "chrome-extension://{}/",
@@ -53,15 +59,21 @@ impl VirtualWindows<'_, '_> {
             .collect();
         let focused = snapshot.focused;
         let host_window_id = host.map(|host| host.0);
+        let caller_id = request.caller_context.extension_id();
         self.commands.entity(entity).despawn();
-        self.events
-            .write(ExtensionModelEvent::WindowRemoved { window_id: id });
+        self.emit_virtual_event(
+            caller_id,
+            ExtensionModelEvent::WindowRemoved { window_id: id },
+        );
         if focused {
             let fallback = Self::focus_fallback(host_window_id, model);
             self.last_focused.0 = (fallback >= 0).then_some(fallback);
-            self.events.write(ExtensionModelEvent::WindowFocusChanged {
-                window_id: fallback,
-            });
+            self.emit_virtual_event(
+                caller_id,
+                ExtensionModelEvent::WindowFocusChanged {
+                    window_id: fallback,
+                },
+            );
         }
         self.close_window.write(CloseExtensionWindowRequest {
             window_id: Some(id),

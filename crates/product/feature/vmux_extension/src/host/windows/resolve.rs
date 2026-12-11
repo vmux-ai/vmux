@@ -25,8 +25,15 @@ impl VirtualWindows<'_, '_> {
             .unwrap_or(WINDOW_ID_NONE)
     }
 
-    pub(super) fn contains_id(&self, id: i32, model: &ExtensionModel) -> bool {
-        self.windows.iter().any(|(_, wid, ..)| wid.0 == id)
+    pub(super) fn contains_id_for(
+        &self,
+        id: i32,
+        extension_id: &str,
+        model: &ExtensionModel,
+    ) -> bool {
+        self.windows
+            .iter()
+            .any(|(entity, wid, ..)| wid.0 == id && self.is_owned_by(entity, extension_id))
             || model.windows.iter().any(|window| window.id == id)
     }
 

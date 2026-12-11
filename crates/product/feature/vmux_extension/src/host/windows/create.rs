@@ -87,11 +87,12 @@ impl VirtualWindows<'_, '_> {
                 entity.insert(VirtualPopupUrl(url.clone()));
             }
         }
-        self.events
-            .write(ExtensionModelEvent::WindowCreated(window));
+        self.emit_virtual_event(extension_id, ExtensionModelEvent::WindowCreated(window));
         if focused {
-            self.events
-                .write(ExtensionModelEvent::WindowFocusChanged { window_id: id });
+            self.emit_virtual_event(
+                extension_id,
+                ExtensionModelEvent::WindowFocusChanged { window_id: id },
+            );
         }
         let open_urls = if urls.is_empty() {
             vec![None]

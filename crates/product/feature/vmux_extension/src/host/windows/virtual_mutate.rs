@@ -53,8 +53,9 @@ impl VirtualWindows<'_, '_> {
             request,
             authorization,
         );
+        let caller_id = request.caller_context.extension_id();
         for event in events {
-            self.events.write(event);
+            self.emit_virtual_event(caller_id, event);
         }
         result
     }

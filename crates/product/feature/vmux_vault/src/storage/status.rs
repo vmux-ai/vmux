@@ -145,23 +145,27 @@ impl VaultStatus {
         }
     }
 
-    pub(crate) fn sanitized_remote(&self) -> Option<String> {
-        if self.remote.is_empty() {
+    pub(crate) fn sanitize_remote_url(raw: &str) -> Option<String> {
+        if raw.is_empty() {
             return None;
         }
-        let Ok(mut remote) = url::Url::parse(&self.remote) else {
-            if self.remote.contains("://") {
+        let Ok(mut remote) = url::Url::parse(raw) else {
+            if raw.contains("://") {
                 return None;
             }
-            return Some(self.remote.clone());
+            return Some(raw.to_string());
         };
         if remote.username().is_empty() && remote.password().is_none() {
-            return Some(self.remote.clone());
+            return Some(raw.to_string());
         }
         if remote.set_username("").is_err() || remote.set_password(None).is_err() {
             return None;
         }
         Some(remote.to_string())
+    }
+
+    pub(crate) fn sanitized_remote(&self) -> Option<String> {
+        Self::sanitize_remote_url(&self.remote)
     }
 
     fn provider(remote: &str) -> VaultProvider {
