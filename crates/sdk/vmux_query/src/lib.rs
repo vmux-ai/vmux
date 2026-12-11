@@ -3,6 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_job::{JobSet, JobsPlugin, Lane};
 use vmux_time::{DeadlinePlugin, TimePlugin};
 
+pub use cache::{
+    QueryCacheCancel, QueryCacheClient, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta,
+    QueryCachePlugin, QueryCacheSubscription, QueryFetchPending,
+};
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
     InfinitePageDirection, InfinitePageJob, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
@@ -18,6 +22,7 @@ pub use query::{
     QuerySubscription, QuerySubscriptionManaged,
 };
 
+mod cache;
 mod infinite;
 mod mutation;
 mod query;
