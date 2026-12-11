@@ -302,7 +302,7 @@ fn GettingStartedSections() -> Element {
             }
         }
 
-        section { id: "stories", "data-ui-section": "stories", class: "scroll-mt-24 py-12",
+        section { id: "stories", "data-ui-section": "stories", class: "group/try scroll-mt-24 py-12",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
@@ -337,7 +337,7 @@ pub fn UiCatalog() -> Element {
         div { id: "top", class: "min-h-screen bg-bg text-text",
             SiteNav {}
             main {
-                section { class: "border-b border-border",
+                section { class: "group/try border-b border-border",
                     div { class: "mx-auto max-w-6xl px-6 pb-12 pt-14 sm:pb-14 sm:pt-18",
                         p { class: "font-mono text-xs uppercase tracking-[0.14em] text-text-faint",
                             "{t(\"ui-kicker\")}"

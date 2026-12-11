@@ -477,7 +477,7 @@ fn FrameworkView(locale: Locale) -> Element {
             title,
             description,
             keywords: "vmux framework, rust gui, bevy ecs, dioxus, cross-platform, MIT, Apache-2.0".to_string(),
-            base_path: "/framework",
+            base_path: "/sdk",
             locale,
         }
         framework::Framework {}

@@ -265,6 +265,8 @@ pub fn localize_href(href: &str) -> String {
     if href == "/"
         || href.starts_with("/features")
         || href.starts_with("/framework")
+        || href.starts_with("/sdk")
+        || href.starts_with("/ui")
         || href.starts_with("/use-cases")
         || href.starts_with("/products")
         || href.starts_with("/privacy")
