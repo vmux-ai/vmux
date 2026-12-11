@@ -65,79 +65,140 @@ pub fn BrandMark() -> Element {
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let current = i18n::current_locale();
+    let mut mobile_menu_open = use_signal(|| false);
     let use_cases_active = route.is_use_cases();
     let features_active = route.is_features() || route.is_products();
     let framework_active = route.is_framework();
     let ui_active = route.is_ui();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]";
-    let mobile_active = "action-spring rounded-full bg-text/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
-    let mobile_idle = "action-spring rounded-full px-2.5 py-1 text-xs text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97] sm:hidden";
+    let mobile_row_active = "flex items-center justify-between rounded-xl bg-text/[0.08] px-3.5 py-2.5 text-sm font-medium text-text no-underline";
+    let mobile_row_idle = "flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium text-text-muted no-underline hover:bg-text/[0.05] hover:text-text";
 
     rsx! {
         header { class: "pointer-events-none sticky top-0 z-40 px-4 pt-3 sm:px-6 sm:pt-4",
-            nav { class: "pointer-events-auto mx-auto flex h-12 max-w-4xl items-center justify-between rounded-full border border-border-strong/70 bg-surface/80 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.18)] backdrop-blur-xl transition-all duration-300 hover:border-border-strong sm:h-13 sm:px-4",
-                div { class: "flex items-center gap-3 sm:gap-4",
-                    Link {
-                        class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
-                        to: Route::home(current),
-                        BrandMark {}
-                        "Vmux"
+            div { class: "pointer-events-auto mx-auto max-w-4xl",
+                nav { class: "flex h-12 items-center justify-between rounded-full border border-border-strong/70 bg-surface/80 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.18)] backdrop-blur-xl transition-all duration-300 hover:border-border-strong sm:h-13 sm:px-4",
+                    div { class: "flex items-center gap-3 sm:gap-4",
+                        Link {
+                            class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
+                            to: Route::home(current),
+                            onclick: move |_| mobile_menu_open.set(false),
+                            BrandMark {}
+                            "Vmux"
+                        }
+                        div { class: "hidden items-center gap-1 sm:flex",
+                            Link {
+                                class: if use_cases_active { active_pill } else { idle_pill },
+                                to: Route::use_cases(current),
+                                "{t(\"nav-use-cases\")}"
+                            }
+                            Link {
+                                class: if features_active { active_pill } else { idle_pill },
+                                to: Route::features(current),
+                                "{t(\"nav-features\")}"
+                            }
+                            Link {
+                                class: if framework_active { active_pill } else { idle_pill },
+                                to: Route::framework(current),
+                                "{t(\"nav-framework\")}"
+                            }
+                            Link {
+                                class: if ui_active { active_pill } else { idle_pill },
+                                to: Route::ui(current),
+                                "{t(\"nav-ui\")}"
+                            }
+                            a {
+                                class: "{idle_pill}",
+                                href: GITHUB_URL,
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                "{t(\"nav-github\")}"
+                            }
+                        }
                     }
-                    div { class: "hidden items-center gap-1 sm:flex",
-                        Link {
-                            class: if use_cases_active { active_pill } else { idle_pill },
-                            to: Route::use_cases(current),
-                            "{t(\"nav-use-cases\")}"
+                    div { class: "flex items-center gap-1.5 sm:gap-2",
+                        crate::theme::ThemePicker {}
+                        LanguagePicker { compact: true }
+                        div { class: "hidden sm:block",
+                            DownloadButton { compact: true }
                         }
-                        Link {
-                            class: if features_active { active_pill } else { idle_pill },
-                            to: Route::features(current),
-                            "{t(\"nav-features\")}"
-                        }
-                        Link {
-                            class: if framework_active { active_pill } else { idle_pill },
-                            to: Route::framework(current),
-                            "{t(\"nav-framework\")}"
-                        }
-                        Link {
-                            class: if ui_active { active_pill } else { idle_pill },
-                            to: Route::ui(current),
-                            "{t(\"nav-ui\")}"
-                        }
-                        a {
-                            class: "{idle_pill}",
-                            href: GITHUB_URL,
-                            target: "_blank",
-                            rel: "noopener noreferrer",
-                            "{t(\"nav-github\")}"
+                        button {
+                            r#type: "button",
+                            "data-mobile-nav-toggle": "",
+                            aria_label: "Toggle navigation menu",
+                            aria_expanded: if mobile_menu_open() { "true" } else { "false" },
+                            class: "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-bg/70 text-text transition-colors hover:border-border-strong sm:hidden",
+                            onclick: move |_| mobile_menu_open.set(!mobile_menu_open()),
+                            if mobile_menu_open() {
+                                svg {
+                                    class: "size-4",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    "aria-hidden": "true",
+                                    line { x1: "18", y1: "6", x2: "6", y2: "18" }
+                                    line { x1: "6", y1: "6", x2: "18", y2: "18" }
+                                }
+                            } else {
+                                svg {
+                                    class: "size-4",
+                                    view_box: "0 0 24 24",
+                                    fill: "none",
+                                    stroke: "currentColor",
+                                    stroke_width: "2",
+                                    stroke_linecap: "round",
+                                    stroke_linejoin: "round",
+                                    "aria-hidden": "true",
+                                    line { x1: "4", y1: "7", x2: "20", y2: "7" }
+                                    line { x1: "4", y1: "12", x2: "20", y2: "12" }
+                                    line { x1: "4", y1: "17", x2: "20", y2: "17" }
+                                }
+                            }
                         }
                     }
                 }
-                div { class: "flex items-center gap-1.5 sm:gap-2",
-                    Link {
-                        class: if use_cases_active { mobile_active } else { mobile_idle },
-                        to: Route::use_cases(current),
-                        "{t(\"nav-use-cases\")}"
+                if mobile_menu_open() {
+                    div { class: "mt-2 flex flex-col gap-1 rounded-2xl border border-border-strong bg-surface/95 p-2 shadow-xl backdrop-blur-xl sm:hidden",
+                        Link {
+                            class: if use_cases_active { mobile_row_active } else { mobile_row_idle },
+                            to: Route::use_cases(current),
+                            onclick: move |_| mobile_menu_open.set(false),
+                            "{t(\"nav-use-cases\")}"
+                        }
+                        Link {
+                            class: if features_active { mobile_row_active } else { mobile_row_idle },
+                            to: Route::features(current),
+                            onclick: move |_| mobile_menu_open.set(false),
+                            "{t(\"nav-features\")}"
+                        }
+                        Link {
+                            class: if framework_active { mobile_row_active } else { mobile_row_idle },
+                            to: Route::framework(current),
+                            onclick: move |_| mobile_menu_open.set(false),
+                            "{t(\"nav-framework\")}"
+                        }
+                        Link {
+                            class: if ui_active { mobile_row_active } else { mobile_row_idle },
+                            to: Route::ui(current),
+                            onclick: move |_| mobile_menu_open.set(false),
+                            "{t(\"nav-ui\")}"
+                        }
+                        a {
+                            class: "{mobile_row_idle}",
+                            href: GITHUB_URL,
+                            target: "_blank",
+                            rel: "noopener noreferrer",
+                            onclick: move |_| mobile_menu_open.set(false),
+                            "{t(\"nav-github\")} ↗"
+                        }
+                        div { class: "border-t border-border px-2 pt-2 pb-1",
+                            DownloadButton {}
+                        }
                     }
-                    Link {
-                        class: if features_active { mobile_active } else { mobile_idle },
-                        to: Route::features(current),
-                        "{t(\"nav-features\")}"
-                    }
-                    Link {
-                        class: if framework_active { mobile_active } else { mobile_idle },
-                        to: Route::framework(current),
-                        "{t(\"nav-framework\")}"
-                    }
-                    Link {
-                        class: if ui_active { mobile_active } else { mobile_idle },
-                        to: Route::ui(current),
-                        "{t(\"nav-ui\")}"
-                    }
-                    crate::theme::ThemePicker {}
-                    LanguagePicker { compact: true }
-                    DownloadButton { compact: true }
                 }
             }
         }
