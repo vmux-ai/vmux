@@ -8,6 +8,7 @@ use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
+use crate::live_components::LiveFeatureComponent;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
@@ -308,9 +309,18 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             } else {
             div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+                if let FeatureStage::LiveComponent(name) = &item.stage {
+                    div { class: "{stage_tone} !overflow-visible",
+                        LiveFeatureComponent {
+                            name: name.clone(),
+                            active_step: current,
+                        }
+                    }
+                } else {
                 div { class: "{stage_tone}",
                     div { class: "media-window",
                         match &item.stage {
+                            FeatureStage::LiveComponent(_) => rsx! {},
                             FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } => {
                                 let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
                                 let click_video_id = video_id.as_str();
@@ -382,6 +392,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             }
                         }
                     }
+                }
                 }
 
                 ol { class: "m-0 flex list-none flex-col border-l border-border",

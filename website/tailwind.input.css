@@ -1,6 +1,7 @@
 @import "../crates/sdk/vmux_ui/assets/theme.css";
 @import "tailwindcss";
 @source "./src/**/*.rs";
+@source "../crates/sdk/vmux_ui/src/**/*.rs";
 
 @theme inline {
     --color-bg: var(--background);

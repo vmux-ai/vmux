@@ -14,6 +14,7 @@ pub mod icons;
 pub mod landing;
 pub mod legal;
 pub mod lightbox;
+pub mod live_components;
 pub mod markdown;
 pub mod mdx;
 pub mod sidebar;
