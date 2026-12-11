@@ -694,7 +694,7 @@ mod tests {
 
         let features_html = render_route("/features");
         assert!(features_html.contains("cursor-zoom-in"));
-        assert!(features_html.contains("Window → Space → Tab → Pane → Stack"));
+        assert!(features_html.contains("data-feature=\"layout\""));
         assert!(features_html.contains("features-layout-video"));
 
         let framework_html = render_route("/framework");
