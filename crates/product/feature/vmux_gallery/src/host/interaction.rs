@@ -167,6 +167,9 @@ fn menu(event: On<UiInput<GalleryMenuRequest>>, mut previews: Query<&mut Preview
             | "mcp"
             | "project-select"
             | "manager-search"
+            | "edit-0"
+            | "edit-1"
+            | "edit-2"
     ) {
         return;
     }

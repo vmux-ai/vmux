@@ -58,6 +58,10 @@ pub fn Page() -> Element {
                 class: "flex h-full min-h-0 flex-1 flex-col bg-background text-foreground outline-none",
                 tabindex: "0",
                 onkeydown: move |event: KeyboardEvent| {
+                    let mods = event.modifiers();
+                    if mods.meta() || mods.ctrl() || mods.alt() {
+                        return;
+                    }
                     if form_open {
                         if event.key() == Key::Escape {
                             let _ = send(&TasksFormCloseRequest);
