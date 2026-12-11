@@ -117,6 +117,16 @@ fn apply(request: On<ApplyWorkspaceEdit>, mut edits: WorkspaceEdits) {
 #[derive(bevy::ecs::system::SystemParam)]
 struct WorkspaceEdits<'w, 's> {
     views: Query<'w, 's, (Entity, &'static FileView, EditReadOnly)>,
+    parked: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static super::fold_preferences::FileId,
+            EditReadOnly,
+        ),
+        With<super::parked_edits::Parked>,
+    >,
     self_writes: NonSendMut<'w, SelfWrites>,
     manager: crate::lsp::manager::LspManager<'w, 's>,
     unsent: Query<'w, 's, (), With<super::language::LspEditDirty>>,
@@ -238,6 +248,14 @@ impl WorkspaceEdits<'_, '_> {
                 "{display} has changes not yet sent to the language server"
             ));
         }
+        if targets.is_empty()
+            && self.parked.iter().any(|(entity, file_id, editor)| {
+                vmux_path::PathIdentity::resolve(&file_id.0) == wanted
+                    && (editor.core.revision.dirty || self.unsent.contains(entity))
+            })
+        {
+            return Err(format!("{display} has unsaved changes in a parked tab"));
+        }
         let source = if targets.is_empty() {
             crate::driver::fs::EditorFsIo::read_bounded_utf8(path, 16 * 1024 * 1024)
                 .map_err(|_| format!("{display} could not be read"))?
@@ -277,6 +295,11 @@ impl WorkspaceEdits<'_, '_> {
                 vmux_path::PathIdentity::resolve(document.path.as_path()).into_path_buf(),
                 std::time::Instant::now(),
             );
+            for (entity, file_id, _) in &self.parked {
+                if vmux_path::PathIdentity::resolve(&file_id.0) == document.identity {
+                    self.commands.entity(entity).try_despawn();
+                }
+            }
             return Ok(());
         }
         for entity in document.targets {

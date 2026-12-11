@@ -30,7 +30,6 @@ impl Plugin for DispatchPlugin {
 }
 
 #[cfg(test)]
-#[allow(clippy::too_many_arguments)]
 fn decode_fixture(
     trigger: On<ParsedFixtureRequest>,
     documents: Query<(
@@ -41,43 +40,56 @@ fn decode_fixture(
     )>,
     modes: Query<&SharedFileViewMode>,
     preview: PreviewAccess,
-    text: TextCommandDispatch,
-    selection: SelectionCommandDispatch,
-    history: HistoryCommandDispatch,
-    operator: OperatorCommandDispatch,
-    effect: EffectCommandDispatch,
+    dispatch: CommandDispatch,
 ) {
-    decode(
-        trigger, documents, modes, preview, text, selection, history, operator, effect,
-    );
+    decode(trigger, documents, modes, preview, dispatch);
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct TextCommandDispatch<'w, 's> {
+struct CommandDispatch<'w, 's> {
     commands: Commands<'w, 's>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct SelectionCommandDispatch<'w, 's> {
-    commands: Commands<'w, 's>,
+trait TextCommandDispatch {
+    fn encode_text(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand>;
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct HistoryCommandDispatch<'w, 's> {
-    commands: Commands<'w, 's>,
+trait SelectionCommandDispatch {
+    fn encode_selection(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand>;
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct OperatorCommandDispatch<'w, 's> {
-    commands: Commands<'w, 's>,
+trait HistoryCommandDispatch {
+    fn encode_history(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand>;
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
-struct EffectCommandDispatch<'w, 's> {
-    commands: Commands<'w, 's>,
+trait OperatorCommandDispatch {
+    fn encode_operator(
+        &mut self,
+        command: EditCommand,
+        entity: Entity,
+        document: Option<uuid::Uuid>,
+    ) -> Option<EditCommand>;
 }
 
-#[allow(clippy::too_many_arguments)]
+trait EffectCommandDispatch {
+    fn emit_effect(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>);
+}
+
 fn decode<T: SyntaxInput>(
     trigger: On<T>,
     mut documents: Query<(
@@ -88,11 +100,7 @@ fn decode<T: SyntaxInput>(
     )>,
     modes: Query<&SharedFileViewMode>,
     preview: PreviewAccess,
-    mut text: TextCommandDispatch,
-    mut selection: SelectionCommandDispatch,
-    mut history: HistoryCommandDispatch,
-    mut operator: OperatorCommandDispatch,
-    mut effect: EffectCommandDispatch,
+    mut dispatch: CommandDispatch,
 ) {
     let entity = trigger.event_target();
     let input = trigger.event();
@@ -138,24 +146,24 @@ fn decode<T: SyntaxInput>(
     }
     let document = Some(core.revision.identity);
     for command in decoded {
-        let Some(command) = text.encode(command, entity, document) else {
+        let Some(command) = dispatch.encode_text(command, entity, document) else {
             continue;
         };
-        let Some(command) = selection.encode(command, entity, document) else {
+        let Some(command) = dispatch.encode_selection(command, entity, document) else {
             continue;
         };
-        let Some(command) = history.encode(command, entity, document) else {
+        let Some(command) = dispatch.encode_history(command, entity, document) else {
             continue;
         };
-        let Some(command) = operator.encode(command, entity, document) else {
+        let Some(command) = dispatch.encode_operator(command, entity, document) else {
             continue;
         };
-        effect.emit(command, entity, document);
+        dispatch.emit_effect(command, entity, document);
     }
 }
 
-impl TextCommandDispatch<'_, '_> {
-    fn encode(
+impl TextCommandDispatch for CommandDispatch<'_, '_> {
+    fn encode_text(
         &mut self,
         command: EditCommand,
         entity: Entity,
@@ -216,8 +224,8 @@ impl TextCommandDispatch<'_, '_> {
     }
 }
 
-impl SelectionCommandDispatch<'_, '_> {
-    fn encode(
+impl SelectionCommandDispatch for CommandDispatch<'_, '_> {
+    fn encode_selection(
         &mut self,
         command: EditCommand,
         entity: Entity,
@@ -291,8 +299,8 @@ impl SelectionCommandDispatch<'_, '_> {
     }
 }
 
-impl HistoryCommandDispatch<'_, '_> {
-    fn encode(
+impl HistoryCommandDispatch for CommandDispatch<'_, '_> {
+    fn encode_history(
         &mut self,
         command: EditCommand,
         entity: Entity,
@@ -369,8 +377,8 @@ impl HistoryCommandDispatch<'_, '_> {
     }
 }
 
-impl OperatorCommandDispatch<'_, '_> {
-    fn encode(
+impl OperatorCommandDispatch for CommandDispatch<'_, '_> {
+    fn encode_operator(
         &mut self,
         command: EditCommand,
         entity: Entity,
@@ -467,8 +475,8 @@ impl OperatorCommandDispatch<'_, '_> {
     }
 }
 
-impl EffectCommandDispatch<'_, '_> {
-    fn emit(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
+impl EffectCommandDispatch for CommandDispatch<'_, '_> {
+    fn emit_effect(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
         match command {
             EditCommand::Save => self.commands.trigger(SaveRequest {
                 entity,

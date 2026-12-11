@@ -137,9 +137,10 @@ fn save(
     };
     match vmux_path::AtomicFile::write(&path, &bytes) {
         Ok(()) => {
-            self_writes.0.insert(
+            self_writes.0.insert_by(
                 vmux_path::PathIdentity::resolve(&path).into_path_buf(),
                 std::time::Instant::now(),
+                Some(entity),
             );
             let encoding_changed = edit.core.buffer.encoding != encoding;
             edit.core.buffer.encoding = encoding;
