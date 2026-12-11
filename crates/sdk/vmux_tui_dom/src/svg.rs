@@ -5,7 +5,7 @@ const CELL_W: u32 = 9;
 const CELL_H: u32 = 18;
 const PAD_X: u32 = 16;
 const PAD_Y: u32 = 14;
-const CHROME_H: u32 = 34;
+const TITLEBAR_H: u32 = 34;
 
 pub struct CellGridSvg<'a>(pub &'a CellGrid);
 
@@ -14,7 +14,7 @@ impl CellGridSvg<'_> {
         let cols = u32::from(self.0.cols);
         let rows = u32::from(self.0.rows);
         let canvas_w = cols * CELL_W + PAD_X * 2;
-        let canvas_h = rows * CELL_H + PAD_Y * 2 + CHROME_H;
+        let canvas_h = rows * CELL_H + PAD_Y * 2 + TITLEBAR_H;
         let mut out = String::with_capacity((cols * rows * 24) as usize);
         out.push_str(&format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{canvas_w}\" height=\"{canvas_h}\" viewBox=\"0 0 {canvas_w} {canvas_h}\">\n"
@@ -34,7 +34,7 @@ impl CellGridSvg<'_> {
             "<g font-family=\"ui-monospace,SFMono-Regular,Menlo,monospace\" font-size=\"13\">\n",
         );
         for y in 0..self.0.rows {
-            let py = CHROME_H + PAD_Y + u32::from(y) * CELL_H;
+            let py = TITLEBAR_H + PAD_Y + u32::from(y) * CELL_H;
             for x in 0..self.0.cols {
                 let Some(cell) = CellGridOps(self.0).cell(x, y) else {
                     continue;
