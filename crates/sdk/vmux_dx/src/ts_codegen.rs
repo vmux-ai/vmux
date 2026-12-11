@@ -109,6 +109,26 @@ impl TsCodegen<'_> {
     }
 }
 
+pub(crate) struct TsRustSync<'a> {
+    pub(crate) src: &'a Path,
+    pub(crate) out: &'a Path,
+}
+
+impl TsRustSync<'_> {
+    pub(crate) fn write_if_changed(&self) -> Result<usize> {
+        let contracts = RustContractScanner(self.src).scan()?;
+        let rendered = TsCodegen(&contracts).render_module();
+        let existing = DxFsIo::read_to_string(self.out).unwrap_or_default();
+        if existing != rendered {
+            if let Some(parent) = self.out.parent() {
+                DxFsIo::create_dir_all(parent)?;
+            }
+            DxFsIo::write(self.out, &rendered)?;
+        }
+        Ok(contracts.len())
+    }
+}
+
 pub(crate) struct TsCodegenRun<'a> {
     pub(crate) invocation: &'a CliInvocation,
     pub(crate) root: &'a Path,

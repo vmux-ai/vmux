@@ -12,10 +12,10 @@ pub use hooks::{
 pub use loader::ProjectConfigLoader;
 pub use schema::{
     AssetsConfig, BundleMode, CefConfig, CiConfig, CliTargetConfig, ConformanceConfig,
-    ConsumerGraphRule, DesktopTargetConfig, HelperBinaryConfig, LintConfig, MobileTargetConfig,
-    PackagingConfig, ProjectConfigKind, ProjectInfo, PublishConfig, PublishCrateConfig,
-    PublishTier, ServiceDaemonConfig, ServiceTargetConfig, TailwindAssetConfig, TargetsConfig,
-    TuiTargetConfig, WebTargetConfig, WorkspaceConfig,
+    ConsumerGraphRule, DesktopTargetConfig, FrontendTargetConfig, HelperBinaryConfig, LintConfig,
+    MobileTargetConfig, PackagingConfig, ProjectConfigKind, ProjectInfo, PublishConfig,
+    PublishCrateConfig, PublishTier, ServiceDaemonConfig, ServiceTargetConfig, TailwindAssetConfig,
+    TargetsConfig, TuiTargetConfig, WebTargetConfig, WorkspaceConfig,
 };
 
 mod hooks;
@@ -95,6 +95,15 @@ impl<'a> DxProjectConfigOps<'a> {
         {
             return Err(format!(
                 "Invalid project manifest {}: [packaging.cef] requires non-empty 'manifest_path' and 'helper_bin'",
+                origin.display()
+            )
+            .into());
+        }
+        if let Some(frontend) = &self.0.targets.frontend
+            && frontend.dir.trim().is_empty()
+        {
+            return Err(format!(
+                "Invalid project manifest {}: 'targets.frontend.dir' must not be empty",
                 origin.display()
             )
             .into());

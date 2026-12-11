@@ -26,6 +26,7 @@ pub struct TargetsConfig {
     pub desktop: Option<DesktopTargetConfig>,
     pub mobile: Option<MobileTargetConfig>,
     pub web: Option<WebTargetConfig>,
+    pub frontend: Option<FrontendTargetConfig>,
     pub tui: Option<TuiTargetConfig>,
     pub service: Option<ServiceTargetConfig>,
     pub cli: Option<CliTargetConfig>,
@@ -91,6 +92,18 @@ pub struct WebTargetConfig {
     pub serve_example: Option<String>,
     pub serve_features: Vec<String>,
     pub default_serve_website: bool,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct FrontendTargetConfig {
+    pub dir: String,
+    pub dev: Option<String>,
+    pub build: Option<String>,
+    pub dist: Option<String>,
+    pub url: Option<String>,
+    pub codegen_out: Option<String>,
+    pub codegen_src: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

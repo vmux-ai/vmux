@@ -76,7 +76,7 @@ fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut co
     for (entity, invocation, dispatch, _) in &requests {
         if matches!(
             invocation.command.as_str(),
-            "dx.help" | "dx.update" | "dx.new"
+            "dx.help" | "dx.update" | "dx.new" | "dx.init"
         ) || !invocation.command.starts_with("dx.") && dispatch.is_none()
         {
             continue;
@@ -202,17 +202,19 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
         }
         if CliInvocationOps(invocation).is("dx.help") {
             println!(
-                "Vmux development commands: tui, setup, new, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
+                "Vmux development commands: tui, setup, new, init, desktop, build, run, serve, bundle, example, stop, test, lint, doctor, cache\nUse vmux <command> --help."
             );
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
-        if CliInvocationOps(invocation).is("dx.new") {
-            let result = match ScaffoldPlan::execute_invocation(invocation) {
-                Ok(()) => CliResult::default(),
-                Err(error) => CliResult(Err(error.to_string())),
-            };
-            commands.entity(entity).insert(result);
+        let direct = match invocation.command.as_str() {
+            "dx.new" => Some(ScaffoldPlan::execute_invocation(invocation)),
+            "dx.init" => Some(crate::frontend_init::FrontendInitInvocation(invocation).execute()),
+            _ => None,
+        };
+        if let Some(outcome) = direct {
+            let result = outcome.map(|()| 0).map_err(|error| error.to_string());
+            commands.entity(entity).insert(CliResult(result));
             continue;
         }
         let resolved: Result<Checkout> = match provider {

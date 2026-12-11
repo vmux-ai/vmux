@@ -41,7 +41,7 @@ pub fn TodoCounter() -> Element {
     }
 }"#;
 
-const JS_QS_CMD: &str = "npm install @vmux/sdk\ncargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo";
+const JS_QS_CMD: &str = "vmux init --js\nvmux serve\n# Or try the built-in JS Todo example:\nvmux example js_todo";
 
 const JS_QS_HOST: &str = r#"use vmux_sdk::ecs::{UiPlugin, UiSurface};
 use vmux_sdk::http::{HttpServerPlugin, UiHttpBridgePlugin};

@@ -64,6 +64,10 @@ mod environment;
 mod example;
 mod execution;
 #[cfg(feature = "development")]
+mod frontend;
+#[cfg(feature = "development")]
+mod frontend_init;
+#[cfg(feature = "development")]
 mod host_steps;
 #[cfg(feature = "development")]
 mod intake;
