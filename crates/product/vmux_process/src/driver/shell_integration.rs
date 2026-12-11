@@ -1,13 +1,9 @@
-use std::fs::OpenOptions;
-use std::io::{self, Read, Write};
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::shell_integration::Shell;
-
-static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 const BASH_RC: &str = include_str!("../shell_integration/bash.sh");
 
@@ -108,60 +104,14 @@ impl ShellIntegrationIo {
     }
 
     fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-        let mut read_opts = OpenOptions::new();
-        read_opts.read(true);
-        #[cfg(unix)]
-        read_opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
-        if let Ok(file) = read_opts.open(path)
-            && file.metadata().is_ok_and(|meta| meta.file_type().is_file())
+        if BoundedFile::read_optional_regular(path, content.len() as u64)
+            .ok()
+            .flatten()
+            .is_some_and(|existing| existing == content)
         {
-            let mut existing = Vec::new();
-            if file
-                .take(content.len() as u64 + 1)
-                .read_to_end(&mut existing)
-                .is_ok()
-                && existing == content
-            {
-                return Ok(());
-            }
+            return Ok(());
         }
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("shell-integration");
-        let pid = std::process::id();
-        for _ in 0..16 {
-            let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-            let temporary = parent.join(format!(".{name}.{pid}.{sequence}.tmp"));
-            let mut file = match OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&temporary)
-            {
-                Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
-            };
-            let result = file
-                .write_all(content)
-                .and_then(|_| file.sync_all())
-                .and_then(|_| {
-                    drop(file);
-                    std::fs::rename(&temporary, path)
-                });
-            if result.is_err() {
-                let _ = std::fs::remove_file(&temporary);
-            }
-            return result;
-        }
-        Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "exhausted temporary file names for shell integration",
-        ))
+        AtomicFile::write(path, content)
     }
 
     fn set_env(env: &mut Vec<(String, String)>, key: &str, value: String) {

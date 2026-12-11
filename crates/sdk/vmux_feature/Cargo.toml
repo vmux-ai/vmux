@@ -13,7 +13,7 @@ categories = ["config", "development-tools"]
 default = ["ecs"]
 manifest = ["dep:ron", "dep:vmux_api", "dep:inventory", "dep:vmux_macro"]
 ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
-cache = ["ecs", "dep:vmux_job", "dep:uuid", "dep:async-io"]
+cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
 hosting = ["ecs", "dep:url"]
 page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host", "vmux_ecs/product"]
 http = ["cache", "dep:vmux_api", "vmux_api/product", "dep:reqwest", "dep:async-io", "dep:getrandom", "dep:zeroize"]
@@ -44,6 +44,7 @@ uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
