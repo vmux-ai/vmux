@@ -83,7 +83,26 @@ impl SvgColor {
         match self.0 {
             Color::Reset => None,
             Color::Rgb(r, g, b) => Some(format!("#{r:02x}{g:02x}{b:02x}")),
-            Color::Ansi(code) | Color::Indexed(code) => Some(Self::ansi_hex(code).to_string()),
+            Color::Ansi(code) => Some(Self::ansi_hex(code).to_string()),
+            Color::Indexed(code) => Some(Self::indexed_hex(code)),
+        }
+    }
+
+    fn indexed_hex(code: u8) -> String {
+        match code {
+            0..=15 => Self::ansi_hex(code).to_string(),
+            16..=231 => {
+                let idx = code - 16;
+                let levels = [0u8, 95, 135, 175, 215, 255];
+                let r = levels[(idx / 36) as usize];
+                let g = levels[((idx / 6) % 6) as usize];
+                let b = levels[(idx % 6) as usize];
+                format!("#{r:02x}{g:02x}{b:02x}")
+            }
+            232..=255 => {
+                let gray = 8 + (code - 232) * 10;
+                format!("#{gray:02x}{gray:02x}{gray:02x}")
+            }
         }
     }
 
@@ -113,6 +132,7 @@ impl SvgEscape<'_> {
                 '>' => out.push_str("&gt;"),
                 '"' => out.push_str("&quot;"),
                 '\'' => out.push_str("&#39;"),
+                ch if (ch as u32) < 0x20 && !matches!(ch, '\t' | '\n' | '\r') => {}
                 other => out.push(other),
             }
         }

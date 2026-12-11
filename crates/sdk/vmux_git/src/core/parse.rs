@@ -391,19 +391,17 @@ impl HunkPatches {
     pub fn parse(diff: &str) -> Self {
         let mut header = String::new();
         let mut hunks: Vec<String> = Vec::new();
-        for line in diff.lines() {
+        for line in diff.split_inclusive('\n') {
             if line.starts_with("@@") {
                 hunks.push(String::new());
             }
-            match hunks.last_mut() {
-                Some(hunk) => {
-                    hunk.push_str(line);
-                    hunk.push('\n');
-                }
-                None => {
-                    header.push_str(line);
-                    header.push('\n');
-                }
+            let target = match hunks.last_mut() {
+                Some(hunk) => hunk,
+                None => &mut header,
+            };
+            target.push_str(line);
+            if !line.ends_with('\n') {
+                target.push('\n');
             }
         }
         Self { header, hunks }

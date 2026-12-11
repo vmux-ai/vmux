@@ -296,6 +296,15 @@ impl ControllerBranchCatalog<'_> {
                 start_point: String::new(),
             });
         }
+        if collection != GitBranchCollection::Remote
+            || !self
+                .0
+                .remote_branches
+                .iter()
+                .any(|entry| entry.name == reference)
+        {
+            return None;
+        }
         let branch = reference
             .split_once('/')
             .map(|(_, branch)| branch)
