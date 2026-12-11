@@ -76,35 +76,37 @@ rsx! {
 
 #[component]
 pub(super) fn NavigationFeedbackSections() -> Element {
+    let mut tabs = use_signal(|| {
+        vec![
+            TabSpec {
+                id: "router".into(),
+                label: "router.rs".into(),
+                closable: true,
+                dirty: true,
+                badge: None,
+            },
+            TabSpec {
+                id: "cache".into(),
+                label: "cache.rs".into(),
+                closable: true,
+                dirty: false,
+                badge: None,
+            },
+            TabSpec {
+                id: "tests".into(),
+                label: "integration.rs".into(),
+                closable: false,
+                dirty: false,
+                badge: Some("4".into()),
+            },
+        ]
+    });
     let mut active_tab = use_signal(|| "router".to_string());
     let mut expanded = use_signal(|| vec!["src".to_string(), "tests".to_string()]);
     let mut selected_node = use_signal(|| Some("router".to_string()));
     let mut page = use_signal(|| 2usize);
     let mut notice_kind = use_signal(|| NoticeKind::Info);
-
-    let tabs = vec![
-        TabSpec {
-            id: "router".into(),
-            label: "router.rs".into(),
-            closable: true,
-            dirty: true,
-            badge: None,
-        },
-        TabSpec {
-            id: "cache".into(),
-            label: "cache.rs".into(),
-            closable: true,
-            dirty: false,
-            badge: None,
-        },
-        TabSpec {
-            id: "tests".into(),
-            label: "integration.rs".into(),
-            closable: false,
-            dirty: false,
-            badge: Some("4".into()),
-        },
-    ];
+    let mut retry_count = use_signal(|| 0usize);
 
     let tree = vec![
         TreeNode {
@@ -167,9 +169,19 @@ pub(super) fn NavigationFeedbackSections() -> Element {
                 div { class: "rounded-2xl border border-border bg-surface/60 p-6",
                     div { class: "overflow-hidden rounded-xl border border-border bg-card",
                         Tabs {
-                            tabs,
+                            tabs: tabs(),
                             active_id: active_tab(),
                             on_activate: move |id| active_tab.set(id),
+                            on_close: move |id: String| {
+                                let mut next = tabs();
+                                next.retain(|tab| tab.id != id);
+                                if active_tab() == id
+                                    && let Some(first) = next.first()
+                                {
+                                    active_tab.set(first.id.clone());
+                                }
+                                tabs.set(next);
+                            },
                         }
                         div { class: "px-4 py-5 font-mono text-xs text-muted-foreground",
                             "Active buffer: {active_tab()}"
@@ -274,7 +286,12 @@ pub(super) fn NavigationFeedbackSections() -> Element {
                         }
                         div { class: "rounded-xl border border-border bg-card",
                             ErrorState {
-                                message: "Could not reach local container socket.".to_string(),
+                                message: if retry_count() == 0 {
+                                    "Could not reach local container socket.".to_string()
+                                } else {
+                                    format!("Retried local container socket ({}x).", retry_count())
+                                },
+                                on_retry: move |_| retry_count.set(retry_count() + 1),
                             }
                         }
                     }

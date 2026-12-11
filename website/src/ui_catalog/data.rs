@@ -159,38 +159,40 @@ pub(super) fn DataViewersSections() -> Element {
         },
     ];
 
-    let columns_kanban = vec![
-        KanbanColumn {
-            id: "todo".into(),
-            title: "Backlog".into(),
-            cards: vec![KanbanCard {
-                id: "c1".into(),
-                title: "Add exponential jitter".into(),
-                subtitle: Some("src/router.rs".into()),
-                badge: Some("P1".into()),
-            }],
-        },
-        KanbanColumn {
-            id: "progress".into(),
-            title: "In Progress".into(),
-            cards: vec![KanbanCard {
-                id: "c2".into(),
-                title: "Live UI Component Library".into(),
-                subtitle: Some("vmux_ui".into()),
-                badge: Some("UI".into()),
-            }],
-        },
-        KanbanColumn {
-            id: "done".into(),
-            title: "Done".into(),
-            cards: vec![KanbanCard {
-                id: "c3".into(),
-                title: "6 semantic oklch themes".into(),
-                subtitle: Some("theme.css".into()),
-                badge: Some("OK".into()),
-            }],
-        },
-    ];
+    let mut columns_kanban = use_signal(|| {
+        vec![
+            KanbanColumn {
+                id: "todo".into(),
+                title: "Backlog".into(),
+                cards: vec![KanbanCard {
+                    id: "c1".into(),
+                    title: "Add exponential jitter".into(),
+                    subtitle: Some("src/router.rs".into()),
+                    badge: Some("P1".into()),
+                }],
+            },
+            KanbanColumn {
+                id: "progress".into(),
+                title: "In Progress".into(),
+                cards: vec![KanbanCard {
+                    id: "c2".into(),
+                    title: "Live UI Component Library".into(),
+                    subtitle: Some("vmux_ui".into()),
+                    badge: Some("UI".into()),
+                }],
+            },
+            KanbanColumn {
+                id: "done".into(),
+                title: "Done".into(),
+                cards: vec![KanbanCard {
+                    id: "c3".into(),
+                    title: "6 semantic oklch themes".into(),
+                    subtitle: Some("theme.css".into()),
+                    badge: Some("OK".into()),
+                }],
+            },
+        ]
+    });
 
     let timeline_entries = vec![
         TimelineEntry {
@@ -339,7 +341,26 @@ pub(super) fn DataViewersSections() -> Element {
             code: CODE_KANBAN,
             preview: rsx! {
                 div { class: "rounded-2xl border border-border bg-surface/60 p-6",
-                    KanbanBoard { columns: columns_kanban }
+                    KanbanBoard {
+                        columns: columns_kanban(),
+                        on_move_card: move |intent: vmux_ui::components::kanban::KanbanMoveIntent| {
+                            let mut cols = columns_kanban();
+                            let mut moved = None;
+                            for col in &mut cols {
+                                if let Some(idx) = col.cards.iter().position(|c| c.id == intent.card_id) {
+                                    moved = Some(col.cards.remove(idx));
+                                    break;
+                                }
+                            }
+                            if let Some(card) = moved
+                                && let Some(dest) = cols.iter_mut().find(|c| c.id == intent.target_column_id)
+                            {
+                                let idx = intent.target_index.min(dest.cards.len());
+                                dest.cards.insert(idx, card);
+                                columns_kanban.set(cols);
+                            }
+                        },
+                    }
                 }
             },
         }
@@ -366,7 +387,7 @@ pub(super) fn DataViewersSections() -> Element {
                         SectionAnchorButton { id: "icons".to_string() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                        "Zero-dependency inline SVG icons exposed via `vmux_ui::icon::LineIcon`. Click any icon to copy its enum variant."
+                        crate::ui_catalog::InlineText { text: "Zero-dependency inline SVG icons exposed via `vmux_ui::icon::LineIcon`. Click any icon to copy its enum variant.".to_string() }
                     }
                 }
                 div { class: "w-full max-w-xs",

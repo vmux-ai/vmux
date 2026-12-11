@@ -21,6 +21,9 @@ const OG_IMAGE: &str = "https://vmux.ai/og.png";
 
 #[component]
 pub fn App() -> Element {
+    let _ = use_context_provider(|| {
+        vmux_ui::transport::HostBinding(std::rc::Rc::new(crate::web_host::WebPageHost))
+    });
     let _ = crate::i18n::provide_locale();
     let _ = provide_lightbox();
     rsx! {

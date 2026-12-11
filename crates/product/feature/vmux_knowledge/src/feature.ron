@@ -190,7 +190,7 @@
             tags: ["browser", "knowledge", "bookmarks", "research", "comparison"],
             title: "Compare purchases before buying",
             lead: "Start a Session with your budget and specs, let the agent open live seller pages beside a Knowledge comparison table, and verify checkout yourself.",
-            prompt: "Compare three 14-inch laptops under 2000 EUR for coding and travel. Include weight, battery life, RAM, and links, and save the shortlist in Knowledge.",
+            prompt: "Compare MacBook Pro 14-inch M4, M4 Pro, and M4 Max configurations for local AI development. Save a clear shortlist with specs, prices, and links in Knowledge.",
             chapters: [
                 (title: "Start page → set constraints", detail: "Enter budget, delivery country, and hardware constraints in a fresh Session."),
                 (title: "Open live product pages", detail: "Agent opens real seller and spec pages in Chromium beside the conversation."),

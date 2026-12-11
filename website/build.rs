@@ -127,7 +127,15 @@ fn walk_feature_rons(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
             continue;
         }
         let manifest = path.join("src/feature.ron");
-        if manifest.is_file() {
+        let root_manifest = path.join("feature.ron");
+        let chosen = if manifest.is_file() {
+            Some(manifest)
+        } else if root_manifest.is_file() {
+            Some(root_manifest)
+        } else {
+            None
+        };
+        if let Some(manifest) = chosen {
             println!("cargo:rerun-if-changed={}", manifest.display());
             let name = path
                 .file_name()

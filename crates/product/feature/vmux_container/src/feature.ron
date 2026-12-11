@@ -120,7 +120,7 @@
             prompt: "Start the local Docker Compose web service inside Vmux's Linux VM, inspect container status and logs in Terminal, and verify the forwarded http://127.0.0.1:8080/ endpoint in Browser.",
             chapters: [
                 (title: "Start Session & boot VM", detail: "Prompt the agent from Start page to launch the built-in Apple Silicon Linux VM."),
-                (title: "Start Compose stack", detail: "Bring up Postgres and Redis services with automatic dependency readiness."),
+                (title: "Start Compose stack", detail: "Bring up the local nginx Compose service inside the isolated Linux VM."),
                 (title: "Stream container logs", detail: "Inspect live stdout and service health in the VM & Docker hierarchy."),
                 (title: "Verify localhost in Browser", detail: "Open forwarded localhost routes in Chromium directly beside the logs."),
             ],

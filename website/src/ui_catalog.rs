@@ -388,3 +388,41 @@ pub fn UiCatalog() -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_catalog_renders_interactive_controls_without_raw_markdown_backticks() {
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                dioxus_primitives::toast::ToastProvider {
+                    PrimitivesFormsSections {}
+                    NavigationFeedbackSections {}
+                    DataViewersSections {}
+                }
+            }
+        });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("tabs-close") || html.contains('×'),
+            "Tabs showcase must wire on_close so close buttons render"
+        );
+        assert!(
+            html.contains("common-retry") || html.contains("Retry") || html.contains("retry"),
+            "ErrorState showcase must wire on_retry so retry action renders"
+        );
+        for segment in html.split("<p ").skip(1) {
+            if let Some((_, after_open)) = segment.split_once('>')
+                && let Some((inner, _)) = after_open.split_once("</p>")
+            {
+                assert!(
+                    !inner.contains('`'),
+                    "UI catalog <p> rendered raw Markdown backticks instead of InlineText: {inner}"
+                );
+            }
+        }
+    }
+}
