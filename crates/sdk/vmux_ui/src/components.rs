@@ -253,20 +253,35 @@ mod naming_policy {
             if !head.contains("-> Element") {
                 continue;
             }
-            let annotated = lines[..index].iter().rev().try_fold(false, |_, previous| {
+            let mut attr_depth = 0i32;
+            let mut annotated = false;
+            for previous in lines[..index].iter().rev() {
                 let previous = previous.trim();
+                if previous.is_empty() || previous.starts_with("//") {
+                    continue;
+                }
                 if previous == "#[component]"
                     || previous.starts_with("#[page(")
                     || previous.starts_with("#[vmux_page::page(")
+                    || previous.starts_with("#[vmux_sdk::page::page(")
+                    || previous.starts_with("#[vmux_sdk::prelude::page(")
                 {
-                    return Err(true);
+                    annotated = true;
+                    break;
                 }
-                if previous.starts_with('#') || previous.starts_with("//") {
-                    return Ok(false);
+                for ch in previous.chars().rev() {
+                    if ch == ']' {
+                        attr_depth += 1;
+                    } else if ch == '[' {
+                        attr_depth -= 1;
+                    }
                 }
-                Err(false)
-            });
-            if annotated == Err(true) {
+                if attr_depth > 0 || previous.starts_with('#') {
+                    continue;
+                }
+                break;
+            }
+            if annotated {
                 continue;
             }
             let name: String = rest
