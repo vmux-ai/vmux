@@ -3,12 +3,11 @@ use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
+pub(super) use http::{HttpExplorerState, HttpExplorerTask};
+pub(super) use sql::{SqlExplorerState, SqlExplorerTask};
 
 mod http;
 mod sql;
-
-pub(super) use http::{HttpExplorerState, HttpExplorerTask};
-pub(super) use sql::{SqlExplorerState, SqlExplorerTask};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ExplorerSet {
