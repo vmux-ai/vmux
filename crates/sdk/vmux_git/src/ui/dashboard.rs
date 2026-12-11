@@ -1,7 +1,8 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
+use vmux_ui::components::manager::WorkspaceLayout;
+use vmux_ui::i18n::translate;
 use vmux_ui::scroll::SectionNavigation;
 
 use super::branches::BranchesCard;
@@ -16,6 +17,8 @@ use super::status::RepositoryHeader;
 use crate::event::{GitBranchFileEntry, GitRepositorySnapshot};
 use crate::state::{GitCatalogProgress, GitOperationEligibility, GitPanel};
 
+const GIT_SIDEBAR_NARROW_PX: f64 = 720.0;
+
 #[component]
 pub(super) fn GitDashboard() -> Element {
     let state = use_context::<GitPageState>();
@@ -24,9 +27,6 @@ pub(super) fn GitDashboard() -> Element {
     let navigation = SectionNavigation::with_active(state.active_branch_file);
     let file_query = use_signal(String::new);
     let viewed_count = use_signal(|| 0usize);
-    let mut list_width = use_signal(|| f64::from(vmux_api::editor::TreeWidth::DEFAULT));
-    let mut resizing = use_signal(|| false);
-    let mut resize_origin = use_signal(|| None::<(f64, f64)>);
     let empty = use_memo(move || RepositoryEmpty::of(&snapshot.read(), &state.controller.read()));
 
     if !repository_loaded() {
@@ -39,29 +39,21 @@ pub(super) fn GitDashboard() -> Element {
                 GitHeader { viewed_count }
                 RepositoryEmptyView { state: empty }
             } else {
-            Split {
-                width: list_width(),
-                sidebar: rsx! { GitListPane { navigation, file_query } },
-                separator: rsx! {
-                    ColumnResizeHandle {
-                        active: resizing(),
-                        class: "group relative z-30 hidden h-full w-full cursor-col-resize items-center justify-center sm:flex".to_string(),
-                        indicator_class: "pointer-events-none h-10 w-1 rounded-full bg-foreground/20 opacity-0 transition-opacity duration-150 group-hover:opacity-100".to_string(),
-                        on_start: move |x| {
-                            resize_origin.set(Some((x, list_width())));
-                            resizing.set(true);
-                        },
-                    }
-                },
-                div { class: "flex min-h-0 min-w-0 flex-col",
-                    div { class: "flex items-center justify-between gap-2",
-                        div { class: "min-w-0 flex-1",
-                            GitHeader { viewed_count }
+                WorkspaceLayout {
+                    resizable: true,
+                    narrow_threshold_px: GIT_SIDEBAR_NARROW_PX,
+                    sidebar_label: Some(translate("editor-toggle-explorer")),
+                    sidebar: rsx! { GitListPane { navigation, file_query } },
+                    toolbar: rsx! {
+                        div { class: "flex min-w-0 items-center justify-between gap-2",
+                            div { class: "min-w-0 flex-1",
+                                GitHeader { viewed_count }
+                            }
+                            div { class: "shrink-0",
+                                GitReviewToggleButton {}
+                            }
                         }
-                        div { class: "shrink-0 pr-3",
-                            GitReviewToggleButton {}
-                        }
-                    }
+                    },
                     div { class: "flex min-h-0 flex-1 flex-row overflow-hidden",
                         div { class: "flex min-h-0 min-w-0 flex-1 flex-col",
                             GitDiffPane {
@@ -84,46 +76,8 @@ pub(super) fn GitDashboard() -> Element {
                     }
                 }
             }
-            }
-        }
-        if let Some((origin_x, origin_width)) = resize_origin().filter(|_| resizing()) {
-            ResizeDragOverlay {
-                origin_x,
-                origin_width,
-                min_width: f64::from(vmux_api::editor::TreeWidth::MIN),
-                max_width: f64::from(vmux_api::editor::TreeWidth::MAX),
-                on_resize: move |width| list_width.set(width),
-                on_commit: move |width| {
-                    list_width.set(width);
-                    resize_origin.set(None);
-                    resizing.set(false);
-                },
-                on_cancel: move |_| {
-                    resize_origin.set(None);
-                    resizing.set(false);
-                },
-            }
         }
         GitShortcutOverlay {}
-    }
-}
-
-#[component]
-pub(super) fn Split(
-    width: f64,
-    sidebar: Element,
-    #[props(default = rsx! { div { class: "hidden sm:block" } })] separator: Element,
-    children: Element,
-) -> Element {
-    rsx! {
-        div {
-            id: "git-dashboard-split",
-            class: "grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,0.65fr)_minmax(0,1fr)] sm:grid-cols-[minmax(8.75rem,min(var(--git-list-width),30%))_0.75rem_minmax(0,1fr)] sm:grid-rows-1",
-            style: "--git-list-width:{width}px;",
-            {sidebar}
-            {separator}
-            {children}
-        }
     }
 }
 
@@ -397,7 +351,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         return rsx! {};
     };
     rsx! {
-        section { class: "min-h-0 min-w-0 overflow-hidden bg-transparent px-2.5 pb-2.5 sm:pl-0 sm:pr-2.5",
+        section { class: "min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent px-2.5 pb-2.5",
             if selected_state.panel == GitPanel::Branches {
                 BranchDiffCard {
                     base_ref: selected_state.selected_branch_base,
