@@ -23,7 +23,8 @@ pub fn related_link_label_for(locale: i18n::Locale, href: &str, fallback: &str) 
     } else if let Some(slug) = href.strip_prefix("/use-cases#") {
         Some(format!("demo-{slug}-title"))
     } else {
-        href.strip_prefix("/framework#")
+        href.strip_prefix("/sdk#")
+            .or_else(|| href.strip_prefix("/framework#"))
             .map(|slug| format!("fw-nav-{slug}"))
     };
     if let Some(key) = key {
