@@ -3,7 +3,8 @@ use dioxus_primitives::toast::{ToastOptions, use_toast};
 
 use crate::Route;
 use crate::hooks::{
-    open_vmux_deep_link, schedule_after_ms, use_clipboard_copy, use_dmg_download, use_is_mac,
+    open_vmux_deep_link, schedule_after_ms, use_clipboard_copy, use_copy_link, use_dmg_download,
+    use_is_mac,
 };
 use crate::i18n::{self, Locale, t};
 
@@ -263,6 +264,65 @@ pub fn CopyButton(
                     path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
                 }
                 "{t(\"ui-copy\")}"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SectionAnchorButton(id: String) -> Element {
+    let mut copied = use_signal(|| false);
+    let mut epoch = use_signal(|| 0u32);
+    let copy_link = use_copy_link();
+    let toast = use_toast();
+    let is_copied = copied();
+    let click_id = id.clone();
+
+    rsx! {
+        a {
+            href: "#{id}",
+            aria_label: "Copy link to #{id}",
+            title: if is_copied { t("ui-copied") } else { t("ui-copy") },
+            class: if is_copied {
+                "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-link opacity-100 transition-all duration-150 hover:bg-text/[0.06]"
+            } else {
+                "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-text-faint opacity-0 transition-all duration-150 hover:bg-text/[0.06] hover:text-text group-hover/heading:opacity-100 focus-visible:opacity-100"
+            },
+            onclick: move |_| {
+                copy_link(click_id.clone());
+                toast.success(t("ui-copied").to_string(), ToastOptions::new());
+                let next_epoch = epoch() + 1;
+                epoch.set(next_epoch);
+                copied.set(true);
+                schedule_after_ms(1800, move || {
+                    if epoch.try_peek().is_ok_and(|current| *current == next_epoch) {
+                        let _ = copied.try_write().map(|mut state| *state = false);
+                    }
+                });
+            },
+            if is_copied {
+                svg {
+                    class: "size-4",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2.2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M20 6 9 17l-5-5" }
+                }
+            } else {
+                svg {
+                    class: "size-4",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "1.9",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" }
+                    path { d: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" }
+                }
             }
         }
     }

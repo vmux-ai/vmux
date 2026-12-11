@@ -5,7 +5,9 @@ use crate::hooks::use_section_spy;
 use crate::i18n::{localize_href, t};
 use crate::lightbox::ExpandableImage;
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
-use crate::site::{CopyButton, DownloadButton, INSTALL_CMD, SiteFooter, SiteNav};
+use crate::site::{
+    CopyButton, DownloadButton, INSTALL_CMD, SectionAnchorButton, SiteFooter, SiteNav,
+};
 
 #[derive(PartialEq)]
 struct ProductSpec {
@@ -190,8 +192,9 @@ fn ProductSection(product: &'static ProductSpec) -> Element {
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
                         "{t(product.badge_key)}"
                     }
-                    h2 { class: "mt-1.5 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        "{t(product.title_key)}"
+                    h2 { class: "group/heading mt-1.5 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        span { "{t(product.title_key)}" }
+                        SectionAnchorButton { id: product.slug.to_string() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                         "{t(product.lead_key)}"

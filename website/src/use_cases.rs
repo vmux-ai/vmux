@@ -13,7 +13,8 @@ use crate::mdx::render::MdxBlocks;
 use crate::mdx::{MdxBlock, MdxDocument};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
-    CopyButton, DownloadButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
+    CopyButton, DownloadButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton,
+    run_prompt_deep_link,
 };
 use crate::video_player::ChapterVideoPlayer;
 
@@ -273,8 +274,9 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
     let prompt = t(&format!("uc-live-{}-prompt", item.slug));
     rsx! {
         section { id: "{item.slug}", "data-use-case": "{item.slug}", class: "scroll-mt-24 py-10 sm:py-12",
-            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{title}"
+            h2 { class: "group/heading flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                span { "{title}" }
+                SectionAnchorButton { id: item.slug.to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                 "{lead}"
@@ -360,8 +362,9 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
     let prompt = t_or(&format!("demo-{}-prompt", entry.slug), &entry.prompt);
     rsx! {
         section { id: "{entry.slug}", "data-use-case": "{entry.slug}", class: "scroll-mt-24 py-10 sm:py-12",
-            h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                "{title}"
+            h2 { class: "group/heading flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                span { "{title}" }
+                SectionAnchorButton { id: entry.slug.clone() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                 "{lead}"
