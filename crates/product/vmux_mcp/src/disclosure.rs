@@ -9,7 +9,7 @@ use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
 use vmux_tool::{ExternalListOutcome, McpGateway, ToolCatalog, ToolCatalogRequest, ToolDefinition};
 
-use crate::driver::AgentBridge;
+use crate::bridge::AgentBridge;
 use crate::protocol::{McpConfig, McpExecution, McpRequestId, McpSet};
 
 #[cfg(test)]

@@ -1,6 +1,3 @@
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::Error;
@@ -23,48 +20,7 @@ impl FilesystemIo {
     }
 
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        let pre_meta = std::fs::symlink_metadata(path)?;
-        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "project store path must be a regular file",
-            ));
-        }
-        if pre_meta.len() > Self::MAX_STORE_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "project store file exceeds size limit",
-            ));
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options.open(path)?;
-        let meta = file.metadata()?;
-        if !meta.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "project store path must be a regular file",
-            ));
-        }
-        if meta.len() > Self::MAX_STORE_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "project store file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(Self::MAX_STORE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_STORE_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "project store file exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes)
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        vmux_path::BoundedFile::read_regular_to_string(path, Self::MAX_STORE_BYTES)
     }
 
     #[cfg(unix)]

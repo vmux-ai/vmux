@@ -11,10 +11,10 @@ use vmux_tool::{
     UnclaimedToolInvocation,
 };
 
+use crate::bridge::AgentBridge;
 use crate::disclosure::{
     DescribeToolsQuery, DisclosurePlugin, ExternalCatalog, ListToolsQuery, ToolDisclosureMode,
 };
-use crate::driver::AgentBridge;
 pub(crate) use crate::request::{
     McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
     McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter, WakeGuard,
