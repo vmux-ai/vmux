@@ -254,57 +254,77 @@ pub fn TutorialFigure(src: String, alt: String, caption: String) -> Element {
 
 #[component]
 pub(crate) fn TargetIcon(target: &'static str) -> Element {
-    let container_class = match target {
-        "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => {
-            "inline-flex h-5 shrink-0 items-center justify-center gap-1 rounded-md text-current"
-        }
-        _ => "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
-    };
     rsx! {
         span {
             title: "{target}",
             aria_label: "{target}",
-            class: container_class,
+            class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md",
             match target {
                 "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => rsx! {
                     svg {
-                        class: "h-3.5 w-3.5",
+                        class: "h-4 w-4",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
                         "aria-hidden": "true",
-                        path { d: "M6 3c0 5 12 5 12 9s-12 4-12 9" }
-                        path { d: "M18 3c0 5-12 5-12 9s12 4 12 9" }
-                        path { d: "M8 5.5h8" }
-                        path { d: "M9.5 9h5" }
-                        path { d: "M9.5 15h5" }
-                        path { d: "M8 18.5h8" }
-                    }
-                    svg {
-                        class: "h-3.5 w-3.5",
-                        view_box: "0 0 24 24",
-                        fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
-                        stroke_linecap: "round",
-                        stroke_linejoin: "round",
-                        "aria-hidden": "true",
-                        circle { cx: "12", cy: "12", r: "3.5" }
-                        path { d: "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" }
+                        path {
+                            d: "M17.5 2C17.5 9 6.5 15 6.5 22",
+                            stroke: "#E96020",
+                            stroke_width: "3",
+                            stroke_linecap: "butt",
+                        }
+                        line {
+                            x1: "7.8",
+                            y1: "5.4",
+                            x2: "16.8",
+                            y2: "5.4",
+                            stroke: "#475569",
+                            stroke_width: "1.9",
+                            stroke_linecap: "round",
+                        }
+                        line {
+                            x1: "9.3",
+                            y1: "8.5",
+                            x2: "15.2",
+                            y2: "8.5",
+                            stroke: "#475569",
+                            stroke_width: "1.9",
+                            stroke_linecap: "round",
+                        }
+                        line {
+                            x1: "8.8",
+                            y1: "15.5",
+                            x2: "14.7",
+                            y2: "15.5",
+                            stroke: "#475569",
+                            stroke_width: "1.9",
+                            stroke_linecap: "round",
+                        }
+                        line {
+                            x1: "7.2",
+                            y1: "18.6",
+                            x2: "16.2",
+                            y2: "18.6",
+                            stroke: "#475569",
+                            stroke_width: "1.9",
+                            stroke_linecap: "round",
+                        }
+                        path {
+                            d: "M6.5 2C6.5 9 17.5 15 17.5 22",
+                            stroke: "#00A8D6",
+                            stroke_width: "3",
+                            stroke_linecap: "butt",
+                        }
                     }
                 },
                 "React (@vmux/sdk/react)" | "React / JS UI (@vmux/sdk)" => rsx! {
                     svg {
-                        class: "h-3.5 w-3.5",
+                        class: "h-4 w-4",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.6",
+                        stroke: "#149ECA",
+                        stroke_width: "1.7",
                         "aria-hidden": "true",
-                        circle { cx: "12", cy: "12", r: "1.9", fill: "currentColor", stroke: "none" }
+                        circle { cx: "12", cy: "12", r: "2", fill: "#149ECA", stroke: "none" }
                         ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2" }
                         ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(60 12 12)" }
                         ellipse { cx: "12", cy: "12", rx: "10", ry: "4.2", transform: "rotate(120 12 12)" }
@@ -312,17 +332,32 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                 },
                 "Vanilla JS (@vmux/sdk)" | "JS/TS" => rsx! {
                     svg {
-                        class: "h-3.5 w-3.5",
+                        class: "h-4 w-4",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.7",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
-                        rect { x: "3", y: "3", width: "18", height: "18", rx: "3" }
-                        path { d: "M10.5 9.5v5a1.5 1.5 0 0 1-1.5 1.5h-.5" }
-                        path { d: "M16.5 10.5c-.4-.7-1.1-1-1.8-1-1 0-1.7.6-1.7 1.4 0 1 1 1.3 2 1.7 1 .4 1.8.8 1.8 1.9 0 1-.8 1.6-2 1.6-1 0-1.8-.4-2.2-1.1" }
+                        rect {
+                            x: "2.5",
+                            y: "2.5",
+                            width: "19",
+                            height: "19",
+                            rx: "3.5",
+                            fill: "#F7DF1E",
+                            stroke: "#D4B800",
+                            stroke_width: "1",
+                        }
+                        path {
+                            d: "M10.8 9.2v5.2a1.6 1.6 0 0 1-1.6 1.6h-.6",
+                            stroke: "#1E293B",
+                            stroke_width: "1.9",
+                        }
+                        path {
+                            d: "M17 10.3c-.4-.7-1.1-1-1.9-1-1 0-1.7.6-1.7 1.4 0 1 1 1.3 2 1.7 1 .4 1.8.8 1.8 1.9 0 1-.8 1.7-2.1 1.7-1 0-1.8-.4-2.2-1.1",
+                            stroke: "#1E293B",
+                            stroke_width: "1.9",
+                        }
                     }
                 },
                 "Desktop" => rsx! {
@@ -330,8 +365,8 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
+                        stroke: "#3B82F6",
+                        stroke_width: "1.9",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
@@ -345,8 +380,8 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
+                        stroke: "#0EA5E9",
+                        stroke_width: "1.9",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
@@ -360,8 +395,8 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
+                        stroke: "#10B981",
+                        stroke_width: "1.9",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
@@ -374,8 +409,8 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
+                        stroke: "#8B5CF6",
+                        stroke_width: "1.9",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
@@ -388,8 +423,8 @@ pub(crate) fn TargetIcon(target: &'static str) -> Element {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
                         fill: "none",
-                        stroke: "currentColor",
-                        stroke_width: "1.8",
+                        stroke: "#F59E0B",
+                        stroke_width: "1.9",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
                         "aria-hidden": "true",
