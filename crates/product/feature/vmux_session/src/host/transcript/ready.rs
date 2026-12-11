@@ -39,9 +39,13 @@ impl PushWorld<'_, '_> {
         else {
             return false;
         };
-        let mut transcript_changed =
+        let mut transcript_changed = if initialized {
             crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-                .merge_tail(projection.transcript);
+                .merge_tail(projection.transcript)
+        } else {
+            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+                .replace_tail(projection.transcript)
+        };
         transcript_changed |=
             crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
                 .hydrate_transcript(&mut transcript.state);
@@ -199,8 +203,17 @@ fn sync_views(
         let Some((mut projection, viewport)) = world.project(webview, session_entity) else {
             continue;
         };
-        crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
-            .merge_tail(projection.transcript);
+        let already_bound = bindings.iter().any(|(_, parent, target)| {
+            parent.parent() == webview
+                && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
+        });
+        if already_bound {
+            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+                .merge_tail(projection.transcript);
+        } else {
+            crate::host::session::ChatTranscriptProjectionMut(&mut transcript)
+                .replace_tail(projection.transcript);
+        }
         crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
             .hydrate_transcript(&mut transcript.state);
         crate::host::media::hydration::ChatAttachmentProjectionOps(attachments)
@@ -244,10 +257,7 @@ fn sync_views(
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
         commands.entity(webview).insert(ChatSynced);
-        if !bindings.iter().any(|(_, parent, target)| {
-            parent.parent() == webview
-                && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
-        }) {
+        if !already_bound {
             for (binding, parent, _) in &bindings {
                 if parent.parent() == webview {
                     commands.entity(binding).despawn();

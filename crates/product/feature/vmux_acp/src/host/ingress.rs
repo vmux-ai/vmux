@@ -79,25 +79,6 @@ fn project_transcripts(
     mut commands: Commands,
 ) {
     let mut pending = std::collections::HashMap::<Entity, (SessionId, Vec<Message>)>::new();
-    for inbound in snapshot_in.read() {
-        let Some((session, session_id)) = sessions
-            .iter()
-            .find(|(_, session_id)| session_id.0 == inbound.sid)
-        else {
-            continue;
-        };
-        commands
-            .entity(session)
-            .remove::<vmux_session::TranscriptLoading>();
-        let has_existing = pending
-            .get(&session)
-            .is_some_and(|(_, messages)| !messages.is_empty())
-            || !transcripts.get(session).messages.is_empty();
-        if inbound.messages.is_empty() && has_existing {
-            continue;
-        }
-        pending.insert(session, (session_id.clone(), inbound.messages.clone()));
-    }
     for inbound in delta_in.read() {
         let Some((session, session_id)) = sessions
             .iter()
@@ -117,6 +98,25 @@ fn project_transcripts(
                 blocks: vec![AssistantBlock::Text(inbound.text.clone())],
             }),
         }
+    }
+    for inbound in snapshot_in.read() {
+        let Some((session, session_id)) = sessions
+            .iter()
+            .find(|(_, session_id)| session_id.0 == inbound.sid)
+        else {
+            continue;
+        };
+        commands
+            .entity(session)
+            .remove::<vmux_session::TranscriptLoading>();
+        let has_existing = pending
+            .get(&session)
+            .is_some_and(|(_, messages)| !messages.is_empty())
+            || !transcripts.get(session).messages.is_empty();
+        if inbound.messages.is_empty() && has_existing {
+            continue;
+        }
+        pending.insert(session, (session_id.clone(), inbound.messages.clone()));
     }
     for (_, (session, messages)) in pending {
         snapshots.write(SnapshotReceived { session, messages });

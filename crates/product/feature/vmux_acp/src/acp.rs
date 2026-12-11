@@ -239,13 +239,21 @@ struct AcpSessionClosing;
 fn spawn(
     runtime: Single<&AcpSessionRuntime>,
     wake: Single<&AcpSessionWake>,
-    sessions: Query<(Entity, &SessionId, Option<&AcpStartupFailed>)>,
+    sessions: Query<(
+        Entity,
+        &SessionId,
+        Option<&AcpStartupFailed>,
+        Option<&AcpCloseInput>,
+    )>,
     mut requests: Query<(Entity, &mut SpawnAcpSession)>,
     mut commands: Commands,
 ) {
     let mut session_ids = HashSet::new();
-    for (entity, sid, startup_failed) in &sessions {
+    for (entity, sid, startup_failed, close_input) in &sessions {
         if requests.iter().any(|(_, request)| request.sid == sid.0) && startup_failed.is_some() {
+            if let Some(close_input) = close_input {
+                let _ = close_input.0.send(());
+            }
             commands
                 .entity(entity)
                 .remove::<SessionId>()
