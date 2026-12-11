@@ -1,18 +1,15 @@
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, Plugin};
-use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::{UiEventPlugin, UiInput, set_media_allowlist};
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
 };
+use vmux_ecs::{IoTask, IoTaskPlugin, TaskError};
 
 use crate::host::directory::FileDirectoryNavigation;
 use crate::host::editor::FileView;
@@ -25,27 +22,27 @@ pub(crate) struct MediaPlugin;
 
 impl Plugin for MediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
-            FilePreviewRequest,
-            FileOpenExternalRequest,
-            FileVideoRect,
-        )>::default())
-            .add_systems(
-                Update,
-                (
-                    sync_allowlist.after(EditorFileLoadedSet),
-                    send_initial
-                        .after(EditorFileLoadedSet)
-                        .after(sync_allowlist),
-                    (detach_video_overlays, attach_video_overlays).chain(),
-                    drain_thumb_tasks,
-                ),
-            )
-            .add_observer(file_preview_request)
-            .add_observer(load_file_preview)
-            .add_observer(project_preview)
-            .add_observer(file_open_external)
-            .add_observer(file_video_rect);
+        app.add_plugins((
+            IoTaskPlugin::<(ThumbOutput,)>::default(),
+            UiEventPlugin::<(FilePreviewRequest, FileOpenExternalRequest, FileVideoRect)>::default(
+            ),
+        ))
+        .add_systems(
+            Update,
+            (
+                sync_allowlist.after(EditorFileLoadedSet),
+                send_initial
+                    .after(EditorFileLoadedSet)
+                    .after(sync_allowlist),
+                (detach_video_overlays, attach_video_overlays).chain(),
+                drain_thumb_tasks,
+            ),
+        )
+        .add_observer(file_preview_request)
+        .add_observer(load_file_preview)
+        .add_observer(project_preview)
+        .add_observer(file_open_external)
+        .add_observer(file_video_rect);
     }
 }
 
@@ -56,10 +53,15 @@ pub struct FileMedia {
 }
 
 #[derive(Component)]
-struct ThumbTask {
+struct ThumbTarget {
     webview: Entity,
     root: PathBuf,
-    task: Task<(String, std::result::Result<Vec<u8>, String>)>,
+}
+
+#[derive(Component)]
+struct ThumbOutput {
+    path: String,
+    bytes: Vec<u8>,
 }
 
 #[derive(Component, Clone, Default)]
@@ -195,7 +197,6 @@ fn load_file_preview(
     file_views: Query<&FileView>,
     directories: Query<(&FileDir, &FileDirectoryNavigation)>,
     scheme: Option<Res<HighlightScheme>>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -233,25 +234,26 @@ fn load_file_preview(
             return;
         }
         let requested_path = request.path.clone();
-        let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let task = IoTaskPool::get().spawn(async move {
-            let result = crate::driver::fs::EditorFsIo::read_bounded_regular(
+        let task = IoTask::<ThumbOutput>::spawn(async move {
+            let bytes = crate::driver::fs::EditorFsIo::read_bounded_regular(
                 &path,
                 PreviewBuilder::IMAGE_BYTES_CAP,
             )
             .map_err(|error| error.to_string())
             .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
-            .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE));
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            (requested_path, result)
+            .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE))?;
+            Ok(ThumbOutput {
+                path: requested_path,
+                bytes,
+            })
         });
-        commands.spawn(ThumbTask {
-            webview: entity,
-            root,
+        commands.spawn((
+            ThumbTarget {
+                webview: entity,
+                root,
+            },
             task,
-        });
+        ));
         return;
     }
     if !browsers.can_emit_to(&entity) {
@@ -274,32 +276,38 @@ fn load_file_preview(
     });
 }
 
+type CompletedThumbs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ThumbTarget,
+        Option<&'static ThumbOutput>,
+        Option<&'static TaskError<ThumbOutput>>,
+    ),
+    Or<(Added<ThumbOutput>, Added<TaskError<ThumbOutput>>)>,
+>;
+
 fn drain_thumb_tasks(
-    mut tasks: Query<(Entity, &mut ThumbTask)>,
+    tasks: CompletedThumbs,
     browsers: crate::host::delivery::Surface,
-    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
-    for (task_entity, mut task) in &mut tasks {
-        let Poll::Ready((path, result)) = Future::poll(Pin::new(&mut task.task), &mut context)
-        else {
-            continue;
-        };
-        let webview = task.webview;
-        let root = task.root.clone();
+    for (task_entity, target, output, failed) in &tasks {
+        let _ = failed;
+        let webview = target.webview;
+        let root = target.root.clone();
         commands.entity(task_entity).despawn();
-        if let Ok(bytes) = result
+        if let Some(output) = output
             && browsers.can_emit_to(&webview)
         {
             commands.trigger(FilePreviewReady {
                 webview,
                 root,
-                path,
+                path: output.path.clone(),
                 thumb: true,
                 kind: PreviewKind::Image {
-                    url: PreviewBuilder::image_url("image/png", &bytes),
+                    url: PreviewBuilder::image_url("image/png", &output.bytes),
                 },
             });
         }
