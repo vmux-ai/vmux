@@ -24,6 +24,7 @@
 @layer base {
     html {
         scroll-behavior: smooth;
+        overflow-x: clip;
     }
 
     html[data-theme="dark"] {
@@ -43,6 +44,7 @@
         color: var(--foreground);
         font-family: var(--font-sans);
         line-height: 1.6;
+        overflow-x: clip;
         -webkit-font-smoothing: antialiased;
         transition: opacity 80ms ease;
     }
