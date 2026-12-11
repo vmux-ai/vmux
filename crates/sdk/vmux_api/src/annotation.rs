@@ -152,6 +152,11 @@ pub struct AnnotationDragEndRequest {
 }
 
 #[vmux_api::ui_event(Default, Eq)]
+pub struct AnnotationDraftOpenRequest {
+    pub anchor: AnnotationAnchor,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
 pub struct AnnotationDraftBodyRequest {
     pub body: String,
 }

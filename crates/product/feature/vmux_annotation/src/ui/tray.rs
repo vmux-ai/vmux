@@ -3,8 +3,9 @@
 use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
-    AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
-    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
+    AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationDraft,
+    AnnotationDraftBodyRequest, AnnotationDraftCancelRequest, AnnotationDraftCommitRequest,
+    AnnotationItem, AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
     AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownPopup};
@@ -104,6 +105,9 @@ pub fn AnnotationTray(
                                 "{translate(\"annotate-pick-page\")}"
                             }
                         }
+                    }
+                    if let Some(draft) = state.draft.clone() {
+                        TrayDraftComposer { draft }
                     }
                     div { class: "border-b border-border/50 p-2.5",
                         div { class: "flex items-center gap-1.5",
@@ -260,9 +264,83 @@ impl AnchorSummary<'_> {
 }
 
 #[component]
+fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
+    let anchor_label = AnchorSummary(&draft.anchor).label();
+    let excerpt = match &draft.anchor {
+        AnnotationAnchor::DiffLine { code_excerpt, .. }
+        | AnnotationAnchor::CodeRange { code_excerpt, .. } => code_excerpt.clone(),
+        AnnotationAnchor::BrowserElement { text_excerpt, .. } => text_excerpt.clone(),
+        AnnotationAnchor::VisualRegion { .. } | AnnotationAnchor::ImageRegion { .. } => {
+            String::new()
+        }
+    };
+    let can_save = !draft.body.trim().is_empty();
+    rsx! {
+        div { class: "border-b border-border/60 bg-primary/[0.05] p-2.5",
+            div { class: "mb-1.5 flex items-center justify-between gap-2",
+                span { class: "truncate font-mono text-[10px] font-medium text-foreground/85",
+                    "{anchor_label}"
+                }
+                button {
+                    r#type: "button",
+                    class: "cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                    onclick: move |_| {
+                        let _ = send(&AnnotationDraftCancelRequest);
+                    },
+                    "{translate(\"common-cancel\")}"
+                }
+            }
+            if !excerpt.is_empty() {
+                pre { class: "mb-1.5 truncate rounded bg-foreground/[0.05] px-2 py-1 font-mono text-[10px] text-muted-foreground",
+                    "{excerpt}"
+                }
+            }
+            div { class: "flex items-center gap-1.5",
+                input {
+                    r#type: "text",
+                    autofocus: true,
+                    value: "{draft.body}",
+                    placeholder: translate("annotate-popover-placeholder"),
+                    class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
+                    oninput: move |event: FormEvent| {
+                        let _ = send(&AnnotationDraftBodyRequest {
+                            body: event.value(),
+                        });
+                    },
+                    onkeydown: move |event: KeyboardEvent| {
+                        if event.key() == Key::Enter && can_save {
+                            event.prevent_default();
+                            let _ = send(&AnnotationDraftCommitRequest);
+                        } else if event.key() == Key::Escape {
+                            event.prevent_default();
+                            let _ = send(&AnnotationDraftCancelRequest);
+                        }
+                    },
+                }
+                button {
+                    r#type: "button",
+                    disabled: !can_save,
+                    class: "vmux-primary-action inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md px-2.5 text-[11px] font-medium disabled:cursor-default disabled:opacity-45",
+                    onclick: move |_| {
+                        let _ = send(&AnnotationDraftCommitRequest);
+                    },
+                    "{translate(\"common-add\")}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
 fn AnnotationRow(item: AnnotationItem) -> Element {
     let resolved = item.status == AnnotationStatus::Resolved;
     let dispatched = item.status == AnnotationStatus::Dispatched;
+    let has_crop = match &item.anchor {
+        AnnotationAnchor::VisualRegion { region, .. }
+        | AnnotationAnchor::ImageRegion { region, .. }
+        | AnnotationAnchor::BrowserElement { region, .. } => region.crop_path.is_some(),
+        AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => false,
+    };
     let toggle_id = item.id.clone();
     let delete_id = item.id.clone();
     let anchor_text = AnchorSummary(&item.anchor).label();
@@ -319,9 +397,19 @@ fn AnnotationRow(item: AnnotationItem) -> Element {
                 },
                 "{item.body}"
             }
-            if dispatched {
-                span { class: "mt-1 inline-block rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
-                    "{translate(\"annotate-status-dispatched\")}"
+            if dispatched || has_crop {
+                div { class: "mt-1 flex flex-wrap items-center gap-1",
+                    if has_crop {
+                        span { class: "inline-flex items-center gap-1 rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
+                            LineIconView { icon: LineIcon::Image, class: "size-2.5".to_string() }
+                            "PNG"
+                        }
+                    }
+                    if dispatched {
+                        span { class: "inline-block rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
+                            "{translate(\"annotate-status-dispatched\")}"
+                        }
+                    }
                 }
             }
         }

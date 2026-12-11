@@ -10571,6 +10571,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vmux_api",
+ "vmux_capture",
  "vmux_cef",
  "vmux_command",
  "vmux_ecs",

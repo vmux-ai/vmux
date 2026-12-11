@@ -71,6 +71,7 @@
                 "AnnotationTrayToggleRequest",
                 "AnnotationDragStartRequest",
                 "AnnotationDragEndRequest",
+                "AnnotationDraftOpenRequest",
                 "AnnotationDraftBodyRequest",
                 "AnnotationDraftCommitRequest",
                 "AnnotationDraftCancelRequest",

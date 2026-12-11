@@ -3,16 +3,19 @@ use bevy_cef::prelude::UiEventPlugin;
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
-    AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
-    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatusRequest,
-    AnnotationTrayToggleRequest, AnnotationUiState, AnnotationUpdateRequest,
+    AnnotationDraftCommitRequest, AnnotationDraftOpenRequest, AnnotationDragEndRequest,
+    AnnotationDragStartRequest, AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest,
+    AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState,
+    AnnotationUpdateRequest,
 };
 use vmux_ecs::UiStatePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use store::ActiveAnnotationSpace;
 
+mod capture;
 mod dispatch;
+mod enrich;
 mod intake;
 mod store;
 mod tool;
@@ -45,6 +48,7 @@ impl Plugin for AnnotationPlugin {
                 AnnotationTrayToggleRequest,
                 AnnotationDragStartRequest,
                 AnnotationDragEndRequest,
+                AnnotationDraftOpenRequest,
                 AnnotationDraftBodyRequest,
                 AnnotationDraftCommitRequest,
                 AnnotationDraftCancelRequest,
@@ -59,6 +63,8 @@ impl Plugin for AnnotationPlugin {
                 AnnotationDispatchSessionRequest,
             )>::default(),
             store::StorePlugin,
+            capture::CapturePlugin,
+            enrich::EnrichPlugin,
             intake::IntakePlugin,
             dispatch::DispatchPlugin,
             tool::AnnotationToolPlugin,

@@ -7,10 +7,11 @@ use bevy_cef::prelude::UiInput;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
-    AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDragEndRequest,
-    AnnotationDragOrigin, AnnotationDragStartRequest, AnnotationModeToggleRequest,
-    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest, AnnotationTool,
-    AnnotationTrayToggleRequest, AnnotationUpdateRequest, VisualRegion,
+    AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDraftOpenRequest,
+    AnnotationDragEndRequest, AnnotationDragOrigin, AnnotationDragStartRequest,
+    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
+    AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
+    VisualRegion,
 };
 use vmux_command::{CommandInvocation, ReadCommandRequests};
 
@@ -27,6 +28,7 @@ impl Plugin for IntakePlugin {
             .add_observer(on_tray_toggle)
             .add_observer(on_drag_start)
             .add_observer(on_drag_end)
+            .add_observer(on_draft_open)
             .add_observer(on_draft_body)
             .add_observer(on_draft_commit)
             .add_observer(on_draft_cancel)
@@ -142,6 +144,20 @@ fn on_drag_end(trigger: On<UiInput<AnnotationDragEndRequest>>, mut state: ResMut
     };
     state.draft = Some(AnnotationDraft {
         anchor,
+        body: String::new(),
+    });
+    state.dirty_ui = true;
+}
+
+fn on_draft_open(
+    trigger: On<UiInput<AnnotationDraftOpenRequest>>,
+    mut state: ResMut<AnnotationState>,
+) {
+    state.mode_active = false;
+    state.drag_origin = None;
+    state.tray_open = true;
+    state.draft = Some(AnnotationDraft {
+        anchor: trigger.event().payload.anchor.clone(),
         body: String::new(),
     });
     state.dirty_ui = true;

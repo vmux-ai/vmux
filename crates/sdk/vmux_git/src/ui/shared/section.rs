@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use dioxus::prelude::*;
+use vmux_api::annotation::{AnnotationAnchor, AnnotationDiffSide, AnnotationDraftOpenRequest};
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::diff::DiffTone;
@@ -192,9 +193,28 @@ pub(super) fn DiffLineRow(
     hunk: Option<u32>,
     repo_root: ReadSignal<String>,
     path: ReadSignal<String>,
+    section_file_path: Option<String>,
     path_bytes: Vec<u8>,
 ) -> Element {
     let presentation = DiffPresentation::from(line.kind);
+    let annotate_target = if line.kind != DiffKind::Hunk {
+        if let Some(new_no) = line.new_no {
+            Some((AnnotationDiffSide::Right, new_no))
+        } else {
+            line.old_no.map(|old_no| (AnnotationDiffSide::Left, old_no))
+        }
+    } else {
+        None
+    };
+    let code_excerpt: String = line
+        .spans
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(180)
+        .collect();
     rsx! {
         div {
             div { class: "group flex min-w-max whitespace-pre transition-colors {presentation.row_class()}",
@@ -209,9 +229,39 @@ pub(super) fn DiffLineRow(
                         style: "width:calc(var(--cw, 1ch) * {gutter_width} + 1rem);",
                         "{DiffPresentation::opt_no(line.new_no)}"
                     }
-                    span {
-                        class: "flex w-6 shrink-0 items-center justify-center font-semibold {presentation.text_class()}",
-                        "{presentation.sign()}"
+                    if let Some((side, line_no)) = annotate_target {
+                        span { class: "relative flex w-6 shrink-0 items-center justify-center font-semibold {presentation.text_class()}",
+                            span { class: "group-hover:opacity-0", "{presentation.sign()}" }
+                            button {
+                                r#type: "button",
+                                title: translate("annotate-pick-page"),
+                                aria_label: translate("annotate-pick-page"),
+                                class: "absolute inset-0 flex cursor-pointer items-center justify-center rounded bg-primary/15 text-primary opacity-0 transition-opacity group-hover:opacity-100 hover:bg-primary/25",
+                                onclick: move |_| {
+                                    let file_path = section_file_path
+                                        .clone()
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or_else(|| path());
+                                    let _ = send(&AnnotationDraftOpenRequest {
+                                        anchor: AnnotationAnchor::DiffLine {
+                                            repo_root: repo_root(),
+                                            file_path,
+                                            side,
+                                            start_line: line_no,
+                                            end_line: line_no,
+                                            hunk_header: String::new(),
+                                            code_excerpt: code_excerpt.clone(),
+                                        },
+                                    });
+                                },
+                                LineIconView { icon: LineIcon::Plus, class: "size-3" }
+                            }
+                        }
+                    } else {
+                        span {
+                            class: "flex w-6 shrink-0 items-center justify-center font-semibold {presentation.text_class()}",
+                            "{presentation.sign()}"
+                        }
                     }
                 }
                 span { class: "min-w-0 px-2 pr-8",
