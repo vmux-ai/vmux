@@ -1,7 +1,12 @@
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+static STAGE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub struct AtomicPublication {
     pub published: bool,
@@ -32,6 +37,67 @@ impl AtomicFile {
 
     pub fn write_private(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
         Self::write_with_mode(path, bytes, 0o600)
+    }
+
+    pub fn ensure_parent(path: impl AsRef<Path>) -> io::Result<()> {
+        let Some(parent) = path
+            .as_ref()
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(parent)
+    }
+
+    pub fn stage_path(target: impl AsRef<Path>, fallback_name: &str) -> io::Result<PathBuf> {
+        let target = target.as_ref();
+        let parent = target.parent().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "staged path requires a parent directory",
+            )
+        })?;
+        std::fs::create_dir_all(parent)?;
+        let seq = STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let name = target
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(fallback_name);
+        Ok(parent.join(format!(".{name}.{}.{seq}.tmp", std::process::id())))
+    }
+
+    pub fn commit_temp(temp: impl AsRef<Path>, target: impl AsRef<Path>) -> io::Result<()> {
+        let temp = temp.as_ref();
+        let target = target.as_ref();
+        let file = OpenOptions::new().read(true).open(temp)?;
+        file.sync_all()?;
+        drop(file);
+        if let Err(error) = std::fs::rename(temp, target) {
+            let _ = std::fs::remove_file(temp);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn remove_temp(temp: impl AsRef<Path>) {
+        let _ = std::fs::remove_file(temp);
+    }
+
+    pub fn backup_regular(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+        extension_prefix: &str,
+    ) -> io::Result<PathBuf> {
+        let path = path.as_ref();
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let backup = path.with_extension(format!("{extension_prefix}-{stamp}"));
+        let raw = crate::BoundedFile::read_regular_to_string(path, max_bytes)?;
+        Self::write(&backup, raw.as_bytes())?;
+        Ok(backup)
     }
 
     fn publish(

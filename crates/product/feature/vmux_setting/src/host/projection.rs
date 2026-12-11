@@ -74,8 +74,9 @@ fn project_schema(
         schema.fields.extend(manifest.fields.iter().cloned());
     }
     schema.sections.sort_by_key(|section| section.order);
-    let locales = profile.paths().map(|paths| paths.config().join("locales"));
-    crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
+    if let Some(directory) = profile.paths().map(|paths| paths.config().join("locales")) {
+        locale.load_overrides(&directory);
+    }
     SettingsSchemaMut(&mut schema).localize(&locale);
     for mut current in &mut views {
         if *current != schema {

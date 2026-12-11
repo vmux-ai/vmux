@@ -13,6 +13,7 @@ use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings, ResolvedLocale};
 use vmux_path::PathIdentity;
 
+pub(in crate::core::runtime) use super::file::AppSettingsPathParser;
 use super::save::{SettingsSavePlugin, SettingsSaveSet};
 use super::terminal::PartialTerminalSettings;
 use super::{
@@ -229,7 +230,7 @@ fn load_settings(
     let config_path = profile.paths().map(|paths| paths.settings());
     let mut migrate_projects = false;
     if let Some(path) = config_path.as_ref()
-        && let Ok(source) = crate::driver::SettingsFileIo::read_text(path)
+        && let Ok(source) = super::file::SettingsFile(path).read_text()
     {
         runtime.1.0 = Some(SelfWriteDigest(source.as_bytes()).compute());
         if let Ok(partial) = ron::Options::default()
@@ -240,15 +241,20 @@ fn load_settings(
         }
     }
     let (settings, config_path) = match config_path {
-        Some(path) => crate::driver::SettingsFileIo::read_and_path(&defaults.0, path),
+        Some(path) => super::file::SettingsFile(&path).read_with_defaults(&defaults.0),
         None => (defaults.0.clone(), None),
     };
     if migrate_projects {
         saves.write(SettingsSaveRequest);
     }
     let locale = vmux_ui::i18n::Locale::requested(Some(&settings.appearance.locale));
-    let locales = profile.paths().map(|paths| paths.config().join("locales"));
-    crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
+    super::file::SettingsFile::apply_locale(
+        &locale,
+        profile
+            .paths()
+            .map(|p| p.config().join("locales"))
+            .as_deref(),
+    );
     locale.make_current();
 
     commands.insert_resource(settings.layout.clone());
@@ -344,7 +350,7 @@ fn reload_settings_on_change(
         return;
     }
 
-    match crate::driver::SettingsFileIo::read_text(&path.0) {
+    match super::file::SettingsFile(&path.0).read_text() {
         Ok(text) => {
             let current_hash = SelfWriteDigest(text.as_bytes()).compute();
             if last_hash.0 == Some(current_hash) {
@@ -356,8 +362,10 @@ fn reload_settings_on_change(
                     info!("Settings reloaded from {}", path.0.display());
                     let locale =
                         vmux_ui::i18n::Locale::requested(Some(&new_settings.appearance.locale));
-                    let locales = path.0.parent().map(|dir| dir.join("locales"));
-                    crate::driver::SettingsFileIo::load_locale(&locale, locales.as_deref());
+                    super::file::SettingsFile::apply_locale(
+                        &locale,
+                        path.0.parent().map(|dir| dir.join("locales")).as_deref(),
+                    );
                     locale.make_current();
                     resolved_locale.0 = locale;
                     *layout_settings = new_settings.layout.clone();
@@ -416,8 +424,13 @@ fn sync_resolved_locale(
     if resolved_locale.0 == next {
         return;
     }
-    let locales = profile.paths().map(|paths| paths.config().join("locales"));
-    crate::driver::SettingsFileIo::load_locale(&next, locales.as_deref());
+    super::file::SettingsFile::apply_locale(
+        &next,
+        profile
+            .paths()
+            .map(|p| p.config().join("locales"))
+            .as_deref(),
+    );
     next.make_current();
     resolved_locale.0 = next;
 }
@@ -460,45 +473,6 @@ impl AppSettings {
                 partial.apply_to(&mut settings);
                 settings
             })
-    }
-}
-
-pub(in crate::core::runtime) struct AppSettingsPathParser<'a>(
-    #[allow(dead_code)] pub(in crate::core::runtime) &'a AppSettings,
-);
-
-impl AppSettingsPathParser<'_> {
-    pub(in crate::core::runtime) fn parse_path_steps(
-        path: &str,
-    ) -> Result<Vec<(Option<String>, Option<usize>)>, String> {
-        let mut out = Vec::new();
-        for raw in path.split('.') {
-            if raw.is_empty() {
-                return Err(format!("empty segment in path: {path}"));
-            }
-            let (name, mut rest) = match raw.find('[') {
-                Some(open) => raw.split_at_checked(open).unwrap_or((raw, "")),
-                None => (raw, ""),
-            };
-            if name.is_empty() {
-                return Err(format!("missing field name before '[' in {raw}"));
-            }
-            out.push((Some(name.to_string()), None));
-            while !rest.is_empty() {
-                let Some(after_open) = rest.strip_prefix('[') else {
-                    return Err(format!("unexpected text after ']' in {raw}: {rest}"));
-                };
-                let (idx_str, after_close) = after_open
-                    .split_once(']')
-                    .ok_or_else(|| format!("unclosed '[' in {raw}"))?;
-                let idx: usize = idx_str
-                    .parse()
-                    .map_err(|_| format!("non-integer index '[{idx_str}]' in {raw}"))?;
-                out.push((None, Some(idx)));
-                rest = after_close;
-            }
-        }
-        Ok(out)
     }
 }
 

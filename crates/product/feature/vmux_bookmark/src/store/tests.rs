@@ -30,7 +30,7 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     .add_plugins(SchemaPlugin::<BookmarkStore>::default())
     .insert_resource(OfferedBookmarkDefaults::default())
     .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
-    let load = BookmarkStore::load(&path).unwrap();
+    let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
     app.update();
@@ -247,7 +247,7 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
     .init_resource::<BookmarkDefaults>()
     .init_resource::<OfferedBookmarkDefaults>()
     .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
-    let load = BookmarkStore::load(&path).unwrap();
+    let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
     let mut bookmarks = app
@@ -656,7 +656,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         ))
         .id();
     vmux_ecs::store::StateMut(&mut app.world_mut().get_mut::<State>(store).unwrap()).materialize();
-    let load = BookmarkStore::load(&path).unwrap();
+    let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
 
