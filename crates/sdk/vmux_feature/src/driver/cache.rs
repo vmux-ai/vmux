@@ -56,8 +56,7 @@ impl Open {
         self.cleanup_temporaries(parent)?;
         let bytes = BoundedFile::read_optional_regular(&self.path, 16 * 1024 * 1024)?;
         if bytes.is_some() {
-            File::open(&self.path)?.sync_all()?;
-            File::open(parent)?.sync_all()?;
+            BoundedFile::sync_regular(&self.path)?;
         }
         Ok(Opened {
             writer: Arc::new(Writer {
@@ -225,14 +224,7 @@ impl Confirm {
                 "feature cache differs from its uncertain transaction",
             ));
         }
-        File::open(&self.writer.path)?.sync_all()?;
-        File::open(
-            self.writer
-                .path
-                .parent()
-                .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?,
-        )?
-        .sync_all()?;
+        BoundedFile::sync_regular(&self.writer.path)?;
         Ok(())
     }
 }

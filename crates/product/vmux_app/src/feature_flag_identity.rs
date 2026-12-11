@@ -1,4 +1,3 @@
-use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -33,8 +32,7 @@ impl Job for Read {
             let _lock = lock;
             let bytes = BoundedFile::read_optional_regular(&self.path, 128)?;
             if bytes.is_some() {
-                OpenOptions::new().read(true).open(&self.path)?.sync_all()?;
-                OpenOptions::new().read(true).open(parent)?.sync_all()?;
+                BoundedFile::sync_regular(&self.path)?;
             }
             Ok(bytes)
         };

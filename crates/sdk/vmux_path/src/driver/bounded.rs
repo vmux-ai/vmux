@@ -64,6 +64,30 @@ impl BoundedFile {
         String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
+    pub fn sync_regular(path: impl AsRef<Path>) -> io::Result<()> {
+        let path = path.as_ref();
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        let file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path must be a regular file",
+            ));
+        }
+        file.sync_all()?;
+        #[cfg(unix)]
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    }
+
     fn read_bytes(path: &Path, max_bytes: u64, follow_symlinks: bool) -> io::Result<Vec<u8>> {
         if !follow_symlinks {
             let pre_meta = std::fs::symlink_metadata(path)?;
