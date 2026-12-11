@@ -17,6 +17,7 @@ pub mod lightbox;
 pub mod live_components;
 pub mod markdown;
 pub mod mdx;
+pub mod products;
 pub mod sidebar;
 pub mod site;
 pub mod theme;

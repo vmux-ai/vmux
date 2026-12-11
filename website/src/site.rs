@@ -16,6 +16,28 @@ pub const INSTALL_CMD: &str = "curl -fsSL https://vmux.ai/install | sh";
 pub const SIDEBAR_LINK_ACTIVE: &str = "action-spring group flex items-center gap-2.5 rounded-lg bg-text/[0.08] px-3 py-1.5 text-sm font-medium text-text no-underline active:scale-[0.99]";
 pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm text-text-muted no-underline hover:bg-text/[0.05] hover:text-text active:scale-[0.99]";
 
+pub fn related_link_label_for(locale: i18n::Locale, href: &str, fallback: &str) -> String {
+    let key = if let Some(slug) = href.strip_prefix("/features#") {
+        Some(format!("feat-{slug}-title"))
+    } else if let Some(slug) = href.strip_prefix("/use-cases#") {
+        Some(format!("demo-{slug}-title"))
+    } else {
+        href.strip_prefix("/framework#")
+            .map(|slug| format!("fw-nav-{slug}"))
+    };
+    if let Some(key) = key {
+        let translated = locale.lookup(&key);
+        if !translated.is_empty() {
+            return translated.to_string();
+        }
+    }
+    fallback.to_string()
+}
+
+pub fn related_link_label(href: &str, fallback: &str) -> String {
+    related_link_label_for(i18n::current_locale(), href, fallback)
+}
+
 #[component]
 pub fn BrandMark() -> Element {
     rsx! {
@@ -42,6 +64,7 @@ pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let current = i18n::current_locale();
     let use_cases_active = route.is_use_cases();
+    let products_active = route.is_products();
     let features_active = route.is_features();
     let framework_active = route.is_framework();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
@@ -60,6 +83,11 @@ pub fn SiteNav() -> Element {
                         "Vmux"
                     }
                     div { class: "hidden items-center gap-1 sm:flex",
+                        Link {
+                            class: if products_active { active_pill } else { idle_pill },
+                            to: Route::products(current),
+                            "{t(\"nav-products\")}"
+                        }
                         Link {
                             class: if use_cases_active { active_pill } else { idle_pill },
                             to: Route::use_cases(current),
@@ -85,6 +113,11 @@ pub fn SiteNav() -> Element {
                     }
                 }
                 div { class: "flex items-center gap-1.5 sm:gap-2",
+                    Link {
+                        class: if products_active { mobile_active } else { mobile_idle },
+                        to: Route::products(current),
+                        "{t(\"nav-products\")}"
+                    }
                     Link {
                         class: if use_cases_active { mobile_active } else { mobile_idle },
                         to: Route::use_cases(current),
