@@ -195,7 +195,7 @@ fn push(
     let is_focused = windows
         .get(host_window)
         .is_ok_and(|(w, ..)| w.focused || windows.iter().count() == 1);
-    sync_annotation_inset(annotation_inset.as_deref_mut(), &payload, is_focused);
+    AnnotationInsetSync(&payload).apply(annotation_inset.as_deref_mut(), is_focused);
     let body = ron::ser::to_string(&payload).unwrap_or_default();
     if !projection.should_emit(target, body) {
         return;
@@ -205,25 +205,25 @@ fn push(
         .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
 }
 
-fn sync_annotation_inset(
-    inset: Option<&mut vmux_annotation::AnnotationViewportInset>,
-    payload: &LayoutGeometry,
-    active: bool,
-) {
-    let Some(inset) = inset.filter(|_| active) else {
-        return;
-    };
-    let top_px = if payload.header_open {
-        payload.header_top() + payload.header_height
-    } else {
-        payload.window_pad_top
-    };
-    *inset = vmux_annotation::AnnotationViewportInset {
-        left_px: payload.main_cef_left(),
-        top_px,
-        right_px: payload.window_pad_right,
-        bottom_px: payload.window_pad_bottom,
-    };
+struct AnnotationInsetSync<'a>(&'a LayoutGeometry);
+
+impl AnnotationInsetSync<'_> {
+    fn apply(self, inset: Option<&mut vmux_annotation::AnnotationViewportInset>, active: bool) {
+        let Some(inset) = inset.filter(|_| active) else {
+            return;
+        };
+        let top_px = if self.0.header_open {
+            self.0.header_top() + self.0.header_height
+        } else {
+            self.0.window_pad_top
+        };
+        *inset = vmux_annotation::AnnotationViewportInset {
+            left_px: self.0.main_cef_left(),
+            top_px,
+            right_px: self.0.window_pad_right,
+            bottom_px: self.0.window_pad_bottom,
+        };
+    }
 }
 
 #[cfg(test)]
