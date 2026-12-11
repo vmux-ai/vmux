@@ -1,3 +1,4 @@
+use fluent_bundle::{FluentBundle, FluentResource};
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
@@ -169,6 +170,37 @@ impl LocaleCandidates<'_> {
             out.push(language.to_string());
         }
         out
+    }
+
+    pub(crate) fn embedded_source(&self) -> Option<&'static str> {
+        self.list()
+            .into_iter()
+            .find_map(|candidate| LocaleCatalog::embedded_source(&candidate))
+    }
+
+    pub(crate) fn build_bundle(
+        &self,
+        override_source: Option<&str>,
+    ) -> Result<FluentBundle<FluentResource>, String> {
+        let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
+        let mut bundle = FluentBundle::new(vec![identifier]);
+        let base_source = self.embedded_source().or_else(|| {
+            override_source
+                .is_none()
+                .then(|| LocaleCatalog::embedded_source(DEFAULT_LOCALE))
+                .flatten()
+        });
+        if let Some(base_source) = base_source
+            && let Ok(base_resource) = FluentResource::try_new(base_source.to_string())
+        {
+            let _ = bundle.add_resource(base_resource);
+        }
+        if let Some(override_source) = override_source {
+            let override_resource = FluentResource::try_new(override_source.to_string())
+                .map_err(|(_, errors)| format!("{errors:?}"))?;
+            bundle.add_resource_overriding(override_resource);
+        }
+        Ok(bundle)
     }
 }
 

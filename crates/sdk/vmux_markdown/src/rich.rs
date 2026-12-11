@@ -229,6 +229,17 @@ impl RichAttr<'_> {
             }
         }
     }
+    fn push_code_header<'e>(self, copy: &str, out: &mut Vec<Event<'e>>) {
+        let lang_html = if self.0.is_empty() {
+            String::new()
+        } else {
+            format!("<span class=\"chat-code-lang\">{}</span>", self.escaped())
+        };
+        let header = format!(
+            "<div class=\"chat-code-block\"><div class=\"chat-code-bar\">{lang_html}<button type=\"button\" class=\"chat-code-copy\" data-vmux-copy-code=\"1\" title=\"{copy}\" aria-label=\"{copy}\">{copy}</button></div>"
+        );
+        out.push(Event::Html(CowStr::Boxed(header.into_boxed_str())));
+    }
 }
 
 struct RichEventDecorator<'a> {
@@ -264,6 +275,7 @@ impl RichEventDecorator<'_> {
         let mut out = Vec::with_capacity(events.len() + 16);
         let copy = RichAttr(self.copy_label).escaped();
         let (mut index, mut in_fenced, mut in_code) = (0, false, false);
+        let (mut link_depth, mut image_depth) = (0usize, 0usize);
         while index < events.len() {
             match &events[index] {
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
@@ -275,18 +287,7 @@ impl RichEventDecorator<'_> {
                         index = next_index;
                         continue;
                     }
-                    let lang_html = if lang.is_empty() {
-                        String::new()
-                    } else {
-                        format!(
-                            "<span class=\"chat-code-lang\">{}</span>",
-                            RichAttr(lang).escaped()
-                        )
-                    };
-                    let header = format!(
-                        "<div class=\"chat-code-block\"><div class=\"chat-code-bar\">{lang_html}<button type=\"button\" class=\"chat-code-copy\" data-vmux-copy-code=\"1\" title=\"{copy}\" aria-label=\"{copy}\">{copy}</button></div>"
-                    );
-                    out.push(Event::Html(CowStr::Boxed(header.into_boxed_str())));
+                    RichAttr(lang).push_code_header(&copy, &mut out);
                     out.push(events[index].clone());
                     (in_fenced, in_code) = (true, true);
                 }
@@ -302,18 +303,36 @@ impl RichEventDecorator<'_> {
                     }
                     in_code = false;
                 }
+                Event::Start(Tag::Image { .. }) => {
+                    image_depth += 1;
+                    out.push(events[index].clone());
+                }
+                Event::End(TagEnd::Image) => {
+                    image_depth = image_depth.saturating_sub(1);
+                    out.push(events[index].clone());
+                }
                 Event::Text(text)
-                    if !in_code && (text.contains("https://") || text.contains("http://")) =>
+                    if !in_code
+                        && link_depth == 0
+                        && image_depth == 0
+                        && (text.contains("https://") || text.contains("http://")) =>
                 {
                     RichAttr(text.as_ref()).push_text_chips(&mut out);
                 }
                 Event::Start(Tag::Link { dest_url, .. }) => {
-                    if let Some(next_index) =
-                        RichAttr(dest_url.as_ref()).push_link_chip(&events, index, &mut out)
+                    if link_depth == 0
+                        && image_depth == 0
+                        && let Some(next_index) =
+                            RichAttr(dest_url.as_ref()).push_link_chip(&events, index, &mut out)
                     {
                         index = next_index;
                         continue;
                     }
+                    link_depth += 1;
+                    out.push(events[index].clone());
+                }
+                Event::End(TagEnd::Link) => {
+                    link_depth = link_depth.saturating_sub(1);
                     out.push(events[index].clone());
                 }
                 _ => out.push(events[index].clone()),

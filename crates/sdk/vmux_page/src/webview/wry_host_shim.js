@@ -326,6 +326,7 @@
     const root = previous.root.cloneNode(false);
     const interpreter = window.vmuxCreateInterpreter();
     interpreter.initialize(root);
+    interpreter.intercept_link_redirects = false;
     ScrollEvents.install(interpreter);
     return { previousRoot: previous.root, root, interpreter, composer };
   };

@@ -58,11 +58,23 @@ impl std::error::Error for EventRequestError {}
 pub struct EventOutcome {
     #[serde(rename = "preventDefault")]
     prevent_default: bool,
+    #[serde(rename = "stopPropagation")]
+    stop_propagation: bool,
 }
 
 impl EventOutcome {
     pub fn new(prevent_default: bool) -> Self {
-        Self { prevent_default }
+        Self {
+            prevent_default,
+            stop_propagation: false,
+        }
+    }
+
+    pub fn from_event(prevent_default: bool, stop_propagation: bool) -> Self {
+        Self {
+            prevent_default,
+            stop_propagation,
+        }
     }
 
     pub fn unreadable() -> Self {
@@ -70,15 +82,20 @@ impl EventOutcome {
     }
 
     pub fn refused() -> Self {
-        Self::new(true)
+        Self::from_event(true, true)
     }
 
     pub fn prevent_default(&self) -> bool {
         self.prevent_default
     }
 
+    pub fn stop_propagation(&self) -> bool {
+        self.stop_propagation
+    }
+
     pub fn response_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self).unwrap_or_else(|_| br#"{"preventDefault":false}"#.to_vec())
+        serde_json::to_vec(self)
+            .unwrap_or_else(|_| br#"{"preventDefault":false,"stopPropagation":false}"#.to_vec())
     }
 }
 
@@ -132,9 +149,15 @@ mod tests {
 
         assert_eq!(
             String::from_utf8(body).expect("json is utf-8"),
-            r#"{"preventDefault":true}"#,
-            "native.js reads response.preventDefault; any other spelling is silently falsy"
+            r#"{"preventDefault":true,"stopPropagation":false}"#,
+            "native.js reads response.preventDefault and response.stopPropagation"
+        );
+        let stopped = EventOutcome::from_event(false, true).response_bytes();
+        assert_eq!(
+            String::from_utf8(stopped).expect("json is utf-8"),
+            r#"{"preventDefault":false,"stopPropagation":true}"#
         );
         assert!(EventOutcome::refused().prevent_default());
+        assert!(EventOutcome::refused().stop_propagation());
     }
 }

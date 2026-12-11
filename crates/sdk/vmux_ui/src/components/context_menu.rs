@@ -107,6 +107,7 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
     let focused = use_signal(|| None);
     let max_index = use_signal(|| 0usize);
     let next_index = use_signal(|| 0usize);
+    let on_open_change = use_callback(move |next: bool| props.on_open_change.call(next));
     let state = use_context_provider(|| ContextMenuState {
         open,
         position,
@@ -115,7 +116,7 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
         max_index,
         next_index,
         disabled: props.disabled,
-        on_open_change: props.on_open_change,
+        on_open_change,
     });
 
     use_effect(move || {
@@ -177,21 +178,41 @@ pub fn ContextMenuTrigger(props: ContextMenuTriggerProps) -> Element {
 pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
     let mut state: ContextMenuState = use_context();
     let overlay = use_hook(ContextMenuOverlay::next);
+    let overlay_id = overlay.id();
     let (x, y) = (state.position)();
     let animation = Surface::ENTER;
     let motion_style = Surface::style();
-    Dismissal::use_listener(
-        (state.open)(),
-        EventHandler::new(move |()| state.set_open(false)),
-    );
+    let open = (state.open)();
+    Dismissal::use_listener(open, EventHandler::new(move |()| state.set_open(false)));
+    let mut outside_watch = use_signal(|| None::<dioxus::core::Task>);
+    let watch_id = overlay_id.clone();
+    use_effect(use_reactive!(|open| {
+        if let Some(task) = outside_watch.write().take() {
+            task.cancel();
+        }
+        if !open {
+            return;
+        }
+        let id = watch_id.clone();
+        outside_watch.set(Some(spawn(async move {
+            if crate::transport::HostBinding::watch_outside_dismiss(&id, None).await {
+                state.set_open(false);
+            }
+        })));
+    }));
+    use_drop(move || {
+        if let Some(task) = outside_watch.write().take() {
+            task.cancel();
+        }
+    });
 
-    if !(state.open)() {
+    if !open {
         return rsx! {};
     }
 
     rsx! {
         div {
-            id: overlay.id(),
+            id: overlay_id,
             popover: "manual",
             class: "fixed inset-0 z-[1000] m-0 h-screen w-screen max-h-none max-w-none border-0 bg-transparent p-0 outline-none",
             style: motion_style,

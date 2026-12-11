@@ -82,18 +82,19 @@ impl VirtualLayout {
         if self.item_count == 0 {
             return VirtualRange::default();
         }
-        let top = if scroll_top.is_finite() && scroll_top > 0.0 {
-            scroll_top
-        } else {
-            0.0
-        };
         let viewport = if viewport_height.is_finite() && viewport_height > 0.0 {
             viewport_height
         } else {
             0.0
         };
-        let bottom = top + viewport;
         let total_height = self.total_height();
+        let max_top = (total_height - viewport).max(0.0);
+        let top = if scroll_top.is_finite() && scroll_top > 0.0 {
+            scroll_top.min(max_top)
+        } else {
+            0.0
+        };
+        let bottom = top + viewport;
         let (raw_start, raw_end) = if self.measured_heights.is_empty() {
             let start = (top / self.estimated_height).floor() as usize;
             let end = (bottom / self.estimated_height).ceil() as usize;
@@ -343,7 +344,11 @@ mod tests {
 
         let bottom = layout.visible_range(3900.0, 200.0);
         assert_eq!(bottom.end, 100);
-        assert_eq!(bottom.start, 95);
+        assert_eq!(bottom.start, 93);
+
+        let beyond = layout.visible_range(99_999.0, 200.0);
+        assert_eq!(beyond.end, 100);
+        assert_eq!(beyond.start, 93);
     }
 
     #[test]

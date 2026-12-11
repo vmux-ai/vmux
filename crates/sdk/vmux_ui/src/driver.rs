@@ -270,7 +270,7 @@ impl LocaleCatalog {
     }
 
     pub(crate) fn register_catalog(tag: &str, source: &str) -> Result<(), String> {
-        let bundle = Self::bundle_from_source(tag, source)?;
+        let bundle = LocaleCandidates(tag).build_bundle(Some(source))?;
         let ext_gen = {
             let mut catalogs = Self::external_catalogs()
                 .write()
@@ -338,11 +338,11 @@ impl LocaleCatalog {
                     .is_some();
                 if !reuse_existing {
                     let bundle = match external.as_ref() {
-                        Some((_, source)) => {
-                            Self::bundle_from_source(tag, source).unwrap_or_else(|error| {
+                        Some((_, source)) => LocaleCandidates(tag)
+                            .build_bundle(Some(source))
+                            .unwrap_or_else(|error| {
                                 panic!("invalid {tag} Fluent catalog: {error}")
-                            })
-                        }
+                            }),
                         None => Self::bundle(tag),
                     };
                     bundles.insert(tag.to_string(), (ext_gen, entry_rev, bundle));
@@ -357,13 +357,11 @@ impl LocaleCatalog {
     }
 
     pub(crate) fn bundle(tag: &str) -> FluentBundle<FluentResource> {
-        let source = (Self::external_generation_slot().load(Ordering::Acquire) != 0)
+        let override_source = (Self::external_generation_slot().load(Ordering::Acquire) != 0)
             .then(|| Self::external_catalog_entry(tag).map(|(_, source)| source))
-            .flatten()
-            .or_else(|| Self::embedded_source(tag).map(str::to_string))
-            .or_else(|| Self::embedded_source(DEFAULT_LOCALE).map(str::to_string))
-            .unwrap_or_default();
-        Self::bundle_from_source(tag, &source)
+            .flatten();
+        LocaleCandidates(tag)
+            .build_bundle(override_source.as_deref())
             .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}"))
     }
 

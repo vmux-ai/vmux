@@ -128,9 +128,23 @@ struct MenuTree<'w, 's> {
     entries: Query<'w, 's, (Entity, &'static mut Entry)>,
     separators: Query<'w, 's, (), With<Separator>>,
     predefined: Query<'w, 's, (&'static Predefined, Option<&'static About>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    changed_children: ChangedTreeChildren<'w, 's>,
 }
 
 impl MenuTree<'_, '_> {
+    fn in_bar(&self, mut entity: Entity, root: Entity) -> bool {
+        loop {
+            if entity == root {
+                return true;
+            }
+            let Ok(parent) = self.parents.get(entity) else {
+                return false;
+            };
+            entity = parent.parent();
+        }
+    }
+
     fn submenu_snapshot(&self, entity: Entity) -> Option<(String, bool, Option<Vec<Entity>>)> {
         self.submenus.get(entity).ok().map(|(_, submenu, nested)| {
             (
@@ -238,7 +252,6 @@ impl MenuTree<'_, '_> {
             Option<Ref<NativeMenuWindow>>,
             Ref<MenuBar>,
         )>,
-        children_changed: bool,
         removed_children: &mut RemovedComponents<Children>,
     ) {
         let Some((bar_entity, children, window, bar)) = bar else {
@@ -251,6 +264,10 @@ impl MenuTree<'_, '_> {
             }
             return;
         };
+        let children_changed = self
+            .changed_children
+            .iter()
+            .any(|entity| self.in_bar(entity, bar_entity));
         let children_removed = removed_children.read().fold(false, |hit, e| {
             hit || e == bar_entity || self.submenus.contains(e)
         });
@@ -332,10 +349,9 @@ impl MenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = format!("os_context_menu_{}", child.to_bits());
-                let item = MenuItem::with_id(id.clone(), &entry.label, entry.enabled, None);
+                let id = NativeMenu::entry_id(child, &mut entry, "os_context_menu");
+                let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = parent.append(&item);
-                entry.id = Some(id);
                 commands.entity(child).insert(Transient);
                 continue;
             }
@@ -357,10 +373,9 @@ impl MenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = format!("os_context_menu_{}", child.to_bits());
-                let item = MenuItem::with_id(id.clone(), &entry.label, entry.enabled, None);
+                let id = NativeMenu::entry_id(child, &mut entry, "os_context_menu");
+                let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = menu.append(&item);
-                entry.id = Some(id);
                 commands.entity(child).insert(Transient);
                 continue;
             }
@@ -383,8 +398,7 @@ impl MenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = format!("os_context_menu_{}", child.to_bits());
-                entry.id = Some(id);
+                let _ = NativeMenu::entry_id(child, &mut entry, "os_context_menu");
                 commands.entity(child).insert(Transient);
             }
         }
@@ -392,7 +406,7 @@ impl MenuTree<'_, '_> {
 }
 
 type ChangedTreeChildren<'w, 's> =
-    Query<'w, 's, (), (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>;
+    Query<'w, 's, Entity, (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>;
 
 type MenuBarQuery<'w, 's> = Query<
     'w,
@@ -413,17 +427,11 @@ fn sync_bar(
     mut native: NonSendMut<NativeMenu>,
     sender: Res<EventSender>,
     bars: MenuBarQuery,
-    changed_children: ChangedTreeChildren,
     mut removed_children: RemovedComponents<Children>,
     mut tree: MenuTree,
 ) {
     NativeMenuIo::ensure_handler(&mut native, &sender);
-    tree.sync_bar(
-        &mut native,
-        bars.iter().next(),
-        !changed_children.is_empty(),
-        &mut removed_children,
-    );
+    tree.sync_bar(&mut native, bars.iter().next(), &mut removed_children);
 }
 
 fn present_context(
