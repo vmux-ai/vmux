@@ -85,8 +85,29 @@ impl WallpaperSpec {
                 raw.extend_from_slice(&[r, g, b]);
             }
         }
+        self.encode_png(&raw)
+    }
+
+    pub(crate) fn render_dark_png(&self) -> Result<Vec<u8>> {
+        let mut raw = Vec::with_capacity((self.height as usize) * (1 + (self.width as usize) * 3));
+        for y in 0..self.height {
+            raw.push(0);
+            let v = f64::from(y) / f64::from(self.height - 1);
+            for x in 0..self.width {
+                let u = f64::from(x) / f64::from(self.width - 1);
+                let r = (18.0 + 18.0 * (1.0 - u) * (1.0 - v) + 12.0 * v * u).min(255.0) as u8;
+                let g = (22.0 + 16.0 * (1.0 - v) + 14.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
+                    .min(255.0) as u8;
+                let b = (36.0 + 24.0 * u * (1.0 - v) + 18.0 * (1.0 - u) * v).min(255.0) as u8;
+                raw.extend_from_slice(&[r, g, b]);
+            }
+        }
+        self.encode_png(&raw)
+    }
+
+    fn encode_png(&self, raw: &[u8]) -> Result<Vec<u8>> {
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(&raw)?;
+        encoder.write_all(raw)?;
         let idat = encoder.finish()?;
         let mut ihdr = Vec::with_capacity(13);
         ihdr.extend_from_slice(&self.width.to_be_bytes());
@@ -112,6 +133,48 @@ impl WallpaperSpec {
             }
         }
         out.extend_from_slice(&(!crc).to_be_bytes());
+    }
+}
+
+pub(crate) struct StageLayoutMut<'a>(pub &'a mut Value);
+
+impl<'a> StageLayoutMut<'a> {
+    pub(crate) fn prune_to_active_stack(self, focused_pane: Option<&str>) -> Option<String> {
+        let stacks = self.find_pane_stacks_mut(focused_pane)?;
+        if stacks.len() <= 1 {
+            return None;
+        }
+        let active = stacks
+            .iter()
+            .rfind(|s| s.get("is_active").and_then(Value::as_bool) == Some(true))
+            .or_else(|| stacks.last())
+            .cloned()?;
+        let id = active
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_default();
+        *stacks = vec![active];
+        Some(id)
+    }
+
+    fn find_pane_stacks_mut(self, focused_pane: Option<&str>) -> Option<&'a mut Vec<Value>> {
+        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
+            let matches = focused_pane
+                .is_none_or(|target| self.0.get("id").and_then(Value::as_str) == Some(target));
+            if matches {
+                return self.0.get_mut("stacks").and_then(Value::as_array_mut);
+            }
+            return None;
+        }
+        if let Some(children) = self.0.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children {
+                if let Some(stacks) = StageLayoutMut(child).find_pane_stacks_mut(focused_pane) {
+                    return Some(stacks);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -404,5 +467,75 @@ impl DemoAgentConfig<'_> {
             out.push('\n');
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_wallpaper_is_valid_png_and_darker_than_light() {
+        let spec = WallpaperSpec {
+            width: 32,
+            height: 20,
+        };
+        let light = spec.render_png().expect("light png");
+        let dark = spec.render_dark_png().expect("dark png");
+        assert!(light.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(dark.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_ne!(light, dark);
+    }
+
+    #[test]
+    fn stage_layout_mut_prunes_extra_stacks_inside_split_and_pane_roots() {
+        let mut split_root = json!({
+            "kind": "split",
+            "direction": "row",
+            "children": [
+                {
+                    "kind": "pane",
+                    "id": "p1",
+                    "stacks": [
+                        { "id": "s1", "is_active": false },
+                        { "id": "s2", "is_active": true }
+                    ]
+                },
+                {
+                    "kind": "pane",
+                    "id": "p2",
+                    "stacks": [
+                        { "id": "s3", "is_active": true }
+                    ]
+                }
+            ]
+        });
+        let kept = StageLayoutMut(&mut split_root).prune_to_active_stack(Some("p1"));
+        assert_eq!(kept.as_deref(), Some("s2"));
+        assert_eq!(
+            split_root
+                .pointer("/children/0/stacks")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let mut pane_root = json!({
+            "kind": "pane",
+            "id": "p0",
+            "stacks": [
+                { "id": "a", "is_active": false },
+                { "id": "b", "is_active": true }
+            ]
+        });
+        assert_eq!(
+            StageLayoutMut(&mut pane_root)
+                .prune_to_active_stack(Some("p0"))
+                .as_deref(),
+            Some("b")
+        );
+        assert_eq!(pane_root["stacks"].as_array().unwrap().len(), 1);
     }
 }

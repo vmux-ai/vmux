@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::thread;
@@ -11,7 +12,7 @@ use crate::driver::demo::mcp::{DemoMcp, McpWire};
 
 use super::quality::PngSurface;
 use super::spec::BookmarkSeed;
-use super::stage::StageLayout;
+use super::stage::{StageLayout, StageLayoutMut};
 
 pub(crate) struct DemoSession {
     wire: Option<McpWire>,
@@ -217,26 +218,21 @@ impl SinglePaneNav<'_> {
             .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
             .unwrap_or(0);
         let mut focused = snap["focused"].clone();
-        if let Some(stacks) = tabs
-            .get_mut(target_idx)
-            .and_then(|tab| tab.pointer_mut("/root/stacks"))
-            .and_then(Value::as_array_mut)
-            && stacks.len() > 1
+        let focused_pane = focused
+            .get("pane")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(root) = tabs.get_mut(target_idx).and_then(|tab| tab.get_mut("root"))
+            && let Some(sid) = StageLayoutMut(root)
+                .prune_to_active_stack(focused_pane.as_deref())
+                .or_else(|| StageLayoutMut(root).prune_to_active_stack(None))
         {
-            let keep = stacks
-                .iter()
-                .rfind(|s| s.get("is_active").and_then(Value::as_bool) == Some(true))
-                .or_else(|| stacks.last())
-                .cloned();
-            if let Some(active_stack) = keep {
-                if let Some(sid) = active_stack.get("id").and_then(Value::as_str) {
-                    focused["stack"] = json!(sid);
-                }
-                *stacks = vec![active_stack];
-                let _ = self
-                    .0
-                    .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
+            if !sid.is_empty() {
+                focused["stack"] = json!(sid);
             }
+            let _ = self
+                .0
+                .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
         }
         Ok(())
     }
@@ -254,17 +250,31 @@ impl ScreenshotStager<'_> {
     }
 
     pub(crate) fn seed_bookmark_folders(&mut self, folders: &[String], items: &[BookmarkSeed]) {
-        let mut folder_id = None;
         for name in folders {
-            if let Ok((false, txt)) = self
+            let _ = self
                 .0
-                .call("bookmark_folder_create", json!({ "name": name }))
+                .call("bookmark_folder_create", json!({ "name": name }));
+        }
+        let mut folder_ids = BTreeMap::<String, String>::new();
+        let mut ordered_ids = Vec::new();
+        if !folders.is_empty() {
+            thread::sleep(Duration::from_millis(350));
+            if let Ok((false, txt)) = self.0.call("bookmark_list", json!({}))
                 && let Ok(val) = serde_json::from_str::<Value>(&txt)
-                && folder_id.is_none()
+                && let Some(roots) = val.get("roots").and_then(Value::as_array)
             {
-                folder_id = val.get("uuid").and_then(Value::as_str).map(str::to_owned);
+                for node in roots {
+                    if node.get("kind").and_then(Value::as_str) == Some("folder")
+                        && let Some(name) = node.get("name").and_then(Value::as_str)
+                        && let Some(uuid) = node.get("uuid").and_then(Value::as_str)
+                    {
+                        folder_ids.insert(name.to_owned(), uuid.to_owned());
+                        ordered_ids.push(uuid.to_owned());
+                    }
+                }
             }
         }
+        let mut fallback_idx = 0usize;
         for bm in items {
             if bm.pinned {
                 let _ = self
@@ -272,7 +282,20 @@ impl ScreenshotStager<'_> {
                     .call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
             } else {
                 let mut args = json!({ "url": bm.url, "title": bm.title });
-                if let Some(fid) = folder_id.as_deref() {
+                let target_folder = bm
+                    .folder
+                    .as_deref()
+                    .and_then(|name| folder_ids.get(name))
+                    .or_else(|| {
+                        if ordered_ids.is_empty() {
+                            None
+                        } else {
+                            let id = &ordered_ids[fallback_idx % ordered_ids.len()];
+                            fallback_idx += 1;
+                            Some(id)
+                        }
+                    });
+                if let Some(fid) = target_folder {
                     args["folder"] = json!(fid);
                 }
                 let _ = self.0.call("bookmark_add", args);
