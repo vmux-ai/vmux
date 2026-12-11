@@ -948,3 +948,14 @@ prod-cli-alt = Desktop とバックグラウンド Service ランタイムを表
 
 fw-nav-design-system = デザインシステム & UI
 fw-design-system-body = Tailwind CSS v4、セマンティックな `oklch` テーマトークン、共有 `vmux_ui` Dioxus コンポーネント、対話型 `vmux://ui/` コンポーネントギャラリーで UI を構築。
+
+nav-ui = UI
+ui-kicker = VMUX_UI · デザインシステム
+ui-title = UI コンポーネントライブラリ
+ui-subtitle = セットアップ、Tailwind CSS v4 のセマンティックトークン、6 つのライブテーマプリセット、対話型 Dioxus コンポーネントを網羅。
+fw-nav-tailwind-tokens = Tailwind & トークン
+fw-tailwind-tokens-body = `vmux.toml` に `[[assets.tailwind]]` を宣言し、`vmux_ui/assets/theme.css` を読み込んでセマンティックな `oklch` トークンを利用します。
+fw-nav-theming = テーマ & プリセット
+fw-theming-body = `use_theme()` で Light / Dark と 6 つのプリセットを自動追従させ、色指定のハードコードをなくします。
+fw-nav-ui-library = コンポーネント & Gallery
+fw-ui-library-body = 型安全な `vmux_ui` コンポーネントを組み合わせ、`*.stories.ron` で内蔵 `vmux://ui/` ギャラリーへ登録できます。

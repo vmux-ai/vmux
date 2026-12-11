@@ -948,3 +948,14 @@ prod-cli-alt = Ispettore ECS Vmux con runtime Desktop e Service
 
 fw-nav-design-system = Design System & UI
 fw-design-system-body = Progetta app con Tailwind CSS v4, token semantici `oklch`, componenti Dioxus condivisi `vmux_ui` e la galleria interattiva `vmux://ui/`.
+
+nav-ui = UI
+ui-kicker = VMUX_UI · DESIGN SYSTEM
+ui-title = Libreria componenti UI
+ui-subtitle = Configurazione, token semantici Tailwind CSS v4, 6 temi dal vivo e componenti Dioxus interattivi per Desktop, Web e Mobile.
+fw-nav-tailwind-tokens = Tailwind e token
+fw-tailwind-tokens-body = Configura `[[assets.tailwind]]` in `vmux.toml` e importa `vmux_ui/assets/theme.css` per i token semantici `oklch`.
+fw-nav-theming = Temi e preset
+fw-theming-body = Passa tra Chiaro, Scuro e 6 preset con `use_theme()` senza colori codificati.
+fw-nav-ui-library = Componenti e galleria
+fw-ui-library-body = Componi primitive tipizzate `vmux_ui` e registra manifest `*.stories.ron` per la galleria `vmux://ui/`.

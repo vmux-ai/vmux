@@ -21,6 +21,7 @@ pub mod products;
 pub mod sidebar;
 pub mod site;
 pub mod theme;
+pub mod ui_catalog;
 pub mod use_cases;
 pub mod video_hooks;
 pub mod video_player;

@@ -1,0 +1,53 @@
+---
+slug: ui-library
+parent: design-system
+icon: ui-gallery
+nav_title: Components & Gallery
+title_key: fw-nav-ui-library
+body_key: fw-ui-library-body
+try_url: vmux://ui/
+---
+
+Import typed Dioxus components from `vmux_ui` (`Button`, `Badge`, `Input`, `Switch`, `Checkbox`, `Breadcrumbs`, `Tabs`, `TreeView`, `CommandPalette`, `DataTable`, `DiffViewer`, `LogViewer`, `KanbanBoard`) and attach a `*.stories.ron` manifest beside each component for `vmux://ui/`.
+
+```rust label="src/todo/view.rs" toast="toast-code-copied"
+use dioxus::prelude::*;
+use vmux_ui::components::badge::{Badge, BadgeTone};
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::hooks::{use_theme, use_ui_state};
+
+#[component]
+pub fn TodoToolbar() -> Element {
+    use_theme();
+    let state = use_ui_state::<TodoUiState>().state;
+    rsx! {
+        div { class: "flex items-center gap-3 rounded-xl border border-border bg-card p-4",
+            Input { size: InputSize::Sm, placeholder: "Filter tasks..." }
+            Badge { tone: BadgeTone::Success, dot: true, "{state.read().open_count} open" }
+            Button { variant: ButtonVariant::Primary, size: ButtonSize::Sm, "New task" }
+        }
+    }
+}
+```
+
+<LiveComponent name="ui-gallery" />
+
+```ron label="crates/sdk/vmux_ui/src/components/button.stories.ron" toast="toast-code-copied"
+#![enable(implicit_some)]
+(
+    id: "button",
+    title: "Button",
+    category: "gallery-category-primitives",
+    components: ["Button", "IconButton"],
+    controls: ["disabled", "text", "button_variant", "button_size"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+        (name: "WithContent", args: (text: "Sample content")),
+    ],
+)
+```
+
+Browse every live interactive component with Preview / Code tabs on the full [UI Component Library (/ui)](/ui) page.

@@ -66,6 +66,18 @@ const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
         include_str!("../content/framework/07b-design-system.mdx"),
     ),
     (
+        "07c-tailwind-tokens.mdx",
+        include_str!("../content/framework/07c-tailwind-tokens.mdx"),
+    ),
+    (
+        "07d-theming.mdx",
+        include_str!("../content/framework/07d-theming.mdx"),
+    ),
+    (
+        "07e-ui-library.mdx",
+        include_str!("../content/framework/07e-ui-library.mdx"),
+    ),
+    (
         "07-examples.mdx",
         include_str!("../content/framework/07-examples.mdx"),
     ),
@@ -418,7 +430,7 @@ mod tests {
 
     #[test]
     fn all_framework_mdx_sections_parse_and_render_blocks() {
-        assert_eq!(FRAMEWORK_DOCS.len(), 12);
+        assert_eq!(FRAMEWORK_DOCS.len(), 15);
         for section in FRAMEWORK_DOCS.iter() {
             assert!(!section.slug.is_empty());
             let nav_key = format!("fw-nav-{}", section.slug);

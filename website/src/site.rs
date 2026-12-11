@@ -67,6 +67,7 @@ pub fn SiteNav() -> Element {
     let products_active = route.is_products();
     let features_active = route.is_features();
     let framework_active = route.is_framework();
+    let ui_active = route.is_ui();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]";
     let mobile_active = "action-spring rounded-full bg-text/[0.1] px-2.5 py-1 text-xs text-text no-underline active:scale-[0.97] sm:hidden";
@@ -103,6 +104,11 @@ pub fn SiteNav() -> Element {
                             to: Route::framework(current),
                             "{t(\"nav-framework\")}"
                         }
+                        Link {
+                            class: if ui_active { active_pill } else { idle_pill },
+                            to: Route::ui(current),
+                            "{t(\"nav-ui\")}"
+                        }
                         a {
                             class: "{idle_pill}",
                             href: GITHUB_URL,
@@ -132,6 +138,11 @@ pub fn SiteNav() -> Element {
                         class: if framework_active { mobile_active } else { mobile_idle },
                         to: Route::framework(current),
                         "{t(\"nav-framework\")}"
+                    }
+                    Link {
+                        class: if ui_active { mobile_active } else { mobile_idle },
+                        to: Route::ui(current),
+                        "{t(\"nav-ui\")}"
                     }
                     crate::theme::ThemePicker {}
                     LanguagePicker { compact: true }

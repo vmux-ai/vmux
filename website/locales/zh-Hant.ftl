@@ -948,3 +948,14 @@ prod-cli-alt = 顯示 Desktop 與背景 Service 執行環境的 Vmux ECS 檢查�
 
 fw-nav-design-system = 設計系統與 UI
 fw-design-system-body = 使用 Tailwind CSS v4、語意化 `oklch` 主題令牌、共用 `vmux_ui` Dioxus 元件以及互動式 `vmux://ui/` 元件展示館打造介面。
+
+nav-ui = UI
+ui-kicker = VMUX_UI · 設計系統
+ui-title = UI 元件庫
+ui-subtitle = 涵蓋環境設定、Tailwind CSS v4 語意令牌、6 套即時主題預設與互動式 Dioxus 元件，適用於桌面、Web 與行動端。
+fw-nav-tailwind-tokens = Tailwind 與令牌
+fw-tailwind-tokens-body = 在 `vmux.toml` 宣告 `[[assets.tailwind]]` 並匯入 `vmux_ui/assets/theme.css`，即可使用語意化 `oklch` 令牌。
+fw-nav-theming = 主題與預設
+fw-theming-body = 透過 `use_theme()` 自動切換淺色、深色與 6 套預設主題，不需寫死色碼。
+fw-nav-ui-library = 元件與展示館
+fw-ui-library-body = 組合強型別 `vmux_ui` Dioxus 元件，並以 `*.stories.ron` 註冊至內建 `vmux://ui/` 展示館。

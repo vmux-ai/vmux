@@ -1,0 +1,30 @@
+---
+slug: tailwind-tokens
+parent: design-system
+icon: ui-gallery
+nav_title: Tailwind & Tokens
+title_key: fw-nav-tailwind-tokens
+body_key: fw-tailwind-tokens-body
+---
+
+Declare a `[[assets.tailwind]]` entry in `vmux.toml` and import `vmux_ui/assets/theme.css` alongside Tailwind v4. `vmux serve` compiles and live-reloads styles automatically; `vmux release` bundles minified CSS into your desktop, web, or mobile artifact.
+
+```toml label="vmux.toml" toast="toast-code-copied"
+[project]
+name = "todo_app"
+kind = "app"
+
+[targets.desktop]
+package = "todo_app"
+
+[[assets.tailwind]]
+dir = "."
+input = "assets/tailwind.css"
+output = "assets/tailwind.out.css"
+```
+
+```css label="assets/tailwind.css" toast="toast-code-copied"
+@import "vmux_ui/assets/theme.css";
+@import "tailwindcss";
+@source "./src/**/*.rs";
+```
