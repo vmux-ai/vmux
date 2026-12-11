@@ -60,6 +60,8 @@ pub use vmux_http::{HttpServer, UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugi
 pub use vmux_http::{
     WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
 };
+#[cfg(all(feature = "jobs", unix))]
+pub use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
     Job, JobOwner, JobOwnerOps, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
