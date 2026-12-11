@@ -10,6 +10,7 @@ impl Plugin for VmuxToolPlugin {
             vmux_tool::ToolCliPlugin,
             vmux_tool::ConnectorToolPlugin,
             vmux_mcp::McpCliPlugin,
+            vmux_annotation::AnnotationToolPlugin,
         ))
         .add_plugins((
             vmux_command::CommandToolPlugin,
@@ -27,7 +28,6 @@ impl Plugin for VmuxToolPlugin {
             vmux_space::SpaceToolPlugin,
             vmux_terminal::TerminalToolPlugin,
             vmux_simulator::SimulatorToolPlugin,
-            vmux_annotation::AnnotationToolPlugin,
         ));
     }
 }
