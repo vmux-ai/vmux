@@ -240,25 +240,14 @@ fn adopt_attempt_sessions(
                 };
                 ops_cmd.retire(entity, OperationState::Failed);
             }
-            Err(error) => match attempt.origin {
-                ConnectionAttemptOrigin::Restore => {
+            Err(error) => {
+                let keep_paired =
+                    attempt.origin == ConnectionAttemptOrigin::Restore || upgraded.is_some();
+                if keep_paired {
                     if let Some(displaced) = active_handle.0.replace(handle) {
                         ops_cmd.schedule_close(displaced);
                     }
-                    *auth = AuthStage::Paired;
-                    reachable.0 = false;
-                    notice.0 = error.to_string();
-                    ops_cmd
-                        .commands
-                        .entity(attempt.source)
-                        .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
-                    ops_cmd.retire(entity, OperationState::Failed);
-                }
-                ConnectionAttemptOrigin::Pair => {
                     if let Some(upgraded) = upgraded {
-                        if let Some(displaced) = active_handle.0.replace(handle) {
-                            ops_cmd.schedule_close(displaced);
-                        }
                         ops_cmd.commands.spawn((
                             Operation::bundle("mobile.credentials.persist")
                                 .unwrap()
@@ -273,22 +262,21 @@ fn adopt_attempt_sessions(
                                 credentials: upgraded.0.clone(),
                             },
                         ));
-                        *auth = AuthStage::Paired;
                         draft.0.clear();
-                        reachable.0 = false;
-                        notice.0 = error.to_string();
-                        ops_cmd
-                            .commands
-                            .entity(attempt.source)
-                            .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
-                    } else {
-                        ops_cmd.schedule_close(handle);
-                        *auth = AuthStage::Unpaired;
-                        notice.0 = error.to_string();
                     }
-                    ops_cmd.retire(entity, OperationState::Failed);
+                    *auth = AuthStage::Paired;
+                    reachable.0 = false;
+                    ops_cmd
+                        .commands
+                        .entity(attempt.source)
+                        .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+                } else {
+                    ops_cmd.schedule_close(handle);
+                    *auth = AuthStage::Unpaired;
                 }
-            },
+                notice.0 = error.to_string();
+                ops_cmd.retire(entity, OperationState::Failed);
+            }
         }
     }
 }
