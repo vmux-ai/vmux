@@ -199,17 +199,15 @@ struct EditorKeyHandler<'a>(&'a mut EditorTuiUiState);
 
 impl EditorKeyHandler<'_> {
     fn apply(mut self, key: &str, ctrl: bool) -> bool {
-        if ctrl && key == "c" {
-            return true;
-        }
-        if ctrl && key == "s" {
-            EditorFileLoader(self.0).save();
-            return false;
-        }
-        if ctrl && key == "b" {
-            self.0.sidebar_open = !self.0.sidebar_open;
-            if !self.0.sidebar_open {
-                self.0.focus_sidebar = false;
+        if ctrl {
+            match key {
+                "c" => return true,
+                "s" => EditorFileLoader(self.0).save(),
+                "b" => {
+                    self.0.sidebar_open = !self.0.sidebar_open;
+                    self.0.focus_sidebar &= self.0.sidebar_open;
+                }
+                _ => {}
             }
             return false;
         }
