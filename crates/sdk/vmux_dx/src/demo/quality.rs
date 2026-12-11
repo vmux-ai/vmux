@@ -109,7 +109,34 @@ impl PacingPlan {
         }
         out_cursor
     }
+}
 
+pub(crate) struct ChapterMarkScaler<'a>(pub(crate) &'a PacingPlan);
+
+impl ChapterMarkScaler<'_> {
+    pub(crate) fn scale(self, marks: &[f64], final_dur: f64) -> Vec<f64> {
+        let count = marks.len().max(1);
+        let mut scaled = vec![0.0];
+        if count == 1 {
+            return scaled;
+        }
+        let max_last = (final_dur - 1.5).max(0.5);
+        for (idx, &mark) in marks.iter().enumerate().skip(1) {
+            let remaining = (count - 1 - idx) as f64;
+            let prev = *scaled.last().unwrap_or(&0.0);
+            let min_step = ((max_last - prev) / (remaining + 1.0)).clamp(0.1, 1.0);
+            let max_allowed = (max_last - remaining * 0.5).max(prev + 0.1);
+            let mapped = self.0.map_timestamp(mark);
+            let clamped = mapped.max(prev + min_step).min(max_allowed);
+            let rounded =
+                ((clamped * 10.0).round() / 10.0).max(((prev + 0.1) * 10.0).round() / 10.0);
+            scaled.push(rounded);
+        }
+        scaled
+    }
+}
+
+impl PacingPlan {
     pub(crate) fn ffmpeg_filter_complex(&self, max_width: u32) -> String {
         let mut parts = Vec::with_capacity(self.segments.len() + 1);
         let mut concat_inputs = String::new();

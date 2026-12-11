@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::demo::quality::{PacingPlan, PngSurface, RawSegment};
+use crate::demo::quality::{ChapterMarkScaler, PacingPlan, PngSurface, RawSegment};
 use crate::demo::stage::WallpaperSpec;
 use crate::demo::sync::RecordedDemo;
 
@@ -93,7 +93,7 @@ impl MediaDriver {
         ])?;
 
         let final_dur = (Self::probe_duration(&out_mp4)? * 10.0).round() / 10.0;
-        let scaled_marks = Self::scale_chapter_marks(&job.marks, &plan, final_dur);
+        let scaled_marks = ChapterMarkScaler(&plan).scale(&job.marks, final_dur);
 
         let poster_ss = (scaled_marks.last().copied().unwrap_or(0.0) + 1.5)
             .min(final_dur - 0.8)
@@ -149,27 +149,6 @@ impl MediaDriver {
         let updated = RecordedDemo::sync_demos_ron_text(&source, manifest);
         fs::write(demos_ron_path, updated)?;
         Ok(())
-    }
-
-    fn scale_chapter_marks(marks: &[f64], plan: &PacingPlan, final_dur: f64) -> Vec<f64> {
-        let count = marks.len().max(1);
-        let mut scaled = vec![0.0];
-        if count == 1 {
-            return scaled;
-        }
-        let max_last = (final_dur - 1.5).max(0.5);
-        for (idx, &mark) in marks.iter().enumerate().skip(1) {
-            let remaining = (count - 1 - idx) as f64;
-            let prev = *scaled.last().unwrap_or(&0.0);
-            let min_step = ((max_last - prev) / (remaining + 1.0)).clamp(0.1, 1.0);
-            let max_allowed = (max_last - remaining * 0.5).max(prev + 0.1);
-            let mapped = plan.map_timestamp(mark);
-            let clamped = mapped.max(prev + min_step).min(max_allowed);
-            let rounded =
-                ((clamped * 10.0).round() / 10.0).max(((prev + 0.1) * 10.0).round() / 10.0);
-            scaled.push(rounded);
-        }
-        scaled
     }
 
     fn build_contact_sheet(
