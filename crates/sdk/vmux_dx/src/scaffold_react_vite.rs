@@ -39,11 +39,18 @@ impl Plugin for HostPlugin {
                     )
                     .id();
                 let mut bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+                if let Ok(custom) = std::env::var("VMUX_BRIDGE_TOKEN")
+                    && !custom.is_empty()
+                {
+                    bridge.token = custom;
+                }
                 bridge.allowed_origins.push("http://127.0.0.1:5173".into());
                 bridge.allowed_origins.push("http://localhost:5173".into());
                 let token = bridge.token.clone();
                 commands.spawn((HttpServer::bind(addr), bridge, UiHttpOutbox::default()));
-                println!("__NAME__ Rust ECS host listening on http://{addr} (token={token})");
+                println!(
+                    "__NAME__ Rust ECS host listening on http://{addr} (open http://127.0.0.1:5173/?token={token})"
+                );
             })
             .add_observer(on_ready)
             .add_observer(on_increment);
@@ -54,7 +61,7 @@ impl Plugin for HostPlugin {
 struct Counter(i64);
 
 fn on_ready(
-    trigger: On<Add, UiIpcReady>,
+    trigger: On<Add<UiIpcReady>>,
     counter: Res<Counter>,
     mut writer: UiStateWriter<CounterUiState>,
 ) {
@@ -67,7 +74,7 @@ fn on_increment(
     surfaces: Query<Entity, With<UiSurface>>,
     mut writer: UiStateWriter<CounterUiState>,
 ) {
-    counter.0 += trigger.event().payload.delta;
+    counter.0 += trigger.event().delta;
     for surface in &surfaces {
         writer.push(surface, CounterUiState { count: counter.0 });
     }
@@ -158,7 +165,11 @@ import { createVmuxClient } from "@vmux/sdk";
 import { VmuxProvider } from "@vmux/sdk/react";
 import { App } from "./App";
 
-const client = createVmuxClient({ waitMs: 15000 });
+const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+const token =
+  new URLSearchParams(window.location.search).get("token") ??
+  env?.VITE_VMUX_TOKEN;
+const client = createVmuxClient({ token, waitMs: 15000 });
 
 createRoot(document.getElementById("root")!).render(
   <VmuxProvider client={client}>
@@ -176,7 +187,7 @@ const CounterUiState = defineUiState<{ count: number }>({
 });
 
 const IncrementEvent = defineUiEvent<{ delta: number }>({
-  id: "increment_event@1",
+  id: "increment@1",
 });
 
 export function App() {

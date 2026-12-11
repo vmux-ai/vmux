@@ -61,9 +61,9 @@ impl RustContractScanner<'_> {
     }
 }
 
-struct RustSourceScanner<'a>(&'a str);
+struct RustAttrScanner<'a>(&'a [&'a str]);
 
-impl RustSourceScanner<'_> {
+impl RustAttrScanner<'_> {
     fn detect_kind(trimmed: &str) -> Option<TsContractKind> {
         if trimmed.starts_with("#[vmux_api::ui_state") || trimmed.starts_with("#[ui_state") {
             return Some(TsContractKind::UiState);
@@ -77,22 +77,62 @@ impl RustSourceScanner<'_> {
         None
     }
 
+    fn consume(&self, start: usize) -> (String, usize) {
+        let (mut depth, mut combined, mut idx) = (0i32, String::new(), start);
+        while idx < self.0.len() {
+            let trimmed = self.0[idx].trim();
+            if !combined.is_empty() {
+                combined.push(' ');
+            }
+            combined.push_str(trimmed);
+            for ch in trimmed.chars() {
+                depth += i32::from(ch == '[') - i32::from(ch == ']');
+            }
+            if depth <= 0 {
+                return (combined, idx + 1);
+            }
+            idx += 1;
+        }
+        (combined, self.0.len())
+    }
+
+    fn parse_version(attr: &str) -> u16 {
+        attr.split_once("version")
+            .and_then(|(_, after)| after.trim_start().strip_prefix('='))
+            .and_then(|after_eq| {
+                after_eq
+                    .trim_start()
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse::<u16>()
+                    .ok()
+            })
+            .unwrap_or(1)
+    }
+}
+
+struct RustSourceScanner<'a>(&'a str);
+
+impl RustSourceScanner<'_> {
     fn collect_names(&self, known: &mut BTreeSet<String>) {
         let prod = self.0.split("#[cfg(test)]").next().unwrap_or(self.0);
-        let mut pending = false;
-        for line in prod.lines() {
-            let trimmed = line.trim();
-            if Self::detect_kind(trimmed).is_some() {
-                pending = true;
+        let lines: Vec<&str> = prod.lines().collect();
+        let attrs = RustAttrScanner(&lines);
+        let (mut pending, mut idx) = (false, 0usize);
+        while idx < lines.len() {
+            let trimmed = lines[idx].trim();
+            if trimmed.starts_with("#[") {
+                pending |= RustAttrScanner::detect_kind(trimmed).is_some();
+                idx = attrs.consume(idx).1;
                 continue;
             }
-            if pending && !trimmed.starts_with("#[") && !trimmed.is_empty() {
+            if pending && !trimmed.is_empty() {
                 pending = false;
-                let rest = trimmed
+                if let Some((_, after)) = trimmed
                     .split_once("struct ")
                     .or_else(|| trimmed.split_once("enum "))
-                    .map(|(_, r)| r);
-                if let Some(after) = rest {
+                {
                     let name: String = after
                         .chars()
                         .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
@@ -102,30 +142,33 @@ impl RustSourceScanner<'_> {
                     }
                 }
             }
+            idx += 1;
         }
     }
 
     fn parse(&self, known_types: &BTreeSet<String>, specs: &mut Vec<TsContractSpec>) {
         let prod = self.0.split("#[cfg(test)]").next().unwrap_or(self.0);
         let lines: Vec<&str> = prod.lines().collect();
-        let struct_parser = RustStructParser(&lines);
-        let enum_parser = RustEnumParser(&lines);
-        let mut pending_kind: Option<TsContractKind> = None;
-        let mut idx = 0usize;
+        let attrs = RustAttrScanner(&lines);
+        let (struct_parser, enum_parser) = (RustStructParser(&lines), RustEnumParser(&lines));
+        let (mut pending, mut idx): (Option<(TsContractKind, u16)>, usize) = (None, 0);
         while idx < lines.len() {
             let trimmed = lines[idx].trim();
-            if let Some(kind) = Self::detect_kind(trimmed) {
-                pending_kind = Some(kind);
-                idx += 1;
+            if trimmed.starts_with("#[") {
+                let (attr_text, next_idx) = attrs.consume(idx);
+                if let Some(kind) = RustAttrScanner::detect_kind(trimmed) {
+                    pending = Some((kind, RustAttrScanner::parse_version(&attr_text)));
+                }
+                idx = next_idx;
                 continue;
             }
-            if let Some(kind) = pending_kind
-                && !trimmed.starts_with("#[")
+            if let Some((kind, version)) = pending
                 && !trimmed.is_empty()
             {
-                pending_kind = None;
+                pending = None;
                 if trimmed.contains("enum ")
-                    && let Some((spec, end_idx)) = enum_parser.parse_enum(idx, kind, known_types)
+                    && let Some((spec, end_idx)) =
+                        enum_parser.parse_enum(idx, kind, version, known_types)
                 {
                     specs.push(spec);
                     idx = end_idx + 1;
@@ -135,6 +178,7 @@ impl RustSourceScanner<'_> {
                     specs.push(RustStructParser::build_spec(
                         name,
                         kind,
+                        version,
                         &fields,
                         known_types,
                     ));
@@ -147,13 +191,63 @@ impl RustSourceScanner<'_> {
     }
 }
 
+struct RustFieldParser<'a>(&'a str);
+
+impl RustFieldParser<'_> {
+    fn parse_entry(&self) -> Option<(String, String)> {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty() || trimmed.starts_with("#[") {
+            return None;
+        }
+        let cleaned = trimmed
+            .strip_prefix("pub(crate) ")
+            .or_else(|| trimmed.strip_prefix("pub(super) "))
+            .or_else(|| trimmed.strip_prefix("pub "))
+            .unwrap_or(trimmed);
+        let (field_name, rest) = cleaned.split_once(':')?;
+        let (fname, ftype) = (field_name.trim(), rest.trim().trim_end_matches(',').trim());
+        (!fname.is_empty()
+            && fname.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            && !ftype.is_empty())
+        .then(|| (fname.to_string(), ftype.to_string()))
+    }
+
+    fn parse_inline(&self) -> Vec<(String, String)> {
+        let (mut fields, mut start, mut angle, mut paren) = (Vec::new(), 0usize, 0i32, 0i32);
+        for (idx, ch) in self.0.char_indices() {
+            match ch {
+                '<' => angle += 1,
+                '>' => angle -= 1,
+                '(' => paren += 1,
+                ')' => paren -= 1,
+                ',' if angle == 0 && paren == 0 => {
+                    if let Some(part) = self.0.get(start..idx)
+                        && let Some(field) = RustFieldParser(part).parse_entry()
+                    {
+                        fields.push(field);
+                    }
+                    start = idx + 1;
+                }
+                _ => {}
+            }
+        }
+        if let Some(tail) = self.0.get(start..)
+            && let Some(field) = RustFieldParser(tail).parse_entry()
+        {
+            fields.push(field);
+        }
+        fields
+    }
+}
+
 struct RustStructParser<'a>(&'a [&'a str]);
 
 impl RustStructParser<'_> {
     fn parse_struct(&self, start: usize) -> Option<ParsedStruct> {
         let header = self.0.get(start)?.trim();
-        let after_struct = header.split_once("struct ")?.1;
-        let name: String = after_struct
+        let name: String = header
+            .split_once("struct ")?
+            .1
             .chars()
             .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
             .collect();
@@ -163,34 +257,22 @@ impl RustStructParser<'_> {
         if header.ends_with(';') {
             return Some((name, start, Vec::new()));
         }
-        let mut fields = Vec::new();
-        let mut idx = start;
-        let mut depth = 0i32;
+        if let Some((_, after_open)) = header.split_once('{')
+            && let Some((inline_body, _)) = after_open.rsplit_once('}')
+        {
+            return Some((name, start, RustFieldParser(inline_body).parse_inline()));
+        }
+        let (mut fields, mut idx, mut depth) = (Vec::new(), start, 0i32);
         while idx < self.0.len() {
             let line = self.0[idx].trim();
             for ch in line.chars() {
-                if ch == '{' {
-                    depth += 1;
-                } else if ch == '}' {
-                    depth -= 1;
-                }
+                depth += i32::from(ch == '{') - i32::from(ch == '}');
             }
-            if idx > start && depth >= 1 && !line.starts_with("#[") && !line.is_empty() {
-                let cleaned = line
-                    .strip_prefix("pub(crate) ")
-                    .or_else(|| line.strip_prefix("pub(super) "))
-                    .or_else(|| line.strip_prefix("pub "))
-                    .unwrap_or(line);
-                if let Some((field_name, rest)) = cleaned.split_once(':') {
-                    let fname = field_name.trim();
-                    let ftype = rest.trim().trim_end_matches(',').trim();
-                    if !fname.is_empty()
-                        && fname.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                        && !ftype.is_empty()
-                    {
-                        fields.push((fname.to_string(), ftype.to_string()));
-                    }
-                }
+            if idx > start
+                && depth >= 1
+                && let Some(field) = RustFieldParser(line).parse_entry()
+            {
+                fields.push(field);
             }
             if depth == 0 && (idx > start || line.contains('}')) {
                 return Some((name, idx, fields));
@@ -203,12 +285,11 @@ impl RustStructParser<'_> {
     fn build_spec(
         name: String,
         kind: TsContractKind,
+        version: u16,
         fields: &[(String, String)],
         known_types: &BTreeSet<String>,
     ) -> TsContractSpec {
-        let mut props = Map::new();
-        let mut required = Vec::new();
-        let mut initial = Map::new();
+        let (mut props, mut required, mut initial) = (Map::new(), Vec::new(), Map::new());
         for (fname, ftype) in fields {
             let (schema, is_opt, default_val) = RustTypeMapper(ftype, known_types).to_schema();
             props.insert(fname.clone(), schema);
@@ -222,7 +303,7 @@ impl RustStructParser<'_> {
             "required": required,
             "properties": props,
         });
-        let wire_id = format!("{}@1", RustTypeMapper(&name, known_types).to_snake_case());
+        let wire_id = RustTypeMapper(&name, known_types).wire_id(version);
         TsContractSpec {
             name,
             id: wire_id,
@@ -240,6 +321,7 @@ impl RustEnumParser<'_> {
         &self,
         start: usize,
         kind: TsContractKind,
+        version: u16,
         known_types: &BTreeSet<String>,
     ) -> Option<(TsContractSpec, usize)> {
         let header = self.0.get(start)?.trim();
@@ -280,7 +362,7 @@ impl RustEnumParser<'_> {
                 } else {
                     serde_json::json!({ "oneOf": branches })
                 };
-                let wire_id = format!("{}@1", RustTypeMapper(&name, known_types).to_snake_case());
+                let wire_id = RustTypeMapper(&name, known_types).wire_id(version);
                 return Some((
                     TsContractSpec {
                         name,
@@ -403,11 +485,31 @@ impl RustTypeMapper<'_> {
         }
     }
 
+    fn wire_id(&self, version: u16) -> String {
+        let snake = self.to_snake_case();
+        let stem = snake
+            .strip_suffix("_request")
+            .or_else(|| snake.strip_suffix("_event"))
+            .unwrap_or(&snake);
+        format!("{stem}@{version}")
+    }
+
     fn to_snake_case(&self) -> String {
+        let chars: Vec<char> = self.0.chars().collect();
         let mut out = String::new();
-        for (idx, ch) in self.0.chars().enumerate() {
+        for (idx, &ch) in chars.iter().enumerate() {
             if ch.is_ascii_uppercase() {
-                if idx > 0 {
+                let prev = idx.checked_sub(1).and_then(|i| chars.get(i)).copied();
+                let next = chars.get(idx + 1).copied();
+                let boundary = match prev {
+                    None | Some('_') => false,
+                    Some(p) if p.is_ascii_lowercase() || p.is_ascii_digit() => true,
+                    Some(p) if p.is_ascii_uppercase() => {
+                        next.is_some_and(|n| n.is_ascii_lowercase())
+                    }
+                    _ => false,
+                };
+                if boundary {
                     out.push('_');
                 }
                 out.push(ch.to_ascii_lowercase());
