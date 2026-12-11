@@ -98,8 +98,8 @@ impl AnnotationRecords<'_, '_> {
     pub(super) fn create_in(
         state: &mut AnnotationState,
         commands: &mut Commands,
-        capture_writer: &mut bevy::prelude::MessageWriter<super::capture::AnnotationCaptureRequest>,
-        enrich_writer: &mut bevy::prelude::MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
+        capture_writer: &mut MessageWriter<super::capture::AnnotationCaptureRequest>,
+        enrich_writer: &mut MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
         anchor: AnnotationAnchor,
         body: String,
     ) -> Option<AnnotationItem> {
