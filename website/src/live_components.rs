@@ -7,7 +7,7 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dropdown::{DropdownOpenMode, DropdownOption};
 
 use self::annotations::AnnotationsPreview;
-use self::gallery::{ThemesPreview, UiGalleryPreview};
+use self::gallery::{LocalizationPreview, ThemesPreview, UiGalleryPreview};
 pub use self::workspace::MultiWindowStage;
 use self::workspace::{BookmarksPreview, CommandBarPreview};
 
@@ -113,6 +113,7 @@ pub fn LiveFeatureComponent(name: String, active_step: usize) -> Element {
         "header-breadcrumb" => rsx! { HeaderBreadcrumbPreview {} },
         "ui-gallery" => rsx! { UiGalleryPreview {} },
         "themes" => rsx! { ThemesPreview {} },
+        "localization" => rsx! { LocalizationPreview {} },
         "bookmarks" => rsx! { BookmarksPreview {} },
         "command-bar" => rsx! { CommandBarPreview {} },
         "annotations" => rsx! { AnnotationsPreview { active_step } },
