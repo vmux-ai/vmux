@@ -36,7 +36,7 @@ pub(super) fn DiffSectionBody(
     let effective_file = section_file_path
         .clone()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| path());
+        .unwrap_or_else(|| path.read().clone());
     let ann_state = use_ui_state::<AnnotationUiState>().state;
     let file_annotations: Vec<AnnotationItem> = ann_state
         .read()
