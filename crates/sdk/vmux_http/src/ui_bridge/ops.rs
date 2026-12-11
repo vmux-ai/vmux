@@ -105,14 +105,14 @@ impl UiHttpBridgeOps<'_> {
 
     #[allow(clippy::result_unit_err)]
     pub fn resolve_origin(self, request: &HttpRequest) -> Result<Option<String>, ()> {
-        let Some(origin) = request
-            .headers
-            .get(http::header::ORIGIN)
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim)
-        else {
+        let mut origins = request.headers.get_all(http::header::ORIGIN).iter();
+        let Some(first) = origins.next() else {
             return Ok(None);
         };
+        if origins.next().is_some() {
+            return Err(());
+        }
+        let origin = first.to_str().map_err(|_| ())?.trim();
         if self
             .0
             .allowed_origins

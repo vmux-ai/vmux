@@ -3,13 +3,13 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    Active, KanbanCardEntry, KanbanMoveCardRequest, KanbanPlugin, Order, PaletteCloseRequest,
-    PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState, PaletteStepDirection,
-    PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest,
-    SplitResizeRequest, TabActivateRequest, TabCloseRequest, TabEntry, TabOpenRequest,
-    TabReorderRequest, TabsPlugin, ToastDismissAllRequest, ToastDismissRequest, ToastEntry,
-    ToastPlugin, ToastPushRequest, ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey,
-    TreePlugin, TreeSetExpandedRequest, TreeToggleExpandRequest,
+    Active, KanbanCardEntry, KanbanCardOrder, KanbanMoveCardRequest, KanbanPlugin, Order,
+    PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteState,
+    PaletteStepDirection, PaletteStepSelectionRequest, SplitPaneKey, SplitPlugin, SplitRatio,
+    SplitResetRequest, SplitResizeRequest, TabActivateRequest, TabCloseRequest, TabEntry,
+    TabOpenRequest, TabReorderRequest, TabsPlugin, ToastDismissAllRequest, ToastDismissRequest,
+    ToastEntry, ToastPlugin, ToastPushRequest, ToastTone, TreeCollapseAllRequest, TreeExpanded,
+    TreeNodeKey, TreePlugin, TreeSetExpandedRequest, TreeToggleExpandRequest,
 };
 use vmux_time::{Clock, ClockOps};
 
@@ -208,7 +208,7 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
             column_id: "todo".into(),
             title: "First".into(),
         },
-        Order(0),
+        KanbanCardOrder(0),
     ));
     app.world_mut().spawn((
         KanbanCardEntry {
@@ -216,7 +216,7 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
             column_id: "done".into(),
             title: "Second".into(),
         },
-        Order(0),
+        KanbanCardOrder(0),
     ));
     app.world_mut().write_message(KanbanMoveCardRequest {
         card_id: "c1".into(),
@@ -226,7 +226,7 @@ fn tree_split_kanban_and_palette_plugins_manage_canonical_ecs_state() {
     app.update();
     let mut done_cards: Vec<(u32, String)> = app
         .world_mut()
-        .query::<(&KanbanCardEntry, &Order)>()
+        .query::<(&KanbanCardEntry, &KanbanCardOrder)>()
         .iter(app.world())
         .filter(|(c, _)| c.column_id == "done")
         .map(|(c, o)| (o.0, c.id.clone()))

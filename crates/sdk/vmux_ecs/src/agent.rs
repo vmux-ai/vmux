@@ -65,7 +65,10 @@ pub struct AgentRequestAvailable(pub Entity);
 pub struct AgentRequestCanceled(pub AgentRequestId);
 
 #[derive(Resource, Default)]
-struct Sequence(u32);
+struct Sequence(u64);
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ArrivalOrder(u64);
 
 pub struct AgentRequestDispatchPlugin;
 
@@ -132,7 +135,7 @@ fn receive_requests(
         sequence.0 = sequence.0.wrapping_add(1);
         commands.spawn((
             Name::new("Accepted agent request"),
-            crate::Order(sequence.0),
+            ArrivalOrder(sequence.0),
             PendingAgentRequest(input.clone()),
         ));
     }
@@ -197,7 +200,7 @@ fn dispatch_requests(
 fn release_requests(
     pending: Query<(
         Entity,
-        &crate::Order,
+        &ArrivalOrder,
         &PendingAgentRequest,
         Option<&QueuedOn>,
     )>,

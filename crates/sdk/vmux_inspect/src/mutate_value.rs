@@ -127,17 +127,36 @@ impl<'a> MutationAudit<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct ReflectedFieldMutation<'a>(pub(crate) &'a RedactionRegistry);
 
-impl ReflectedFieldMutation<'_> {
+#[derive(Clone, Copy)]
+pub(crate) struct ReflectedFieldGuard<'a>(pub(crate) &'a RedactionRegistry);
+
+impl ReflectedFieldGuard<'_> {
+    pub(crate) const MAX_DEPTH: usize = 8;
+
+    pub(crate) fn check_type(self, value: &dyn PartialReflect) -> Result<(), String> {
+        let info = value.get_represented_type_info();
+        let type_id = info.map(|i| i.type_id());
+        let type_path = info.map_or_else(|| value.reflect_type_path(), |i| i.type_path());
+        if RedactionPolicy(self.0).is_type_redacted(type_id, type_path) {
+            return Err(format!("refusing to mutate redacted type '{type_path}'"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn navigate<'a>(
         self,
         mut current: &'a mut dyn PartialReflect,
         path: &str,
     ) -> Result<&'a mut dyn PartialReflect, String> {
+        self.check_type(current)?;
         let trimmed = path.trim();
         if trimmed.is_empty() {
             return Ok(current);
         }
-        for segment in trimmed.split('.') {
+        for (depth, segment) in trimmed.split('.').enumerate() {
+            if depth >= Self::MAX_DEPTH {
+                return Err("field path exceeds maximum reflection depth".to_string());
+            }
             if RedactionPolicy(self.0).is_field_redacted(segment) {
                 return Err(format!("refusing to mutate redacted field '{segment}'"));
             }
@@ -158,8 +177,19 @@ impl ReflectedFieldMutation<'_> {
                     ));
                 }
             };
+            self.check_type(current)?;
         }
         Ok(current)
+    }
+}
+
+impl ReflectedFieldMutation<'_> {
+    pub(crate) fn navigate<'a>(
+        self,
+        current: &'a mut dyn PartialReflect,
+        path: &str,
+    ) -> Result<&'a mut dyn PartialReflect, String> {
+        ReflectedFieldGuard(self.0).navigate(current, path)
     }
 
     pub(crate) fn apply_value(
@@ -167,6 +197,19 @@ impl ReflectedFieldMutation<'_> {
         target: &mut dyn PartialReflect,
         json: &Value,
     ) -> Result<(), String> {
+        self.apply_value_depth(target, json, 0)
+    }
+
+    fn apply_value_depth(
+        self,
+        target: &mut dyn PartialReflect,
+        json: &Value,
+        depth: usize,
+    ) -> Result<(), String> {
+        if depth >= ReflectedFieldGuard::MAX_DEPTH {
+            return Err("mutation value exceeds maximum reflection depth".to_string());
+        }
+        ReflectedFieldGuard(self.0).check_type(target)?;
         match target.reflect_mut() {
             ReflectMut::Struct(item) => {
                 let obj = json
@@ -179,7 +222,7 @@ impl ReflectedFieldMutation<'_> {
                     let field = item
                         .field_mut(key)
                         .ok_or_else(|| format!("unknown struct field '{key}'"))?;
-                    self.apply_value(field, value)?;
+                    self.apply_value_depth(field, value, depth + 1)?;
                 }
                 Ok(())
             }
@@ -188,7 +231,7 @@ impl ReflectedFieldMutation<'_> {
                     && !json.is_array()
                     && let Some(inner) = item.field_mut(0)
                 {
-                    return self.apply_value(inner, json);
+                    return self.apply_value_depth(inner, json, depth + 1);
                 }
                 let arr = json
                     .as_array()
@@ -202,12 +245,12 @@ impl ReflectedFieldMutation<'_> {
                 }
                 for (index, val) in arr.iter().enumerate() {
                     if let Some(field) = item.field_mut(index) {
-                        self.apply_value(field, val)?;
+                        self.apply_value_depth(field, val, depth + 1)?;
                     }
                 }
                 Ok(())
             }
-            ReflectMut::Enum(item) => EnumJsonMutation(self.0).apply(item, json),
+            ReflectMut::Enum(item) => EnumJsonMutation(self.0).apply(item, json, depth + 1),
             ReflectMut::Opaque(item) => OpaqueJsonValue(json).apply(item),
             _ => Err(format!(
                 "unsupported reflected mutation target: {}",
@@ -221,7 +264,7 @@ impl ReflectedFieldMutation<'_> {
 struct EnumJsonMutation<'a>(&'a RedactionRegistry);
 
 impl EnumJsonMutation<'_> {
-    fn apply(self, item: &mut dyn Enum, json: &Value) -> Result<(), String> {
+    fn apply(self, item: &mut dyn Enum, json: &Value, depth: usize) -> Result<(), String> {
         match item.variant_type() {
             VariantType::Struct => {
                 let obj = json
@@ -236,7 +279,7 @@ impl EnumJsonMutation<'_> {
                     let field = item
                         .field_mut(key)
                         .ok_or_else(|| format!("unknown variant field '{key}'"))?;
-                    ReflectedFieldMutation(self.0).apply_value(field, value)?;
+                    ReflectedFieldMutation(self.0).apply_value_depth(field, value, depth)?;
                 }
                 Ok(())
             }
@@ -288,18 +331,77 @@ impl OpaqueJsonValue<'_> {
             return Ok(());
         }
         if let Some(slot) = item.try_downcast_mut::<f64>() {
-            *slot = json.as_f64().ok_or_else(|| "expected f64".to_string())?;
+            let raw = json.as_f64().ok_or_else(|| "expected f64".to_string())?;
+            if !raw.is_finite() {
+                return Err("f64 out of range".to_string());
+            }
+            *slot = raw;
             return Ok(());
         }
         if let Some(slot) = item.try_downcast_mut::<f32>() {
             let raw = json.as_f64().ok_or_else(|| "expected f32".to_string())?;
-            *slot = raw as f32;
+            let narrowed = raw as f32;
+            if !narrowed.is_finite() {
+                return Err("f32 out of range".to_string());
+            }
+            *slot = narrowed;
             return Ok(());
         }
         Err(format!(
             "unsupported scalar type for mutation: {}",
             item.reflect_type_path()
         ))
+    }
+}
+
+pub(crate) struct PrevalidateMutateCommand(pub(crate) crate::InspectMutateComponentRequest);
+
+impl Command for PrevalidateMutateCommand {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let req = self.0;
+        let _: Value = serde_json::from_str(&req.new_value_json)
+            .map_err(|error| format!("invalid JSON payload: {error}"))?;
+        let entity = Entity::try_from_bits(req.entity)
+            .ok_or_else(|| format!("invalid entity bits: {}", req.entity))?;
+        let redaction = world
+            .get_resource::<RedactionRegistry>()
+            .cloned()
+            .unwrap_or_default();
+        let registry = world
+            .get_resource::<bevy_ecs::reflect::AppTypeRegistry>()
+            .cloned()
+            .ok_or_else(|| "AppTypeRegistry is unavailable".to_string())?;
+        let (type_id, full_name, short_name) = crate::mutation::ResolveComponentCommand {
+            entity,
+            requested: req.component_name.clone(),
+        }
+        .apply(world)?;
+        if RedactionPolicy(&redaction).is_type_redacted(Some(type_id), &full_name) {
+            return Err(format!(
+                "refusing to mutate redacted component {short_name}"
+            ));
+        }
+        let guard = registry.read();
+        let reflect_comp = guard
+            .get(type_id)
+            .and_then(|reg| reg.data::<bevy_ecs::reflect::ReflectComponent>())
+            .ok_or_else(|| format!("component {short_name} is not reflected"))?;
+        let entity_ref = world
+            .get_entity(entity)
+            .map_err(|_| format!("entity {} no longer exists", req.entity))?;
+        let reflected = reflect_comp
+            .reflect(entity_ref)
+            .ok_or_else(|| format!("entity {} does not contain {short_name}", req.entity))?;
+        let (_, redacted) = crate::reflect::ReflectEncoder::new(&redaction)
+            .encode_json(reflected.as_partial_reflect());
+        if redacted {
+            return Err(format!(
+                "refusing to mutate component {short_name} containing redacted fields"
+            ));
+        }
+        Ok(())
     }
 }
 

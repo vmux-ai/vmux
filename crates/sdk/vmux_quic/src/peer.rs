@@ -7,7 +7,6 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
 use quinn::{Connection, Incoming};
-use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use vmux_channel::ChannelWake;
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
@@ -43,7 +42,7 @@ pub struct QuicPeer {
     pub alpn: Option<Vec<u8>>,
     pub connection: Connection,
     pub(crate) streams: Arc<Mutex<PeerStreams>>,
-    pub(crate) runtime: Handle,
+    pub(crate) open_bi_tx: mpsc::Sender<Bytes>,
     pub(crate) max_frame_bytes: usize,
 }
 
@@ -64,13 +63,7 @@ impl QuicPeerIo<'_> {
         if sent {
             return true;
         }
-        PeerDriver::spawn_open_bi_frame(
-            &self.0.runtime,
-            self.0.connection.clone(),
-            self.0.max_frame_bytes,
-            payload,
-        );
-        true
+        self.0.open_bi_tx.try_send(payload).is_ok()
     }
 
     pub fn send_frame_on(&self, stream_id: u64, payload: Bytes) -> bool {
@@ -140,12 +133,12 @@ pub struct QuicPeerDisconnected {
 
 #[derive(Default)]
 pub(crate) struct PeerStreams {
-    outbound: HashMap<u64, mpsc::UnboundedSender<Bytes>>,
+    outbound: HashMap<u64, mpsc::Sender<Bytes>>,
     latest: Option<u64>,
 }
 
 impl PeerStreams {
-    pub(crate) fn insert(&mut self, stream_id: u64, sender: mpsc::UnboundedSender<Bytes>) {
+    pub(crate) fn insert(&mut self, stream_id: u64, sender: mpsc::Sender<Bytes>) {
         self.outbound.insert(stream_id, sender);
         self.latest = Some(stream_id);
     }
@@ -162,17 +155,28 @@ impl PeerStreams {
         let Some(sender) = self.outbound.get(&stream_id) else {
             return false;
         };
-        if sender.send(payload).is_ok() {
-            return true;
+        match sender.try_send(payload) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => false,
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                self.remove(stream_id);
+                false
+            }
         }
-        self.remove(stream_id);
-        false
     }
 
     fn try_send_latest(&mut self, payload: &Bytes) -> bool {
         while let Some(stream_id) = self.latest {
-            if self.send_on(stream_id, payload.clone()) {
-                return true;
+            let Some(sender) = self.outbound.get(&stream_id) else {
+                self.remove(stream_id);
+                continue;
+            };
+            match sender.try_send(payload.clone()) {
+                Ok(()) => return true,
+                Err(mpsc::error::TrySendError::Full(_)) => return false,
+                Err(mpsc::error::TrySendError::Closed(_)) => {
+                    self.remove(stream_id);
+                }
             }
         }
         false
@@ -319,8 +323,8 @@ mod tests {
     #[test]
     fn try_send_latest_skips_dead_stream_and_delivers_on_next_live_stream() {
         let mut streams = PeerStreams::default();
-        let (tx0, mut rx0) = mpsc::unbounded_channel();
-        let (tx4, rx4) = mpsc::unbounded_channel();
+        let (tx0, mut rx0) = mpsc::channel(8);
+        let (tx4, rx4) = mpsc::channel(8);
         streams.insert(0, tx0);
         streams.insert(4, tx4);
         drop(rx4);
