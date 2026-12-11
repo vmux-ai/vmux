@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_time::{Clock, ClockOps, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_time::{Clock, ClockOps, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
 use crate::Order;
 
@@ -25,6 +25,7 @@ impl Plugin for ToastPlugin {
                 Update,
                 (ToastSet::Push, ToastSet::Dismiss, ToastSet::Expire).chain(),
             )
+            .add_observer(on_expiry)
             .add_systems(Update, push.in_set(ToastSet::Push))
             .add_systems(
                 Update,
@@ -90,11 +91,12 @@ pub struct ToastDismissAllRequest;
 fn push(
     mut requests: MessageReader<ToastPushRequest>,
     mut sequence: ResMut<ToastSequence>,
-    mut existing: Query<(Entity, &mut ToastEntry, Option<&mut ToastExpiresAt>)>,
+    mut existing: Query<(Entity, &mut ToastEntry)>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let now = ClockOps(&clock).unix_millis();
+    let mut existing_ttl = HashMap::<Entity, Option<(i64, u64)>>::new();
     let mut spawned = HashMap::<String, (Entity, ToastEntry, u32, Option<(i64, u64)>)>::new();
     for request in requests.read() {
         let id = match &request.id {
@@ -110,7 +112,7 @@ fn push(
             .map(|ttl| (now.saturating_add(ttl), ttl as u64));
 
         let mut updated = false;
-        for (entity, mut entry, existing_expiry) in &mut existing {
+        for (entity, mut entry) in &mut existing {
             if entry.id != id {
                 continue;
             }
@@ -118,29 +120,7 @@ fn push(
             entry.detail = request.detail.clone();
             entry.tone = request.tone;
             entry.action_label = request.action_label.clone();
-            match (ttl_info, existing_expiry) {
-                (Some((at, ttl_ms)), Some(mut slot)) => {
-                    slot.expires_at_ms = at;
-                    commands
-                        .entity(entity)
-                        .insert(Deadline::<ToastExpiry>::after(
-                            &clock,
-                            Duration::from_millis(ttl_ms),
-                        ));
-                }
-                (Some((at, ttl_ms)), None) => {
-                    commands.entity(entity).insert((
-                        ToastExpiresAt { expires_at_ms: at },
-                        Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
-                    ));
-                }
-                (None, Some(_)) => {
-                    commands
-                        .entity(entity)
-                        .remove::<(ToastExpiresAt, Deadline<ToastExpiry>)>();
-                }
-                (None, None) => {}
-            }
+            existing_ttl.insert(entity, ttl_info);
             updated = true;
             break;
         }
@@ -168,10 +148,25 @@ fn push(
         };
         spawned.insert(id, (entity, entry, order, ttl_info));
     }
+    for (entity, ttl_info) in existing_ttl {
+        match ttl_info {
+            Some((at, ttl_ms)) => {
+                commands.entity(entity).try_insert((
+                    ToastExpiresAt { expires_at_ms: at },
+                    Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+                ));
+            }
+            None => {
+                commands
+                    .entity(entity)
+                    .try_remove::<(ToastExpiresAt, Deadline<ToastExpiry>)>();
+            }
+        }
+    }
     for (_, (entity, entry, order, ttl_info)) in spawned {
-        commands.entity(entity).insert((entry, Order(order)));
+        commands.entity(entity).try_insert((entry, Order(order)));
         if let Some((at, ttl_ms)) = ttl_info {
-            commands.entity(entity).insert((
+            commands.entity(entity).try_insert((
                 ToastExpiresAt { expires_at_ms: at },
                 Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
             ));
@@ -199,10 +194,21 @@ fn dismiss_all(
     toasts: Query<Entity, With<ToastEntry>>,
     mut commands: Commands,
 ) {
-    if requests.read().next().is_none() {
+    if requests.read().count() == 0 {
         return;
     }
     for entity in &toasts {
+        commands.entity(entity).try_despawn();
+    }
+}
+
+fn on_expiry(
+    trigger: On<DeadlineReached<ToastExpiry>>,
+    toasts: Query<(), With<ToastEntry>>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().entity;
+    if toasts.contains(entity) {
         commands.entity(entity).try_despawn();
     }
 }
