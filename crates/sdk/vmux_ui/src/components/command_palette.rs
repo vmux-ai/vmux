@@ -129,6 +129,7 @@ pub fn CommandPalette(
         }
     };
     let highlight_query = query.clone();
+    let ime = crate::ime::use_ime_guard();
 
     rsx! {
         div {
@@ -142,8 +143,13 @@ pub fn CommandPalette(
                     value: "{query}",
                     placeholder: "{placeholder_text}",
                     class: "w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground",
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
                     oninput: move |event: FormEvent| on_query_change.call(event.value()),
                     onkeydown: move |event: KeyboardEvent| {
+                        if ime.swallows(&event) {
+                            return;
+                        }
                         let Some(handler) = on_navigate else {
                             return;
                         };

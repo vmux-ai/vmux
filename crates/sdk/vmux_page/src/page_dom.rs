@@ -25,7 +25,8 @@ pub struct PageDom {
 
 impl PageDom {
     pub fn mount(app: PageComponent, instance: crate::Instance) -> Self {
-        Self::install_event_converter();
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::new())));
 
         let dom = VirtualDom::new(app);
         let contexts = instance.provide_to(&dom);
@@ -46,14 +47,6 @@ impl PageDom {
             snapshots,
             host,
         }
-    }
-
-    fn install_event_converter() {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-
-        ONCE.call_once(|| {
-            dioxus_html::set_event_converter(Box::new(LiveElements::new()));
-        });
     }
 
     pub fn rebuild(&mut self) -> Vec<u8> {
@@ -77,7 +70,7 @@ impl PageDom {
         self.snapshots.finish_restore();
         self.unflushed = true;
         let mutations = self.mutations.export_memory();
-        self.arm_waker(waker);
+        let _ = self.has_work(waker);
         mutations
     }
 
@@ -89,12 +82,10 @@ impl PageDom {
         if self.unflushed || !self.has_work(waker) {
             return None;
         }
-
         self.dom.render_immediate(&mut self.mutations);
         self.unflushed = true;
-
         let mutations = self.mutations.export_memory();
-        self.arm_waker(waker);
+        let _ = self.has_work(waker);
         Some(mutations)
     }
 
@@ -105,16 +96,10 @@ impl PageDom {
 
     fn has_work(&mut self, waker: &Waker) -> bool {
         let mut context = Context::from_waker(waker);
-
         matches!(
             std::pin::pin!(self.dom.wait_for_work()).poll(&mut context),
             Poll::Ready(())
         )
-    }
-
-    fn arm_waker(&mut self, waker: &Waker) {
-        let mut context = Context::from_waker(waker);
-        let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
     }
 
     pub fn flushed(&mut self) {
@@ -130,25 +115,17 @@ impl PageDom {
         event: HtmlEvent,
         backing: impl RenderedElementBacking + Clone + 'static,
     ) -> EventOutcome {
-        let HtmlEvent {
-            element,
-            name,
-            bubbles,
-            data,
-        } = event;
-
-        let data = match data {
+        let data = match event.data {
             EventData::Mounted => Rc::new(PlatformEventData::new(Box::new(MountedBacking::from(
                 backing,
             )))) as Rc<dyn std::any::Any>,
             data => data.into_any(),
         };
-        let event = Event::new(data, bubbles);
+        let dom_event = Event::new(data, event.bubbles);
         self.dom
             .runtime()
-            .handle_event(&name, event.clone(), element);
-
-        EventOutcome::new(!event.default_action_enabled())
+            .handle_event(&event.name, dom_event.clone(), event.element);
+        EventOutcome::from_event(!dom_event.default_action_enabled(), !dom_event.propagates())
     }
 
     pub async fn wait_for_work(&mut self) {

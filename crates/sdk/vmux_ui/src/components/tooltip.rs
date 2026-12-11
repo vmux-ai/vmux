@@ -27,7 +27,6 @@ pub fn Tooltip(label: String, children: Element) -> Element {
             onfocusout: move |_| active.set(false),
             onpointerdown: move |_| {
                 dismissed.set(true);
-                crate::transport::Host::run_script("document.activeElement?.blur();".to_string());
             },
             {children}
             if !dismissed() {

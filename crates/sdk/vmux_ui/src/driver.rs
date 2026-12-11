@@ -270,7 +270,7 @@ impl LocaleCatalog {
     }
 
     pub(crate) fn register_catalog(tag: &str, source: &str) -> Result<(), String> {
-        let bundle = Self::bundle_from_source(tag, source)?;
+        let bundle = Self::bundle_with_override(tag, source)?;
         let ext_gen = {
             let mut catalogs = Self::external_catalogs()
                 .write()
@@ -338,11 +338,10 @@ impl LocaleCatalog {
                     .is_some();
                 if !reuse_existing {
                     let bundle = match external.as_ref() {
-                        Some((_, source)) => {
-                            Self::bundle_from_source(tag, source).unwrap_or_else(|error| {
+                        Some((_, source)) => Self::bundle_with_override(tag, source)
+                            .unwrap_or_else(|error| {
                                 panic!("invalid {tag} Fluent catalog: {error}")
-                            })
-                        }
+                            }),
                         None => Self::bundle(tag),
                     };
                     bundles.insert(tag.to_string(), (ext_gen, entry_rev, bundle));
@@ -357,14 +356,41 @@ impl LocaleCatalog {
     }
 
     pub(crate) fn bundle(tag: &str) -> FluentBundle<FluentResource> {
-        let source = (Self::external_generation_slot().load(Ordering::Acquire) != 0)
-            .then(|| Self::external_catalog_entry(tag).map(|(_, source)| source))
-            .flatten()
-            .or_else(|| Self::embedded_source(tag).map(str::to_string))
-            .or_else(|| Self::embedded_source(DEFAULT_LOCALE).map(str::to_string))
+        if Self::external_generation_slot().load(Ordering::Acquire) != 0
+            && let Some((_, source)) = Self::external_catalog_entry(tag)
+        {
+            return Self::bundle_with_override(tag, &source)
+                .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}"));
+        }
+        let source = Self::embedded_for_candidates(tag)
+            .or_else(|| Self::embedded_source(DEFAULT_LOCALE))
             .unwrap_or_default();
-        Self::bundle_from_source(tag, &source)
+        Self::bundle_from_source(tag, source)
             .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}"))
+    }
+
+    fn embedded_for_candidates(tag: &str) -> Option<&'static str> {
+        LocaleCandidates(tag)
+            .list()
+            .into_iter()
+            .find_map(|candidate| Self::embedded_source(&candidate))
+    }
+
+    fn bundle_with_override(
+        tag: &str,
+        override_source: &str,
+    ) -> Result<FluentBundle<FluentResource>, String> {
+        let override_resource = FluentResource::try_new(override_source.to_string())
+            .map_err(|(_, errors)| format!("{errors:?}"))?;
+        let identifier = LanguageIdentifier::from_str(tag).expect("normalized locale");
+        let mut bundle = FluentBundle::new(vec![identifier]);
+        if let Some(base_source) = Self::embedded_for_candidates(tag)
+            && let Ok(base_resource) = FluentResource::try_new(base_source.to_string())
+        {
+            let _ = bundle.add_resource(base_resource);
+        }
+        bundle.add_resource_overriding(override_resource);
+        Ok(bundle)
     }
 
     fn bundle_from_source(tag: &str, source: &str) -> Result<FluentBundle<FluentResource>, String> {
