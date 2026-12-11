@@ -62,7 +62,8 @@ pub fn ChapterVideoPlayer(
         use_viewport_activation(container_id.clone(), in_viewport);
     }
 
-    let mounted = always_mounted || in_viewport() || user_activated();
+    let desktop_visible = active_client() == 0;
+    let mounted = desktop_visible && (always_mounted || in_viewport() || user_activated());
     use_player_sync(
         video_id.clone(),
         mounted,
@@ -74,7 +75,8 @@ pub fn ChapterVideoPlayer(
 
     let video_id_seek = video_id.clone();
     use_effect(move || {
-        let is_mounted = always_mounted || in_viewport() || user_activated();
+        let is_mounted =
+            active_client() == 0 && (always_mounted || in_viewport() || user_activated());
         if is_mounted && let Some(target) = pending_seek() {
             seek_to(&video_id_seek, target, true);
             pending_seek.set(None);

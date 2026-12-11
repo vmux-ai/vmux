@@ -189,7 +189,7 @@ fn ProductSection(product: &'static ProductSpec) -> Element {
             }
 
             if let Some(cmd) = product.command {
-                div { class: "mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
+                div { class: "group mt-5 flex items-center justify-between gap-3 rounded-xl border border-border-strong bg-code-bg px-4 py-2.5",
                     code { class: "min-w-0 truncate font-mono text-xs text-text sm:text-sm",
                         "$ {cmd}"
                     }
