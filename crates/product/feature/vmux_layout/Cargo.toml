@@ -15,11 +15,11 @@ geometry = ["dep:vmux_flex", "dep:bevy_transform"]
 store = ["vmux_ecs/store", "dep:moonshine-save"]
 settings = ["contracts", "dep:vmux_command"]
 host = ["vmux_feature/page",
-    "contracts", "geometry", "store", "settings", "vmux_ecs/host", "vmux_command/host", "dep:vmux_job",
+    "contracts", "geometry", "store", "settings", "vmux_ecs/host", "vmux_command/host", "vmux_annotate/host", "dep:vmux_job",
     "dep:vmux_page", "dep:vmux_path", "dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",
     "dep:bevy", "dep:bevy_asset", "dep:bevy_cef", "dep:libc",
     "dep:raw-window-handle", "dep:vmux_window", "dep:ron", "dep:sha2", "dep:uuid",
-    "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool",
+    "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool", "dep:vmux_annotate",
     "dep:dioxus", "dep:qrcode",
     "dep:tempfile",
 ]
@@ -41,6 +41,7 @@ vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = t
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
+vmux_annotate = { version = "=0.0.35", path = "../vmux_annotate", default-features = false, optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", features = ["contracts"], optional = true }

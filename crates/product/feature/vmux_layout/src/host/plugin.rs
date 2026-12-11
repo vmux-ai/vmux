@@ -44,6 +44,7 @@ impl Plugin for LayoutRuntimePlugin {
             ));
         }
         app.add_systems(Startup, spawn_update_state)
+            .add_systems(PreUpdate, sync_annotation_space)
             .add_systems(
                 PostUpdate,
                 sync_header_visibility.before(LayoutSystems::Layout),
@@ -101,6 +102,21 @@ impl Plugin for LayoutRuntimePlugin {
 
 fn spawn_update_state(mut commands: Commands) {
     commands.spawn((Name::new("Update state"), crate::UpdateState::default()));
+}
+
+fn sync_annotation_space(
+    spaces: Query<&crate::space::SpaceId, (With<crate::space::Space>, With<vmux_ecs::Active>)>,
+    target: Option<ResMut<vmux_annotate::ActiveAnnotationSpace>>,
+) {
+    let Some(mut target) = target else {
+        return;
+    };
+    let Some(active) = spaces.iter().next() else {
+        return;
+    };
+    if target.0 != active.0 {
+        target.0 = active.0.clone();
+    }
 }
 
 fn sync_header_visibility(

@@ -1,0 +1,440 @@
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{
+    App, Commands, Component, Entity, IntoScheduleConfigs, Plugin, Query, Res, ResMut, Resource,
+    Update,
+};
+use vmux_api::annotate::{
+    AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationItem, AnnotationStatus,
+    AnnotationTool, AnnotationUiState, StoredSpaceAnnotations,
+};
+use vmux_ecs::{UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
+
+use super::AnnotateSet;
+
+const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActiveAnnotationSpace(pub String);
+
+pub(super) struct StorePlugin;
+
+impl Plugin for StorePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<ActiveAnnotationSpace>()
+            .init_resource::<AnnotationState>()
+            .add_systems(
+                Update,
+                (sync_active_space, load_space_annotations)
+                    .chain()
+                    .in_set(AnnotateSet::Sync),
+            )
+            .add_systems(Update, save_dirty_annotations.in_set(AnnotateSet::Persist))
+            .add_systems(
+                Update,
+                project_ui_state
+                    .in_set(AnnotateSet::Project)
+                    .before(UiStateEmitSet),
+            );
+    }
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(super) struct AnnotationRecord {
+    pub(super) item: AnnotationItem,
+}
+
+#[derive(Resource, Clone, Debug)]
+pub(super) struct AnnotationState {
+    pub(super) store_root: Option<PathBuf>,
+    pub(super) active_space_id: String,
+    pub(super) loaded_space_id: Option<String>,
+    pub(super) mode_active: bool,
+    pub(super) tray_open: bool,
+    pub(super) tool: AnnotationTool,
+    pub(super) next_number: u32,
+    pub(super) drag_origin: Option<AnnotationDragOrigin>,
+    pub(super) draft: Option<AnnotationDraft>,
+    pub(super) quick_note_draft: String,
+    pub(super) last_error: Option<String>,
+    pub(super) dirty_store: bool,
+    pub(super) dirty_ui: bool,
+}
+
+impl Default for AnnotationState {
+    fn default() -> Self {
+        Self {
+            store_root: None,
+            active_space_id: "default".to_string(),
+            loaded_space_id: None,
+            mode_active: false,
+            tray_open: false,
+            tool: AnnotationTool::Auto,
+            next_number: 1,
+            drag_origin: None,
+            draft: None,
+            quick_note_draft: String::new(),
+            last_error: None,
+            dirty_store: false,
+            dirty_ui: true,
+        }
+    }
+}
+
+#[derive(SystemParam)]
+pub(super) struct AnnotationRecords<'w, 's> {
+    pub(super) state: ResMut<'w, AnnotationState>,
+    pub(super) commands: Commands<'w, 's>,
+}
+
+impl AnnotationRecords<'_, '_> {
+    pub(super) fn create(
+        &mut self,
+        anchor: AnnotationAnchor,
+        body: String,
+    ) -> Option<AnnotationItem> {
+        let trimmed = body.trim().to_string();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let number = self.state.next_number.max(1);
+        self.state.next_number = number.saturating_add(1);
+        let now = WallTimestamp(SystemTime::now()).secs();
+        let item = AnnotationItem {
+            id: format!("ann-{}-{number}", self.state.active_space_id),
+            number,
+            space_id: self.state.active_space_id.clone(),
+            anchor,
+            body: trimmed,
+            status: AnnotationStatus::Open,
+            created_at_secs: now,
+            updated_at_secs: now,
+        };
+        self.commands.spawn(AnnotationRecord { item: item.clone() });
+        self.state.dirty_store = true;
+        self.state.dirty_ui = true;
+        self.state.last_error = None;
+        Some(item)
+    }
+}
+
+pub(super) struct StoreFilePath<'a>(pub(super) &'a Path, pub(super) &'a str);
+
+impl StoreFilePath<'_> {
+    pub(super) fn resolve(self) -> PathBuf {
+        let safe: String = self
+            .1
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    ch
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let name = if safe.is_empty() { "default" } else { &safe };
+        self.0.join(format!("{name}.ron"))
+    }
+}
+
+pub(super) struct WallTimestamp(pub(super) SystemTime);
+
+impl WallTimestamp {
+    pub(super) fn secs(self) -> u64 {
+        self.0
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_secs())
+    }
+}
+
+fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: ResMut<AnnotationState>) {
+    if !active.0.is_empty() && state.active_space_id != active.0 {
+        state.active_space_id = active.0.clone();
+        state.mode_active = false;
+        state.drag_origin = None;
+        state.draft = None;
+        state.dirty_ui = true;
+    }
+}
+
+fn load_space_annotations(
+    existing: Query<(Entity, &AnnotationRecord)>,
+    mut state: ResMut<AnnotationState>,
+    mut commands: Commands,
+) {
+    if state.loaded_space_id.as_deref() == Some(state.active_space_id.as_str()) {
+        return;
+    }
+    let root = state.store_root.clone().unwrap_or_else(|| {
+        vmux_profile::ProfilePaths::current()
+            .profile()
+            .join("annotations")
+    });
+    for (entity, _) in &existing {
+        commands.entity(entity).despawn();
+    }
+    let path = StoreFilePath(&root, &state.active_space_id).resolve();
+    let loaded = match vmux_path::BoundedFile::read_regular_to_string(&path, MAX_STORE_BYTES) {
+        Ok(raw) => ron::from_str::<StoredSpaceAnnotations>(&raw)
+            .map_err(|error| format!("invalid annotations store: {error}")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(StoredSpaceAnnotations {
+            version: 1,
+            next_number: 1,
+            items: Vec::new(),
+        }),
+        Err(error) => Err(error.to_string()),
+    };
+    match loaded {
+        Ok(stored) => {
+            let max_num = stored.items.iter().map(|i| i.number).max().unwrap_or(0);
+            state.next_number = stored.next_number.max(max_num.saturating_add(1)).max(1);
+            for item in stored.items {
+                commands.spawn(AnnotationRecord { item });
+            }
+            state.last_error = None;
+        }
+        Err(error) => {
+            state.next_number = 1;
+            state.last_error = Some(error);
+        }
+    }
+    state.loaded_space_id = Some(state.active_space_id.clone());
+    state.dirty_store = false;
+    state.dirty_ui = true;
+}
+
+fn save_dirty_annotations(records: Query<&AnnotationRecord>, mut state: ResMut<AnnotationState>) {
+    if !state.dirty_store {
+        return;
+    }
+    let root = state.store_root.clone().unwrap_or_else(|| {
+        vmux_profile::ProfilePaths::current()
+            .profile()
+            .join("annotations")
+    });
+    let mut items: Vec<AnnotationItem> = records
+        .iter()
+        .filter(|rec| rec.item.space_id == state.active_space_id)
+        .map(|rec| rec.item.clone())
+        .collect();
+    items.sort_by_key(|item| item.number);
+    let stored = StoredSpaceAnnotations {
+        version: 1,
+        next_number: state.next_number,
+        items,
+    };
+    let path = StoreFilePath(&root, &state.active_space_id).resolve();
+    let write_res = ron::ser::to_string_pretty(&stored, ron::ser::PrettyConfig::new())
+        .map_err(|error| error.to_string())
+        .and_then(|serialized| {
+            vmux_path::AtomicFile::write_with_mode(&path, serialized.as_bytes(), 0o644)
+                .map_err(|error| error.to_string())
+        });
+    if let Err(error) = write_res {
+        state.last_error = Some(error);
+        state.dirty_ui = true;
+    }
+    state.dirty_store = false;
+}
+
+fn project_ui_state(
+    records: Query<&AnnotationRecord>,
+    targets: Query<(Entity, &UiState<AnnotationUiState>)>,
+    mut state: ResMut<AnnotationState>,
+    mut commands: Commands,
+) {
+    if !state.dirty_ui {
+        return;
+    }
+    let mut items: Vec<AnnotationItem> = records
+        .iter()
+        .filter(|rec| rec.item.space_id == state.active_space_id)
+        .map(|rec| rec.item.clone())
+        .collect();
+    items.sort_by_key(|item| item.number);
+    let open_count = items
+        .iter()
+        .filter(|item| item.status == AnnotationStatus::Open)
+        .count() as u32;
+    let snapshot = AnnotationUiState {
+        mode_active: state.mode_active,
+        tray_open: state.tray_open,
+        tool: state.tool,
+        space_id: state.active_space_id.clone(),
+        open_count,
+        items,
+        drag_origin: state.drag_origin.clone(),
+        draft: state.draft.clone(),
+        quick_note_draft: state.quick_note_draft.clone(),
+        last_error: state.last_error.clone(),
+    };
+    for (entity, existing) in &targets {
+        if UiStateOps(existing).current() == Some(&snapshot) {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<AnnotationUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+    state.dirty_ui = false;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_cef::prelude::UiInput;
+    use vmux_api::annotate::{
+        AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
+        AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
+        AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
+    };
+
+    fn test_app(root: PathBuf) -> App {
+        let mut app = App::new();
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotatePlugin));
+        app.world_mut().resource_mut::<AnnotationState>().store_root = Some(root);
+        app.world_mut()
+            .insert_resource(ActiveAnnotationSpace("space-pr".to_string()));
+        app
+    }
+
+    fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {
+        let path = StoreFilePath(dir, space).resolve();
+        let raw = vmux_path::BoundedFile::read_regular_to_string(&path, MAX_STORE_BYTES).unwrap();
+        ron::from_str(&raw).unwrap()
+    }
+
+    #[test]
+    fn pin_drag_create_resolve_and_persist_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = test_app(dir.path().to_path_buf());
+        let page = app
+            .world_mut()
+            .spawn(UiState::<AnnotationUiState>::default())
+            .id();
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationModeToggleRequest {
+                active: Some(true),
+                tool: Some(AnnotationTool::Auto),
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationDragStartRequest {
+                x_bp: 1200,
+                y_bp: 2400,
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationDragEndRequest {
+                x_bp: 4200,
+                y_bp: 5400,
+                url: "file:///tmp/mockup.png".to_string(),
+                title: "mockup.png".to_string(),
+                page_kind: "image".to_string(),
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationDraftBodyRequest {
+                body: "Match translucent card radius".to_string(),
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationDraftCommitRequest,
+        });
+        app.update();
+
+        let stored = read_stored(dir.path(), "space-pr");
+        assert_eq!(stored.items.len(), 1);
+        assert_eq!(stored.items[0].number, 1);
+        assert_eq!(stored.items[0].body, "Match translucent card radius");
+        match &stored.items[0].anchor {
+            AnnotationAnchor::VisualRegion { url, region, .. } => {
+                assert_eq!(url, "file:///tmp/mockup.png");
+                assert_eq!(region.x_bp, 1200);
+                assert_eq!(region.y_bp, 2400);
+                assert_eq!(region.width_bp, 3000);
+                assert_eq!(region.height_bp, 3000);
+            }
+            other => panic!("unexpected anchor: {other:?}"),
+        }
+
+        let mut app2 = test_app(dir.path().to_path_buf());
+        app2.update();
+        let mut q = app2.world_mut().query::<&AnnotationRecord>();
+        let reloaded: Vec<_> = q.iter(app2.world()).collect();
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded[0].item.body, "Match translucent card radius");
+    }
+
+    #[test]
+    fn small_drag_creates_point_pin_and_clear_resolved_prunes_only_resolved() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = test_app(dir.path().to_path_buf());
+        let page = app
+            .world_mut()
+            .spawn(UiState::<AnnotationUiState>::default())
+            .id();
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationCreateRequest {
+                anchor: AnnotationAnchor::VisualRegion {
+                    url: "https://example.com".into(),
+                    title: "Example".into(),
+                    page_kind: "browser".into(),
+                    region: VisualRegion {
+                        x_bp: 540,
+                        y_bp: 620,
+                        width_bp: 0,
+                        height_bp: 0,
+                        crop_path: None,
+                        context_path: None,
+                    },
+                },
+                body: "First note".into(),
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationCreateRequest {
+                anchor: AnnotationAnchor::CodeRange {
+                    file_path: "src/main.rs".into(),
+                    start_line: 12,
+                    end_line: 18,
+                    symbol: Some("main".into()),
+                    code_excerpt: "fn main() {}".into(),
+                },
+                body: "Second note".into(),
+            },
+        });
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationStatusRequest {
+                id: "ann-space-pr-1".into(),
+                status: AnnotationStatus::Resolved,
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: page,
+            payload: AnnotationClearResolvedRequest,
+        });
+        app.update();
+
+        let stored = read_stored(dir.path(), "space-pr");
+        assert_eq!(stored.items.len(), 1);
+        assert_eq!(stored.items[0].id, "ann-space-pr-2");
+    }
+}

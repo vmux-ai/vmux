@@ -1,0 +1,329 @@
+#![allow(non_snake_case)]
+
+use dioxus::prelude::*;
+use vmux_api::annotate::{
+    AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
+    AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
+    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
+    AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
+};
+use vmux_ui::components::dropdown::{DropdownAlign, DropdownPopup};
+use vmux_ui::hooks::{send, use_ui_state};
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
+
+#[component]
+pub fn AnnotationTray(
+    active_url: String,
+    active_title: String,
+    page_kind: String,
+    on_overlay_active: EventHandler<bool>,
+) -> Element {
+    let ui = use_ui_state::<AnnotationUiState>().state;
+    let state = ui.read().clone();
+    let tray_open = state.tray_open;
+    let mode_active = state.mode_active;
+    let open_count = state.open_count;
+    let has_resolved = state
+        .items
+        .iter()
+        .any(|item| item.status == AnnotationStatus::Resolved);
+    let quick_body = state.quick_note_draft.clone();
+    let can_add_note = !quick_body.trim().is_empty();
+
+    use_effect(use_reactive!(|(tray_open)| {
+        on_overlay_active.call(tray_open);
+    }));
+
+    let trigger_class = if mode_active {
+        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-1.5 text-foreground transition-colors hover:bg-primary/20"
+    } else if tray_open {
+        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-foreground/[0.09] px-1.5 text-foreground transition-colors"
+    } else if open_count > 0 {
+        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-foreground transition-colors hover:bg-glass-hover"
+    } else {
+        "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
+    };
+
+    let note_url = active_url.clone();
+    let note_title = active_title.clone();
+    let note_kind = page_kind.clone();
+    let note_submit_body = quick_body.clone();
+
+    rsx! {
+        div { class: "relative shrink-0",
+            button {
+                r#type: "button",
+                "data-vmux-dropdown-trigger": "true",
+                aria_label: translate("annotate-title"),
+                title: format!("{} (\u{2318}\u{21E7}A)", translate("annotate-title")),
+                class: "{trigger_class}",
+                onclick: move |_| {
+                    let _ = send(&AnnotationTrayToggleRequest { open: None });
+                },
+                LineIconView { icon: LineIcon::Pencil, class: "size-3.5 shrink-0".to_string() }
+                if open_count > 0 {
+                    span { class: "rounded-full bg-foreground/[0.12] px-1 font-mono text-[10px] font-semibold leading-tight text-foreground",
+                        "{open_count}"
+                    }
+                }
+            }
+            if tray_open {
+                DropdownPopup {
+                    align: DropdownAlign::End,
+                    class: "w-96 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border/70 bg-popover p-0 shadow-xl",
+                    header { class: "flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5",
+                        div { class: "flex min-w-0 items-center gap-2",
+                            LineIconView { icon: LineIcon::Pencil, class: "size-3.5 shrink-0 text-muted-foreground".to_string() }
+                            span { class: "truncate text-xs font-semibold text-foreground",
+                                "{translate(\"annotate-title\")}"
+                            }
+                            if open_count > 0 {
+                                span { class: "rounded-full bg-foreground/[0.08] px-1.5 py-px font-mono text-[10px] text-foreground",
+                                    "{open_count}"
+                                }
+                            }
+                        }
+                        button {
+                            r#type: "button",
+                            class: if mode_active {
+                                "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-2 text-[10px] font-medium text-foreground"
+                            } else {
+                                "inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border/70 bg-card px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.06]"
+                            },
+                            onclick: move |_| {
+                                let _ = send(&AnnotationModeToggleRequest {
+                                    active: Some(!mode_active),
+                                    tool: None,
+                                });
+                            },
+                            LineIconView { icon: LineIcon::Plus, class: "size-2.5".to_string() }
+                            if mode_active {
+                                "{translate(\"annotate-stop\")}"
+                            } else {
+                                "{translate(\"annotate-pick-page\")}"
+                            }
+                        }
+                    }
+                    div { class: "border-b border-border/50 p-2.5",
+                        div { class: "flex items-center gap-1.5",
+                            input {
+                                r#type: "text",
+                                value: "{quick_body}",
+                                placeholder: translate("annotate-quick-placeholder"),
+                                class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
+                                oninput: move |event: FormEvent| {
+                                    let _ = send(&AnnotationQuickNoteBodyRequest {
+                                        body: event.value(),
+                                    });
+                                },
+                                onkeydown: move |event: KeyboardEvent| {
+                                    if event.key() == Key::Enter && can_add_note {
+                                        event.prevent_default();
+                                        let _ = send(&AnnotationCreateRequest {
+                                            anchor: AnnotationAnchor::VisualRegion {
+                                                url: note_url.clone(),
+                                                title: note_title.clone(),
+                                                page_kind: note_kind.clone(),
+                                                region: VisualRegion::default(),
+                                            },
+                                            body: note_submit_body.clone(),
+                                        });
+                                    }
+                                },
+                            }
+                            button {
+                                r#type: "button",
+                                disabled: !can_add_note,
+                                class: "inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-foreground/[0.06] disabled:cursor-default disabled:opacity-45",
+                                onclick: move |_| {
+                                    let _ = send(&AnnotationCreateRequest {
+                                        anchor: AnnotationAnchor::VisualRegion {
+                                            url: active_url.clone(),
+                                            title: active_title.clone(),
+                                            page_kind: page_kind.clone(),
+                                            region: VisualRegion::default(),
+                                        },
+                                        body: quick_body.clone(),
+                                    });
+                                },
+                                "{translate(\"common-add\")}"
+                            }
+                        }
+                    }
+                    div { class: "flex max-h-80 flex-col gap-1.5 overflow-y-auto p-2",
+                        if state.items.is_empty() {
+                            div { class: "px-3 py-6 text-center",
+                                p { class: "text-xs font-medium text-foreground/85",
+                                    "{translate(\"annotate-empty\")}"
+                                }
+                                p { class: "mt-1 text-[11px] leading-relaxed text-muted-foreground",
+                                    "{translate(\"annotate-empty-detail\")}"
+                                }
+                            }
+                        } else {
+                            for item in state.items {
+                                AnnotationRow { key: "{item.id}", item }
+                            }
+                        }
+                    }
+                    if open_count > 0 || has_resolved {
+                        div { class: "flex items-center justify-between gap-2 border-t border-border/60 p-2",
+                            if has_resolved {
+                                button {
+                                    r#type: "button",
+                                    class: "inline-flex h-7 cursor-pointer items-center rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
+                                    onclick: move |_| {
+                                        let _ = send(&AnnotationClearResolvedRequest);
+                                    },
+                                    "{translate(\"annotate-clear-resolved\")}"
+                                }
+                            } else {
+                                span {}
+                            }
+                            if open_count > 0 {
+                                button {
+                                    r#type: "button",
+                                    class: "vmux-primary-action inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-3 text-[11px] font-medium",
+                                    onclick: move |_| {
+                                        let _ = send(&AnnotationDispatchSessionRequest {
+                                            ids: Vec::new(),
+                                            extra_instruction: None,
+                                        });
+                                    },
+                                    LineIconView { icon: LineIcon::Play, class: "size-2.5".to_string() }
+                                    "{translate_with(\"annotate-send-session\", &[(\"count\", TranslationValue::Number(i64::from(open_count)))])}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct AnchorSummary<'a>(&'a AnnotationAnchor);
+
+impl AnchorSummary<'_> {
+    fn label(self) -> String {
+        match self.0 {
+            AnnotationAnchor::VisualRegion {
+                url,
+                page_kind,
+                region,
+                ..
+            } => {
+                let target = if url.is_empty() {
+                    page_kind.as_str()
+                } else {
+                    url.as_str()
+                };
+                if region.x_bp == 0 && region.y_bp == 0 && region.width_bp == 0 {
+                    target.to_string()
+                } else {
+                    format!(
+                        "{target} · {:.0}%,{:.0}%",
+                        f32::from(region.x_bp) / 100.0,
+                        f32::from(region.y_bp) / 100.0
+                    )
+                }
+            }
+            AnnotationAnchor::ImageRegion { file_path, .. } => file_path.clone(),
+            AnnotationAnchor::BrowserElement { css_selector, .. } => css_selector.clone(),
+            AnnotationAnchor::DiffLine {
+                file_path,
+                side,
+                start_line,
+                ..
+            } => {
+                let side_tag = match side {
+                    AnnotationDiffSide::Left => "L",
+                    AnnotationDiffSide::Right => "R",
+                };
+                format!("{file_path}:{start_line} ({side_tag})")
+            }
+            AnnotationAnchor::CodeRange {
+                file_path,
+                start_line,
+                end_line,
+                ..
+            } => {
+                if start_line == end_line {
+                    format!("{file_path}:{start_line}")
+                } else {
+                    format!("{file_path}:{start_line}-{end_line}")
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn AnnotationRow(item: AnnotationItem) -> Element {
+    let resolved = item.status == AnnotationStatus::Resolved;
+    let dispatched = item.status == AnnotationStatus::Dispatched;
+    let toggle_id = item.id.clone();
+    let delete_id = item.id.clone();
+    let anchor_text = AnchorSummary(&item.anchor).label();
+
+    rsx! {
+        div { class: "rounded-lg border border-border/60 bg-card/55 p-2 text-xs",
+            div { class: "flex items-start justify-between gap-2",
+                div { class: "flex min-w-0 items-center gap-1.5",
+                    span { class: "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-foreground/[0.1] px-1 font-mono text-[10px] font-semibold text-foreground",
+                        "{item.number}"
+                    }
+                    span { class: "truncate font-mono text-[10px] text-muted-foreground",
+                        "{anchor_text}"
+                    }
+                }
+                div { class: "flex shrink-0 items-center gap-0.5",
+                    button {
+                        r#type: "button",
+                        aria_label: translate("annotate-resolve"),
+                        title: translate("annotate-resolve"),
+                        class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
+                        onclick: move |_| {
+                            let next = if resolved {
+                                AnnotationStatus::Open
+                            } else {
+                                AnnotationStatus::Resolved
+                            };
+                            let _ = send(&AnnotationStatusRequest {
+                                id: toggle_id.clone(),
+                                status: next,
+                            });
+                        },
+                        LineIconView { icon: LineIcon::Check, class: "size-3".to_string() }
+                    }
+                    button {
+                        r#type: "button",
+                        aria_label: translate("common-delete"),
+                        title: translate("common-delete"),
+                        class: "flex h-5 w-5 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive",
+                        onclick: move |_| {
+                            let _ = send(&AnnotationDeleteRequest {
+                                id: delete_id.clone(),
+                            });
+                        },
+                        LineIconView { icon: LineIcon::Trash, class: "size-3".to_string() }
+                    }
+                }
+            }
+            p {
+                class: if resolved {
+                    "mt-1 line-through text-xs text-muted-foreground"
+                } else {
+                    "mt-1 whitespace-pre-wrap text-xs text-foreground"
+                },
+                "{item.body}"
+            }
+            if dispatched {
+                span { class: "mt-1 inline-block rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
+                    "{translate(\"annotate-status-dispatched\")}"
+                }
+            }
+        }
+    }
+}

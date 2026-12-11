@@ -1,0 +1,56 @@
+[package]
+name = "vmux_annotate"
+description = "Cross-page visual and code annotation plugin for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["annotate", "review", "feedback", "bevy", "vmux"]
+categories = ["development-tools", "gui"]
+
+[features]
+default = []
+host = [
+    "vmux_ecs/host",
+    "vmux_ecs/product",
+    "vmux_feature/page-binding",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:bevy_ecs",
+    "dep:ron",
+    "dep:serde_json",
+    "dep:vmux_command",
+    "dep:vmux_path",
+    "dep:vmux_profile",
+    "dep:vmux_tool",
+]
+
+[dependencies]
+rkyv.workspace = true
+serde.workspace = true
+vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
+vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+bevy = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+dioxus.workspace = true
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
