@@ -120,7 +120,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         (entity, parent): (Entity, Entity),
         (frame, logical, scale): (WindowedFrameRect, PaneFrame, f32),
         (layout_hidden, visible_pane_count): (bool, usize),
-        (focus, agent): (&ActiveStack, Option<(&str, ActiveStack)>),
+        (focus, agent, page_url): (&ActiveStack, Option<(&str, ActiveStack)>, Option<&str>),
         (capture_or_transition, presentation): (bool, PresentationLayer),
         generation: Option<&BinIpcSurfaceGeneration>,
         (shown, blocked, force_raise): (bool, bool, bool),
@@ -166,6 +166,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             focus,
             visible_pane_count,
             agent,
+            page_url,
             &self.settings,
             scale,
         );
@@ -232,6 +233,7 @@ type WindowedBrowserQuery<'w, 's> = Query<
         Has<vmux_layout::hosted_page::SurfacePresentationReady>,
         Has<crate::HostedPageLifecycle>,
         Option<&'static BinIpcSurfaceGeneration>,
+        Option<&'static vmux_ecs::PageMetadata>,
     ),
     (
         With<Browser>,
@@ -268,6 +270,7 @@ fn sync_windowed_frames(
         presentation_ready,
         hosted,
         generation,
+        page_meta,
     ) in &browser_q
     {
         let parent = child_of.get();
@@ -330,7 +333,11 @@ fn sync_windowed_frames(
             (entity, parent),
             (frame, logical, scale),
             (header_frame.is_none(), visible_pane_count),
-            (&focus, active_panes.agent_in_pane(pane_entity)),
+            (
+                &focus,
+                active_panes.agent_in_pane(pane_entity),
+                page_meta.map(|meta| meta.url.as_str()),
+            ),
             (!capturing.is_empty() || transitioning, presentation),
             generation,
             (shown, blocked, force_raise),
