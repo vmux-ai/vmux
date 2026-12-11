@@ -73,17 +73,13 @@ pub fn Features() -> Element {
         .flat_map(|group| group.subgroups.iter())
         .flat_map(|subgroup| subgroup.items.iter().copied())
         .collect();
-    let first_slug = ordered_items
-        .first()
-        .map(|item| item.slug.clone())
-        .unwrap_or_default();
-    let mut active_slug = use_signal(|| first_slug);
+    let mut active_slug = use_signal(|| "desktop".to_string());
     use_section_spy("[data-feature]", active_slug);
     let current_slug = active_slug();
 
-    let sidebar_groups: Vec<SidebarGroup> = index
-        .iter()
-        .map(|bucket| SidebarGroup {
+    let mut sidebar_groups: Vec<SidebarGroup> = vec![crate::products::products_sidebar_group()];
+    sidebar_groups.extend(index.iter().map(|bucket| {
+        SidebarGroup {
             label: Some(t(bucket.group.label()).to_string()),
             subgroups: bucket
                 .subgroups
@@ -105,8 +101,8 @@ pub fn Features() -> Element {
                         .collect(),
                 })
                 .collect(),
-        })
-        .collect();
+        }
+    }));
 
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
@@ -135,6 +131,7 @@ pub fn Features() -> Element {
                     }
 
                     div { class: "divide-y divide-border",
+                        crate::products::ProductFeatureSections {}
                         for item in ordered_items {
                             FeatureSection { item }
                         }

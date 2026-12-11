@@ -85,21 +85,16 @@ const PRODUCTS: &[ProductSpec] = &[
         screenshot: "/screenshots/feature-inspector.png",
         alt_key: "prod-cli-alt",
         links: &[
-            ("/framework#host", "Portable Host"),
-            ("/framework#quickstart", "Quickstart"),
+            ("/sdk#host", "Portable Host"),
+            ("/sdk#quickstart", "Quickstart"),
             ("/features#linux-vm", "Built-in Linux VM"),
         ],
         primary_download: false,
     },
 ];
 
-#[component]
-pub fn Products() -> Element {
-    let mut active_slug = use_signal(|| PRODUCTS[0].slug.to_string());
-    use_section_spy("[data-product]", active_slug);
-    let current_slug = active_slug();
-
-    let sidebar_groups = vec![SidebarGroup {
+pub fn products_sidebar_group() -> SidebarGroup {
+    SidebarGroup {
         label: Some(t("nav-products").to_string()),
         subgroups: vec![SidebarSubgroup {
             label: None,
@@ -115,7 +110,25 @@ pub fn Products() -> Element {
                 })
                 .collect(),
         }],
-    }];
+    }
+}
+
+#[component]
+pub fn ProductFeatureSections() -> Element {
+    rsx! {
+        for product in PRODUCTS {
+            ProductSection { product }
+        }
+    }
+}
+
+#[component]
+pub fn Products() -> Element {
+    let mut active_slug = use_signal(|| PRODUCTS[0].slug.to_string());
+    use_section_spy("[data-product]", active_slug);
+    let current_slug = active_slug();
+
+    let sidebar_groups = vec![products_sidebar_group()];
 
     rsx! {
         div { id: "top", class: "min-h-screen bg-bg text-text",
@@ -170,6 +183,7 @@ fn ProductSection(product: &'static ProductSpec) -> Element {
         section {
             id: "{product.slug}",
             "data-product": "{product.slug}",
+            "data-feature": "{product.slug}",
             class: "scroll-mt-24 py-12 sm:py-16",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",

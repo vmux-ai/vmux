@@ -1,9 +1,10 @@
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
 use vmux_ui::components::breadcrumb::{
-    BreadcrumbOption, BreadcrumbOptionIcon, BreadcrumbSelector, BreadcrumbSeparator, Breadcrumbs,
+    BreadcrumbDropdown, BreadcrumbOption, BreadcrumbOptionIcon, BreadcrumbSeparator, Breadcrumbs,
 };
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::dropdown::{DropdownOpenMode, DropdownOption};
 
 use self::gallery::{ThemesPreview, UiGalleryPreview};
 pub use self::workspace::MultiWindowStage;
@@ -122,6 +123,7 @@ fn HeaderBreadcrumbPreview() -> Element {
     let mut space = use_signal(|| "Product Release".to_string());
     let mut surface = use_signal(|| "Knowledge".to_string());
     let mut page = use_signal(|| "workspace-checklist.md".to_string());
+    let mut open_menu = use_signal(|| Option::<&'static str>::None);
     let mut active_leaf = use_signal(|| true);
     let mut disabled = use_signal(|| false);
 
@@ -144,45 +146,112 @@ fn HeaderBreadcrumbPreview() -> Element {
             div { class: "flex min-h-[11rem] items-center justify-center px-6 py-10",
                 fieldset { disabled: disabled(), class: "min-w-0",
                     Breadcrumbs {
-                        BreadcrumbSelector {
+                        BreadcrumbDropdown {
                             label: space(),
-                            value: space(),
-                            options: spaces,
+                            open: open_menu() == Some("space"),
+                            open_mode: DropdownOpenMode::Click,
+                            on_open_change: move |next: bool| open_menu.set(next.then_some("space")),
                             leading: rsx! {
                                 BreadcrumbOptionIcon {
                                     option: current_space_opt,
                                     class: "size-4 shrink-0".to_string(),
                                 }
                             },
-                            onselect: move |next: String| space.set(next),
+                            for option in spaces {
+                                {
+                                    let opt_val = option.value.clone();
+                                    let selected = space() == option.value;
+                                    rsx! {
+                                        DropdownOption {
+                                            key: "{option.value}",
+                                            label: option.label.clone(),
+                                            selected,
+                                            leading: rsx! {
+                                                BreadcrumbOptionIcon {
+                                                    option,
+                                                    class: "size-3.5 shrink-0".to_string(),
+                                                }
+                                            },
+                                            onclick: move |_| {
+                                                space.set(opt_val.clone());
+                                                open_menu.set(None);
+                                            },
+                                        }
+                                    }
+                                }
+                            }
                         }
                         BreadcrumbSeparator {}
-                        BreadcrumbSelector {
+                        BreadcrumbDropdown {
                             label: surface(),
-                            value: surface(),
-                            options: surfaces,
+                            open: open_menu() == Some("surface"),
+                            open_mode: DropdownOpenMode::Click,
+                            on_open_change: move |next: bool| open_menu.set(next.then_some("surface")),
                             leading: rsx! {
                                 BreadcrumbOptionIcon {
                                     option: current_surface_opt,
                                     class: "size-3.5 shrink-0".to_string(),
                                 }
                             },
-                            onselect: move |next: String| {
-                                let first_page = page_options(&next)
-                                    .first()
-                                    .map(|o| o.value.clone())
-                                    .unwrap_or_default();
-                                surface.set(next);
-                                page.set(first_page);
-                            },
+                            for option in surfaces {
+                                {
+                                    let opt_val = option.value.clone();
+                                    let selected = surface() == option.value;
+                                    rsx! {
+                                        DropdownOption {
+                                            key: "{option.value}",
+                                            label: option.label.clone(),
+                                            selected,
+                                            leading: rsx! {
+                                                BreadcrumbOptionIcon {
+                                                    option,
+                                                    class: "size-3.5 shrink-0".to_string(),
+                                                }
+                                            },
+                                            onclick: move |_| {
+                                                let first_page = page_options(&opt_val)
+                                                    .first()
+                                                    .map(|o| o.value.clone())
+                                                    .unwrap_or_default();
+                                                surface.set(opt_val.clone());
+                                                page.set(first_page);
+                                                open_menu.set(None);
+                                            },
+                                        }
+                                    }
+                                }
+                            }
                         }
                         BreadcrumbSeparator {}
-                        BreadcrumbSelector {
+                        BreadcrumbDropdown {
                             label: page(),
-                            value: page(),
+                            open: open_menu() == Some("page"),
+                            open_mode: DropdownOpenMode::Click,
                             active: active_leaf(),
-                            options: pages,
-                            onselect: move |next: String| page.set(next),
+                            on_open_change: move |next: bool| open_menu.set(next.then_some("page")),
+                            for option in pages {
+                                {
+                                    let opt_val = option.value.clone();
+                                    let selected = page() == option.value;
+                                    rsx! {
+                                        DropdownOption {
+                                            key: "{option.value}",
+                                            label: option.label.clone(),
+                                            selected,
+                                            leading: rsx! {
+                                                BreadcrumbOptionIcon {
+                                                    option,
+                                                    class: "size-3.5 shrink-0".to_string(),
+                                                }
+                                            },
+                                            onclick: move |_| {
+                                                page.set(opt_val.clone());
+                                                open_menu.set(None);
+                                            },
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

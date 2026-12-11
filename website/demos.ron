@@ -431,7 +431,7 @@
             icon_slug: "layout",
             group: Everyday,
             tags: ["layout", "window", "space", "tab", "pane", "stack"],
-            title: "Window → Space → Tab → Pane → Stack",
+            title: "Layout",
             lead: "Five simple layers—inspired by tmux—to arrange web pages, notes, and tools across displays without losing your place.",
             prompt: "",
             video: "/demos/layout-4bfecfd0.mp4",
