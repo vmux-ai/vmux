@@ -9,31 +9,20 @@ lead: Browse and install 47+ provider-agnostic ACP agents under Tools (vmux://to
 ---
 
 <Step title="47+ ACP agents under Tools" shortcut="vmux://tools/acp" screenshot="/screenshots/feature-tools-acp.png" alt="Tools > ACP Agents selection page at vmux://tools/acp listing 47+ installable ACP agents">
-Inspect installed and registry ACP providers in Tools > ACP Agents, install with one click, or register your own ACP binary.
-</Step>
-
-<Step title="Switch providers per Session" screenshot="/screenshots/feature-start-page.png" alt="Choosing Claude Code, Codex, Gemini CLI, Mistral Vibe, or local Ollama directly from the Start page">
-Pick a different provider for each Session in the same Space without changing editors, shortcuts, or browser context.
-</Step>
-
-<Step title="Guided sign-in & API keys" screenshot="/screenshots/feature-onboarding.png" alt="Conversational agent onboarding authenticating Claude Code, Codex, or Mistral Vibe">
-Connect via OAuth popup or inline API key inside the conversation, with credentials stored locally in your macOS Keychain.
+Install and switch between 47+ ACP providers (Claude, Codex, Gemini, Mistral, OpenCode, Goose, Ollama) per Session with zero lock-in.
 </Step>
 
 <RelatedLink label="Explicit Approvals" icon="agents" href="/features#approvals" />
 <RelatedLink label="Multi-Agent Compare" icon="agents" href="/features#compare-sessions" />
-
 <ClientVariant client="tui" command="vmux tui start --agent claude" alt="Switch and run any ACP provider directly in the terminal TUI">
 $ vmux tui start --agent claude
   Session   claude · worktree main
   Provider  Claude Code (ACP) · connected
   Switch    /agent codex | gemini | mistral-vibe | ollama
 </ClientVariant>
-
 <ClientVariant client="cli" command="vmux start --agent codex &quot;Explain this workspace&quot;" alt="Start or resume any ACP provider directly from the CLI">
 $ vmux start --agent codex "Explain this workspace"
   Connected to local Vmux daemon (profile: personal)
   Streaming transcript · Ctrl+C detaches without stopping
 </ClientVariant>
-
 <ClientVariant client="mobile" screenshot="/screenshots/feature-simulator.png" alt="Resume Mac ACP sessions from the iOS companion" />

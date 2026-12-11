@@ -9,25 +9,15 @@ lead: Every file edit, shell command, and workspace mutation pauses with exact a
 ---
 
 <Step title="Inspect exact diffs & commands" screenshot="/screenshots/agents-approval.png" alt="Live Vmux desktop Session pausing at an explicit tool approval prompt before running shell commands">
-Review shell arguments and inline file patches right inside the conversation before anything touches your disk.
-</Step>
-
-<Step title="Host-enforced approval gates" screenshot="/screenshots/usecase-make-a-pr.png" alt="ACP agent working inside an isolated worktree with explicit approval gates on mutations">
-Read-only memory lookups run smoothly without interruption while every write or command waits for explicit approval.
-</Step>
-
-<Step title="Visible workspace tool execution" screenshot="/screenshots/workspace-overview.png" alt="Approved agent actions executing visibly in neighboring Chromium, Editor, Git, and Terminal panes">
-Once approved, browser navigation, code edits, Git diffs, and terminal runs happen visibly in neighboring panes.
+Every file write and shell command pauses with exact arguments and inline diffs visible—choose Allow, Allow always, or Deny.
 </Step>
 
 <RelatedLink label="Any ACP Agent" icon="agents" href="/features#agents" />
 <RelatedLink label="Remote iOS Companion" icon="remote" href="/features#remote" />
-
 <ClientVariant client="tui" command="vmux tui start --agent claude" alt="Approve or deny ACP tool calls directly from the terminal TUI">
 $ vmux tui start --agent claude
   Session   claude · worktree main
   Approve   [1] Allow  [2] Allow always  [3] Deny
   Command   cargo test -p vmux_layout --lib
 </ClientVariant>
-
 <ClientVariant client="mobile" screenshot="/screenshots/remote-iphone.png" alt="Approve waiting Mac tool calls securely from the paired iOS companion" />
