@@ -12,7 +12,7 @@ fn main() {
     let emit_svg = std::env::var_os("VMUX_EXAMPLE_SVG").is_some();
     let mut app = App::new();
     if headless {
-        app.add_plugins(TuiPlugin::headless(100, 26));
+        app.add_plugins(TuiPlugin::headless(150, 28));
     } else {
         app.add_plugins(TuiPlugin::interactive(TerminalOptions::default()));
     }
@@ -116,6 +116,7 @@ fn WorkspaceApp() -> Element {
                     View {
                         key: "{idx}",
                         direction: FlexDirection::Column,
+                        width: Val::Px(64.0),
                         flex_grow: 1.0,
                         height: Val::Percent(100.0),
                         border: BorderStyle::Rounded,
