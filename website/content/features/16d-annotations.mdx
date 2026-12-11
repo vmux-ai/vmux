@@ -1,0 +1,28 @@
+---
+order: 162
+slug: annotations
+icon: code-and-git
+group: tools
+subgroup: features-sub-code-git
+title: Cross-Page Annotations
+lead: Drop numbered pins or region boxes on any page — live websites, screenshots, iOS Simulator, terminals, or Git diffs — and send visual crops with exact selectors or file:line anchors straight to your Session.
+---
+
+<LiveComponent name="annotations" />
+
+<Step title="Pin or box any surface with auto PNG crops" shortcut="⌘⇧A">
+Press `⌘⇧A` on any pane — web preview, mockup image, Simulator, or terminal — to drop a numbered pin or drag a region box. Vmux captures a tight PNG crop automatically and upgrades web targets with DOM role and selector metadata.
+</Step>
+
+<Step title="Inline + gutter comments on Git diffs" shortcut="vmux://git/">
+Hover any line in `vmux://git/` and click `+` in the gutter to anchor feedback directly to `file:line` with code context — no hand-typing paths or line numbers.
+</Step>
+
+<Step title="Batch dispatch to Session & MCP tools" shortcut="/address-annotations">
+Review every open note in the header Annotation Tray and send all items plus PNG crop attachments in one Session turn. Agents inspect and resolve items via `annotation_list`, `annotation_add`, and `annotation_resolve`.
+</Step>
+
+<RelatedLink label="Git Review" icon="code-and-git" href="/features#git" />
+<RelatedLink label="Code Editor" icon="code-and-git" href="/features#code-editor" />
+<RelatedLink label="Slash Workflows" icon="workflows" href="/features#workflows" />
+<RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
