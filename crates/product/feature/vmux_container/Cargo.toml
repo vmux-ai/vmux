@@ -14,6 +14,7 @@ bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", features = ["page-binding"] }
+vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_vm = { version = "=0.0.35", path = "../../vmux_vm" }
