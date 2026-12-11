@@ -4,9 +4,9 @@ use bevy::prelude::{App, Commands, On, Plugin, Query, ResMut};
 use bevy_cef::prelude::UiInput;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
-    AnnotationStatus, VisualRegion,
+    AnnotationJumpRequest, AnnotationStatus, VisualRegion,
 };
-use vmux_api::command_bar::PromptRequest;
+use vmux_api::command_bar::{OpenRequest, PromptRequest};
 use vmux_api::prompt_media::ChatSubmitAttachment;
 
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
@@ -15,7 +15,7 @@ pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_session);
+        app.add_observer(on_session).add_observer(on_jump);
     }
 }
 
@@ -260,6 +260,55 @@ fn on_session(
     });
 }
 
+fn on_jump(
+    trigger: On<UiInput<AnnotationJumpRequest>>,
+    records: Query<&AnnotationRecord>,
+    mut state: ResMut<AnnotationState>,
+    mut commands: Commands,
+) {
+    let target_id = &trigger.event().payload.id;
+    let Some(record) = records.iter().find(|rec| rec.item.id == *target_id) else {
+        return;
+    };
+    let target = match &record.item.anchor {
+        AnnotationAnchor::VisualRegion { url, .. }
+        | AnnotationAnchor::BrowserElement { url, .. } => url.clone(),
+        AnnotationAnchor::ImageRegion { file_path, .. }
+        | AnnotationAnchor::CodeRange { file_path, .. } => {
+            if file_path.starts_with("file://") {
+                file_path.clone()
+            } else {
+                format!("file://{file_path}")
+            }
+        }
+        AnnotationAnchor::DiffLine {
+            repo_root,
+            file_path,
+            ..
+        } => {
+            if !repo_root.is_empty() {
+                format!("git://{repo_root}")
+            } else if file_path.starts_with("file://") {
+                file_path.clone()
+            } else {
+                format!("file://{file_path}")
+            }
+        }
+    };
+    if target.trim().is_empty() {
+        return;
+    }
+    state.tray_open = false;
+    state.dirty_ui = true;
+    commands.trigger(UiInput {
+        webview: trigger.event().webview,
+        payload: OpenRequest {
+            value: target,
+            open: None,
+        },
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,5 +400,78 @@ mod tests {
             q.iter(app.world())
                 .all(|rec| rec.item.status == AnnotationStatus::Dispatched)
         );
+    }
+
+    #[derive(bevy::prelude::Resource, Default)]
+    struct CapturedOpens(Vec<OpenRequest>);
+
+    fn capture_open(trigger: On<UiInput<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
+        captured.0.push(trigger.event().payload.clone());
+    }
+
+    #[test]
+    fn jump_request_emits_open_request_for_diff_and_code_anchors() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin))
+            .init_resource::<CapturedOpens>()
+            .add_observer(capture_open);
+        app.world_mut().resource_mut::<AnnotationState>().store_root =
+            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .insert_resource(ActiveAnnotationSpace("jump-space".to_string()));
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: Entity::PLACEHOLDER,
+            payload: AnnotationCreateRequest {
+                anchor: AnnotationAnchor::CodeRange {
+                    file_path: "/work/src/router.rs".into(),
+                    start_line: 18,
+                    end_line: 22,
+                    symbol: None,
+                    code_excerpt: String::new(),
+                },
+                body: "Simplify backoff".into(),
+            },
+        });
+        app.world_mut().trigger(UiInput {
+            webview: Entity::PLACEHOLDER,
+            payload: AnnotationCreateRequest {
+                anchor: AnnotationAnchor::DiffLine {
+                    repo_root: "/work".into(),
+                    file_path: "src/cache.rs".into(),
+                    side: AnnotationDiffSide::Right,
+                    start_line: 10,
+                    end_line: 10,
+                    hunk_header: String::new(),
+                    code_excerpt: String::new(),
+                },
+                body: "Check capacity".into(),
+            },
+        });
+        app.update();
+
+        let ids: Vec<String> = {
+            let mut q = app.world_mut().query::<&AnnotationRecord>();
+            let mut list: Vec<_> = q
+                .iter(app.world())
+                .map(|r| (r.item.number, r.item.id.clone()))
+                .collect();
+            list.sort_by_key(|(n, _)| *n);
+            list.into_iter().map(|(_, id)| id).collect()
+        };
+        for id in ids {
+            app.world_mut().trigger(UiInput {
+                webview: Entity::PLACEHOLDER,
+                payload: AnnotationJumpRequest { id },
+            });
+        }
+        app.update();
+
+        let opens = &app.world().resource::<CapturedOpens>().0;
+        assert_eq!(opens.len(), 2);
+        assert_eq!(opens[0].value, "file:///work/src/router.rs");
+        assert_eq!(opens[1].value, "git:///work");
     }
 }

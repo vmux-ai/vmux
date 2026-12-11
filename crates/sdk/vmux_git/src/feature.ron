@@ -87,6 +87,7 @@
                 "GitReviewDraftRemoveRequest",
                 "GitReviewDraftClearRequest",
                 "GitReviewSubmitRequest",
+                "AnnotationUiState",
                 "AnnotationDraftOpenRequest",
                 "ProjectActivateRequest",
                 "ProjectPickerRequest",

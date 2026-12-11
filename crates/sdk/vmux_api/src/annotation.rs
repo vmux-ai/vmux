@@ -195,6 +195,11 @@ pub struct AnnotationDeleteRequest {
     pub id: String,
 }
 
+#[vmux_api::ui_event(Default, Eq)]
+pub struct AnnotationJumpRequest {
+    pub id: String,
+}
+
 #[vmux_api::ui_event(Copy, Default, Eq)]
 pub struct AnnotationClearResolvedRequest;
 

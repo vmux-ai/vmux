@@ -1,6 +1,9 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::annotation::{
+    AnnotationAnchor, AnnotationDiffSide, AnnotationStatus, AnnotationUiState,
+};
 use vmux_ui::components::badge::Badge;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::input::{Input, InputSize};
@@ -46,6 +49,34 @@ pub(super) fn GitReviewToggleButton() -> Element {
 pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Element {
     let review = use_ui_state::<GitReviewUiState>().state;
     let state = review.read().clone();
+    let annotations_state = use_ui_state::<AnnotationUiState>().state;
+    let diff_annotations: Vec<(String, u32, String, String)> = annotations_state
+        .read()
+        .items
+        .iter()
+        .filter(|item| item.status != AnnotationStatus::Resolved)
+        .filter_map(|item| match &item.anchor {
+            AnnotationAnchor::DiffLine {
+                file_path,
+                side,
+                start_line,
+                ..
+            } if !file_path.is_empty() && *start_line > 0 => {
+                let side_str = match side {
+                    AnnotationDiffSide::Left => "LEFT",
+                    AnnotationDiffSide::Right => "RIGHT",
+                };
+                Some((
+                    file_path.clone(),
+                    *start_line,
+                    side_str.to_string(),
+                    item.body.clone(),
+                ))
+            }
+            _ => None,
+        })
+        .collect();
+    let importable_count = diff_annotations.len();
     let mut path_input = use_signal(String::new);
     let mut line_input = use_signal(|| "1".to_string());
     let mut side_input = use_signal(|| "RIGHT".to_string());
@@ -98,6 +129,24 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
                     }
                 }
                 div { class: "flex items-center gap-1",
+                    if importable_count > 0 {
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| {
+                                for (path, line, side, body) in &diff_annotations {
+                                    let _ = send(&GitReviewDraftAddRequest {
+                                        path: path.clone(),
+                                        line: *line,
+                                        side: side.clone(),
+                                        body: body.clone(),
+                                    });
+                                }
+                            },
+                            LineIconView { icon: LineIcon::Plus, class: "size-3" }
+                            "{translate(\"annotate-title\")} ({importable_count})"
+                        }
+                    }
                     if !state.comments.is_empty() {
                         Button {
                             variant: ButtonVariant::Ghost,

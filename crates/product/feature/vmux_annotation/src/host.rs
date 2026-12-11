@@ -4,9 +4,9 @@ use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
     AnnotationDraftCommitRequest, AnnotationDraftOpenRequest, AnnotationDragEndRequest,
-    AnnotationDragStartRequest, AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest,
-    AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState,
-    AnnotationUpdateRequest,
+    AnnotationDragStartRequest, AnnotationJumpRequest, AnnotationModeToggleRequest,
+    AnnotationQuickNoteBodyRequest, AnnotationStatusRequest, AnnotationTrayToggleRequest,
+    AnnotationUiState, AnnotationUpdateRequest,
 };
 use vmux_ecs::UiStatePlugin;
 use vmux_feature::manifest::FeaturePlugin;
@@ -60,6 +60,7 @@ impl Plugin for AnnotationPlugin {
                 AnnotationUpdateRequest,
                 AnnotationStatusRequest,
                 AnnotationDeleteRequest,
+                AnnotationJumpRequest,
                 AnnotationClearResolvedRequest,
                 AnnotationDispatchSessionRequest,
             )>::default(),
