@@ -468,12 +468,7 @@ pub fn ExamplesGrid() -> Element {
 
 #[component]
 fn ExampleCard(example: &'static CuratedExample) -> Element {
-    let command = if example.name == "js_todo" {
-        "cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo"
-            .to_string()
-    } else {
-        format!("vmux example {}", example.name)
-    };
+    let command = format!("vmux example {}", example.name);
     let source_path = if example.name == "js_todo" {
         "examples/apps/desktop/js_todo.rs".to_string()
     } else {

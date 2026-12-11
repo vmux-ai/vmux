@@ -512,4 +512,28 @@ required-features = ["window", "web"]
         featured.apply_environment(&mut env);
         assert_eq!(env.get("VMUX_EXAMPLE_HEADLESS"), Some(OsStr::new("1")));
     }
+
+    #[test]
+    fn workspace_catalog_resolves_js_todo_with_js_sdk_feature() {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap();
+        let catalog = Catalog::load(&root).unwrap();
+        let entry = catalog.resolve("js_todo").unwrap();
+        assert_eq!(entry.required_features, vec!["js-sdk".to_string()]);
+        let plan = LaunchPlan::from_entry(entry, false, &[]);
+        assert_eq!(
+            plan.args,
+            vec![
+                OsString::from("run"),
+                "-p".into(),
+                "vmux_examples".into(),
+                "--example".into(),
+                "js_todo".into(),
+                "--features".into(),
+                "js-sdk".into(),
+            ]
+        );
+    }
 }

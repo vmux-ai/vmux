@@ -74,6 +74,7 @@ Full workspace publish order (all 32 `crates/sdk/*`, `vmux_cef`, `crates/product
 | Command | Purpose |
 | --- | --- |
 | `vmux new <name> --template <tpl>` | Scaffold a standalone app (`desktop`, `web`, `tui`, `mobile`, `service`, `react-vite`). |
+| `vmux init --js [--dir <dir>]` | Auto-detect `pnpm`/`bun`/`yarn`/`npm` and scripts, wire `@vmux/sdk`, and configure `[targets.frontend]` in `vmux.toml` for single-command `vmux serve` and `vmux bundle`. |
 | `vmux dx codegen [--input <json>] [--out <ts>] [--check]` | Generate typed `@vmux/sdk` TypeScript `defineUiState` / `defineUiEvent` contracts from JSON Schema. |
 | `vmux dx bump-version <semver> [--dry-run]` | Atomically synchronize `[workspace.package] version`, internal crate pins, and `packages/vmux-js/package.json`. |
 | `vmux dx test sdk --publish` | Audit publishable crate manifests, licenses, topological DAG, and packaging. |

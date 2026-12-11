@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::Result;
 use crate::driver::native::Native;
 use crate::environment::Environment;
+use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::{ProjectKind, ProjectManifest};
 use crate::repository::Checkout;
@@ -159,6 +160,7 @@ pub struct BundlePlan {
     pub release: bool,
     pub work_dir: PathBuf,
     pub tailwind: Option<TailwindPlan>,
+    pub frontend: Option<FrontendBuildPlan>,
     pub cargo_args: Vec<OsString>,
     pub packager_args: Option<Vec<OsString>>,
     pub summary_binary_name: String,
@@ -169,24 +171,35 @@ impl BundlePlan {
         let project = ProjectManifest::detect(dir)?;
         let work_dir = project.root().to_path_buf();
         let platform = platform.unwrap_or_else(BundlePlatform::host_default);
-        let (tailwind, cargo_args, summary_binary_name) = match &project {
+        let (tailwind, frontend, cargo_args, summary_binary_name) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
                 let config = DxProjectConfig::load(root)?;
                 let tailwind =
                     TailwindPlan::detect_workspace(root, platform.tailwind_scope(), true)
                         .into_iter()
                         .next();
+                let frontend = config
+                    .targets
+                    .frontend
+                    .as_ref()
+                    .map(|fe| FrontendPlanner { root, config: fe }.build_plan())
+                    .transpose()?;
                 let package = BundleTarget(platform).workspace_package(&config)?;
                 let mut args = vec![OsString::from("build")];
                 if release {
                     args.push(OsString::from("--release"));
                 }
                 args.extend(["-p".into(), OsString::from(&package)]);
-                (tailwind, args, package)
+                (tailwind, frontend, args, package)
             }
             ProjectKind::ExternalVmuxApp {
                 root, package, bin, ..
             } => {
+                let frontend = DxProjectConfig::load(root)
+                    .ok()
+                    .and_then(|config| config.targets.frontend)
+                    .map(|fe| FrontendPlanner { root, config: &fe }.build_plan())
+                    .transpose()?;
                 let tailwind = TailwindConfig::detect(root, true);
                 let declared = project.declared_features();
                 let feature = platform
@@ -196,7 +209,7 @@ impl BundlePlan {
                     .find(|candidate| declared.iter().any(|item| item == candidate));
                 let args = Self::external_cargo_args(bin.as_deref(), feature, release);
                 let name = bin.clone().unwrap_or_else(|| package.clone());
-                (tailwind, args, name)
+                (tailwind, frontend, args, name)
             }
         };
         let packager_args = project
@@ -208,6 +221,7 @@ impl BundlePlan {
             release,
             work_dir,
             tailwind,
+            frontend,
             cargo_args,
             packager_args,
             summary_binary_name,

@@ -298,6 +298,7 @@ impl HudCommandMeta<'_> {
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.ci-native")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.example")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.new")
+            || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.init")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.bundle")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.release")
             || vmux_ecs::cli::CliInvocationOps(self.0).is("dx.checks.release")
@@ -314,6 +315,7 @@ impl HudCommandMeta<'_> {
             "dx.run" => "run".into(),
             "dx.build" => "build".into(),
             "dx.new" => "new".into(),
+            "dx.init" => "init".into(),
             "dx.serve" => "serve".into(),
             "dx.bundle" => "bundle".into(),
             "dx.release" => "release".into(),

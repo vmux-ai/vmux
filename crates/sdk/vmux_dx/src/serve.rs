@@ -6,6 +6,7 @@ use vmux_ecs::cli::CliInvocation;
 use crate::Result;
 use crate::driver::native::Native;
 use crate::environment::Environment;
+use crate::frontend::{FrontendPlanner, FrontendServePlan};
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::{ProjectKind, ProjectManifest};
 use crate::repository::Checkout;
@@ -201,6 +202,7 @@ pub struct ServePlan {
     pub release: bool,
     pub work_dir: PathBuf,
     pub tailwind: Option<TailwindPlan>,
+    pub frontend: Option<FrontendServePlan>,
     pub cargo_args: Vec<OsString>,
 }
 
@@ -213,7 +215,7 @@ impl ServePlan {
     ) -> Result<Self> {
         let project = ProjectManifest::detect(dir)?;
         let work_dir = project.root().to_path_buf();
-        let (platform, tailwind, cargo_args) = match &project {
+        let (platform, tailwind, frontend, cargo_args) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
                 let config = DxProjectConfig::load(root)?;
                 let platform = platform.unwrap_or(ServePlatform::Desktop);
@@ -221,12 +223,23 @@ impl ServePlan {
                     TailwindPlan::detect_workspace(root, platform.tailwind_scope(), release)
                         .into_iter()
                         .next();
+                let frontend = config
+                    .targets
+                    .frontend
+                    .as_ref()
+                    .map(|fe| FrontendPlanner { root, config: fe }.serve_plan())
+                    .transpose()?;
                 let args = WorkspaceServeArgs(&config).build(platform, release, forward)?;
-                (platform, tailwind, args)
+                (platform, tailwind, frontend, args)
             }
             ProjectKind::ExternalVmuxApp {
                 root, bin, has_ui, ..
             } => {
+                let frontend = DxProjectConfig::load(root)
+                    .ok()
+                    .and_then(|config| config.targets.frontend)
+                    .map(|fe| FrontendPlanner { root, config: &fe }.serve_plan())
+                    .transpose()?;
                 let platform = platform.unwrap_or(if *has_ui {
                     ServePlatform::Desktop
                 } else {
@@ -239,8 +252,14 @@ impl ServePlan {
                     .iter()
                     .copied()
                     .find(|candidate| declared.iter().any(|item| item == candidate));
-                let args = Self::external_cargo_args(bin.as_deref(), feature, release, forward);
-                (platform, tailwind, args)
+                let args = ExternalServeArgs {
+                    bin: bin.as_deref(),
+                    feature,
+                    release,
+                    forward,
+                }
+                .build();
+                (platform, tailwind, frontend, args)
             }
         };
         Ok(Self {
@@ -249,6 +268,7 @@ impl ServePlan {
             release,
             work_dir,
             tailwind,
+            frontend,
             cargo_args,
         })
     }
@@ -283,28 +303,32 @@ impl ServePlan {
         let native = Native::new(checkout, environment);
         native.serve(self)
     }
+}
 
-    fn external_cargo_args(
-        bin: Option<&str>,
-        feature: Option<&str>,
-        release: bool,
-        forward: &[OsString],
-    ) -> Vec<OsString> {
+struct ExternalServeArgs<'a> {
+    bin: Option<&'a str>,
+    feature: Option<&'a str>,
+    release: bool,
+    forward: &'a [OsString],
+}
+
+impl ExternalServeArgs<'_> {
+    fn build(&self) -> Vec<OsString> {
         let mut args = vec![OsString::from("run")];
-        if release {
+        if self.release {
             args.push(OsString::from("--release"));
         }
-        if let Some(bin) = bin {
+        if let Some(bin) = self.bin {
             args.push(OsString::from("--bin"));
             args.push(OsString::from(bin));
         }
-        if let Some(feature) = feature {
+        if let Some(feature) = self.feature {
             args.push(OsString::from("--features"));
             args.push(OsString::from(feature));
         }
-        if !forward.is_empty() {
+        if !self.forward.is_empty() {
             args.push(OsString::from("--"));
-            args.extend(forward.iter().cloned());
+            args.extend(self.forward.iter().cloned());
         }
         args
     }

@@ -275,8 +275,13 @@ impl ScaffoldTemplate {
             Self::Web => format!("[targets.web]\npackage = \"{name}\"\n"),
             Self::Tui => format!("[targets.tui]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
             Self::Mobile => format!("[targets.mobile]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
-            Self::Service | Self::ReactVite => {
+            Self::Service => {
                 format!("[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n")
+            }
+            Self::ReactVite => {
+                format!(
+                    "[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n\n[targets.frontend]\ndir = \"web\"\ndev = \"npm run dev\"\nbuild = \"npm run build\"\ndist = \"web/dist\"\nurl = \"http://127.0.0.1:5173\"\ncodegen_out = \"web/src/contracts.ts\"\n"
+                )
             }
         };
         let assets = if self.has_ui() {

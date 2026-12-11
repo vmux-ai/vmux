@@ -95,6 +95,12 @@
             (id: "template", long: Some("template"), short: Some('t'), default: Some("desktop"), values: ["desktop", "web", "tui", "mobile", "service", "react-vite"], help: Some("Application template")),
             (id: "path", long: Some("path"), value_name: Some("DIR"), help: Some("Parent directory for the new project (defaults to current directory)")),
         ]),
+        (id: "dx.init", name: "init", about: Some("Initialize vmux.toml in an existing project or JS/TS frontend repository"), arguments: [
+            (id: "js", long: Some("js"), flag: true, help: Some("Detect JS/TS package manager and scripts to generate [targets.frontend] and wire @vmux/sdk")),
+            (id: "dir", long: Some("dir"), value_name: Some("DIR"), help: Some("Frontend subdirectory containing package.json (auto-detected if omitted)")),
+            (id: "path", long: Some("path"), value_name: Some("DIR"), help: Some("Project root directory (defaults to current directory)")),
+            (id: "force", long: Some("force"), flag: true, help: Some("Overwrite existing [targets.frontend] configuration in vmux.toml")),
+        ]),
         (id: "dx.serve", name: "serve", about: Some("Serve a Vmux Framework app or the website with live reload"), arguments: [
             (id: "branch", index: Some(1), value_name: Some("BRANCH"), help: Some("Monorepo worktree branch")),
             (id: "platform", long: Some("platform"), short: Some('P'), values: ["desktop", "web", "tui", "mobile", "service"], help: Some("Target platform to serve")),

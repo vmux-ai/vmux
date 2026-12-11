@@ -70,7 +70,14 @@ export function App() {
 Run the Rust Bevy ECS Host paired with the pure JS Todo frontend:
 
 ```bash
-cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo
+vmux example js_todo
+```
+
+Or wire `@vmux/sdk` and `[targets.frontend]` into an existing Vite/Next.js repository (auto-detecting `pnpm`, `bun`, `yarn`, or `npm`) and launch the full stack in one command:
+
+```bash
+vmux init --js
+vmux serve
 ```
 
 Then open `http://127.0.0.1:3030` in Vmux Browser or any browser.
