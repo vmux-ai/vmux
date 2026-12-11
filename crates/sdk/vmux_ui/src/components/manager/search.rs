@@ -42,6 +42,7 @@ pub fn ManagerSearch(
     let mut inflight = use_signal(std::collections::VecDeque::<String>::new);
     let mut pending = use_signal(|| None::<Task>);
     let generated_id = use_hook(|| format!("vmux-manager-search-input-{}", current_scope_id().0));
+    let ime = crate::ime::use_ime_guard();
     let id = id.unwrap_or(generated_id);
     use_effect(use_reactive!(|value| {
         let mut queue = inflight.write();
@@ -91,6 +92,8 @@ pub fn ManagerSearch(
                     disabled,
                     autocomplete: "off",
                     spellcheck: "false",
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
                     oninput: move |event: FormEvent| {
                         if disabled {
                             return;
@@ -124,7 +127,7 @@ pub fn ManagerSearch(
                     },
                     onkeydown: move |event| {
                         event.stop_propagation();
-                        if disabled {
+                        if disabled || ime.swallows(&event) {
                             return;
                         }
                         if let Some(handler) = &onkeydown {

@@ -145,6 +145,7 @@ pub fn ActionInput(
     #[props(default)] onfocus: Option<EventHandler<FocusEvent>>,
 ) -> Element {
     let id = use_hook(|| format!("vmux-action-input-{}", dioxus::core::current_scope_id().0));
+    let ime = crate::ime::use_ime_guard();
     let mounted_id = id.clone();
     let action_id = id.clone();
     let selection_id = id.clone();
@@ -189,8 +190,15 @@ pub fn ActionInput(
                         handler.call(event);
                     }
                 },
+                oncompositionstart: move |_| ime.start(),
+                oncompositionend: move |_| ime.commit(),
                 oninput: move |event| oninput.call(event),
-                onkeydown: move |event| onkeydown.call(event),
+                onkeydown: move |event| {
+                    if ime.swallows(&event) {
+                        return;
+                    }
+                    onkeydown.call(event);
+                },
                 onblur: move |event| onblur.call(event),
             }
             button {

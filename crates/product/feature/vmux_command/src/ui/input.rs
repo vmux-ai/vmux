@@ -47,6 +47,10 @@ pub struct TypedDigit;
 
 impl TypedDigit {
     pub fn from_event(event: &KeyboardEvent) -> Option<usize> {
+        let mods = event.modifiers();
+        if mods.meta() || mods.ctrl() || mods.alt() {
+            return None;
+        }
         let Key::Character(typed) = event.key() else {
             return None;
         };
