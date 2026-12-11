@@ -5,8 +5,9 @@ use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationDraft,
     AnnotationDraftBodyRequest, AnnotationDraftCancelRequest, AnnotationDraftCommitRequest,
-    AnnotationItem, AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
-    AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
+    AnnotationItem, AnnotationJumpRequest, AnnotationModeToggleRequest,
+    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest,
+    AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::hooks::{send, use_ui_state};
@@ -357,6 +358,7 @@ fn AnnotationRow(item: AnnotationItem) -> Element {
         | AnnotationAnchor::BrowserElement { region, .. } => region.crop_path.is_some(),
         AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => false,
     };
+    let jump_id = item.id.clone();
     let toggle_id = item.id.clone();
     let delete_id = item.id.clone();
     let anchor_text = AnchorSummary(&item.anchor).label();
@@ -364,11 +366,19 @@ fn AnnotationRow(item: AnnotationItem) -> Element {
     rsx! {
         div { class: "rounded-lg border border-border/60 bg-card/55 p-2 text-xs",
             div { class: "flex items-start justify-between gap-2",
-                div { class: "flex min-w-0 items-center gap-1.5",
+                button {
+                    r#type: "button",
+                    title: "{anchor_text}",
+                    class: "flex min-w-0 cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-foreground",
+                    onclick: move |_| {
+                        let _ = send(&AnnotationJumpRequest {
+                            id: jump_id.clone(),
+                        });
+                    },
                     span { class: "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-foreground/[0.1] px-1 font-mono text-[10px] font-semibold text-foreground",
                         "{item.number}"
                     }
-                    span { class: "truncate font-mono text-[10px] text-muted-foreground",
+                    span { class: "truncate font-mono text-[10px] text-muted-foreground hover:underline",
                         "{anchor_text}"
                     }
                 }

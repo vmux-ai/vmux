@@ -1,4 +1,8 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use vmux_api::annotation::{AnnotationAnchor, AnnotationDraftOpenRequest, VisualRegion};
 use vmux_api::editor::KeymapKind;
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::*;
@@ -7,6 +11,7 @@ use vmux_ui::components::page::PageToolbarRow;
 use vmux_ui::directory::DirectoryNavigator;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::Mode;
 use super::model::WorkspaceState;
@@ -65,6 +70,7 @@ pub(super) fn EditorHeader(
                 EditorViewModeToggle { is_markdown, git_has_diff: has_diff, view_mode }
             }
             if mode() == Mode::Text {
+                EditorAnnotateButton {}
                 EditorKeymapToggle { keymap }
             }
             if let Some(count) = tidy.and_then(|state| state.count) {
@@ -133,6 +139,32 @@ fn EditorViewModeToggle(is_markdown: bool, git_has_diff: bool, view_mode: FileVi
                     {translate("editor-diff")}
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn EditorAnnotateButton() -> Element {
+    let ws = use_context::<WorkspaceState>();
+    rsx! {
+        button {
+            r#type: "button",
+            class: "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
+            title: translate("annotate-pick-page"),
+            onclick: move |_| {
+                let file_path = (ws.doc.path)();
+                let line = (ws.cn.cursor)().line + 1;
+                let _ = send(&AnnotationDraftOpenRequest {
+                    anchor: AnnotationAnchor::CodeRange {
+                        file_path,
+                        start_line: line,
+                        end_line: line,
+                        symbol: None,
+                        code_excerpt: String::new(),
+                    },
+                });
+            },
+            LineIconView { icon: LineIcon::Pencil, class: "size-3".to_string() }
         }
     }
 }
@@ -212,12 +244,50 @@ pub(super) fn EditorLoadingSkeleton() -> Element {
 #[component]
 pub(super) fn WorkspaceMediaPane(kind: MediaKind) -> Element {
     let ws = use_context::<WorkspaceState>();
+    let img_dims = use_hook(|| Rc::new(Cell::new((800.0_f64, 600.0_f64))));
+    let img_resize = Rc::clone(&img_dims);
+    let img_click = Rc::clone(&img_dims);
     rsx! {
         div { class: "flex min-h-0 flex-1 items-center justify-center overflow-auto p-4",
             if let Some(m) = (ws.doc.media)() {
                 match kind {
                     MediaKind::Image => rsx! {
-                        img { src: "{m.url}", class: "max-h-full max-w-full rounded-xl object-contain shadow-[0_0_30px_-8px_color-mix(in_oklab,var(--primary)_40%,transparent)] ring-1 ring-primary/20" }
+                        div {
+                            class: "relative inline-block max-h-full max-w-full",
+                            onresize: move |event: ResizeEvent| {
+                                if let Ok(size) = event.get_content_box_size()
+                                    && size.width > 1.0
+                                    && size.height > 1.0
+                                {
+                                    img_resize.set((size.width, size.height));
+                                }
+                            },
+                            onclick: move |event: MouseEvent| {
+                                if !event.modifiers().alt() {
+                                    return;
+                                }
+                                let coords = event.element_coordinates();
+                                let (w, h) = img_click.get();
+                                let x_bp = ((coords.x / w.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
+                                let y_bp = ((coords.y / h.max(1.0)).clamp(0.0, 1.0) * 10_000.0).round() as u16;
+                                let _ = send(&AnnotationDraftOpenRequest {
+                                    anchor: AnnotationAnchor::ImageRegion {
+                                        file_path: (ws.doc.path)(),
+                                        image_width: w.round() as u32,
+                                        image_height: h.round() as u32,
+                                        region: VisualRegion {
+                                            x_bp,
+                                            y_bp,
+                                            width_bp: 0,
+                                            height_bp: 0,
+                                            crop_path: None,
+                                            context_path: None,
+                                        },
+                                    },
+                                });
+                            },
+                            img { src: "{m.url}", class: "max-h-full max-w-full rounded-xl object-contain shadow-[0_0_30px_-8px_color-mix(in_oklab,var(--primary)_40%,transparent)] ring-1 ring-primary/20" }
+                        }
                     },
                     MediaKind::Video => rsx! {
                         video {

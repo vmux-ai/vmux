@@ -3,7 +3,10 @@
 use std::cell::{Cell, RefCell};
 
 use dioxus::prelude::*;
-use vmux_ui::hooks::send;
+use vmux_api::annotation::{
+    AnnotationAnchor, AnnotationDiffSide, AnnotationItem, AnnotationStatus, AnnotationUiState,
+};
+use vmux_ui::hooks::{send, use_ui_state};
 
 use crate::event::{DiffLine, GitDiffNextRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport};
 
@@ -30,6 +33,28 @@ pub(super) fn DiffSectionBody(
 ) -> Element {
     let show_hunk_actions = !path().is_empty();
     let section_file_path = section.file_path.clone();
+    let effective_file = section_file_path
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| path());
+    let ann_state = use_ui_state::<AnnotationUiState>().state;
+    let file_annotations: Vec<AnnotationItem> = ann_state
+        .read()
+        .items
+        .iter()
+        .filter(|item| item.status != AnnotationStatus::Resolved)
+        .filter(|item| {
+            matches!(
+                &item.anchor,
+                AnnotationAnchor::DiffLine { file_path, .. }
+                    if !effective_file.is_empty()
+                        && (file_path == &effective_file
+                            || effective_file.ends_with(file_path.as_str())
+                            || file_path.ends_with(effective_file.as_str()))
+            )
+        })
+        .cloned()
+        .collect();
     rsx! {
         div { "data-vmux-height-body": "",
             if placeholder {
@@ -45,6 +70,18 @@ pub(super) fn DiffSectionBody(
                             let line = &rows[index];
                             let hunk = DiffPresentation::hunk_end(&rows, index)
                                 .filter(|_| show_hunk_actions);
+                            let row_notes: Vec<AnnotationItem> = file_annotations
+                                .iter()
+                                .filter(|item| matches!(
+                                    &item.anchor,
+                                    AnnotationAnchor::DiffLine { side, start_line, end_line, .. }
+                                        if match side {
+                                            AnnotationDiffSide::Right => line.new_no.is_some_and(|n| n >= *start_line && n <= *end_line),
+                                            AnnotationDiffSide::Left => line.old_no.is_some_and(|n| n >= *start_line && n <= *end_line),
+                                        }
+                                ))
+                                .cloned()
+                                .collect();
                             rsx! {
                                 DiffLineRow {
                                     key: "line-{index}-{line.kind:?}-{line.old_no:?}-{line.new_no:?}",
@@ -55,6 +92,9 @@ pub(super) fn DiffSectionBody(
                                     path,
                                     section_file_path: section_file_path.clone(),
                                     path_bytes: path_bytes.clone(),
+                                }
+                                if !row_notes.is_empty() {
+                                    DiffRowAnnotations { notes: row_notes }
                                 }
                             }
                         }
@@ -73,6 +113,22 @@ pub(super) fn DiffSectionBody(
                 }
                 if section.bottom_spacer > 0.0 {
                     DiffVirtualRows { height: section.bottom_spacer }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DiffRowAnnotations(notes: Vec<AnnotationItem>) -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-1 border-y border-primary/20 bg-primary/[0.06] px-4 py-1.5 font-sans text-[11px]",
+            for note in notes {
+                div { key: "{note.id}", class: "flex items-start gap-2",
+                    span { class: "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary/20 px-1 font-mono text-[10px] font-semibold text-primary",
+                        "#{note.number}"
+                    }
+                    span { class: "whitespace-pre-wrap text-foreground/90", "{note.body}" }
                 }
             }
         }
