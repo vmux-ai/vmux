@@ -134,7 +134,13 @@ impl SpawnedChildGuard {
             vmux_job::process::ProcessGroup::kill_pid(pid);
         }
         let _ = child.kill();
-        child.wait().ok().map(|status| status.exit_code() as i32)
+        loop {
+            match child.wait() {
+                Ok(status) => return Some(status.exit_code() as i32),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
     }
 }
 

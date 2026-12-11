@@ -228,31 +228,34 @@ fn route(
             forward = true;
             if let Some(key) = packet.input.key {
                 let (passed, feature) = routing.claim(&packet.input);
-                if !passed {
-                    if let Some(claim) = feature {
-                        let mut input = packet.input.clone();
-                        input.claim = Some(claim);
-                        output.inputs.write(input);
-                        forward = false;
-                    } else {
-                        let combo = KeyCombo::from(NativeKey {
-                            key,
-                            modifiers: packet.input.modifiers,
-                        });
-                        let (consumed, command) = NativeChordMatcher(&mut chord).command(
-                            &map,
-                            combo,
-                            packet.observed_at,
-                            text_entry,
-                        );
-                        if let Some(command) = command {
-                            output
-                                .invocations
-                                .write(CommandInvocation::new(caller, command));
-                        }
-                        forward = !consumed;
+                if passed {
+                    chord.prefix = None;
+                } else if let Some(claim) = feature {
+                    chord.prefix = None;
+                    let mut input = packet.input.clone();
+                    input.claim = Some(claim);
+                    output.inputs.write(input);
+                    forward = false;
+                } else {
+                    let combo = KeyCombo::from(NativeKey {
+                        key,
+                        modifiers: packet.input.modifiers,
+                    });
+                    let (consumed, command) = NativeChordMatcher(&mut chord).command(
+                        &map,
+                        combo,
+                        packet.observed_at,
+                        text_entry,
+                    );
+                    if let Some(command) = command {
+                        output
+                            .invocations
+                            .write(CommandInvocation::new(caller, command));
                     }
+                    forward = !consumed;
                 }
+            } else {
+                chord.prefix = None;
             }
         }
         output.emit_effect(stream, packet.token, forward);

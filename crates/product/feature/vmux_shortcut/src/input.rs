@@ -221,6 +221,16 @@ fn sync_prefix_deadline(
     }
 }
 
+type NativeKeyClaims<'w, 's> = Query<
+    'w,
+    's,
+    &'static vmux_input::NativeKey,
+    Or<(
+        With<vmux_input::ConsumesNativeKey>,
+        With<vmux_input::PassesNativeKey>,
+    )>,
+>;
+
 #[allow(clippy::too_many_arguments)]
 fn dispatch(
     input: PressedKeys,
@@ -236,6 +246,7 @@ fn dispatch(
     mut invocations: MessageWriter<vmux_command::CommandInvocation>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
+    claims: NativeKeyClaims,
 ) {
     let (bindings, mut state) = bindings.into_inner();
     if windows
@@ -293,7 +304,19 @@ fn dispatch(
         state.accepted = None;
     }
     for (index, pressed) in just_pressed.iter().enumerate() {
-        if let Some(cmd) = KeymapOps(&bindings).direct(pressed) {
+        let has_modifier =
+            pressed.modifiers.ctrl || pressed.modifiers.alt || pressed.modifiers.super_key;
+        let claimed = claims.iter().any(|claim| {
+            claim.key == pressed.key
+                && claim.modifiers.ctrl == pressed.modifiers.ctrl
+                && claim.modifiers.alt == pressed.modifiers.alt
+                && claim.modifiers.shift == pressed.modifiers.shift
+                && claim.modifiers.super_key == pressed.modifiers.super_key
+        });
+        if !claimed
+            && (has_modifier || !text_entry)
+            && let Some(cmd) = KeymapOps(&bindings).direct(pressed)
+        {
             invocations.write(vmux_command::CommandInvocation::new(caller, cmd));
             return;
         }

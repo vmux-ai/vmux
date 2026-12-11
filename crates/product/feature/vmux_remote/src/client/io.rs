@@ -18,6 +18,7 @@ pub(crate) use catalog::{
     CreateChatJob, CreateChatReceipt, OpenStreamJob, OpenStreamReceipt, ReadAgentsJob,
     ReadAgentsReceipt, ReadSessionsJob, ReadSessionsReceipt, ReadStreamEventJob,
     ReadStreamEventReceipt, ReadUpgradedCredentialJob, ReadUpgradedCredentialReceipt,
+    UpgradedPairCredentials,
 };
 use commands::IoCommandsPlugin;
 pub(crate) use commands::{
@@ -170,17 +171,18 @@ impl StreamHandle {
             })
     }
 
-    pub(super) fn poll_task<T>(task: &mut JoinHandle<T>) -> Option<T> {
+    pub(super) fn poll_task<T>(task: &mut JoinHandle<T>) -> Poll<Option<T>> {
         if !task.is_finished() {
-            return None;
+            return Poll::Pending;
         }
         let mut context = Context::from_waker(Waker::noop());
         match Pin::new(task).poll(&mut context) {
-            Poll::Ready(Ok(value)) => Some(value),
+            Poll::Ready(Ok(value)) => Poll::Ready(Some(value)),
             Poll::Ready(Err(error)) if error.is_panic() => {
                 std::panic::resume_unwind(error.into_panic())
             }
-            Poll::Ready(Err(_)) | Poll::Pending => None,
+            Poll::Ready(Err(_)) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
         }
     }
 }

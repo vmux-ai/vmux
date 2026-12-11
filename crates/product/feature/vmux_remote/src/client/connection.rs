@@ -310,10 +310,11 @@ impl ConnectionOps<'_, '_> {
     }
 
     fn schedule_remove_credentials(&mut self, source: Entity, epoch: u64, path: CredentialsPath) {
+        let bundle = Operation::bundle("mobile.credentials.remove")
+            .unwrap()
+            .running();
         self.commands.spawn((
-            Operation::bundle("mobile.credentials.remove")
-                .unwrap()
-                .running(),
+            bundle,
             OperationRetained,
             CredentialRemoveOp { source, epoch },
             RemoveCredentialsJob { path: path.0 },

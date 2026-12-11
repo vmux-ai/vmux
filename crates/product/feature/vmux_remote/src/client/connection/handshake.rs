@@ -19,7 +19,7 @@ use crate::client::catalog::ReconcileSessions;
 use crate::client::credentials::CredentialsPath;
 use crate::client::io::{
     CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
-    ReadSessionsReceipt,
+    ReadSessionsReceipt, UpgradedPairCredentials,
 };
 use crate::driver::remote::ApiError;
 
@@ -163,18 +163,55 @@ type AttemptSourceQuery<'w, 's> = Query<
     With<ConnectionSource>,
 >;
 
+trait PairPersistOps {
+    fn persist_upgraded(
+        &mut self,
+        source: Entity,
+        epoch: u64,
+        path: &CredentialsPath,
+        credentials: &Credentials,
+    );
+}
+
+impl PairPersistOps for ConnectionOps<'_, '_> {
+    fn persist_upgraded(
+        &mut self,
+        source: Entity,
+        epoch: u64,
+        path: &CredentialsPath,
+        credentials: &Credentials,
+    ) {
+        self.commands.spawn((
+            Operation::bundle("mobile.credentials.persist")
+                .unwrap()
+                .running(),
+            OperationRetained,
+            super::CredentialPersistOp { source, epoch },
+            crate::client::io::PersistCredentialsJob {
+                path: path.0.clone(),
+                credentials: credentials.clone(),
+            },
+        ));
+    }
+}
+
 fn adopt_attempt_sessions(
-    mut ops: Query<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
+    mut ops: Query<(
+        Entity,
+        &mut ConnectionAttempt,
+        &ReadSessionsReceipt,
+        Option<&UpgradedPairCredentials>,
+    )>,
     mut sources: AttemptSourceQuery,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut ops_cmd: ConnectionOps,
 ) {
-    for (entity, mut attempt, receipt) in &mut ops {
+    for (entity, mut attempt, receipt, upgraded) in &mut ops {
         ops_cmd
             .commands
             .entity(entity)
-            .remove::<ReadSessionsReceipt>();
+            .remove::<(ReadSessionsReceipt, UpgradedPairCredentials)>();
         let candidate = attempt.handle.take();
         let source = match sources.get_mut(attempt.source) {
             Ok(source) if source.0.0 == attempt.epoch => source,
@@ -235,27 +272,30 @@ fn adopt_attempt_sessions(
                 };
                 ops_cmd.retire(entity, OperationState::Failed);
             }
-            Err(error) => match attempt.origin {
-                ConnectionAttemptOrigin::Restore => {
+            Err(error) => {
+                let keep_paired =
+                    attempt.origin == ConnectionAttemptOrigin::Restore || upgraded.is_some();
+                if keep_paired {
                     if let Some(displaced) = active_handle.0.replace(handle) {
                         ops_cmd.schedule_close(displaced);
                     }
+                    if let Some(upgraded) = upgraded {
+                        ops_cmd.persist_upgraded(attempt.source, attempt.epoch, path, &upgraded.0);
+                        draft.0.clear();
+                    }
                     *auth = AuthStage::Paired;
                     reachable.0 = false;
-                    notice.0 = error.to_string();
                     ops_cmd
                         .commands
                         .entity(attempt.source)
                         .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
-                    ops_cmd.retire(entity, OperationState::Failed);
-                }
-                ConnectionAttemptOrigin::Pair => {
+                } else {
                     ops_cmd.schedule_close(handle);
                     *auth = AuthStage::Unpaired;
-                    notice.0 = error.to_string();
-                    ops_cmd.retire(entity, OperationState::Failed);
                 }
-            },
+                notice.0 = error.to_string();
+                ops_cmd.retire(entity, OperationState::Failed);
+            }
         }
     }
 }
