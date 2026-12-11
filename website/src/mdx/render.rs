@@ -331,6 +331,14 @@ fn MdxTagView(tag: MdxTag) -> Element {
         "DebugCards" => rsx! { DebugCards {} },
         "LicenseCards" => rsx! { LicenseCards {} },
         "FooterLinks" => rsx! { FooterLinks {} },
+        "LiveComponent" => {
+            let name = tag.attr("name").unwrap_or_default().to_string();
+            rsx! {
+                div { class: "mt-6",
+                    crate::live_components::LiveFeatureComponent { name, active_step: 0 }
+                }
+            }
+        }
         "TryInVmux" => {
             let url = tag
                 .attr("url")
