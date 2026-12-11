@@ -1,12 +1,17 @@
+use std::collections::HashSet;
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, OperationBundle, OperationState};
+use vmux_ecs::{Active, OperationBundle};
 use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
-use vmux_time::{Clock, ClockOps};
+use vmux_time::{Clock, ClockOps, Deadline};
 
-use crate::{QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet, QueryTags};
+use crate::{
+    QueryGcTimer, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin,
+    QuerySet, QueryTags,
+};
 
 use super::subscription::QuerySubscriptionPlugin;
 use super::types::{
@@ -160,20 +165,20 @@ fn invalidate<Q: QueryFetch>(
     mut commands: Commands,
 ) {
     let now = ClockOps(&clock).unix_millis();
+    let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, mut snapshot, mut phase, policy, is_active, in_flight) in
             &mut entries
         {
-            if request
-                .key
-                .as_ref()
-                .is_some_and(|target| target != &entry_key.key)
-            {
+            if request.key.as_ref().is_some_and(|t| t != &entry_key.key) {
                 continue;
             }
             snapshot.fetched_at_ms = None;
-            commands.entity(entity).remove::<QueryRetryAt>();
-            if request.refetch_active && is_active && in_flight.is_none() {
+            commands
+                .entity(entity)
+                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+            if request.refetch_active && is_active && in_flight.is_none() && started.insert(entity)
+            {
                 let job = commands
                     .spawn((
                         OperationBundle::named("vmux_query"),
@@ -205,6 +210,7 @@ fn invalidate_by_tag<Q: QueryFetch>(
     mut commands: Commands,
 ) {
     let now = ClockOps(&clock).unix_millis();
+    let mut started = HashSet::new();
     for request in requests.read() {
         for (entity, entry_key, tags, mut snapshot, mut phase, policy, is_active, in_flight) in
             &mut entries
@@ -213,8 +219,10 @@ fn invalidate_by_tag<Q: QueryFetch>(
                 continue;
             }
             snapshot.fetched_at_ms = None;
-            commands.entity(entity).remove::<QueryRetryAt>();
-            if is_active && in_flight.is_none() {
+            commands
+                .entity(entity)
+                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+            if is_active && in_flight.is_none() && started.insert(entity) {
                 let job = commands
                     .spawn((
                         OperationBundle::named("vmux_query"),
@@ -250,12 +258,12 @@ fn cancel<Q: QueryFetch>(
                 continue;
             }
             if let Some(running) = in_flight {
-                commands
-                    .entity(running.job)
-                    .insert(OperationState::Canceled);
+                commands.entity(running.job).try_despawn();
                 commands.entity(entity).remove::<QueryInFlight>();
             }
-            commands.entity(entity).remove::<QueryRetryAt>();
+            commands
+                .entity(entity)
+                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
             *phase = if snapshot.data.is_some() {
                 QueryPhase::Ready
             } else {
@@ -272,6 +280,7 @@ fn dispatch<Q: QueryFetch>(
     mut commands: Commands,
 ) {
     let now = ClockOps(&clock).unix_millis();
+    let (mut spawned_keys, mut dispatched) = (HashSet::<Q::Key>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
         for (entity, entry_key, snapshot, mut phase, mut policy, mut tags, in_flight) in
@@ -287,7 +296,9 @@ fn dispatch<Q: QueryFetch>(
             if !request.tags.is_empty() {
                 tags.tags = request.tags.clone();
             }
-            commands.entity(entity).remove::<QueryGcDeadline>();
+            commands
+                .entity(entity)
+                .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
                 commands
                     .entity(entity)
@@ -296,13 +307,11 @@ fn dispatch<Q: QueryFetch>(
             let fresh = snapshot
                 .fetched_at_ms
                 .is_some_and(|fetched_at| now.saturating_sub(fetched_at) < policy.stale_ms);
-            if !request.force && (in_flight.is_some() || fresh) {
+            if (!request.force && (in_flight.is_some() || fresh)) || !dispatched.insert(entity) {
                 break;
             }
             if let Some(running) = in_flight {
-                commands
-                    .entity(running.job)
-                    .insert(OperationState::Canceled);
+                commands.entity(running.job).try_despawn();
             }
             let job = commands
                 .spawn((
@@ -320,7 +329,7 @@ fn dispatch<Q: QueryFetch>(
             };
             commands
                 .entity(entity)
-                .remove::<QueryRetryAt>()
+                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>()
                 .insert(QueryInFlight {
                     job,
                     attempt: 1,
@@ -328,7 +337,7 @@ fn dispatch<Q: QueryFetch>(
                 });
             break;
         }
-        if !matched {
+        if !matched && spawned_keys.insert(request.key.clone()) {
             let policy = request.policy.unwrap_or_else(Q::policy);
             let tags = if request.tags.is_empty() {
                 Q::tags(&request.key)
@@ -395,7 +404,7 @@ fn retry_due<Q: QueryFetch>(
         };
         commands
             .entity(entity)
-            .remove::<QueryRetryAt>()
+            .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>()
             .insert(QueryInFlight {
                 job,
                 attempt: scheduled.attempt,
@@ -416,12 +425,14 @@ fn collect<Q: QueryFetch>(
         let Ok(result) = results.get(event.entity) else {
             continue;
         };
+        let mut matched = false;
         for (entity, mut snapshot, mut phase, policy, in_flight) in &mut entries {
             if in_flight.job != event.entity {
                 continue;
             }
+            matched = true;
             commands.entity(entity).remove::<QueryInFlight>();
-            commands.entity(event.entity).despawn();
+            commands.entity(event.entity).try_despawn();
             let failure = match &result.0 {
                 Ok(Ok(value)) => {
                     snapshot.data = Some(value.clone());
@@ -440,12 +451,19 @@ fn collect<Q: QueryFetch>(
                     let shift = in_flight.attempt.saturating_sub(1).min(30);
                     let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
                     let base = policy.retry_base_ms.max(0);
-                    let max = policy.retry_max_ms.max(base);
-                    let delay = base.saturating_mul(factor).min(max);
-                    commands.entity(entity).insert(QueryRetryAt {
-                        retry_at_ms: now.saturating_add(delay),
-                        attempt: in_flight.attempt.saturating_add(1),
-                    });
+                    let delay = base
+                        .saturating_mul(factor)
+                        .min(policy.retry_max_ms.max(base));
+                    commands.entity(entity).insert((
+                        QueryRetryAt {
+                            retry_at_ms: now.saturating_add(delay),
+                            attempt: in_flight.attempt.saturating_add(1),
+                        },
+                        Deadline::<QueryRetryTimer>::after(
+                            &clock,
+                            Duration::from_millis(delay as u64),
+                        ),
+                    ));
                     *phase = if snapshot.data.is_some() {
                         QueryPhase::Refreshing
                     } else {
@@ -456,6 +474,9 @@ fn collect<Q: QueryFetch>(
                 }
             }
             break;
+        }
+        if !matched {
+            commands.entity(event.entity).try_despawn();
         }
     }
 }
@@ -468,7 +489,9 @@ fn evict<Q: QueryFetch>(
 ) {
     let now = ClockOps(&clock).unix_millis();
     for entity in &active_deadlines {
-        commands.entity(entity).remove::<QueryGcDeadline>();
+        commands
+            .entity(entity)
+            .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
     }
     for (entity, policy, deadline, in_flight) in &inactive {
         if in_flight.is_some() {
@@ -476,12 +499,16 @@ fn evict<Q: QueryFetch>(
         }
         match deadline {
             Some(gc) if now >= gc.expires_at_ms => {
-                commands.entity(entity).despawn();
+                commands.entity(entity).try_despawn();
             }
             None => {
-                commands.entity(entity).insert(QueryGcDeadline {
-                    expires_at_ms: now.saturating_add(policy.gc_ms.max(0)),
-                });
+                let gc_ms = policy.gc_ms.max(0);
+                commands.entity(entity).insert((
+                    QueryGcDeadline {
+                        expires_at_ms: now.saturating_add(gc_ms),
+                    },
+                    Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),
+                ));
             }
             Some(_) => {}
         }

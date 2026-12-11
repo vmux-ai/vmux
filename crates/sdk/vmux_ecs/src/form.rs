@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
@@ -141,9 +143,10 @@ fn register_field(
     mut fields: Query<(Entity, &mut FormFieldEntry)>,
     mut commands: Commands,
 ) {
+    let mut known_forms: HashSet<String> = forms.iter().map(|key| key.id.clone()).collect();
+    let mut spawned_fields: HashMap<(String, String), Entity> = HashMap::new();
     for request in requests.read() {
-        let form_exists = forms.iter().any(|key| key.id == request.form_id);
-        if !form_exists {
+        if known_forms.insert(request.form_id.clone()) {
             commands.spawn((
                 FormKey {
                     id: request.form_id.clone(),
@@ -172,7 +175,7 @@ fn register_field(
             }
         }
         if !updated {
-            commands.spawn(FormFieldEntry {
+            let entry = FormFieldEntry {
                 form_id: request.form_id.clone(),
                 name: request.name.clone(),
                 value: request.initial_value.clone(),
@@ -181,7 +184,14 @@ fn register_field(
                 min_len: request.min_len,
                 max_len: request.max_len,
                 error: None,
-            });
+            };
+            let field_key = (request.form_id.clone(), request.name.clone());
+            if let Some(&entity) = spawned_fields.get(&field_key) {
+                commands.entity(entity).insert(entry);
+            } else {
+                let entity = commands.spawn(entry).id();
+                spawned_fields.insert(field_key, entity);
+            }
         }
     }
 }
@@ -192,6 +202,7 @@ fn change_field(
     mut forms: Query<(&FormKey, &mut FormState)>,
     mut commands: Commands,
 ) {
+    let mut dirty_changes: HashMap<Entity, (bool, bool)> = HashMap::new();
     for request in requests.read() {
         for (entity, mut field, is_dirty) in &mut fields {
             if field.form_id != request.form_id || field.name != request.name {
@@ -200,16 +211,22 @@ fn change_field(
             field.value = request.value.clone();
             field.error = None;
             let now_dirty = field.value != field.initial_value;
-            if now_dirty && !is_dirty {
-                commands.entity(entity).insert(FormFieldDirty);
-            } else if !now_dirty && is_dirty {
-                commands.entity(entity).remove::<FormFieldDirty>();
-            }
+            dirty_changes
+                .entry(entity)
+                .and_modify(|(_, desired)| *desired = now_dirty)
+                .or_insert((is_dirty, now_dirty));
         }
         for (key, mut state) in &mut forms {
             if key.id == request.form_id && state.status == FormStatus::Invalid {
                 state.status = FormStatus::Idle;
             }
+        }
+    }
+    for (entity, (was_dirty, now_dirty)) in dirty_changes {
+        if now_dirty && !was_dirty {
+            commands.entity(entity).insert(FormFieldDirty);
+        } else if !now_dirty && was_dirty {
+            commands.entity(entity).remove::<FormFieldDirty>();
         }
     }
 }
@@ -248,6 +265,8 @@ fn set_error(
                 state.valid = all_valid;
                 if !all_valid {
                     state.status = FormStatus::Invalid;
+                } else if state.status == FormStatus::Invalid {
+                    state.status = FormStatus::Idle;
                 }
             }
         }
@@ -315,6 +334,8 @@ fn validate(
                 state.valid = all_valid;
                 if !all_valid {
                     state.status = FormStatus::Invalid;
+                } else if state.status == FormStatus::Invalid {
+                    state.status = FormStatus::Idle;
                 }
             }
         }
