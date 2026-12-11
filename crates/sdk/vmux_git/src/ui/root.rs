@@ -19,6 +19,7 @@ pub fn Page() -> Element {
     use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::address::PageAddressUiState>();
+    use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     let state = GitPageState::use_state();
     use_context_provider(|| state);
     let snapshot = state.snapshot;

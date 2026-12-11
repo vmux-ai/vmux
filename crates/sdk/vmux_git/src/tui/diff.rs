@@ -23,7 +23,7 @@ pub(super) fn DiffPane() -> Element {
     let selected_path = controller.selected_abs_path.clone();
     let selected_bytes = controller.selected_path_bytes.clone();
     let editable_hunks = controller.focused_panel == GitPanel::Files && !selected_path.is_empty();
-    let mut scroll = use_signal(|| 0usize);
+    let mut scroll = use_signal(|| (0u64, 0usize));
 
     if loading && viewport.is_none() {
         return rsx! {
@@ -62,21 +62,33 @@ pub(super) fn DiffPane() -> Element {
     let revision = viewport.revision;
     let has_more = viewport.has_more;
     let lines = viewport.lines;
+    let (saved_gen, saved_offset) = scroll();
+    let offset = if saved_gen == generation {
+        saved_offset.min(total.saturating_sub(1))
+    } else {
+        0
+    };
 
     rsx! {
         VirtualList {
             total,
             viewport_rows: 26,
-            scroll_offset: scroll(),
+            scroll_offset: offset,
             on_wheel: move |wheel: ScrollWheelEvent| {
+                let (saved_gen, saved_offset) = *scroll.peek();
+                let current = if saved_gen == generation {
+                    saved_offset.min(total.saturating_sub(1))
+                } else {
+                    0
+                };
                 if wheel.delta_y > 0 {
-                    let next = (scroll() + 3).min(total.saturating_sub(1));
-                    scroll.set(next);
+                    let next = (current + 3).min(total.saturating_sub(1));
+                    scroll.set((generation, next));
                     if has_more && next + 10 >= total {
                         let _ = send(&GitDiffNextRequest { generation, revision });
                     }
                 } else {
-                    scroll.set(scroll().saturating_sub(3));
+                    scroll.set((generation, current.saturating_sub(3)));
                 }
             },
             render_item: Callback::new(move |idx: usize| {
