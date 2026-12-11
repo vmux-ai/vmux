@@ -120,7 +120,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         (entity, parent): (Entity, Entity),
         (frame, logical, scale): (WindowedFrameRect, PaneFrame, f32),
         (layout_hidden, visible_pane_count): (bool, usize),
-        (focus, agent, page_url): (&ActiveStack, Option<(&str, ActiveStack)>, Option<&str>),
+        (focus_ring_width, focus_ring_rgb): (f32, [f32; 3]),
         (capture_or_transition, presentation): (bool, PresentationLayer),
         generation: Option<&BinIpcSurfaceGeneration>,
         (shown, blocked, force_raise): (bool, bool, bool),
@@ -154,22 +154,11 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             b.set_windowed_hidden(&entity, false);
         }
         frame::FrameSyncMemoryMut(m).sync_interactivity(b, entity, generation, !blocked);
-        b.set_windowed_z_position(
-            &entity,
-            WindowedFrameRect::z_position(capture_or_transition, presentation),
-        );
+        let z = WindowedFrameRect::z_position(capture_or_transition, presentation);
+        b.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self.settings.layout.radius * scale;
         b.set_windowed_corner_radius(&entity, radius, scale, all_corners);
-        let (focus_ring_width, focus_ring_rgb) = frame::FocusRingOps::windowed_for(
-            parent,
-            focus,
-            visible_pane_count,
-            agent,
-            page_url,
-            &self.settings,
-            scale,
-        );
         b.set_windowed_focus_ring(&entity, focus_ring_width, scale, focus_ring_rgb);
         self.commands.entity(entity).insert((
             logical,
@@ -329,15 +318,20 @@ fn sync_windowed_frames(
                 .remove::<(PaneFrame, FocusRing, AllCorners)>();
             continue;
         };
+        let ring = frame::FocusRingOps::windowed_for(
+            parent,
+            &focus,
+            visible_pane_count,
+            active_panes.agent_in_pane(pane_entity),
+            page_meta.map(|meta| meta.url.as_str()),
+            &applier.settings,
+            scale,
+        );
         applier.apply(
             (entity, parent),
             (frame, logical, scale),
             (header_frame.is_none(), visible_pane_count),
-            (
-                &focus,
-                active_panes.agent_in_pane(pane_entity),
-                page_meta.map(|meta| meta.url.as_str()),
-            ),
+            ring,
             (!capturing.is_empty() || transitioning, presentation),
             generation,
             (shown, blocked, force_raise),
