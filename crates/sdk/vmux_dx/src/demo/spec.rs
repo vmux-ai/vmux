@@ -4,6 +4,8 @@ use serde::Deserialize;
 
 use crate::Result;
 
+pub(crate) use super::sync::ManifestSummary;
+
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ScenarioCatalog {
     pub defaults: ScenarioDefaults,
@@ -187,38 +189,31 @@ pub(crate) struct ScreenshotSpec {
     pub steps: Vec<StepSpec>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ManifestSummary {
-    pub chapter_counts: BTreeMap<String, usize>,
-}
-
-impl ManifestSummary {
-    pub(crate) fn parse_ron(text: &str) -> Self {
-        let mut chapter_counts = BTreeMap::new();
-        let mut current_slug: Option<String> = None;
-        let mut in_chapters = false;
-        for raw_line in text.lines() {
-            let line = raw_line.trim();
-            if let Some(rest) = line.strip_prefix("slug:") {
-                let value = rest.trim().trim_end_matches(',').trim_matches('"');
-                if !value.is_empty() {
-                    current_slug = Some(value.to_owned());
-                    chapter_counts.entry(value.to_owned()).or_insert(0);
-                    in_chapters = false;
-                }
-            } else if line.starts_with("chapters:") {
-                in_chapters = true;
-            } else if in_chapters && line.starts_with(']') {
-                in_chapters = false;
-            } else if in_chapters
-                && line.contains("start_sec:")
-                && let Some(slug) = current_slug.as_deref()
-                && let Some(count) = chapter_counts.get_mut(slug)
-            {
-                *count += 1;
+impl ScreenshotSpec {
+    fn validate<'a>(&'a self, seen_shots: &mut BTreeSet<&'a str>, errors: &mut Vec<String>) {
+        if self.slug.trim().is_empty() || !seen_shots.insert(self.slug.as_str()) {
+            errors.push(format!("screenshot '{}' is empty or duplicate", self.slug));
+        }
+        if !self.wait_sec.is_finite() || self.wait_sec <= 0.0 || self.wait_sec > 3600.0 {
+            errors.push(format!(
+                "screenshot '{}' requires positive wait_sec",
+                self.slug
+            ));
+        }
+        if self.space_name.is_some() {
+            SpaceNameRule(self.space_name.as_deref()).validate(&self.slug, errors);
+        }
+        for step in &self.steps {
+            if !matches!(
+                step.action.as_str(),
+                "browser_fill" | "browser_click" | "browser_scroll"
+            ) {
+                errors.push(format!(
+                    "screenshot '{}' uses unsupported step action '{}'",
+                    self.slug, step.action
+                ));
             }
         }
-        Self { chapter_counts }
     }
 }
 
@@ -291,15 +286,7 @@ impl ScenarioCatalog {
         }
         let mut seen_shots = BTreeSet::new();
         for shot in &self.screenshots {
-            if shot.slug.trim().is_empty() || !seen_shots.insert(shot.slug.as_str()) {
-                errors.push(format!("screenshot '{}' is empty or duplicate", shot.slug));
-            }
-            if !shot.wait_sec.is_finite() || shot.wait_sec <= 0.0 || shot.wait_sec > 3600.0 {
-                errors.push(format!(
-                    "screenshot '{}' requires positive wait_sec",
-                    shot.slug
-                ));
-            }
+            shot.validate(&mut seen_shots, &mut errors);
         }
         let total: usize = agent_counts.values().sum();
         if total >= agent_ids.len() && !agent_ids.is_empty() {

@@ -66,6 +66,15 @@ impl DemoSession {
         Ok((is_err, text))
     }
 
+    pub(crate) fn call_checked(&mut self, name: &str, arguments: Value) -> Result<String> {
+        let (is_err, text) = self.call(name, arguments)?;
+        if is_err {
+            let preview: String = text.chars().take(240).collect();
+            return Err(format!("demo MCP tool '{name}' failed: {preview}").into());
+        }
+        Ok(text)
+    }
+
     pub(crate) fn wait_settled(&mut self, timeout_sec: f64) -> Option<Value> {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));

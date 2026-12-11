@@ -252,7 +252,7 @@ impl ScreenshotDriver {
                 "edit" => "command_bar_edit_page",
                 _ => "command_bar_open",
             };
-            let _ = session.call(tool, serde_json::json!({}));
+            session.call_checked(tool, serde_json::json!({}))?;
             thread::sleep(Duration::from_millis(900));
         }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;

@@ -250,10 +250,11 @@ impl DemoNavRunner<'_> {
     ) -> Result<SegmentKind> {
         thread::sleep(Duration::from_secs(1));
         let name = step.space_name.as_deref().unwrap_or("Workspace");
-        let _ = self.session.call("create_space", json!({ "name": name }))?;
+        self.session
+            .call_checked("create_space", json!({ "name": name }))?;
         let _ = self.session.wait_settled(12.0);
         if let Some(url) = step.url.as_deref() {
-            let _ = self.session.call(
+            self.session.call_checked(
                 "browser_navigate",
                 json!({ "url": self.builder.format_tpl(url) }),
             )?;
@@ -268,7 +269,7 @@ impl DemoNavRunner<'_> {
             && let Ok(snap) = serde_json::from_str::<Value>(&txt)
             && let Some(payload) = self.builder.build_add_tab(&snap, step)
         {
-            let _ = self.session.call("update_layout", payload)?;
+            self.session.call_checked("update_layout", payload)?;
         }
         let _ = self.session.wait_settled(10.0);
         thread::sleep(hold);
@@ -281,9 +282,8 @@ impl DemoNavRunner<'_> {
         hold: Duration,
     ) -> Result<SegmentKind> {
         let url = self.builder.format_tpl(step.url.as_deref().unwrap_or(""));
-        let _ = self
-            .session
-            .call("open_in_new_stack", json!({ "url": url }))?;
+        self.session
+            .call_checked("open_in_new_stack", json!({ "url": url }))?;
         let _ = self.session.wait_settled(12.0);
         thread::sleep(hold);
         Ok(SegmentKind::Action)
