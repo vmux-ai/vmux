@@ -429,14 +429,15 @@ fn mark_launcher(
     starts: Query<(
         Entity,
         &PageMetadata,
+        Has<vmux_ecs::page::HostsPage>,
         Has<HostsLauncher>,
         Has<StartWorkSynced>,
         Has<crate::StartInlineTransitionView>,
     )>,
     mut commands: Commands,
 ) {
-    for (entity, meta, launcher, synced, transitioning) in starts.iter() {
-        if meta.url.starts_with(StartPlugin::url()) && !launcher {
+    for (entity, meta, hosts_page, launcher, synced, transitioning) in starts.iter() {
+        if hosts_page && meta.url.starts_with(StartPlugin::url()) && !launcher {
             commands
                 .entity(entity)
                 .try_insert((HostsLauncher, vmux_command::CommandBarState::default()));
@@ -544,6 +545,7 @@ mod tests {
         let page = app
             .world_mut()
             .spawn((
+                vmux_ecs::page::HostsPage,
                 HostsLauncher,
                 StartWorkSynced,
                 crate::StartInlineTransitionView,
@@ -553,8 +555,16 @@ mod tests {
                 },
             ))
             .id();
+        let non_host = app
+            .world_mut()
+            .spawn(PageMetadata {
+                url: StartPlugin::url().into(),
+                ..Default::default()
+            })
+            .id();
         app.world_mut().run_schedule(Update);
         assert!(app.world().get::<HostsLauncher>(page).is_some());
+        assert!(app.world().get::<HostsLauncher>(non_host).is_none());
         app.world_mut()
             .entity_mut(page)
             .remove::<crate::StartInlineTransitionView>();

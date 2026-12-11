@@ -277,7 +277,7 @@ fn TerminalSurfaceBody(
     let escape_query = pattern_text.clone();
 
     rsx! {
-        if highlight_open || selection().is_some() {
+        if highlight_open || selection().is_some() || !pattern_text.is_empty() {
             div {
                 class: "sticky right-2 top-2 z-20 ml-auto mr-2 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-elevated/95 px-2 py-1 font-sans text-xs text-foreground shadow-sm",
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
@@ -296,7 +296,7 @@ fn TerminalSurfaceBody(
                     placeholder: translate("logs-regex-placeholder"),
                     oninput: move |event: FormEvent| {
                         let _ = send(&TerminalHighlightRequest {
-                            open: highlight_open,
+                            open: true,
                             query: event.value(),
                         });
                     },
@@ -324,7 +324,7 @@ fn TerminalSurfaceBody(
                     },
                     {translate("logs-send-to-session")}
                 }
-                if highlight_open {
+                if highlight_open || !pattern_text.is_empty() {
                     Button {
                         variant: ButtonVariant::Ghost,
                         size: ButtonSize::Xs,
