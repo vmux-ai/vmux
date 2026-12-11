@@ -254,7 +254,7 @@ impl AcpDriver {
                         break;
                     }
                     shared.cancel_requested.store(true, Ordering::SeqCst);
-                    for (_id, tx) in shared.pending_perms.lock().unwrap().drain() {
+                    for (_id, (_token, tx)) in shared.pending_perms.lock().unwrap().drain() {
                         let _ = tx.send(ApprovalDecision::Deny);
                     }
                     if let Some(sid) = &session_id {
@@ -270,7 +270,9 @@ impl AcpDriver {
                     let Some(approval) = approval else {
                         break;
                     };
-                    if let Some(tx) = shared.pending_perms.lock().unwrap().remove(&approval.call_id) {
+                    if let Some((_token, tx)) =
+                        shared.pending_perms.lock().unwrap().remove(&approval.call_id)
+                    {
                         let _ = tx.send(approval.decision);
                     }
                 }

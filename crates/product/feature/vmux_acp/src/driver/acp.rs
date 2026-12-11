@@ -306,6 +306,9 @@ impl AcpDriver {
             return responder.respond(RequestPermissionResponse::new(outcome));
         }
         let (tx, rx) = oneshot::channel();
+        let token = perm_shared
+            .next_perm_token
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         {
             let mut pending = perm_shared
                 .pending_perms
@@ -319,11 +322,12 @@ impl AcpDriver {
                     RequestPermissionOutcome::Cancelled,
                 ));
             }
-            pending.insert(call_id.clone(), tx);
+            pending.insert(call_id.clone(), (token, tx));
         }
         let _guard = PendingApprovalGuard {
             shared: Arc::clone(perm_shared),
             call_id: Some(call_id.clone()),
+            token,
         };
         perm_shared.projection.approval_requested(RemoteApproval {
             call_id: call_id.clone(),
@@ -394,17 +398,25 @@ impl AcpDriver {
 struct PendingApprovalGuard {
     shared: Arc<AcpShared>,
     call_id: Option<String>,
+    token: u64,
 }
 
 impl Drop for PendingApprovalGuard {
     fn drop(&mut self) {
         if let Some(call_id) = self.call_id.take() {
-            self.shared
+            let mut pending = self
+                .shared
                 .pending_perms
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&call_id);
-            self.shared.projection.approval_resolved(call_id);
+                .unwrap_or_else(|e| e.into_inner());
+            let still_ours = pending
+                .get(&call_id)
+                .is_none_or(|(token, _)| *token == self.token);
+            if still_ours {
+                pending.remove(&call_id);
+                drop(pending);
+                self.shared.projection.approval_resolved(call_id);
+            }
         }
     }
 }

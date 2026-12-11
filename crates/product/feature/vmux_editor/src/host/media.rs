@@ -370,5 +370,11 @@ fn file_open_external(
     let program = "open";
     #[cfg(not(target_os = "macos"))]
     let program = "xdg-open";
-    let _ = std::process::Command::new(program).arg(&path).spawn();
+    if let Ok(mut child) = std::process::Command::new(program).arg(&path).spawn() {
+        let _ = std::thread::Builder::new()
+            .name("vmux-open-external".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+    }
 }

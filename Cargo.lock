@@ -10721,6 +10721,7 @@ dependencies = [
  "vmux_git",
  "vmux_history",
  "vmux_input",
+ "vmux_job",
  "vmux_layout",
  "vmux_page",
  "vmux_path",
