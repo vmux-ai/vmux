@@ -83,7 +83,7 @@ impl PaneTree<'_, '_> {
         self.split_leaf(anchor, direction, existing_tabs, activate_new, before)
     }
 
-    pub(crate) fn spawn_split(
+    pub fn spawn_split(
         &mut self,
         active: Entity,
         direction: PaneSplitDirection,

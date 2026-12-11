@@ -274,16 +274,14 @@ fn resolve_page_opens(
                 .get()
                 .and_then(|tab| focus.pane(tab))
                 .and_then(|pane| focus.stack(pane)),
-            PageOpenTarget::NewStack => {
-                active_tab
-                    .get()
-                    .and_then(|tab| focus.pane(tab))
-                    .map(|pane| {
-                        commands
-                            .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
-                            .id()
-                    })
-            }
+            PageOpenTarget::NewStack | PageOpenTarget::SplitColumn { .. } => active_tab
+                .get()
+                .and_then(|tab| focus.pane(tab))
+                .map(|pane| {
+                    commands
+                        .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
+                        .id()
+                }),
             PageOpenTarget::ContainingStack(_) => None,
         };
         let Some(stack) = stack else {

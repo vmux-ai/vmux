@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::VmuxRoute;
@@ -9,12 +11,18 @@ use vmux_ecs::{
 };
 use vmux_history::LastActivatedAt;
 use vmux_layout::{
-    pane::{Pane, PaneSplit},
+    pane::{Pane, PaneSplit, PaneSplitDirection, PaneTree},
     presentation::Retiring,
     stack::{LayoutFocus, Stack},
 };
 
 use crate::host::{PageOpenAwaitSnapshot, PageOpenResponse};
+
+#[derive(Component, Clone, Copy, Debug)]
+struct SplitColumnSlot {
+    group: PageOpenId,
+    index: usize,
+}
 
 pub(super) struct PageResolvePlugin;
 
@@ -31,9 +39,11 @@ impl Plugin for PageResolvePlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_open_requests(
     mut reader: MessageReader<PageOpenRequest>,
     target: PageOpenTargetResolver,
+    mut split_columns: SplitColumnResolver,
     metadata: PageMetadataCatalog,
     restoring_stacks: Query<(), (With<Stack>, With<PageRestore>)>,
     histories: Query<(), With<HostHistory>>,
@@ -48,10 +58,26 @@ fn handle_open_requests(
         .or_else(|| virtual_time.as_deref().map(|time| time.elapsed()))
         .unwrap_or_default();
     let mut restore_owners = bevy::ecs::entity::EntityHashMap::<Entity>::default();
+    let mut split_groups: HashMap<PageOpenId, Vec<Entity>> = HashMap::new();
     for request in reader.read() {
         let url =
             VmuxRoute::canonical(&request.url).unwrap_or_else(|| request.url.trim().to_string());
-        let stack = match target.resolve(&request.target) {
+        let resolved = match request.target {
+            PageOpenTarget::SplitColumn {
+                group,
+                index,
+                count,
+            } if count > 1 => split_columns.resolve(
+                group,
+                index,
+                count,
+                &target,
+                &mut split_groups,
+                &mut commands,
+            ),
+            _ => target.resolve(&request.target),
+        };
+        let stack = match resolved {
             Ok(resolved) => match (resolved.existing, resolved.create_in) {
                 (Some(stack), _) => stack,
                 (None, Some(pane)) => {
@@ -193,7 +219,7 @@ impl PageOpenTargetResolver<'_, '_> {
                 };
                 Ok(self.create_in(pane))
             }
-            PageOpenTarget::NewStack => {
+            PageOpenTarget::NewStack | PageOpenTarget::SplitColumn { .. } => {
                 let Some(pane) = self.focus.pane.filter(|pane| self.panes.contains(*pane)) else {
                     return Err("page_open: no focused pane".to_string());
                 };
@@ -236,5 +262,87 @@ impl PageOpenTargetResolver<'_, '_> {
             };
             current = parent.parent();
         }
+    }
+}
+
+#[derive(SystemParam)]
+struct SplitColumnResolver<'w, 's> {
+    tree: PaneTree<'w, 's>,
+    children: Query<'w, 's, &'static Children>,
+    slots: Query<'w, 's, (Entity, &'static SplitColumnSlot)>,
+}
+
+impl SplitColumnResolver<'_, '_> {
+    fn resolve(
+        &mut self,
+        group: PageOpenId,
+        index: usize,
+        count: usize,
+        target: &PageOpenTargetResolver,
+        same_frame: &mut HashMap<PageOpenId, Vec<Entity>>,
+        commands: &mut Commands,
+    ) -> Result<ResolvedOpenTarget, String> {
+        if let Some(panes) = same_frame.get(&group)
+            && let Some(&pane) = panes.get(index).or_else(|| panes.last())
+        {
+            commands.entity(pane).remove::<SplitColumnSlot>();
+            return Ok(ResolvedOpenTarget::create_in(pane, None));
+        }
+        if let Some((pane, _)) = self
+            .slots
+            .iter()
+            .find(|(_, slot)| slot.group == group && slot.index == index)
+        {
+            commands.entity(pane).remove::<SplitColumnSlot>();
+            return Ok(ResolvedOpenTarget::create_in(pane, None));
+        }
+        let Some(anchor) = target
+            .focus
+            .pane
+            .filter(|pane| target.panes.contains(*pane))
+        else {
+            return Err("page_open: no focused pane".to_string());
+        };
+        let existing_tabs: Vec<Entity> = self
+            .children
+            .get(anchor)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter(|entity| target.stacks.contains(*entity))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let anchor_previous = target
+            .layout
+            .stack(anchor)
+            .map(|stack| target.reveal_previous(stack));
+        let (first, second) = self.tree.spawn_split(
+            anchor,
+            PaneSplitDirection::Row,
+            &existing_tabs,
+            false,
+            false,
+        );
+        let mut panes = vec![first, second];
+        for _ in 2..count {
+            let extra =
+                self.tree
+                    .split_or_extend(anchor, PaneSplitDirection::Row, &[], false, true, false);
+            panes.push(extra);
+        }
+        let chosen_idx = index.min(panes.len() - 1);
+        for (slot_idx, &pane) in panes.iter().enumerate() {
+            if slot_idx != chosen_idx {
+                commands.entity(pane).insert(SplitColumnSlot {
+                    group,
+                    index: slot_idx,
+                });
+            }
+        }
+        let chosen = panes[chosen_idx];
+        same_frame.insert(group, panes);
+        let previous = (chosen_idx == 0).then_some(anchor_previous).flatten();
+        Ok(ResolvedOpenTarget::create_in(chosen, previous))
     }
 }

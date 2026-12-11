@@ -125,6 +125,11 @@ impl<'a> StartRequestOps<'a> {
     pub fn id(&self) -> &'a SessionId {
         &self.0.create.id
     }
+
+    #[cfg(test)]
+    pub(crate) fn target(&self) -> &'a PageOpenTarget {
+        &self.0.target
+    }
 }
 
 #[derive(SystemParam)]
