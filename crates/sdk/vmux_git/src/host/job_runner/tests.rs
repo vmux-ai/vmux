@@ -923,7 +923,7 @@ fn markers_classify_modified_added_and_deleted_lines() {
         context(12),
     ];
 
-    let markers = DiffLineMarkers::from_lines(&lines);
+    let markers = DiffLineMarkers(&lines).collect();
 
     assert!(markers.contains(&GitLineMarker {
         line: 2,

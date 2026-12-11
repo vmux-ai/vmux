@@ -255,10 +255,11 @@ pub(super) struct Inputs {
     pub(super) target: PathBuf,
     pub(super) scope_root: PathBuf,
 }
-pub(super) struct InputsManifests<'a>(#[allow(dead_code)] pub(super) &'a Inputs);
+pub(super) struct InputsManifests<'a>(pub(super) &'a Value);
 
 impl InputsManifests<'_> {
-    pub(super) fn manifests(metadata: &Value, context: &Context) -> Result<Vec<PathBuf>, String> {
+    pub(super) fn manifests(&self, context: &Context) -> Result<Vec<PathBuf>, String> {
+        let metadata = self.0;
         let members = metadata["workspace_members"]
             .as_array()
             .ok_or("Missing Cargo workspace members")?;

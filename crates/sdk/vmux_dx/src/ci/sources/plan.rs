@@ -193,7 +193,7 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         let scope = Context {
             root: inputs.scope_root.clone(),
         };
-        let extra = match super::InputsManifests::manifests(&metadata, &scope) {
+        let extra = match super::InputsManifests(&metadata).manifests(&scope) {
             Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
