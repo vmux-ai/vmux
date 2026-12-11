@@ -1,9 +1,7 @@
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -22,61 +20,48 @@ use super::media::MediaDriver;
 use super::process::ProcessDriver;
 use super::seed::SeedDriver;
 
-struct MockHttpServer {
-    base_url: String,
-    stop: Arc<AtomicBool>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl MockHttpServer {
-    fn start() -> Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
-        let port = listener.local_addr()?.port();
-        listener.set_nonblocking(true)?;
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_flag = Arc::clone(&stop);
-        let handle = thread::spawn(move || {
-            let body = "{\n  \"service\": \"pulse-api\",\n  \"status\": \"ok\",\n  \"version\": \"0.4.0\",\n  \"region\": \"eu-west-1\",\n  \"uptime_sec\": 42819,\n  \"checks\": {\n    \"postgres\": \"healthy\",\n    \"redis\": \"healthy\",\n    \"queue_depth\": 0\n  }\n}\n";
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Request-Id: req_01J9PULSE\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            while !stop_flag.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                        let mut buf = [0u8; 2048];
-                        let _ = stream.read(&mut buf);
-                        let _ = stream.write_all(response.as_bytes());
-                        let _ = stream.flush();
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(30));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Ok(Self {
-            base_url: format!("http://127.0.0.1:{port}"),
-            stop,
-            handle: Some(handle),
-        })
-    }
-}
-
-impl Drop for MockHttpServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
+const MOCK_HTTP_SCRIPT: &str = concat!(
+    "import http.server, socketserver, sys\n",
+    "BODY = b'{\\n  \"service\": \"pulse-api\",\\n  \"status\": \"ok\",\\n  \"version\": \"0.4.0\",\\n  \"region\": \"eu-west-1\",\\n  \"uptime_sec\": 42819,\\n  \"checks\": {\\n    \"postgres\": \"healthy\",\\n    \"redis\": \"healthy\",\\n    \"queue_depth\": 0\\n  }\\n}\\n'\n",
+    "class H(http.server.BaseHTTPRequestHandler):\n",
+    "    def do_GET(self):\n",
+    "        self.send_response(200)\n",
+    "        self.send_header('Content-Type', 'application/json')\n",
+    "        self.send_header('X-Request-Id', 'req_01J9PULSE')\n",
+    "        self.send_header('Cache-Control', 'no-store')\n",
+    "        self.send_header('Content-Length', str(len(BODY)))\n",
+    "        self.end_headers()\n",
+    "        self.wfile.write(BODY)\n",
+    "    def log_message(self, *args): pass\n",
+    "srv = socketserver.TCPServer(('127.0.0.1', 0), H)\n",
+    "print(srv.server_address[1], flush=True)\n",
+    "srv.serve_forever()\n",
+);
 
 pub(super) struct ScreenshotDriver;
 
 impl ScreenshotDriver {
+    fn spawn_mock_http() -> Result<(Child, String)> {
+        let mut child = Command::new("python3")
+            .args(["-u", "-c", MOCK_HTTP_SCRIPT])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("mock http server missing stdout".into());
+        };
+        let mut line = String::new();
+        let mut reader = BufReader::new(stdout);
+        reader.read_line(&mut line)?;
+        let port: u16 = line
+            .trim()
+            .parse()
+            .map_err(|err| format!("mock http server returned invalid port '{line}': {err}"))?;
+        Ok((child, format!("http://127.0.0.1:{port}")))
+    }
+
     pub(super) fn capture_single(
         shot: &ScreenshotSpec,
         catalog: &ScenarioCatalog,
@@ -106,15 +91,12 @@ impl ScreenshotDriver {
         } else {
             wallpaper.to_path_buf()
         };
-        let mock_http = if shot.mock_http {
-            Some(MockHttpServer::start()?)
+        let (mock_http_child, mock_http_url) = if shot.mock_http {
+            let (child, url) = Self::spawn_mock_http()?;
+            (Some(child), url)
         } else {
-            None
+            (None, String::new())
         };
-        let mock_http_url = mock_http
-            .as_ref()
-            .map(|server| server.base_url.as_str())
-            .unwrap_or("");
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
         let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         thread::sleep(Duration::from_secs(5));
@@ -132,11 +114,14 @@ impl ScreenshotDriver {
                 shot,
                 root,
                 &workspace_dir,
-                mock_http_url,
+                &mock_http_url,
                 &paths,
             )
         })();
-        drop(mock_http);
+        if let Some(mut child) = mock_http_child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         ProcessDriver::stop_app(app, demo_app, &data_dir);
         let _ = fs::remove_dir_all(&data_dir);
         outcome
