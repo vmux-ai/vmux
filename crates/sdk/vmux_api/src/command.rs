@@ -81,9 +81,7 @@ impl ExploreStep {
             *directory = directory.join(path);
             return Some(());
         }
-        if words.iter().any(|word| {
-            program.ends_with("sed") && (word.starts_with("-i") || word.starts_with("--in-place"))
-        }) {
+        if rejects_mutating_command(program, program_name, &words) {
             return None;
         }
         let positional = Self::positional_args(&words[1..]);
@@ -190,6 +188,31 @@ impl ExploreStep {
             *path = directory.join(&*path).to_string_lossy().into_owned();
         }
     }
+}
+
+fn rejects_mutating_command(program: &str, program_name: &str, words: &[String]) -> bool {
+    if program.ends_with("sed")
+        && words
+            .iter()
+            .any(|word| word.starts_with("-i") || word.starts_with("--in-place"))
+    {
+        return true;
+    }
+    program_name == "find"
+        && words[1..].iter().any(|word| {
+            matches!(
+                word.as_str(),
+                "-delete"
+                    | "-exec"
+                    | "-execdir"
+                    | "-ok"
+                    | "-okdir"
+                    | "-fls"
+                    | "-fprint"
+                    | "-fprint0"
+                    | "-fprintf"
+            )
+        })
 }
 
 pub(crate) struct Source;
@@ -531,6 +554,10 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
             "bash -c \"cat input\" > output",
             "sh -c \"cat input\" < source",
             "zsh -c \"cat input\" >> output",
+            "find . -delete",
+            "find . -name '*.tmp' -exec rm -rf {} +",
+            "find . -ok rm {} ';'",
+            "find . -fprint /tmp/out.txt",
         ] {
             assert!(ExploreStep::commands(source).is_none(), "{source}");
         }

@@ -60,6 +60,7 @@ struct ContextMenuState {
     max_index: Signal<usize>,
     next_index: Signal<usize>,
     disabled: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
     on_open_change: Callback<bool>,
 }
 
@@ -117,6 +118,7 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
         max_index,
         next_index,
         disabled: props.disabled,
+        roving_loop: props.roving_loop,
         on_open_change,
     });
 
@@ -235,7 +237,12 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             },
             onkeydown: move |event: Event<KeyboardData>| {
                 let len = (state.max_index)().saturating_add(1);
-                match ListKeyNav::intent_optional(len, (state.focused)(), false, &event.key()) {
+                match ListKeyNav::intent_optional(
+                    len,
+                    (state.focused)(),
+                    (state.roving_loop)(),
+                    &event.key(),
+                ) {
                     Some(ListNavIntent::Cancel) => state.set_open(false),
                     Some(ListNavIntent::Move(next)) => state.focused.set(Some(next)),
                     _ => return,

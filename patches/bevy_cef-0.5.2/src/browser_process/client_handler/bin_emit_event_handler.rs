@@ -1,9 +1,15 @@
 use crate::browser_process::client_handler::ProcessMessageHandler;
-use crate::core::prelude::{PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT, PROCESS_MESSAGE_BIN_JS_EMIT};
+use crate::core::prelude::{
+    PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT, PROCESS_MESSAGE_BIN_IPC_EPOCH,
+    PROCESS_MESSAGE_BIN_JS_EMIT,
+};
 use crate::util::IntoString;
 use async_channel::Sender;
 use bevy::prelude::{Component, Entity};
-use cef::{Browser, Frame, ImplBinaryValue, ImplFrame, ImplListValue, ListValue};
+use cef::{
+    Browser, Frame, ImplBinaryValue, ImplFrame, ImplListValue, ImplProcessMessage, ListValue,
+    ProcessId, process_message_create,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -362,6 +368,17 @@ impl ProcessMessageHandler for BinDocumentContextHandler {
             navigation_revision,
             &frame.url().into_string(),
         );
+        if let Some(mut process) =
+            process_message_create(Some(&PROCESS_MESSAGE_BIN_IPC_EPOCH.into()))
+            && let Some(arguments) = process.argument_list()
+        {
+            let epoch = self.context.ipc_epoch().to_string();
+            arguments.set_string(0, Some(&epoch.as_str().into()));
+            frame.send_process_message(
+                ProcessId::from(cef_dll_sys::cef_process_id_t::PID_RENDERER),
+                Some(&mut process),
+            );
+        }
     }
 }
 

@@ -415,6 +415,7 @@ fn percent_decode_path(s: &str) -> String {
 pub fn raw_media_request(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let (path_part, query) = rest.split_once('?')?;
+    let query = query.split('#').next().unwrap_or(query);
     if !query.split('&').any(|kv| kv == "vmux-raw=1") {
         return None;
     }
@@ -872,6 +873,19 @@ mod tests {
                 .map(|r| r.host.as_str()),
             Some("files")
         );
+    }
+
+    #[test]
+    fn raw_media_request_strips_fragment_before_checking_query_marker() {
+        assert_eq!(
+            raw_media_request("file:///tmp/doc.pdf?vmux-raw=1#page=2"),
+            Some(PathBuf::from("/tmp/doc.pdf"))
+        );
+        assert_eq!(
+            raw_media_request("file:///tmp/my%20file.rs?foo=bar&vmux-raw=1#L3"),
+            Some(PathBuf::from("/tmp/my file.rs"))
+        );
+        assert_eq!(raw_media_request("file:///tmp/doc.pdf#vmux-raw=1"), None);
     }
 }
 
