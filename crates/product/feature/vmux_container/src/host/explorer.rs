@@ -22,13 +22,16 @@ impl Plugin for ExplorerPlugin {
         app.add_plugins((
             vmux_ecs::page::PageManifestOps(&crate::HttpExplorer::manifest())
                 .plugin()
-                .hosted(HostedPage::page(
+                .hosted(HostedPage::subtree(
                     crate::HttpExplorer::url(),
                     "HTTP Explorer",
                 )),
             vmux_ecs::page::PageManifestOps(&crate::SqlExplorer::manifest())
                 .plugin()
-                .hosted(HostedPage::page(crate::SqlExplorer::url(), "SQL Explorer")),
+                .hosted(HostedPage::subtree(
+                    crate::SqlExplorer::url(),
+                    "SQL Explorer",
+                )),
         ))
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
@@ -48,6 +51,8 @@ impl Plugin for ExplorerPlugin {
         .add_systems(
             Update,
             (
+                super::explorer_query::init_http_from_url,
+                super::explorer_query::init_sql_from_url,
                 poll_http_tasks,
                 poll_sql_tasks,
                 project_http_ui,
@@ -65,33 +70,33 @@ impl Plugin for ExplorerPlugin {
 }
 
 #[derive(Component, Clone, Default)]
-struct HttpExplorerState {
-    initialized: bool,
-    request_id: u64,
-    method: String,
-    url: String,
-    headers_text: String,
-    request_body: String,
-    loading: bool,
-    status_code: Option<u16>,
-    response_headers: String,
-    response_body: String,
-    elapsed_ms: u64,
-    error: String,
+pub(super) struct HttpExplorerState {
+    pub(super) initialized: bool,
+    pub(super) request_id: u64,
+    pub(super) method: String,
+    pub(super) url: String,
+    pub(super) headers_text: String,
+    pub(super) request_body: String,
+    pub(super) loading: bool,
+    pub(super) status_code: Option<u16>,
+    pub(super) response_headers: String,
+    pub(super) response_body: String,
+    pub(super) elapsed_ms: u64,
+    pub(super) error: String,
 }
 
 #[derive(Component, Clone, Default)]
-struct SqlExplorerState {
-    initialized: bool,
-    request_id: u64,
-    connection: String,
-    query: String,
-    loading: bool,
-    columns: Vec<String>,
-    rows: Vec<Vec<String>>,
-    row_count: u32,
-    elapsed_ms: u64,
-    error: String,
+pub(super) struct SqlExplorerState {
+    pub(super) initialized: bool,
+    pub(super) request_id: u64,
+    pub(super) connection: String,
+    pub(super) query: String,
+    pub(super) loading: bool,
+    pub(super) columns: Vec<String>,
+    pub(super) rows: Vec<Vec<String>>,
+    pub(super) row_count: u32,
+    pub(super) elapsed_ms: u64,
+    pub(super) error: String,
 }
 
 #[derive(Component, Clone, Default)]
@@ -100,17 +105,17 @@ struct ContainerLogFilterState {
 }
 
 #[derive(Component)]
-struct HttpExplorerTask {
-    page: Entity,
-    request_id: u64,
-    task: Task<Result<RawHttpOutput, String>>,
+pub(super) struct HttpExplorerTask {
+    pub(super) page: Entity,
+    pub(super) request_id: u64,
+    pub(super) task: Task<Result<RawHttpOutput, String>>,
 }
 
 #[derive(Component)]
-struct SqlExplorerTask {
-    page: Entity,
-    request_id: u64,
-    task: Task<Result<SqlExplorerOutput, String>>,
+pub(super) struct SqlExplorerTask {
+    pub(super) page: Entity,
+    pub(super) request_id: u64,
+    pub(super) task: Task<Result<SqlExplorerOutput, String>>,
 }
 
 fn on_http_draft(
