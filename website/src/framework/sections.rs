@@ -236,7 +236,6 @@ struct WorkflowStepSpec {
     head_key: &'static str,
     detail_key: &'static str,
     command: &'static str,
-    preview_label: &'static str,
     preview_lines: &'static [&'static str],
 }
 
@@ -245,9 +244,7 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         head_key: "fw-wf-s1-head",
         detail_key: "fw-wf-s1-detail",
         command: "vmux new todo_app --template desktop && cd todo_app",
-        preview_label: "todo_app/",
         preview_lines: &[
-            "$ vmux new todo_app --template desktop",
             "Created desktop Vmux Framework app 'todo_app' at ./todo_app",
             "  .gitignore",
             "  Cargo.toml",
@@ -260,9 +257,7 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         head_key: "fw-wf-s2-head",
         detail_key: "fw-wf-s2-detail",
         command: "vmux serve",
-        preview_label: "Terminal · vmux serve",
         preview_lines: &[
-            "$ vmux serve --help",
             "Serve a Vmux Framework app or the website with live reload",
             "",
             "Usage: vmux serve [OPTIONS] [BRANCH] [-- [ARGS]...]",
@@ -275,24 +270,19 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
         head_key: "fw-wf-s3-head",
         detail_key: "fw-wf-s3-detail",
         command: "vmux test && vmux lint",
-        preview_label: "Terminal · vmux test && vmux lint",
         preview_lines: &[
-            "$ vmux test --help",
-            "Run Rust tests",
-            "Usage: vmux test [OPTIONS] [BRANCH] [-- [forward]...]",
+            "vmux test  — Run Rust tests",
+            "  Usage: vmux test [OPTIONS] [BRANCH] [-- [forward]...]",
             "",
-            "$ vmux lint --help",
-            "Check formatting and Rust lints",
-            "Usage: vmux lint [OPTIONS] [BRANCH] [-- [forward]...]",
+            "vmux lint  — Check formatting and Rust lints",
+            "  Usage: vmux lint [OPTIONS] [BRANCH] [-- [forward]...]",
         ],
     },
     WorkflowStepSpec {
         head_key: "fw-wf-s4-head",
         detail_key: "fw-wf-s4-detail",
         command: "vmux release --platform macos",
-        preview_label: "Terminal · vmux release --platform macos",
         preview_lines: &[
-            "$ vmux release --help",
             "Format-check, test, and package a release Vmux Framework artifact",
             "",
             "Usage: vmux release [OPTIONS]",
@@ -305,18 +295,11 @@ const WORKFLOW_STEPS: &[WorkflowStepSpec] = &[
 
 #[component]
 fn TerminalOutputLine(line: &'static str) -> Element {
-    if let Some(cmd) = line.strip_prefix("$ ") {
-        rsx! {
-            span { class: "block",
-                span { class: "select-none text-white/40", "$ " }
-                span { class: "text-[#f0f3f7]", "{cmd}" }
-            }
-        }
-    } else if line.is_empty() {
-        rsx! { span { class: "block h-3" } }
+    if line.is_empty() {
+        rsx! { span { class: "block h-2.5" } }
     } else {
         rsx! {
-            span { class: "block text-[#9ca3af]", "{line}" }
+            span { class: "block text-[#cbd5e1]", "{line}" }
         }
     }
 }
@@ -328,29 +311,37 @@ pub fn ExtendWorkflowSteps() -> Element {
     let step = &WORKFLOW_STEPS[current];
 
     rsx! {
-        div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start",
-            div { class: "space-y-3",
-                div { class: "code-surface overflow-hidden rounded-xl border",
-                    div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
-                        span { "{step.preview_label}" }
-                        span { class: "text-[11px] text-white/40", "0{current + 1} / 0{WORKFLOW_STEPS.len()}" }
-                    }
-                    pre { class: "m-0 min-h-[12rem] overflow-x-auto p-4",
-                        code {
-                            key: "wf-preview-{current}",
-                            class: "animate-panel-reveal block font-mono text-xs leading-relaxed sm:text-[13px]",
-                            for line in step.preview_lines {
-                                TerminalOutputLine { line }
-                            }
-                        }
+        div { class: "mt-6 space-y-4",
+            div { role: "tablist", class: "flex flex-wrap items-center gap-1.5",
+                for (idx, item) in WORKFLOW_STEPS.iter().enumerate() {
+                    button {
+                        key: "{item.head_key}",
+                        r#type: "button",
+                        role: "tab",
+                        aria_selected: if idx == current { "true" } else { "false" },
+                        class: if idx == current {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-text shadow-xs"
+                        } else {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
+                        },
+                        onclick: move |_| active_step.set(idx),
+                        span { class: "font-mono text-[10px] text-text-faint", "0{idx + 1}" }
+                        span { InlineText { text: t(item.head_key).to_string() } }
                     }
                 }
-                div { class: "code-surface group group/try relative flex items-center gap-2 rounded-xl border px-4 py-2.5",
-                    span { class: "select-none font-mono text-xs text-white/40", "$" }
-                    code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7] sm:text-sm",
-                        "{step.command}"
+            }
+
+            p { class: "max-w-2xl text-sm leading-relaxed text-text-muted",
+                InlineText { text: t(step.detail_key).to_string() }
+            }
+
+            div { class: "code-surface group group/try overflow-hidden rounded-xl border",
+                div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
+                    div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
+                        span { class: "select-none text-white/40", "$" }
+                        code { class: "min-w-0 truncate text-[#f0f3f7]", "{step.command}" }
                     }
-                    div { class: "pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1.5 rounded-md bg-[#14161a]/95 pl-2 opacity-0 backdrop-blur-sm transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                    div { class: "flex shrink-0 items-center gap-1.5",
                         CopyButton {
                             text: step.command.to_string(),
                             toast_message: t("toast-command-copied").to_string(),
@@ -359,44 +350,12 @@ pub fn ExtendWorkflowSteps() -> Element {
                         TryInVmuxButton { url: run_prompt_deep_link(step.command) }
                     }
                 }
-            }
-
-            ol { class: "m-0 flex list-none flex-col border-l border-border",
-                for (idx, item) in WORKFLOW_STEPS.iter().enumerate() {
-                    li {
-                        button {
-                            r#type: "button",
-                            aria_pressed: if idx == current { "true" } else { "false" },
-                            class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80",
-                            onclick: move |_| active_step.set(idx),
-                            if idx == current {
-                                span {
-                                    aria_hidden: "true",
-                                    class: "pointer-events-none absolute -left-[2px] top-0 h-full w-[2px] bg-text",
-                                }
-                            }
-                            span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
-                                "0{idx + 1}"
-                            }
-                            div { class: "min-w-0 flex-1",
-                                div { class: "flex items-baseline justify-between gap-2",
-                                    p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
-                                        InlineText { text: t(item.head_key).to_string() }
-                                    }
-                                }
-                                div {
-                                    class: if idx == current {
-                                        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
-                                    } else {
-                                        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
-                                    },
-                                    div { class: "overflow-hidden",
-                                        p { class: "pt-1 text-xs leading-relaxed text-text-muted",
-                                            InlineText { text: t(item.detail_key).to_string() }
-                                        }
-                                    }
-                                }
-                            }
+                pre { class: "m-0 overflow-x-auto px-4 py-4",
+                    code {
+                        key: "wf-preview-{current}",
+                        class: "animate-panel-reveal block font-mono text-xs leading-6 sm:text-[13px]",
+                        for line in step.preview_lines {
+                            TerminalOutputLine { line }
                         }
                     }
                 }
