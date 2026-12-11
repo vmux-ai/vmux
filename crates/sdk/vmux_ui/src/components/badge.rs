@@ -43,22 +43,22 @@ impl BadgeTone {
     fn style(self, variant: BadgeVariant) -> &'static str {
         match (self, variant) {
             (Self::Neutral, BadgeVariant::Soft) => {
-                "bg-foreground/[0.04] text-muted-foreground ring-1 ring-inset ring-border/80"
+                "bg-foreground/[0.045] text-muted-foreground ring-1 ring-inset ring-border"
             }
             (Self::Primary, BadgeVariant::Soft) => {
-                "bg-foreground/[0.075] text-foreground/85 ring-1 ring-inset ring-foreground/15"
+                "bg-foreground/[0.075] text-foreground ring-1 ring-inset ring-foreground/12"
             }
             (Self::Success, BadgeVariant::Soft) => {
-                "bg-success/10 text-success ring-1 ring-inset ring-success/20"
+                "bg-success/[0.08] text-success ring-1 ring-inset ring-success/15"
             }
             (Self::Warning, BadgeVariant::Soft) => {
-                "bg-warning/10 text-warning ring-1 ring-inset ring-warning/20"
+                "bg-warning/[0.08] text-warning ring-1 ring-inset ring-warning/18"
             }
             (Self::Destructive, BadgeVariant::Soft) => {
-                "bg-destructive/10 text-destructive ring-1 ring-inset ring-destructive/20"
+                "bg-destructive/[0.08] text-destructive ring-1 ring-inset ring-destructive/15"
             }
             (Self::Info, BadgeVariant::Soft) => {
-                "bg-info/10 text-info ring-1 ring-inset ring-info/20"
+                "bg-info/[0.08] text-info ring-1 ring-inset ring-info/15"
             }
             (Self::Neutral, BadgeVariant::Outline) => "border border-border text-muted-foreground",
             (Self::Primary, BadgeVariant::Outline) => "border border-foreground/30 text-foreground",

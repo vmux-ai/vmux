@@ -5,7 +5,7 @@ use crate::icon::LineIcon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const PROMPT_BOX_ROOT: &str = "vmux-prompt-box relative z-20 flex items-center rounded-xl bg-foreground/[0.045] p-1 ring-1 ring-inset ring-border transition-colors duration-150 focus-within:bg-foreground/[0.06] focus-within:ring-foreground/25";
+const PROMPT_BOX_ROOT: &str = "vmux-prompt-box relative z-20 flex items-center rounded-2xl bg-popover p-1.5 shadow-[0_2px_12px_rgb(0_0_0/0.05),0_0_0_1px_var(--control-border)] transition-[background-color,box-shadow] duration-150 focus-within:shadow-[0_4px_20px_rgb(0_0_0/0.08),0_0_0_1px_var(--control-border-hover)] dark:bg-card/90 dark:shadow-[0_4px_18px_rgb(0_0_0/0.32),0_0_0_1px_var(--control-border)]";
 const PROMPT_POPUP_ROOT: &str = "vmux-prompt-popup absolute left-0 z-20 max-h-80 w-full overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-card shadow-lg";
 
 const PROMPT_POPUP_HEADER: &str =

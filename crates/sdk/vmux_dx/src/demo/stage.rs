@@ -78,10 +78,10 @@ impl WallpaperSpec {
             let v = f64::from(y) / f64::from(self.height - 1);
             for x in 0..self.width {
                 let u = f64::from(x) / f64::from(self.width - 1);
-                let r = (222.0 + 24.0 * (1.0 - u) * (1.0 - v) + 12.0 * v * u).min(255.0) as u8;
-                let g = (218.0 + 20.0 * (1.0 - v) + 16.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
+                let r = (224.0 + 14.0 * (1.0 - u) * (1.0 - v) + 10.0 * v * u).min(255.0) as u8;
+                let g = (226.0 + 14.0 * (1.0 - v) + 10.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
                     .min(255.0) as u8;
-                let b = (232.0 + 18.0 * u * (1.0 - v) + 14.0 * (1.0 - u) * v).min(255.0) as u8;
+                let b = (240.0 + 12.0 * (1.0 - v) + 8.0 * (1.0 - u) * v).min(255.0) as u8;
                 raw.extend_from_slice(&[r, g, b]);
             }
         }

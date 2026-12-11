@@ -146,7 +146,7 @@ fn HeaderBreadcrumbPreview() -> Element {
 
     rsx! {
         div { class: "rounded-2xl border border-border bg-surface/60",
-            div { class: "flex min-h-[11rem] items-center justify-center px-6 py-10",
+            div { class: "flex min-h-[11rem] items-center justify-start px-6 py-10",
                 fieldset { disabled: disabled(), class: "min-w-0",
                     Breadcrumbs {
                         BreadcrumbDropdown {

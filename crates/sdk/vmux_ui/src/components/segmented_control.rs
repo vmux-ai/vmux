@@ -31,22 +31,40 @@ pub fn SegmentedControl(
     onselect: EventHandler<String>,
     #[props(default)] class: String,
 ) -> Element {
+    let count = items.len();
+    let active_index = items.iter().position(|item| item.id == active).unwrap_or(0);
+    let thumb_style = if count > 0 {
+        format!(
+            "width:calc((100% - 4px) / {count});transform:translateX(calc({active_index} * 100%));"
+        )
+    } else {
+        String::new()
+    };
     rsx! {
         div {
             class: cn([
-                "inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg bg-foreground/[0.055] p-0.5 ring-1 ring-inset ring-border/50",
+                "relative inline-grid h-8 shrink-0 auto-cols-fr grid-flow-col items-center rounded-lg bg-foreground/[0.055] p-0.5 ring-1 ring-inset ring-border/70",
                 class.as_str(),
             ]),
             role: "tablist",
+            if count > 0 {
+                span {
+                    "aria-hidden": "true",
+                    "data-slot": "segmented-thumb",
+                    class: "pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-md bg-popover shadow-[0_1px_2px_rgba(0,0,0,0.08)] ring-1 ring-border/80 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card",
+                    style: "{thumb_style}",
+                }
+            }
             for item in items {
                 button {
+                    key: "{item.id}",
                     r#type: "button",
                     role: "tab",
                     aria_selected: item.id == active,
                     class: if item.id == active {
-                        "flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-md bg-card px-2.5 text-ui-xs font-semibold text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.06)] ring-1 ring-border/75 transition-[background-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none"
+                        "relative z-10 flex h-7 cursor-pointer select-none items-center justify-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-foreground transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none"
                     } else {
-                        "flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.05] hover:text-foreground active:scale-[0.98] motion-reduce:transition-none"
+                        "relative z-10 flex h-7 cursor-pointer select-none items-center justify-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-colors duration-150 ease-out hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none"
                     },
                     onclick: move |_| onselect.call(item.id.clone()),
                     if let Some(icon) = item.icon {

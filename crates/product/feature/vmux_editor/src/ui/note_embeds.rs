@@ -151,7 +151,7 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
                                                 decoding: "async",
                                             }
                                             img {
-                                                class: "absolute hidden max-w-none select-none dark:block",
+                                                class: "absolute hidden max-w-none select-none dark:block dark:invert dark:hue-rotate-180 dark:brightness-90 dark:contrast-90",
                                                 style: "{pos}",
                                                 src: "{tile.dark_url}",
                                                 alt: "",
@@ -210,8 +210,8 @@ pub(super) fn NoteMapBlock(lines: Vec<FileLine>, class: String) -> Element {
                                 }
                             }
                             span {
-                                class: "pointer-events-none absolute right-2 bottom-1.5 z-20 rounded bg-background/75 px-1.5 py-0.5 text-[9px] text-muted-foreground backdrop-blur-[2px]",
-                                "© OSM · CARTO"
+                                class: "pointer-events-none absolute right-2 bottom-1.5 z-20 rounded bg-background/80 px-1.5 py-0.5 text-[9px] text-muted-foreground backdrop-blur-[2px]",
+                                "© OpenStreetMap"
                             }
                         }
                     }

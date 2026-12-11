@@ -24,9 +24,6 @@ pub(crate) struct MediaDriver;
 
 impl MediaDriver {
     pub(crate) fn ensure_frosted_wallpaper(path: &Path) -> Result<()> {
-        if fs::metadata(path).is_ok_and(|meta| meta.len() > 10_000) {
-            return Ok(());
-        }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -34,7 +31,7 @@ impl MediaDriver {
             width: 1600,
             height: 1000,
         };
-        fs::write(path, spec.render_png()?)?;
+        vmux_path::AtomicFile::write_with_mode(path, &spec.render_png()?, 0o644)?;
         Ok(())
     }
 

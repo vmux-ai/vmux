@@ -20,8 +20,12 @@ const TRANSPARENT_PNG: &[u8] = &[
 static TILE_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(5))
-        .user_agent(concat!("Vmux/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(6))
+        .user_agent(concat!(
+            "Vmux/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://vmux.ai)"
+        ))
         .build()
         .ok()
 });
@@ -37,13 +41,6 @@ impl MapTileTheme {
         match self {
             Self::Light => "light",
             Self::Dark => "dark",
-        }
-    }
-
-    fn carto_layer(self) -> &'static str {
-        match self {
-            Self::Light => "rastertiles/voyager",
-            Self::Dark => "dark_all",
         }
     }
 }
@@ -92,14 +89,9 @@ impl MapTileRequest {
     }
 
     fn upstream_url(self) -> String {
-        const SUBS: [&str; 4] = ["a", "b", "c", "d"];
-        let sub = SUBS[(self.x.wrapping_add(self.y) as usize) % SUBS.len()];
         format!(
-            "https://{sub}.basemaps.cartocdn.com/{}/{}/{}/{}@2x.png",
-            self.theme.carto_layer(),
-            self.zoom,
-            self.x,
-            self.y
+            "https://tile.openstreetmap.org/{}/{}/{}.png",
+            self.zoom, self.x, self.y
         )
     }
 
@@ -107,7 +99,7 @@ impl MapTileRequest {
         ProfilePaths::current()
             .shared_data()
             .join("cache")
-            .join("map-tiles")
+            .join("map-tiles-osm")
             .join(self.theme.slug())
             .join(self.zoom.to_string())
             .join(self.x.to_string())
@@ -174,17 +166,17 @@ mod tests {
             .unwrap();
         assert_eq!(req.theme, MapTileTheme::Light);
         assert_eq!((req.zoom, req.x, req.y), (13, 3888, 3124));
-        assert!(
-            req.upstream_url()
-                .ends_with(".basemaps.cartocdn.com/rastertiles/voyager/13/3888/3124@2x.png")
+        assert_eq!(
+            req.upstream_url(),
+            "https://tile.openstreetmap.org/13/3888/3124.png"
         );
 
         let dark = MapTileRequest::parse("vmux://map/tiles/dark/2/3/1.png")
             .unwrap()
             .unwrap();
-        assert!(
-            dark.upstream_url()
-                .ends_with(".basemaps.cartocdn.com/dark_all/2/3/1@2x.png")
+        assert_eq!(
+            dark.upstream_url(),
+            "https://tile.openstreetmap.org/2/3/1.png"
         );
 
         assert_eq!(
