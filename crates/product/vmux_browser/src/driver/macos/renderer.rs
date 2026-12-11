@@ -1,6 +1,6 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
@@ -8,6 +8,7 @@ use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfa
 use bevy_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_api::UiEventPermissions;
 use vmux_ecs::page::PageReady;
+use vmux_job::blocking::BlockingPool;
 use vmux_page::{Appearance, WebView};
 use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 
@@ -18,6 +19,9 @@ use crate::native_focus::{
 };
 
 const CLOSE_PAGE_DROPDOWNS: &str = "for (const popup of document.querySelectorAll('[data-vmux-dropdown-popup]:popover-open')) popup.hidePopover();";
+
+static RETIREMENT_WAKE_POOL: LazyLock<BlockingPool> =
+    LazyLock::new(|| BlockingPool::new("vmux-retired-wake", 1, 8));
 
 pub(super) struct PageRendererPlugin;
 
@@ -182,14 +186,17 @@ impl PageRendererDriver {
         }
         let delay = deadline.saturating_duration_since(now);
         let pending = renderer.retirement_wake_pending.clone();
+        let fallback_pending = renderer.retirement_wake_pending.clone();
         let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-        bevy::tasks::IoTaskPool::get()
-            .spawn(async move {
-                std::thread::sleep(delay);
-                pending.store(false, Ordering::Release);
-                let _ = proxy.send_event(WinitUserEvent::WakeUp);
-            })
-            .detach();
+        if let Some(task) = RETIREMENT_WAKE_POOL.spawn(None, move || {
+            std::thread::sleep(delay);
+            pending.store(false, Ordering::Release);
+            let _ = proxy.send_event(WinitUserEvent::WakeUp);
+        }) {
+            std::mem::forget(task);
+        } else {
+            fallback_pending.store(false, Ordering::Release);
+        }
     }
 }
 

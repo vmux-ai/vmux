@@ -1,10 +1,22 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use bevy::prelude::error;
+use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
+
+const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
+const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
+
+static SIMULATOR_FRAME_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
+    BlockingPool::new(
+        "vmux-sim-frame",
+        SIMULATOR_FRAME_WORKER_COUNT,
+        SIMULATOR_FRAME_QUEUE_CAPACITY,
+    )
+});
 
 pub(super) struct SimulatorFrameRequest {
     pub(super) port: u16,
@@ -20,7 +32,7 @@ struct SimulatorFrameJob {
     id: u64,
     current: Arc<AtomicU64>,
     request: SimulatorFrameRequest,
-    reply: AssetReply,
+    reply: Arc<Mutex<Option<AssetReply>>>,
 }
 
 pub(super) struct SimulatorFrame {
@@ -37,17 +49,20 @@ impl SimulatorFrameProxy {
             })
             .unwrap_or_default();
         let id = previous.wrapping_add(1).max(1);
+        let slot = Arc::new(Mutex::new(Some(reply)));
         let job = SimulatorFrameJob {
             id,
             current: self.current_job.clone(),
             request,
-            reply,
+            reply: Arc::clone(&slot),
         };
-        bevy::tasks::IoTaskPool::get()
-            .spawn(async move {
-                job.run();
-            })
-            .detach();
+        if let Some(task) = SIMULATOR_FRAME_POOL.spawn(None, move || {
+            job.run();
+        }) {
+            std::mem::forget(task);
+        } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            reply.fail("simulator frame queue full");
+        }
     }
 }
 
@@ -61,24 +76,27 @@ impl Default for SimulatorFrameProxy {
 
 impl SimulatorFrameJob {
     fn run(self) {
+        let Some(reply) = self.reply.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
         if !self.is_current() {
-            self.reply.fail("simulator frame request was superseded");
+            reply.fail("simulator frame request was superseded");
             return;
         }
         match self.request.fetch() {
             Ok(frame) => {
                 if !self.is_current() {
-                    self.reply.fail("simulator frame request was superseded");
+                    reply.fail("simulator frame request was superseded");
                     return;
                 }
                 let mut body = Vec::with_capacity(8 + frame.bytes.len());
                 body.extend_from_slice(&frame.generation.to_le_bytes());
                 body.extend_from_slice(&frame.bytes);
-                self.reply.respond(200, "application/octet-stream", body);
+                reply.respond(200, "application/octet-stream", body);
             }
             Err(error) => {
                 error!("simulator frame proxy request failed: {error}");
-                self.reply.fail(&error);
+                reply.fail(&error);
             }
         }
     }

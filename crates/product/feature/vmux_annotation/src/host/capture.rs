@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Plugin, Query, Res, ResMut, Resource, Update, With,
+    App, Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader,
+    MessageWriter, Plugin, Query, Res, ResMut, Resource, Update,
 };
 use bevy::window::{PrimaryWindow, Window};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
@@ -20,8 +20,17 @@ impl Plugin for CapturePlugin {
             .add_message::<CaptureScreenshotRequest>()
             .add_message::<CaptureScreenshotResponse>()
             .init_resource::<CaptureSequence>()
+            .init_resource::<AnnotationViewportInset>()
             .add_systems(Update, (enqueue, apply).chain().in_set(AnnotationSet::Sync));
     }
+}
+
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq)]
+pub struct AnnotationViewportInset {
+    pub left_px: f32,
+    pub top_px: f32,
+    pub right_px: f32,
+    pub bottom_px: f32,
 }
 
 #[derive(Message, Clone, Debug)]
@@ -42,20 +51,27 @@ struct CaptureSequence(u64);
 struct RegionCrop<'a>(&'a VisualRegion);
 
 impl RegionCrop<'_> {
-    fn rect(self, image: CaptureSize) -> CropRect {
-        let w = image.width as f32;
-        let h = image.height as f32;
+    fn rect(self, image: CaptureSize, inset: AnnotationViewportInset, scale: f32) -> CropRect {
+        let img_w = image.width as f32;
+        let img_h = image.height as f32;
+        let scale = scale.max(1.0);
+        let ox = (inset.left_px.max(0.0) * scale).min(img_w);
+        let oy = (inset.top_px.max(0.0) * scale).min(img_h);
+        let rx = (inset.right_px.max(0.0) * scale).min(img_w);
+        let by = (inset.bottom_px.max(0.0) * scale).min(img_h);
+        let w = (img_w - ox - rx).max(1.0);
+        let h = (img_h - oy - by).max(1.0);
         if self.0.width_bp == 0 && self.0.height_bp == 0 {
-            let cx = (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w;
-            let cy = (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h;
+            let cx = ox + (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w;
+            let cy = oy + (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h;
             let box_w = (w * 0.24).max(120.0);
             let box_h = (h * 0.18).max(90.0);
             return CropRect::clamp(cx - box_w * 0.5, cy - box_h * 0.5, box_w, box_h, image);
         }
         let pad_x = w * 0.04;
         let pad_y = h * 0.04;
-        let left = (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w - pad_x;
-        let top = (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h - pad_y;
+        let left = ox + (f32::from(self.0.x_bp.min(10_000)) / 10_000.0) * w - pad_x;
+        let top = oy + (f32::from(self.0.y_bp.min(10_000)) / 10_000.0) * h - pad_y;
         let box_w = (f32::from(self.0.width_bp.min(10_000)) / 10_000.0) * w + pad_x * 2.0;
         let box_h = (f32::from(self.0.height_bp.min(10_000)) / 10_000.0) * h + pad_y * 2.0;
         CropRect::clamp(left, top, box_w, box_h, image)
@@ -64,20 +80,32 @@ impl RegionCrop<'_> {
 
 fn enqueue(
     mut requests: MessageReader<AnnotationCaptureRequest>,
-    windows: Query<(Entity, &Window), With<PrimaryWindow>>,
+    windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
+    inset: Option<Res<AnnotationViewportInset>>,
     state: Res<AnnotationState>,
     mut sequence: ResMut<CaptureSequence>,
     mut screenshots: MessageWriter<CaptureScreenshotRequest>,
     mut commands: Commands,
 ) {
-    let Ok((window_entity, window)) = windows.single() else {
+    if !vmux_profile::Product::screen() {
+        for _ in requests.read() {}
+        return;
+    }
+    let Some((window_entity, window, _)) = windows
+        .iter()
+        .find(|(_, window, _)| window.focused)
+        .or_else(|| windows.iter().find(|(_, _, primary)| *primary))
+        .or_else(|| windows.iter().next())
+    else {
         for _ in requests.read() {}
         return;
     };
     let width = window.physical_width().max(1);
     let height = window.physical_height().max(1);
     let size = CaptureSize::new(width, height);
-    let scale = f64::from(window.scale_factor()).max(1.0);
+    let scale_f32 = window.scale_factor().max(1.0);
+    let scale = f64::from(scale_f32);
+    let viewport_inset = inset.map(|value| *value).unwrap_or_default();
     let output_dir = state
         .store_root
         .clone()
@@ -90,9 +118,9 @@ fn enqueue(
     for req in requests.read() {
         sequence.0 = sequence.0.wrapping_add(1);
         let mut request_id = [0u8; 16];
-        request_id[..8].copy_from_slice(b"vmux-ann");
-        request_id[8..].copy_from_slice(&sequence.0.to_be_bytes());
-        let crop = RegionCrop(&req.region).rect(size);
+        request_id[..8].copy_from_slice(&sequence.0.to_be_bytes());
+        request_id[8..].copy_from_slice(b"vmux-ann");
+        let crop = RegionCrop(&req.region).rect(size, viewport_inset, scale_f32);
         screenshots.write(CaptureScreenshotRequest {
             request_id,
             target: CaptureTarget {
@@ -169,9 +197,19 @@ mod tests {
             crop_path: None,
             context_path: None,
         };
-        let pin_crop = RegionCrop(&pin).rect(image);
+        let pin_crop = RegionCrop(&pin).rect(image, AnnotationViewportInset::default(), 1.0);
         assert_eq!(pin_crop.w, 240);
         assert_eq!(pin_crop.h, 144);
+
+        let inset = AnnotationViewportInset {
+            left_px: 200.0,
+            top_px: 50.0,
+            right_px: 0.0,
+            bottom_px: 0.0,
+        };
+        let inset_crop = RegionCrop(&pin).rect(image, inset, 1.0);
+        assert!(inset_crop.x >= 200);
+        assert!(inset_crop.y >= 50);
 
         let edge_box = VisualRegion {
             x_bp: 9000,
@@ -181,7 +219,7 @@ mod tests {
             crop_path: None,
             context_path: None,
         };
-        let box_crop = RegionCrop(&edge_box).rect(image);
+        let box_crop = RegionCrop(&edge_box).rect(image, AnnotationViewportInset::default(), 1.0);
         assert!(box_crop.x + box_crop.w <= image.width);
         assert!(box_crop.y + box_crop.h <= image.height);
     }

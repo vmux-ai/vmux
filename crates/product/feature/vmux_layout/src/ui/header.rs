@@ -336,7 +336,9 @@ fn HeaderContent() -> Element {
                             .as_ref()
                             .map(|row| row.title.clone())
                             .unwrap_or_default(),
-                        page_kind: if active_url.starts_with("vmux://git") {
+                        page_kind: if active_url.starts_with("git://")
+                            || active_url.starts_with("vmux://git")
+                        {
                             "git".to_string()
                         } else if active_url.starts_with("file://") {
                             "file".to_string()

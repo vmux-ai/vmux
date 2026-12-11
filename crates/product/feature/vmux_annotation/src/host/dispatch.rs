@@ -272,32 +272,24 @@ fn on_jump(
     };
     let target = match &record.item.anchor {
         AnnotationAnchor::VisualRegion { url, .. }
-        | AnnotationAnchor::BrowserElement { url, .. } => url.clone(),
+        | AnnotationAnchor::BrowserElement { url, .. } => Some(url.clone()),
         AnnotationAnchor::ImageRegion { file_path, .. }
-        | AnnotationAnchor::CodeRange { file_path, .. } => {
-            if file_path.starts_with("file://") {
-                file_path.clone()
-            } else {
-                format!("file://{file_path}")
-            }
-        }
+        | AnnotationAnchor::CodeRange { file_path, .. } => encode_file_url(file_path),
         AnnotationAnchor::DiffLine {
             repo_root,
             file_path,
             ..
         } => {
             if !repo_root.is_empty() {
-                format!("git://{repo_root}")
-            } else if file_path.starts_with("file://") {
-                file_path.clone()
+                encode_git_url(repo_root)
             } else {
-                format!("file://{file_path}")
+                encode_file_url(file_path)
             }
         }
     };
-    if target.trim().is_empty() {
+    let Some(target) = target.filter(|value| !value.trim().is_empty()) else {
         return;
-    }
+    };
     state.tray_open = false;
     state.dirty_ui = true;
     commands.trigger(UiInput {
@@ -307,6 +299,29 @@ fn on_jump(
             open: None,
         },
     });
+}
+
+fn encode_file_url(file_path: &str) -> Option<String> {
+    let raw = file_path.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    if let Some(stripped) = raw.strip_prefix("file://") {
+        if !raw.chars().any(char::is_whitespace) && url::Url::parse(raw).is_ok() {
+            return Some(raw.to_string());
+        }
+        return url::Url::from_file_path(stripped).ok().map(String::from);
+    }
+    url::Url::from_file_path(raw).ok().map(String::from)
+}
+
+fn encode_git_url(repo_root: &str) -> Option<String> {
+    let raw = repo_root.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let file_url = url::Url::from_file_path(raw).ok()?;
+    Some(format!("git://{}", file_url.path()))
 }
 
 #[cfg(test)]
@@ -321,6 +336,23 @@ mod tests {
 
     fn capture_prompt(trigger: On<UiInput<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
         captured.0.push(trigger.event().payload.clone());
+    }
+
+    #[test]
+    fn encode_jump_urls_percent_encodes_spaces_for_file_and_git_paths() {
+        assert_eq!(
+            encode_file_url("/Users/me/My Project/src/main.rs").as_deref(),
+            Some("file:///Users/me/My%20Project/src/main.rs")
+        );
+        assert_eq!(
+            encode_file_url("file:///Users/me/My Project/src/main.rs").as_deref(),
+            Some("file:///Users/me/My%20Project/src/main.rs")
+        );
+        assert_eq!(
+            encode_git_url("/Users/me/My Project").as_deref(),
+            Some("git:///Users/me/My%20Project")
+        );
+        assert_eq!(encode_file_url("relative/path.rs"), None);
     }
 
     #[test]

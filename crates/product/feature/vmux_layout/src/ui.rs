@@ -63,7 +63,7 @@ pub fn Page() -> Element {
     } else {
         geometry.window_pad_top
     };
-    let page_kind = if active_url.starts_with("vmux://git") {
+    let page_kind = if active_url.starts_with("git://") || active_url.starts_with("vmux://git") {
         "git"
     } else if active_url.starts_with("file://") {
         "file"

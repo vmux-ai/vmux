@@ -105,17 +105,17 @@ fn spawn_update_state(mut commands: Commands) {
 }
 
 fn sync_annotation_space(
-    spaces: Query<&crate::space::SpaceId, (With<crate::space::Space>, With<vmux_ecs::Active>)>,
+    focused_space: crate::space::FocusedSpace,
     target: Option<ResMut<vmux_annotation::ActiveAnnotationSpace>>,
 ) {
     let Some(mut target) = target else {
         return;
     };
-    let Some(active) = spaces.iter().next() else {
+    let Some(active) = focused_space.id() else {
         return;
     };
-    if target.0 != active.0 {
-        target.0 = active.0.clone();
+    if target.0 != active {
+        target.0 = active.to_string();
     }
 }
 
