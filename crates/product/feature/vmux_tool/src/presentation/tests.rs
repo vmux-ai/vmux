@@ -483,14 +483,17 @@ fn mcp_draft_updates_project_into_ui_state_and_clear_on_register() {
     fixture.app.world_mut().trigger(UiInput {
         webview: page,
         payload: McpDraftUpdateRequest {
-            draft: McpDraftState {
-                id: "my-mcp".into(),
-                transport: "stdio".into(),
-                target: "npx".into(),
-                args: "-y @scope/mcp".into(),
-                bearer_token_env_var: String::new(),
-                oauth: false,
-            },
+            id: Some("my-mcp".into()),
+            ..Default::default()
+        },
+    });
+    fixture.app.world_mut().trigger(UiInput {
+        webview: page,
+        payload: McpDraftUpdateRequest {
+            transport: Some("stdio".into()),
+            target: Some("npx".into()),
+            args: Some("-y @scope/mcp".into()),
+            ..Default::default()
         },
     });
     fixture.app.update();

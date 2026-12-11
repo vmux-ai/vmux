@@ -253,9 +253,14 @@ pub struct ToolImportRequest {
     pub value: String,
 }
 
-#[vmux_api::ui_event(Default, Eq)]
+#[vmux_api::ui_event(Default, Eq, version = 2)]
 pub struct McpDraftUpdateRequest {
-    pub draft: McpDraftState,
+    pub id: Option<String>,
+    pub transport: Option<String>,
+    pub target: Option<String>,
+    pub args: Option<String>,
+    pub bearer_token_env_var: Option<String>,
+    pub oauth: Option<bool>,
 }
 
 #[vmux_api::ui_event(Eq, version = 2)]
