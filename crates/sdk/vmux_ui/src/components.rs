@@ -255,7 +255,10 @@ mod naming_policy {
             }
             let annotated = lines[..index].iter().rev().try_fold(false, |_, previous| {
                 let previous = previous.trim();
-                if previous == "#[component]" {
+                if previous == "#[component]"
+                    || previous.starts_with("#[page(")
+                    || previous.starts_with("#[vmux_page::page(")
+                {
                     return Err(true);
                 }
                 if previous.starts_with('#') || previous.starts_with("//") {

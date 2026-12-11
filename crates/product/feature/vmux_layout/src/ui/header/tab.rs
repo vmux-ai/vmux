@@ -62,7 +62,7 @@ pub(super) fn Tab(
     let trunc = StackTitle::truncate_class(&display_title);
     let (surface_style, surface_class, title_class, close_class) = if is_active {
         (
-            "--tab-bg:var(--chrome-surface);background-color:var(--chrome-surface);border-bottom-width:0;"
+            "--tab-bg:var(--shell-surface);background-color:var(--shell-surface);border-bottom-width:0;"
                 .to_string(),
             cn([
                 skirt_classes,

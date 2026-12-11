@@ -179,7 +179,7 @@ fn HeaderContent() -> Element {
     let mask_active = privacy_masked;
 
     let url_row_style = "";
-    let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] border-b border-border/50 bg-chrome-surface px-2 text-foreground";
+    let url_row_class = "flex min-w-0 flex-1 shrink-0 items-center gap-1 rounded-t-[var(--radius)] border-b border-border/50 bg-shell-surface px-2 text-foreground";
 
     rsx! {
         div {
@@ -387,7 +387,7 @@ fn CompactStacks() -> Element {
                     title: stack.title.clone(),
                     aria_label: stack.title.clone(),
                     aria_pressed: stack.is_active,
-                    class: if stack.is_active { "flex h-7 shrink-0 items-center gap-1 rounded-md bg-chrome-surface px-2 text-xs" } else { "flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-chrome-surface/60" },
+                    class: if stack.is_active { "flex h-7 shrink-0 items-center gap-1 rounded-md bg-shell-surface px-2 text-xs" } else { "flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-shell-surface/60" },
                     onclick: move |_| { let _ = send(&crate::event::SideSheetStackActivateRequest { pane_id: pane.id, stack_id: stack.id }); },
                     StackIcon { icon: stack.icon.clone(), url: stack.url.clone(), title: stack.title.clone() }
                     span { class: "max-w-24 truncate", "{stack.title}" }

@@ -91,7 +91,7 @@
   --glass-hover: oklch(0.935 var(--surface-chroma) var(--surface-hue) / 0.86);
   --glass-active: oklch(0.895 var(--surface-chroma) var(--surface-hue) / 0.9);
   --glass-border: oklch(0.28 var(--surface-chroma) var(--surface-hue) / 0.15);
-  --chrome-surface: oklch(0.975 var(--surface-chroma) var(--surface-hue) / 0.72);
+  --shell-surface: oklch(0.975 var(--surface-chroma) var(--surface-hue) / 0.72);
   --cef-surface: oklch(0.975 var(--surface-chroma) var(--surface-hue) / 0.94);
   --cef-surface-hover: oklch(0.92 var(--surface-chroma) var(--surface-hue) / 0.88);
   --cef-surface-active: oklch(0.88 var(--surface-chroma) var(--surface-hue) / 0.92);
@@ -170,7 +170,7 @@
   --glass-hover: oklch(0.33 var(--surface-chroma) var(--surface-hue) / 0.82);
   --glass-active: oklch(0.38 var(--surface-chroma) var(--surface-hue) / 0.86);
   --glass-border: oklch(0.82 var(--surface-chroma) var(--surface-hue) / 0.16);
-  --chrome-surface: oklch(0.22 var(--surface-chroma) var(--surface-hue) / 0.72);
+  --shell-surface: oklch(0.22 var(--surface-chroma) var(--surface-hue) / 0.72);
   --cef-surface: oklch(0.26 var(--surface-chroma) var(--surface-hue) / 0.9);
   --cef-surface-hover: oklch(0.32 var(--surface-chroma) var(--surface-hue) / 0.84);
   --cef-surface-active: oklch(0.37 var(--surface-chroma) var(--surface-hue) / 0.88);
@@ -339,7 +339,7 @@
   --color-glass-hover: var(--glass-hover);
   --color-glass-active: var(--glass-active);
   --color-glass-border: var(--glass-border);
-  --color-chrome-surface: var(--chrome-surface);
+  --color-shell-surface: var(--shell-surface);
 
   --color-term-fg: var(--term-fg);
   --color-term-bg: var(--term-bg);
