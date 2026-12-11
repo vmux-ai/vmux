@@ -11,6 +11,8 @@ use super::{
     VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls, VirtualWindowView, VirtualWindows,
 };
 
+const MAX_WINDOWS_PER_EXTENSION: usize = 16;
+
 impl VirtualWindows<'_, '_> {
     pub(super) fn create(
         &mut self,
@@ -25,6 +27,17 @@ impl VirtualWindows<'_, '_> {
             .unwrap_or_default();
         let extension_id = request.caller_context.extension_id();
         Self::validate_create_fields(&fields)?;
+        let active_count = self
+            .owners
+            .iter()
+            .filter(|owner| owner.0 == extension_id)
+            .count();
+        if active_count >= MAX_WINDOWS_PER_EXTENSION {
+            return Err(ExtensionApiError::new(
+                "window_limit",
+                "too many extension windows",
+            ));
+        }
         let urls = Self::parse_create_urls(&fields, extension_id)?;
         let base = model
             .windows
@@ -53,6 +66,7 @@ impl VirtualWindows<'_, '_> {
         let window = Self::build_created_snapshot(&fields, base, id, focused, window_type, state);
         let result =
             VirtualWindowView::disclosed_value(&window, Vec::new(), true, request, authorization);
+        let preexisting_tabs = model.tabs.iter().map(|tab| tab.id).collect();
         let mut entity = self.commands.spawn((
             Name::new("Extension window"),
             VirtualExtensionWindow,
@@ -60,7 +74,7 @@ impl VirtualWindows<'_, '_> {
             super::VirtualWindowOwner(extension_id.to_string()),
             VirtualWindowSnapshot::from_snapshot(&window),
             VirtualWindowUrls(urls.clone()),
-            VirtualWindowTabs::default(),
+            VirtualWindowTabs(Vec::new(), preexisting_tabs),
         ));
         if cfg!(target_os = "macos") && window_type == "popup" {
             if let Some(host) = base {

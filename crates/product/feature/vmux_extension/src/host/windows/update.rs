@@ -28,11 +28,7 @@ impl VirtualWindows<'_, '_> {
             .iter()
             .find_map(|(entity, wid, ..)| (wid.0 == id).then_some(entity))
         {
-            if self
-                .owners
-                .get(target)
-                .is_ok_and(|owner| owner.0 != request.caller_context.extension_id())
-            {
+            if !self.is_owned_by(target, request.caller_context.extension_id()) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
                     "window is unavailable",

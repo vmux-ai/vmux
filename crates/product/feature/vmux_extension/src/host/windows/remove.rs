@@ -27,10 +27,10 @@ impl VirtualWindows<'_, '_> {
                 "extension window is unavailable",
             ));
         };
-        if self
+        if !self
             .owners
             .get(entity)
-            .is_ok_and(|owner| owner.0 != request.caller_context.extension_id())
+            .is_ok_and(|owner| owner.0 == request.caller_context.extension_id())
         {
             return Err(ExtensionApiError::new(
                 "window_not_found",
