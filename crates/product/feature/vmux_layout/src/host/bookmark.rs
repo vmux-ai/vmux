@@ -124,7 +124,7 @@ impl BookmarkEntities<'_, '_> {
         &self,
         folder: Entity,
         parent: Entity,
-        pending: &std::collections::HashMap<Entity, Option<Entity>>,
+        pending: &HashMap<Entity, Option<Entity>>,
     ) -> bool {
         let mut current = Some(parent);
         let mut seen = HashSet::new();
