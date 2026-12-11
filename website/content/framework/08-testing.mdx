@@ -18,7 +18,7 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
             MinimalPlugins,
             WindowHostPlugin::new(
                 WindowHostConfig::new("Todo")
-                    .page(&TODO_PAGE)
+                    .page_of::<TodoPageView>()
                     .headless(),
             ),
             TodoPlugin,

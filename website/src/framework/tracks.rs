@@ -12,13 +12,11 @@ const RUST_QS_CODE: &str = r#"use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
+#[page(url = "app://todo/", title = "Todo")]
 #[component]
 fn TodoPageView() -> Element {
     rsx! { main { h1 { "Todo" } } }
 }
-
-static TODO_PAGE: Page = Page::pane("app://todo/", TodoPageView)
-    .titled("Todo");
 
 fn main() {
     App::new()
@@ -26,7 +24,7 @@ fn main() {
             DefaultPlugins.set(WindowHostPlugin::new(
                 WindowHostConfig::new("Todo")
                     .size(960, 640)
-                    .page(&TODO_PAGE),
+                    .page_of::<TodoPageView>(),
             )),
             TodoPlugin,
         ))

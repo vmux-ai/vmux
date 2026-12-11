@@ -26,7 +26,7 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         name: "desktop_counter",
         release_cmd: "vmux release --platform macos",
         summary_key: "dx-ex-desktop",
-        code: "let config = WindowHostConfig::new(\"Vmux Counter\")\n    .size(480, 320)\n    .page(&COUNTER_PAGE);\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        CounterPlugin,\n    ))\n    .run();",
+        code: "let config = WindowHostConfig::new(\"Vmux Counter\")\n    .size(480, 320)\n    .page_of::<CounterPageView>();\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        CounterPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Web",
