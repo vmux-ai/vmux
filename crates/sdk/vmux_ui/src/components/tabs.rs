@@ -36,9 +36,9 @@ pub fn Tabs(
                             role: "tab",
                             aria_selected: is_active,
                             class: if is_active {
-                                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-card px-2.5 text-ui-xs font-medium text-foreground ring-1 ring-border/70"
+                                "inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md bg-card px-2.5 text-ui-xs font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.05)] ring-1 ring-border/75 transition-[background-color,color,box-shadow] duration-150 ease-out"
                             } else {
-                                "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-ui-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                                "inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md px-2.5 text-ui-xs text-muted-foreground transition-[background-color,color] duration-150 ease-out hover:bg-foreground/[0.05] hover:text-foreground"
                             },
                             button {
                                 r#type: "button",

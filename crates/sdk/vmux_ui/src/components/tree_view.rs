@@ -1,6 +1,7 @@
 use crate::cn::cn;
 use crate::components::virtual_list::{VirtualList, VirtualListRow};
 use crate::i18n::translate;
+use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,9 +95,9 @@ pub fn TreeView(
                             aria_selected: is_selected,
                             style: "height: {vrow.height}px; padding-left: {indent_px}px;",
                             class: if is_selected {
-                                "flex cursor-pointer items-center gap-1.5 bg-primary/10 pr-3 text-ui-xs text-foreground"
+                                "flex cursor-pointer select-none items-center gap-1.5 bg-foreground/[0.07] pr-3 text-ui-xs font-medium text-foreground transition-colors duration-150"
                             } else {
-                                "flex cursor-pointer items-center gap-1.5 pr-3 text-ui-xs text-foreground transition-colors hover:bg-foreground/[0.04]"
+                                "flex cursor-pointer select-none items-center gap-1.5 pr-3 text-ui-xs text-foreground/90 transition-colors duration-150 hover:bg-foreground/[0.04]"
                             },
                             onclick: move |_| {
                                 if let Some(handler) = on_select {
@@ -107,12 +108,19 @@ pub fn TreeView(
                                 button {
                                     r#type: "button",
                                     aria_label: translate("tree-view-toggle"),
-                                    class: "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-[10px] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+                                    class: "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.08] hover:text-foreground",
                                     onclick: move |event: MouseEvent| {
                                         event.stop_propagation();
                                         on_toggle_expand.call(toggle_id.clone());
                                     },
-                                    if row.expanded { "▾" } else { "▸" }
+                                    LineIconView {
+                                        icon: LineIcon::ChevronRight,
+                                        class: if row.expanded {
+                                            "size-3 rotate-90 transition-transform duration-150 ease-out motion-reduce:transition-none".to_string()
+                                        } else {
+                                            "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none".to_string()
+                                        },
+                                    }
                                 }
                             } else {
                                 span { class: "inline-block size-4 shrink-0" }

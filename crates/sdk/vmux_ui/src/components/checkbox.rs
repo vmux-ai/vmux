@@ -1,8 +1,11 @@
+use crate::cn::cn;
 use crate::components::icon::Icon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const CHECKBOX_INDICATOR: &str = "flex items-center justify-center";
+const CHECKBOX_BASE: &str = "group relative inline-flex size-4 shrink-0 box-border cursor-pointer items-center justify-center rounded-[5px] border p-0 transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.93] disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+const CHECKBOX_INDICATOR: &str = "pointer-events-none flex items-center justify-center transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum CheckboxTone {
@@ -15,10 +18,10 @@ impl CheckboxTone {
     fn classes(self) -> &'static str {
         match self {
             Self::Primary => {
-                "size-4 box-border cursor-pointer rounded border-0 bg-card p-0 text-muted-foreground shadow-[inset_0_0_0_1px_var(--primary)] data-[state=checked]:bg-[image:var(--primary-gradient)] data-[state=checked]:text-primary-foreground data-[state=checked]:shadow-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 focus-visible:shadow-[0_0_0_2px_var(--ring)]"
+                "border-control-border bg-control-bg text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)]"
             }
             Self::Neutral => {
-                "size-4 box-border cursor-pointer rounded border-0 bg-card p-0 text-muted-foreground ring-1 ring-inset ring-foreground/25 data-[state=checked]:bg-foreground/75 data-[state=checked]:text-background data-[state=checked]:ring-transparent data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 focus-visible:ring-2 focus-visible:ring-ring"
+                "border-control-border bg-control-bg text-background shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80"
             }
         }
     }
@@ -34,7 +37,14 @@ pub fn Checkbox(
 ) -> Element {
     let state = if checked { "checked" } else { "unchecked" };
     let aria_checked = if checked { "true" } else { "false" };
-    let merged = Attributes::new().class(tone.classes()).merge(attributes);
+    let merged = Attributes::new()
+        .class(cn([CHECKBOX_BASE, tone.classes()]))
+        .merge(attributes);
+    let indicator_state = if checked {
+        "scale-100 opacity-100"
+    } else {
+        "scale-50 opacity-0"
+    };
     rsx! {
         button {
             r#type: "button",
@@ -52,15 +62,41 @@ pub fn Checkbox(
             },
             ..merged,
             span {
-                class: CHECKBOX_INDICATOR,
-                if checked {
-                    Icon {
-                        width: "1rem",
-                        height: "1rem",
-                        path { d: "M5 13l4 4L19 7" }
-                    }
+                "data-slot": "checkbox-indicator",
+                class: cn([CHECKBOX_INDICATOR, indicator_state]),
+                Icon {
+                    stroke_width: 2.75,
+                    class: "size-3",
+                    path { d: "M5 12.5 9.5 17 19 7.5" }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[component]
+    fn CheckboxProbe() -> Element {
+        rsx! {
+            Checkbox { checked: true }
+            Checkbox { checked: false, tone: CheckboxTone::Neutral }
+        }
+    }
+
+    #[test]
+    fn checkbox_renders_checked_and_unchecked_states_with_indicator() {
+        let mut dom = VirtualDom::new(CheckboxProbe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-state=\"checked\""), "html: {html}");
+        assert!(html.contains("data-state=\"unchecked\""), "html: {html}");
+        assert!(
+            html.contains("data-slot=\"checkbox-indicator\""),
+            "html: {html}"
+        );
     }
 }

@@ -12,7 +12,7 @@
     --color-text: var(--foreground);
     --color-text-muted: var(--muted-foreground);
     --color-text-faint: color-mix(in oklab, var(--muted-foreground) 76%, var(--background));
-    --color-accent: var(--primary);
+    --color-accent: var(--accent);
     --color-accent-hover: color-mix(in oklab, var(--primary) 88%, white);
     --color-link: var(--info);
     --color-link-hover: color-mix(in oklab, var(--info) 82%, var(--foreground));
@@ -424,7 +424,7 @@
         --muted-foreground: oklch(0.41 var(--surface-chroma) var(--surface-hue));
         --accent: oklch(0.905 var(--surface-chroma) var(--surface-hue));
         --accent-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
-        --destructive: oklch(0.577 0.245 27.325);
+        --destructive: oklch(0.545 0.195 25);
         --destructive-foreground: oklch(0.985 0 0);
         --success: oklch(0.52 0.13 156);
         --success-foreground: oklch(0.985 0 0);
@@ -460,8 +460,8 @@
         --muted-foreground: oklch(0.69 var(--surface-chroma) var(--surface-hue));
         --accent: oklch(0.265 var(--surface-chroma) var(--surface-hue));
         --accent-foreground: oklch(0.95 var(--surface-chroma) var(--surface-hue));
-        --destructive: oklch(0.704 0.191 22.216);
-        --destructive-foreground: oklch(0.205 0 0);
+        --destructive: oklch(0.68 0.185 22);
+        --destructive-foreground: oklch(0.985 0 0);
         --success: oklch(0.76 0.15 158);
         --success-foreground: oklch(0.205 0 0);
         --warning: oklch(0.79 0.145 78);

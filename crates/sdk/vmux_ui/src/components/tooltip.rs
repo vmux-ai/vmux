@@ -32,7 +32,7 @@ pub fn Tooltip(label: String, children: Element) -> Element {
             if !dismissed() {
                 span {
                     role: "tooltip",
-                    class: "pointer-events-none absolute left-1/2 top-full z-[100] mt-2 -translate-x-1/2 whitespace-nowrap rounded-[var(--radius)] bg-foreground px-2.5 py-1.5 text-ui-xs font-medium text-background opacity-0 shadow-lg transition-opacity delay-500 duration-100 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
+                    class: "pointer-events-none absolute left-1/2 top-full z-[100] mt-2 -translate-x-1/2 translate-y-1 scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-ui-xs font-medium text-background opacity-0 shadow-lg transition-[opacity,transform] delay-350 duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover/tooltip:translate-y-0 group-hover/tooltip:scale-100 group-hover/tooltip:opacity-100 group-focus-within/tooltip:translate-y-0 group-focus-within/tooltip:scale-100 group-focus-within/tooltip:opacity-100 motion-reduce:transition-none",
                     "{label}"
                 }
             }

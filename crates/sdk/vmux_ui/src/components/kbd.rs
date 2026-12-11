@@ -2,10 +2,10 @@ use dioxus::prelude::*;
 
 use crate::cn::cn;
 
-const KBD_BASE: &str = "inline-flex items-center justify-center rounded-md font-mono leading-none";
-const KBD_DEFAULT: &str = "border border-foreground/10 bg-foreground/[0.06] px-1.5 py-0.5 text-ui-xxs font-semibold text-foreground";
-const KBD_EMPHASIZED: &str =
-    "bg-foreground/[0.09] px-1.5 py-1 text-ui-xs font-semibold text-foreground";
+const KBD_BASE: &str =
+    "inline-flex select-none items-center justify-center rounded-[5px] font-mono leading-none";
+const KBD_DEFAULT: &str = "border border-border/80 bg-card px-1.5 py-0.5 text-ui-xxs font-medium text-foreground/85 shadow-[0_1px_0_rgba(0,0,0,0.06)]";
+const KBD_EMPHASIZED: &str = "border border-border bg-card px-1.5 py-1 text-ui-xs font-semibold text-foreground shadow-[0_1px_0_rgba(0,0,0,0.08)]";
 
 #[component]
 pub fn Kbd(

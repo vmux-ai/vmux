@@ -4,7 +4,7 @@ use crate::icon::{LineIcon, LineIconView};
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const BUTTON_BASE: &str = "cursor-pointer inline-flex items-center justify-center rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50";
+const BUTTON_BASE: &str = "cursor-pointer select-none inline-flex items-center justify-center rounded-md font-medium tracking-[-0.005em] transition-[background-color,border-color,color,box-shadow,transform,opacity] duration-150 ease-out active:scale-[0.97] disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45";
 
 #[derive(Copy, Clone, PartialEq, Default)]
 #[non_exhaustive]
@@ -22,16 +22,16 @@ impl ButtonVariant {
         match self {
             ButtonVariant::Primary => "vmux-primary-action",
             ButtonVariant::Secondary => {
-                "border border-border bg-card text-foreground/90 shadow-[0_1px_1px_rgba(0,0,0,0.03)] hover:bg-foreground/[0.04]"
+                "bg-foreground/[0.065] text-foreground hover:bg-foreground/[0.11] active:bg-foreground/[0.14]"
             }
             ButtonVariant::Destructive => {
-                "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                "bg-destructive text-destructive-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.14)] hover:bg-destructive/90"
             }
             ButtonVariant::Outline => {
-                "border border-input bg-background text-foreground hover:bg-accent hover:text-accent-foreground"
+                "border border-border bg-card/85 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-control-border-hover hover:bg-surface-subtle"
             }
             ButtonVariant::Ghost => {
-                "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
             }
         }
     }

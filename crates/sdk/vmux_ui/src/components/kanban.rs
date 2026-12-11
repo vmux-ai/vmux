@@ -65,7 +65,7 @@ pub fn KanbanBoard(
                                             rsx! {
                                                 article {
                                                     key: "card-{card.id}",
-                                                    class: "rounded-md bg-card p-2.5 text-ui-xs text-foreground ring-1 ring-border/60 transition-colors hover:ring-border",
+                                                    class: "rounded-lg bg-card p-2.5 text-ui-xs text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] ring-1 ring-border/65 transition-[box-shadow,transform,border-color] duration-150 ease-out hover:shadow-xs hover:ring-border",
                                                     onclick: move |_| {
                                                         if let Some(handler) = on_card_click {
                                                             handler.call(click_id.clone());
