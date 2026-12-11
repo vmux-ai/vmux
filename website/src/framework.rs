@@ -178,7 +178,7 @@ pub fn Framework() -> Element {
                         on_select: move |slug| active_slug.set(slug),
                     }
 
-                    div { class: "divide-y divide-border",
+                    div { class: "min-w-0 divide-y divide-border",
                         for section in docs.iter() {
                             FrameworkMdxSection { section }
                         }

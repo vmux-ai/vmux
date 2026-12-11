@@ -126,7 +126,52 @@ pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     });
 }
 
-pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
+#[derive(Clone, Copy)]
+pub struct ActivePopup(pub Signal<Option<&'static str>>);
+
+#[derive(Clone, Copy)]
+pub struct PopupState {
+    active: Signal<Option<&'static str>>,
+    id: &'static str,
+}
+
+impl PopupState {
+    pub fn is_open(self) -> bool {
+        (self.active)() == Some(self.id)
+    }
+
+    pub fn toggle(mut self) {
+        let next = if self.active.peek().as_ref() == Some(&self.id) {
+            None
+        } else {
+            Some(self.id)
+        };
+        self.active.set(next);
+    }
+
+    pub fn close(mut self) {
+        if self.active.peek().as_ref() == Some(&self.id) {
+            self.active.set(None);
+        }
+    }
+}
+
+pub fn provide_active_popup() -> ActivePopup {
+    let mut active = use_signal(|| None::<&'static str>);
+    let ctx = use_context_provider(move || ActivePopup(active));
+    use_escape_key(move || {
+        if active.try_peek().is_ok_and(|cur| cur.is_some()) {
+            let _ = active.try_write().map(|mut state| *state = None);
+        }
+    });
+    ctx
+}
+
+pub fn use_popup(root_id: &'static str) -> PopupState {
+    let fallback = use_signal(|| None::<&'static str>);
+    let active = try_use_context::<ActivePopup>()
+        .map(|ctx| ctx.0)
+        .unwrap_or(fallback);
     #[cfg(target_arch = "wasm32")]
     let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
     #[cfg(target_arch = "wasm32")]
@@ -139,13 +184,17 @@ pub fn use_outside_click(root_id: &'static str, open: Signal<bool>) {
     use_effect(move || {
         #[cfg(target_arch = "wasm32")]
         {
-            *guard.borrow_mut() = wasm::attach_outside_click(root_id, open);
+            *guard.borrow_mut() = wasm::attach_outside_click_popup(root_id, active);
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (root_id, open);
+            let _ = (root_id, active);
         }
     });
+    PopupState {
+        active,
+        id: root_id,
+    }
 }
 
 pub fn use_escape_key(on_escape: impl FnMut() + 'static) {
@@ -500,6 +549,7 @@ mod wasm {
             guards.push(ListenerGuard {
                 target: video.clone().into(),
                 event_type,
+                capture: false,
                 alive: alive.clone(),
                 callback: cb,
                 raf: None,
@@ -565,6 +615,7 @@ mod wasm {
         guards.push(ListenerGuard {
             target: video.into(),
             event_type: "canplay",
+            capture: false,
             alive: alive.clone(),
             callback: on_canplay,
             raf,
@@ -575,6 +626,7 @@ mod wasm {
         guards.push(ListenerGuard {
             target: window.into(),
             event_type: "scroll",
+            capture: false,
             alive,
             callback: on_scroll,
             raf: None,
@@ -617,6 +669,7 @@ mod wasm {
     pub(super) struct ListenerGuard {
         target: web_sys::EventTarget,
         event_type: &'static str,
+        capture: bool,
         alive: Rc<Cell<bool>>,
         callback: Closure<dyn FnMut(web_sys::Event)>,
         raf: Option<ChapterRafState>,
@@ -631,9 +684,10 @@ mod wasm {
                 }
                 let _ = slot.borrow_mut().take();
             }
-            let _ = self.target.remove_event_listener_with_callback(
+            let _ = self.target.remove_event_listener_with_callback_and_bool(
                 self.event_type,
                 self.callback.as_ref().unchecked_ref(),
+                self.capture,
             );
         }
     }
@@ -710,15 +764,16 @@ mod wasm {
         Some(ListenerGuard {
             target,
             event_type: "scroll",
+            capture: false,
             alive,
             callback,
             raf: None,
         })
     }
 
-    pub(super) fn attach_outside_click(
+    pub(super) fn attach_outside_click_popup(
         root_id: &'static str,
-        mut open: Signal<bool>,
+        mut active: Signal<Option<&'static str>>,
     ) -> Option<ListenerGuard> {
         let window = web_sys::window()?;
         let document = window.document()?;
@@ -729,7 +784,10 @@ mod wasm {
             if !alive_cb.get() {
                 return;
             }
-            if !open.try_peek().is_ok_and(|is_open| *is_open) {
+            if !active
+                .try_peek()
+                .is_ok_and(|current| *current == Some(root_id))
+            {
                 return;
             }
             let inside = doc
@@ -742,15 +800,23 @@ mod wasm {
                 })
                 .unwrap_or(false);
             if !inside {
-                let _ = open.try_write().map(|mut state| *state = false);
+                let _ = active.try_write().map(|mut state| {
+                    if *state == Some(root_id) {
+                        *state = None;
+                    }
+                });
             }
         }) as Box<dyn FnMut(web_sys::Event)>);
         let target: web_sys::EventTarget = document.into();
-        let _ = target
-            .add_event_listener_with_callback("pointerdown", callback.as_ref().unchecked_ref());
+        let _ = target.add_event_listener_with_callback_and_bool(
+            "pointerdown",
+            callback.as_ref().unchecked_ref(),
+            true,
+        );
         Some(ListenerGuard {
             target,
             event_type: "pointerdown",
+            capture: true,
             alive,
             callback,
             raf: None,
@@ -783,6 +849,7 @@ mod wasm {
         Some(ListenerGuard {
             target,
             event_type: "keydown",
+            capture: false,
             alive,
             callback: on_keydown,
             raf: None,

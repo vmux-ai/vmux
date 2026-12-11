@@ -95,7 +95,7 @@ pub fn Privacy() -> Element {
                         h2 { class: "text-xl font-semibold tracking-tight text-text",
                             "6. App Store Privacy Summary"
                         }
-                        div { class: "mt-4 overflow-hidden rounded-xl border border-border",
+                        div { class: "mt-4 overflow-x-auto rounded-xl border border-border",
                             table { class: "w-full border-collapse text-left text-xs",
                                 thead { class: "border-b border-border bg-surface/60 text-text",
                                     tr {

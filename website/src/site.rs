@@ -67,7 +67,7 @@ pub fn BrandMark() -> Element {
 pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let current = i18n::current_locale();
-    let mut mobile_menu_open = use_signal(|| false);
+    let mobile_menu = crate::hooks::use_popup("mobile-nav-root");
     let use_cases_active = route.is_use_cases();
     let features_active = route.is_features() || route.is_products();
     let framework_active = route.is_framework();
@@ -79,13 +79,13 @@ pub fn SiteNav() -> Element {
 
     rsx! {
         header { class: "pointer-events-none sticky top-0 z-40 px-4 pt-3 sm:px-6 sm:pt-4",
-            div { class: "pointer-events-auto mx-auto max-w-4xl",
+            div { id: "mobile-nav-root", class: "pointer-events-auto mx-auto max-w-4xl",
                 nav { class: "flex h-12 items-center justify-between rounded-full border border-border-strong/70 bg-surface/80 px-3 pl-4 text-sm shadow-[0_8px_32px_rgba(0,0,0,0.18)] backdrop-blur-xl transition-all duration-300 hover:border-border-strong sm:h-13 sm:px-4",
                     div { class: "flex items-center gap-3 sm:gap-4",
                         Link {
                             class: "group action-spring flex items-center gap-2 rounded-full py-1 pr-2 font-semibold tracking-tight text-text no-underline active:scale-[0.97]",
                             to: Route::home(current),
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             BrandMark {}
                             "Vmux"
                         }
@@ -129,10 +129,10 @@ pub fn SiteNav() -> Element {
                             r#type: "button",
                             "data-mobile-nav-toggle": "",
                             aria_label: "Toggle navigation menu",
-                            aria_expanded: if mobile_menu_open() { "true" } else { "false" },
+                            aria_expanded: if mobile_menu.is_open() { "true" } else { "false" },
                             class: "inline-flex size-8 cursor-pointer items-center justify-center rounded-full border border-border bg-bg/70 text-text transition-colors hover:border-border-strong sm:hidden",
-                            onclick: move |_| mobile_menu_open.set(!mobile_menu_open()),
-                            if mobile_menu_open() {
+                            onclick: move |_| mobile_menu.toggle(),
+                            if mobile_menu.is_open() {
                                 svg {
                                     class: "size-4",
                                     view_box: "0 0 24 24",
@@ -163,30 +163,30 @@ pub fn SiteNav() -> Element {
                         }
                     }
                 }
-                if mobile_menu_open() {
+                if mobile_menu.is_open() {
                     div { class: "mt-2 flex flex-col gap-1 rounded-2xl border border-border-strong bg-surface/95 p-2 shadow-xl backdrop-blur-xl sm:hidden",
                         Link {
                             class: if use_cases_active { mobile_row_active } else { mobile_row_idle },
                             to: Route::use_cases(current),
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-use-cases\")}"
                         }
                         Link {
                             class: if features_active { mobile_row_active } else { mobile_row_idle },
                             to: Route::features(current),
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-features\")}"
                         }
                         Link {
                             class: if framework_active { mobile_row_active } else { mobile_row_idle },
                             to: Route::framework(current),
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-framework\")}"
                         }
                         Link {
                             class: if ui_active { mobile_row_active } else { mobile_row_idle },
                             to: Route::ui(current),
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-ui\")}"
                         }
                         a {
@@ -194,7 +194,7 @@ pub fn SiteNav() -> Element {
                             href: GITHUB_URL,
                             target: "_blank",
                             rel: "noopener noreferrer",
-                            onclick: move |_| mobile_menu_open.set(false),
+                            onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-github\")} ↗"
                         }
                         div { class: "border-t border-border px-2 pt-2 pb-1",
@@ -458,13 +458,12 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
     let locale = i18n::use_locale();
     let route = use_route::<Route>();
     let navigator = use_navigator();
-    let mut open = use_signal(|| false);
     let root_id = if compact {
         "lang-picker-nav"
     } else {
         "lang-picker-footer"
     };
-    crate::hooks::use_outside_click(root_id, open);
+    let popup = crate::hooks::use_popup(root_id);
     let current = locale();
     let popover_pos = if compact {
         "right-0 top-10"
@@ -478,20 +477,20 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
             class: "relative inline-flex items-center",
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
-                    open.set(false);
+                    popup.close();
                 }
             },
             button {
                 r#type: "button",
                 aria_label: "{t(\"nav-language\")}",
-                aria_expanded: if open() { "true" } else { "false" },
+                aria_expanded: if popup.is_open() { "true" } else { "false" },
                 title: "{current.native_name()}",
                 class: if compact {
                     "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]"
                 } else {
                     "action-spring inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface/70 px-3 py-1 text-xs text-text-muted hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.97]"
                 },
-                onclick: move |_| open.toggle(),
+                onclick: move |_| popup.toggle(),
                 svg {
                     class: if compact { "h-4 w-4" } else { "h-3.5 w-3.5" },
                     view_box: "0 0 24 24",
@@ -510,7 +509,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
                 }
             }
 
-            if open() {
+            if popup.is_open() {
                 div { class: "animate-panel-reveal absolute {popover_pos} z-50 w-52 rounded-xl border border-border-strong bg-surface/95 p-2 shadow-2xl backdrop-blur-xl",
                     p { class: "px-2 pb-1 pt-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-text-faint",
                         "{t(\"nav-language\")}"
@@ -539,7 +538,7 @@ pub fn LanguagePicker(#[props(default = false)] compact: bool) -> Element {
                                                 let dest = format!("{}{}", next.localized_path(base), hash);
                                                 navigator.push(dest);
                                             }
-                                            open.set(false);
+                                            popup.close();
                                         },
                                         span { class: "truncate", "{next.native_name()}" }
                                         if next == current {

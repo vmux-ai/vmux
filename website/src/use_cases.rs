@@ -230,7 +230,7 @@ pub fn UseCases() -> Element {
                         }
                     }
 
-                    div { class: "divide-y divide-border",
+                    div { class: "min-w-0 divide-y divide-border",
                         if visible.is_empty() && visible_live.is_empty() {
                             div { class: "py-16 text-center",
                                 p { class: "text-sm text-text-muted",

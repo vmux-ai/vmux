@@ -109,7 +109,7 @@ pub fn DocSidebar(
     active_slug: String,
     on_select: EventHandler<String>,
 ) -> Element {
-    let mut mobile_open = use_signal(|| false);
+    let popup = crate::hooks::use_popup("mobile-section-nav-root");
     let active_label = groups
         .iter()
         .flat_map(|g| g.subgroups.iter())
@@ -125,14 +125,16 @@ pub fn DocSidebar(
         .unwrap_or_else(|| aria_label.clone());
 
     rsx! {
-        div { class: "sticky top-[4.25rem] z-30 -mx-6 border-b border-border bg-bg/90 px-6 py-2.5 backdrop-blur-md lg:hidden",
+        div {
+            id: "mobile-section-nav-root",
+            class: "sticky top-[4.25rem] z-30 -mx-6 border-b border-border bg-bg/90 px-6 py-2.5 backdrop-blur-md lg:hidden",
             button {
                 r#type: "button",
                 "data-mobile-section-nav": "",
-                aria_expanded: if mobile_open() { "true" } else { "false" },
+                aria_expanded: if popup.is_open() { "true" } else { "false" },
                 aria_label: "{aria_label}",
                 class: "flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-surface/70 px-3.5 py-2 text-left text-xs font-medium text-text transition-colors hover:border-border-strong",
-                onclick: move |_| mobile_open.set(!mobile_open()),
+                onclick: move |_| popup.toggle(),
                 span { class: "flex min-w-0 items-center gap-2",
                     svg {
                         class: "size-3.5 shrink-0 text-text-muted",
@@ -150,7 +152,7 @@ pub fn DocSidebar(
                     span { class: "truncate", "{active_label}" }
                 }
                 svg {
-                    class: if mobile_open() {
+                    class: if popup.is_open() {
                         "size-3.5 shrink-0 rotate-180 text-text-muted transition-transform duration-150"
                     } else {
                         "size-3.5 shrink-0 text-text-muted transition-transform duration-150"
@@ -165,7 +167,7 @@ pub fn DocSidebar(
                     polyline { points: "6 9 12 15 18 9" }
                 }
             }
-            if mobile_open() {
+            if popup.is_open() {
                 nav {
                     aria_label: "{aria_label}",
                     class: "mt-2 max-h-[65vh] overflow-y-auto rounded-2xl border border-border-strong bg-surface/95 p-3 shadow-xl backdrop-blur-xl",
@@ -174,7 +176,7 @@ pub fn DocSidebar(
                         active_slug: active_slug.clone(),
                         emit_data_attr: false,
                         on_select: move |slug| {
-                            mobile_open.set(false);
+                            popup.close();
                             on_select.call(slug);
                         },
                     }

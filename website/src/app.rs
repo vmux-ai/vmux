@@ -25,6 +25,7 @@ pub fn App() -> Element {
         vmux_ui::transport::HostBinding(std::rc::Rc::new(crate::web_host::WebPageHost))
     });
     let _ = crate::i18n::provide_locale();
+    let _ = crate::hooks::provide_active_popup();
     let _ = provide_lightbox();
     rsx! {
         document::Meta { charset: "UTF-8" }

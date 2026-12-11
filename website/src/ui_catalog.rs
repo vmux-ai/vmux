@@ -282,7 +282,7 @@ fn GettingStartedSections() -> Element {
                     toast: t("toast-code-copied").to_string(),
                 }
             }
-            div { class: "mt-5 overflow-hidden rounded-xl border border-border bg-surface/60",
+            div { class: "mt-5 overflow-x-auto rounded-xl border border-border bg-surface/60",
                 table { class: "w-full border-collapse text-left text-xs sm:text-sm",
                     thead { class: "border-b border-border bg-surface/80 font-mono text-[11px] uppercase tracking-[0.08em] text-text-faint",
                         tr {

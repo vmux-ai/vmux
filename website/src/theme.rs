@@ -108,8 +108,7 @@ impl ThemePreset {
 pub fn ThemePicker() -> Element {
     let mut mode = use_signal(|| ThemeMode::System);
     let mut preset = use_signal(|| ThemePreset::Default);
-    let mut open = use_signal(|| false);
-    crate::hooks::use_outside_click("theme-picker-root", open);
+    let popup = crate::hooks::use_popup("theme-picker-root");
 
     #[cfg(target_arch = "wasm32")]
     let media_guard =
@@ -142,16 +141,16 @@ pub fn ThemePicker() -> Element {
             class: "relative inline-flex items-center",
             onkeydown: move |event| {
                 if event.key() == Key::Escape {
-                    open.set(false);
+                    popup.close();
                 }
             },
             button {
                 r#type: "button",
                 aria_label: "Theme",
-                aria_expanded: if open() { "true" } else { "false" },
+                aria_expanded: if popup.is_open() { "true" } else { "false" },
                 title: "{current_preset.label()} · {current_mode.label()}",
                 class: "action-spring inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-text-muted hover:bg-text/[0.08] hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40 active:scale-[0.95]",
-                onclick: move |_| open.toggle(),
+                onclick: move |_| popup.toggle(),
                 svg {
                     class: "h-4 w-4",
                     view_box: "0 0 24 24",
@@ -169,7 +168,7 @@ pub fn ThemePicker() -> Element {
                 }
             }
 
-            if open() {
+            if popup.is_open() {
                 div { class: "animate-panel-reveal absolute right-0 top-10 z-50 w-56 rounded-xl border border-border-strong bg-surface/95 p-3 shadow-2xl backdrop-blur-xl",
                     p { class: "px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-text-faint",
                         "Appearance"
