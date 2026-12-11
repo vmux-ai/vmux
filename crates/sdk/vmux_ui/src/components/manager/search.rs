@@ -1,7 +1,7 @@
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
-use crate::components::dropdown::{Dropdown, DropdownPopup};
+use crate::components::dropdown::{Dropdown, DropdownOption, DropdownPopup, DropdownSelector};
 use crate::components::filter::FilterTrigger;
 use crate::components::page::PageToolbarRow;
 use crate::components::tooltip::Tooltip;
@@ -336,6 +336,62 @@ pub fn ManagerSearchAction(
                 onkeydown,
                 prefix,
                 suffix,
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManagerSelectItem {
+    pub value: String,
+    pub label: String,
+}
+
+#[component]
+pub fn ManagerSelect(
+    items: Vec<ManagerSelectItem>,
+    value: Option<String>,
+    placeholder: String,
+    #[props(default)] disabled: bool,
+    onselect: EventHandler<String>,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let selected = value.unwrap_or_default();
+    let empty = items.is_empty();
+    let label = items
+        .iter()
+        .find(|item| item.value == selected)
+        .map(|item| item.label.clone())
+        .unwrap_or_else(|| placeholder.clone());
+    let disabled = disabled || empty;
+
+    rsx! {
+        DropdownSelector {
+            label,
+            open: open(),
+            active: !selected.is_empty(),
+            disabled,
+            always_show_indicator: true,
+            class: "min-w-0".to_string(),
+            trigger_class: "w-full min-w-28 justify-between border border-control-border bg-control-bg px-2.5 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25".to_string(),
+            popup_class: "max-h-80 min-w-40 overflow-y-auto p-1".to_string(),
+            on_open_change: move |next| open.set(next),
+            on_dismiss: move |_| open.set(false),
+            for item in items {
+                {
+                    let item_selected = item.value == selected;
+                    rsx! {
+                        DropdownOption {
+                            key: "{item.value}",
+                            label: item.label,
+                            selected: item_selected,
+                            onclick: move |_| {
+                                open.set(false);
+                                onselect.call(item.value.clone());
+                            },
+                        }
+                    }
+                }
             }
         }
     }

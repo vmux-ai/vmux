@@ -125,12 +125,14 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
         }
         ManagerItem {
             view,
+            muted: !item.enabled,
+            reveal_actions_on_hover: true,
             icon: rsx! { ManagerThumbnail { src: icon, fallback: "EXT".to_string() } },
             title: item.name.clone(),
             subtitle: format!("v{}", item.version),
             meta: rsx! {
                 ManagerBadge {
-                    tone: if item.enabled { ManagerTone::Primary } else { ManagerTone::Neutral },
+                    tone: if item.enabled { ManagerTone::Green } else { ManagerTone::Neutral },
                     if item.enabled { {translate("extensions-on")} } else { {translate("extensions-off")} }
                 }
             },
