@@ -4,6 +4,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use vmux_path::{AtomicFile, BoundedFile, FileLock};
+
 use crate::Settings;
 
 pub(crate) struct ProcessFsDriver;
@@ -43,7 +45,7 @@ impl ProcessFsDriver {
             }
         }
         let mode = std::fs::metadata(helper)?.permissions().mode();
-        vmux_path::AtomicFile::write_with_mode(&path, &source, mode)?;
+        AtomicFile::write_with_mode(&path, &source, mode)?;
         Ok(path)
     }
 
@@ -102,70 +104,18 @@ impl ProcessFsDriver {
     }
 
     pub(crate) fn read_regular_bounded(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
-        let meta = std::fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "VM state path must be a regular file",
-            ));
-        }
-        if meta.len() > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "VM state file exceeds size limit",
-            ));
-        }
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
-        let opened = file.metadata()?;
-        if !opened.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "VM state path must be a regular file",
-            ));
-        }
-        if opened.len() > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "VM state file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "VM state file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
+        BoundedFile::read_regular(path, max_bytes)
     }
 
     pub(crate) fn open_lease(directory: &Path, name: &str) -> io::Result<File> {
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(directory.join(name))?;
-        if !file.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "VM lease path must be a regular file",
-            ));
+        if !directory.exists() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
         }
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(file),
-                Err(TryLockError::WouldBlock) => {
-                    return Err(io::Error::from(io::ErrorKind::WouldBlock));
-                }
-                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(TryLockError::Error(error)) => return Err(error),
-            }
+        let file = FileLock::open_regular(directory.join(name))?;
+        match FileLock::try_lock_exclusive(&file) {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Err(TryLockError::Error(error)) => Err(error),
         }
     }
 
@@ -180,14 +130,10 @@ impl ProcessFsDriver {
         if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
             return false;
         }
-        loop {
-            match file.try_lock_shared() {
-                Ok(()) => return false,
-                Err(TryLockError::WouldBlock) => return true,
-                Err(TryLockError::Error(error)) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(TryLockError::Error(_)) => return false,
-            }
-        }
+        matches!(
+            FileLock::try_lock_shared(&file),
+            Err(TryLockError::WouldBlock)
+        )
     }
 
     pub(crate) fn retired(directory: &Path) -> io::Result<()> {

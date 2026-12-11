@@ -1,10 +1,8 @@
-use std::io::{Read, Write};
 #[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+use vmux_path::{AtomicFile, BoundedFile};
 
 pub(crate) struct ProfileFsDriver;
 
@@ -66,55 +64,7 @@ impl ProfileFsDriver {
     const MAX_PROTECTED_READ_BYTES: u64 = 1024 * 1024;
 
     pub(crate) fn read_optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-        let metadata = match std::fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "protected file must be a regular file",
-            ));
-        }
-        if metadata.len() > Self::MAX_PROTECTED_READ_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "protected file exceeds size limit",
-            ));
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = match options.open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let opened = file.metadata()?;
-        if !opened.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "protected file must be a regular file",
-            ));
-        }
-        if opened.len() > Self::MAX_PROTECTED_READ_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "protected file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(Self::MAX_PROTECTED_READ_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_PROTECTED_READ_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "protected file exceeds size limit",
-            ));
-        }
-        Ok(Some(bytes))
+        BoundedFile::read_optional_regular(path, Self::MAX_PROTECTED_READ_BYTES)
     }
 
     pub(crate) fn remove_optional(path: &Path) -> std::io::Result<()> {
@@ -133,19 +83,7 @@ impl ProfileFsDriver {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         #[cfg(unix)]
         Self::restrict_directory(parent).map_err(|error| error.to_string())?;
-        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("mcp-credentials");
-        let temporary = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), sequence));
-        let result = Self::write_temporary(&temporary, bytes)
-            .and_then(|_| std::fs::rename(&temporary, path))
-            .and_then(|_| Self::sync_directory(parent));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        result.map_err(|error| error.to_string())
+        AtomicFile::write_private(path, bytes).map_err(|error| error.to_string())
     }
 
     #[cfg(any(target_os = "macos", all(test, unix)))]
@@ -158,48 +96,12 @@ impl ProfileFsDriver {
         std::fs::create_dir_all(parent)?;
         Self::restrict_directory(root)?;
         Self::restrict_directory(parent)?;
-        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("safe-storage");
-        let temporary = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), sequence));
-        let result = Self::write_temporary(&temporary, bytes)
-            .and_then(|_| std::fs::rename(&temporary, path))
-            .and_then(|_| Self::sync_directory(parent));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        result
-    }
-
-    fn write_temporary(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-        let mut options = std::fs::OpenOptions::new();
-        options.create_new(true).write(true);
-        #[cfg(unix)]
-        {
-            options.mode(0o600);
-        }
-        let mut file = options.open(path)?;
-        #[cfg(unix)]
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        file.write_all(bytes)?;
-        file.sync_all()
+        AtomicFile::write_private(path, bytes)
     }
 
     #[cfg(unix)]
     fn restrict_directory(path: &Path) -> std::io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-    }
-
-    #[cfg(unix)]
-    fn sync_directory(parent: &Path) -> std::io::Result<()> {
-        std::fs::File::open(parent)?.sync_all()
-    }
-
-    #[cfg(not(unix))]
-    fn sync_directory(_parent: &Path) -> std::io::Result<()> {
-        Ok(())
     }
 }
 
