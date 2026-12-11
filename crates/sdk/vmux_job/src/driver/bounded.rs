@@ -112,6 +112,18 @@ impl std::error::Error for ProcessError {}
 pub struct BoundedProcess;
 
 impl BoundedProcess {
+    pub fn run_output(
+        command: Command,
+        timeout: Duration,
+        max_output_bytes: usize,
+    ) -> Result<BoundedOutput, ProcessError> {
+        Self::run(
+            command,
+            BoundedProcessOptions::new(timeout, max_output_bytes),
+            || false,
+        )
+    }
+
     pub fn run(
         mut command: Command,
         mut options: BoundedProcessOptions,
@@ -449,6 +461,12 @@ mod tests {
         assert!(output.status.success());
         assert_eq!(output.stdout, b"hello-stdin");
         assert_eq!(output.stderr, b"err-msg\n");
+
+        let mut quick = Command::new("/bin/sh");
+        quick.args(["-c", "printf 'bounded-ok'"]);
+        let quick_out = BoundedProcess::run_output(quick, Duration::from_secs(5), 1024).unwrap();
+        assert!(quick_out.status.success());
+        assert_eq!(quick_out.stdout, b"bounded-ok");
     }
 
     #[test]
