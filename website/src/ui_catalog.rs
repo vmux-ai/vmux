@@ -5,7 +5,7 @@ use crate::hooks::use_section_spy;
 use crate::i18n::{localize_href, t};
 use crate::mdx::render::InlineText;
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
-use crate::site::{SiteFooter, SiteNav, TryInVmuxButton};
+use crate::site::{SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton};
 
 use self::data::DataViewersSections;
 use self::navigation::NavigationFeedbackSections;
@@ -59,7 +59,10 @@ pub(super) fn ShowcaseSection(
             div { class: "flex flex-wrap items-end justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "{category}" }
-                    h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "{title}" }
+                    h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                        span { "{title}" }
+                        SectionAnchorButton { id: slug.to_string() }
+                    }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                         InlineText { text: description.to_string() }
                     }
@@ -227,7 +230,10 @@ fn GettingStartedSections() -> Element {
     rsx! {
         section { id: "quickstart", "data-ui-section": "quickstart", class: "scroll-mt-24 py-12",
             p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
-            h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Quickstart · Tailwind v4" }
+            h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                span { "Quickstart · Tailwind v4" }
+                SectionAnchorButton { id: "quickstart".to_string() }
+            }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                 InlineText { text: "Add `vmux_ui` to your crate, configure `[[assets.tailwind]]` in `vmux.toml`, and import the semantic theme stylesheet alongside Tailwind CSS v4.".to_string() }
             }
@@ -255,7 +261,10 @@ fn GettingStartedSections() -> Element {
 
         section { id: "theming", "data-ui-section": "theming", class: "scroll-mt-24 py-12",
             p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
-            h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Theming & Semantic Tokens" }
+            h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                span { "Theming & Semantic Tokens" }
+                SectionAnchorButton { id: "theming".to_string() }
+            }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                 InlineText { text: "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads semantic `oklch` CSS variables across Light, Dark, and 6 presets—try switching the Theme Picker in the top bar to preview every component on this page live.".to_string() }
             }
@@ -297,7 +306,10 @@ fn GettingStartedSections() -> Element {
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
-                    h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Stories & Built-in Gallery" }
+                    h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                        span { "Stories & Built-in Gallery" }
+                        SectionAnchorButton { id: "stories".to_string() }
+                    }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                         InlineText { text: "Co-locate a `*.stories.ron` file beside any component to register interactive controls and preset states inside `vmux://ui/`.".to_string() }
                     }

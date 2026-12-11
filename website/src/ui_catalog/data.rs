@@ -11,6 +11,7 @@ use vmux_ui::components::timeline::{Timeline, TimelineEntry, TimelineTone};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::hooks::use_clipboard_copy;
+use crate::site::SectionAnchorButton;
 
 use super::ShowcaseSection;
 
@@ -360,7 +361,10 @@ pub(super) fn DataViewersSections() -> Element {
             div { class: "flex flex-wrap items-end justify-between gap-4",
                 div {
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Icons" }
-                    h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Line Icons ({matching_icons.len()})" }
+                    h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                        span { "Line Icons ({matching_icons.len()})" }
+                        SectionAnchorButton { id: "icons".to_string() }
+                    }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                         "Zero-dependency inline SVG icons exposed via `vmux_ui::icon::LineIcon`. Click any icon to copy its enum variant."
                     }

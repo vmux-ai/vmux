@@ -12,7 +12,8 @@ use crate::live_components::{LiveFeatureComponent, MultiWindowStage};
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
-    CopyButton, DownloadButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
+    CopyButton, DownloadButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton,
+    run_prompt_deep_link,
 };
 
 struct FeatureSubgroupBucket {
@@ -228,8 +229,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         section { id: "{item.slug}", "data-feature": "{item.slug}", class: "{section_cls}",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                        InlineText { text: title }
+                    h2 { class: "group/heading flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        span { InlineText { text: title } }
+                        SectionAnchorButton { id: item.slug.clone() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
                         InlineText { text: lead }

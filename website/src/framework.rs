@@ -9,7 +9,9 @@ use crate::markdown;
 use crate::mdx::MdxDocument;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
-use crate::site::{CopyButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link};
+use crate::site::{
+    CopyButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
+};
 
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
@@ -208,12 +210,14 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
             div { class: "group/try flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
                     if is_subsection {
-                        h3 { class: "text-xl font-semibold tracking-[-0.02em] text-text sm:text-2xl",
-                            InlineText { text: heading }
+                        h3 { class: "group/heading flex items-center gap-1.5 text-xl font-semibold tracking-[-0.02em] text-text sm:text-2xl",
+                            span { InlineText { text: heading } }
+                            SectionAnchorButton { id: section.slug.clone() }
                         }
                     } else {
-                        h2 { class: "text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
-                            InlineText { text: heading }
+                        h2 { class: "group/heading flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                            span { InlineText { text: heading } }
+                            SectionAnchorButton { id: section.slug.clone() }
                         }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
