@@ -275,7 +275,9 @@
         animation: media-placeholder-pulse 2.4s ease-in-out infinite alternate;
     }
 
-    .media-window > * {
+    .media-window > img,
+    .media-window > video,
+    .media-window > button {
         position: relative;
         z-index: 1;
         width: 100%;
