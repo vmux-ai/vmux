@@ -17,8 +17,8 @@ Start under `crates/product/feature/` (e.g. `vmux_setting`, `vmux_terminal`, `vm
 | --- | --- |
 | `src/feature.ron` | Declares pages, permissions, commands, and MCP tools. |
 | `src/ui.rs` / `src/ui/` | Dioxus `#[component]` views rendering `UiState` and emitting `UiEvent`. |
-| `src/host/` | Bevy plugins, components, and systems owning state transitions. |
-| `src/driver/` | Thin OS, filesystem, process, or FFI I/O adapters. |
+| `src/host/` | Bevy plugins, thin handle resources/components, and systems owning state transitions and `IoTask`/`TokioTask`/`JobPlugin` I/O. |
+| `src/platform/` | Optional OS-specific C/ObjC/C++ FFI shims (`macos.rs`, `linux.rs`, `windows.rs`) when Rust cannot express the ABI in a system. |
 | `assets/` | Feature CSS / static assets. |
 
 ## Trace one interaction (Settings search)
