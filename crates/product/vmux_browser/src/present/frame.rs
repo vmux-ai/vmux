@@ -213,6 +213,7 @@ impl FocusRingOps<'_> {
         focus: &ActiveStack,
         visible_pane_count: usize,
         agent: Option<(&str, ActiveStack)>,
+        page_url: Option<&str>,
         settings: &AppSettings,
         scale: f32,
     ) -> (f32, [f32; 3]) {
@@ -221,10 +222,28 @@ impl FocusRingOps<'_> {
         if focus.stack == Some(stack) && visible_pane_count > 1 {
             return (width, [user.r, user.g, user.b]);
         }
-        if let Some((profile, _)) = agent {
+        if let Some((profile, _)) = agent
+            && !Self::is_own_session(profile, page_url)
+        {
             return (width, Self::agent_color_for_key(profile));
         }
         (0.0, [user.r, user.g, user.b])
+    }
+
+    fn is_own_session(profile: &str, page_url: Option<&str>) -> bool {
+        let Some(url) = page_url else {
+            return false;
+        };
+        let Some(route) = vmux_api::VmuxRoute::parse(url) else {
+            return false;
+        };
+        route.host() == "sessions"
+            && route
+                .path()
+                .trim_matches('/')
+                .split('/')
+                .next()
+                .is_some_and(|sid| !sid.is_empty() && sid == profile)
     }
 
     fn agent_color_for_key(key: &str) -> [f32; 3] {
