@@ -75,7 +75,7 @@ pub enum VmuxPlugin {
     Workflow(vmux_workflow::WorkflowPagePlugin),
     #[plugin(feature = "tasks", desktop, requires(layout_runtime, session))]
     Tasks(vmux_tasks::TasksPagePlugin),
-    #[plugin(feature = "annotate", desktop, cli, mcp, requires(command, tool))]
+    #[plugin(feature = "annotate", desktop, requires(layout_runtime, tool))]
     Annotate(vmux_annotate::AnnotatePlugin),
     #[plugin(feature = "terminal", desktop, requires(layout_runtime, service))]
     Terminal(vmux_terminal::TerminalPlugin),

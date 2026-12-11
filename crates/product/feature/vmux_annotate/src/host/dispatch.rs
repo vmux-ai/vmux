@@ -14,7 +14,7 @@ pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_dispatch_session);
+        app.add_observer(on_session);
     }
 }
 
@@ -164,7 +164,7 @@ impl RegionLabel<'_> {
     }
 }
 
-fn on_dispatch_session(
+fn on_session(
     trigger: On<UiInput<AnnotationDispatchSessionRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,

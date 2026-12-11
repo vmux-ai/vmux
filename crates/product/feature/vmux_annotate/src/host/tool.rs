@@ -13,7 +13,7 @@ use vmux_tool::{
     AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
-use super::store::{AnnotationRecord, AnnotationState, WallTimestamp, spawn_record};
+use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
 pub(super) struct AnnotateToolPlugin;
 
@@ -229,8 +229,7 @@ fn answer_list(
 
 fn answer_add(
     mut queries: MessageReader<AnnotationAddQuery>,
-    mut state: ResMut<AnnotationState>,
-    mut commands: Commands,
+    mut records: AnnotationRecords,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
@@ -248,7 +247,7 @@ fn answer_add(
                 context_path: None,
             },
         };
-        let result = match spawn_record(&mut commands, &mut state, anchor, payload.body.clone()) {
+        let result = match records.create(anchor, payload.body.clone()) {
             Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
             None => Err("annotation body cannot be empty".to_string()),
         };

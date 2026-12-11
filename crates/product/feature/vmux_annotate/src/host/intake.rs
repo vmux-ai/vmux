@@ -9,12 +9,14 @@ use vmux_api::annotate::{
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
     AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDragEndRequest,
     AnnotationDragOrigin, AnnotationDragStartRequest, AnnotationModeToggleRequest,
-    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest,
-    AnnotationTrayToggleRequest, AnnotationUpdateRequest,
+    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest, AnnotationTool,
+    AnnotationTrayToggleRequest, AnnotationUpdateRequest, VisualRegion,
 };
 use vmux_command::{CommandInvocation, ReadCommandRequests};
 
-use super::store::{AnnotationRecord, AnnotationState, DragRegion, WallTimestamp, spawn_record};
+use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
+
+const DRAG_MIN_BP: u16 = 120;
 
 pub(super) struct IntakePlugin;
 
@@ -106,13 +108,32 @@ fn on_drag_end(trigger: On<UiInput<AnnotationDragEndRequest>>, mut state: ResMut
         x_bp: req.x_bp.min(10_000),
         y_bp: req.y_bp.min(10_000),
     });
-    let region = DragRegion {
-        start: origin,
-        end_x_bp: req.x_bp,
-        end_y_bp: req.y_bp,
-        tool: state.tool,
-    }
-    .build();
+    let sx = origin.x_bp.min(10_000);
+    let sy = origin.y_bp.min(10_000);
+    let ex = req.x_bp.min(10_000);
+    let ey = req.y_bp.min(10_000);
+    let dx = sx.abs_diff(ex);
+    let dy = sy.abs_diff(ey);
+    let is_pin = state.tool == AnnotationTool::Pin || (dx < DRAG_MIN_BP && dy < DRAG_MIN_BP);
+    let region = if is_pin {
+        VisualRegion {
+            x_bp: ex,
+            y_bp: ey,
+            width_bp: 0,
+            height_bp: 0,
+            crop_path: None,
+            context_path: None,
+        }
+    } else {
+        VisualRegion {
+            x_bp: sx.min(ex),
+            y_bp: sy.min(ey),
+            width_bp: dx,
+            height_bp: dy,
+            crop_path: None,
+            context_path: None,
+        }
+    };
     let anchor = AnnotationAnchor::VisualRegion {
         url: req.url.clone(),
         title: req.title.clone(),
@@ -138,24 +159,19 @@ fn on_draft_body(
 
 fn on_draft_commit(
     _trigger: On<UiInput<AnnotationDraftCommitRequest>>,
-    mut state: ResMut<AnnotationState>,
-    mut commands: Commands,
+    mut records: AnnotationRecords,
 ) {
-    let Some(draft) = state.draft.take() else {
+    let Some(draft) = records.state.draft.take() else {
         return;
     };
-    if spawn_record(
-        &mut commands,
-        &mut state,
-        draft.anchor.clone(),
-        draft.body.clone(),
-    )
-    .is_none()
+    if records
+        .create(draft.anchor.clone(), draft.body.clone())
+        .is_none()
     {
-        state.draft = Some(draft);
+        records.state.draft = Some(draft);
         return;
     }
-    state.dirty_ui = true;
+    records.state.dirty_ui = true;
 }
 
 fn on_draft_cancel(
@@ -175,21 +191,13 @@ fn on_quick_note_body(
     state.dirty_ui = true;
 }
 
-fn on_create(
-    trigger: On<UiInput<AnnotationCreateRequest>>,
-    mut state: ResMut<AnnotationState>,
-    mut commands: Commands,
-) {
+fn on_create(trigger: On<UiInput<AnnotationCreateRequest>>, mut records: AnnotationRecords) {
     let req = &trigger.event().payload;
-    if spawn_record(
-        &mut commands,
-        &mut state,
-        req.anchor.clone(),
-        req.body.clone(),
-    )
-    .is_some()
+    if records
+        .create(req.anchor.clone(), req.body.clone())
+        .is_some()
     {
-        state.quick_note_draft.clear();
+        records.state.quick_note_draft.clear();
     }
 }
 

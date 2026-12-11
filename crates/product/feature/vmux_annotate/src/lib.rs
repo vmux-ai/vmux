@@ -6,8 +6,6 @@ pub use host::{ActiveAnnotationSpace, AnnotatePlugin};
 pub use ui::{AnnotationOverlay, AnnotationTray};
 
 #[cfg(all(host, feature = "host"))]
-mod driver;
-#[cfg(all(host, feature = "host"))]
 mod host;
 #[cfg(ui)]
 pub mod ui;
