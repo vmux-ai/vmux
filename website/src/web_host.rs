@@ -1,3 +1,6 @@
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+
 use vmux_ui::transport::event_listener::EventListenerError;
 use vmux_ui::transport::{BytesListener, PageHost};
 
@@ -15,7 +18,6 @@ impl PageHost for WebPageHost {
     fn focus_element(&self, element_id: &str) {
         #[cfg(target_arch = "wasm32")]
         {
-            use wasm_bindgen::JsCast;
             if let Some(el) = web_sys::window()
                 .and_then(|w| w.document())
                 .and_then(|d| d.get_element_by_id(element_id))
@@ -31,7 +33,6 @@ impl PageHost for WebPageHost {
     fn show_dropdown_popover(&self, element_id: &str) {
         #[cfg(target_arch = "wasm32")]
         {
-            use wasm_bindgen::JsCast;
             let Some(window) = web_sys::window() else {
                 return;
             };
@@ -98,7 +99,6 @@ impl PageHost for WebPageHost {
     fn select_element_text(&self, element_id: &str) {
         #[cfg(target_arch = "wasm32")]
         {
-            use wasm_bindgen::JsCast;
             if let Some(input) = web_sys::window()
                 .and_then(|w| w.document())
                 .and_then(|d| d.get_element_by_id(element_id))
