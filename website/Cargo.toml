@@ -65,3 +65,4 @@ server = ["dioxus/server"]
 
 [dev-dependencies]
 dioxus-ssr = "=0.7.9"
+vmux_api = { path = "../crates/sdk/vmux_api", features = ["product"] }

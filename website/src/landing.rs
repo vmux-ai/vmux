@@ -380,7 +380,7 @@ fn Capabilities(mut active_chapter: Signal<usize>) -> Element {
                                         .iter()
                                         .map(|(text, slug, href)| {
                                             (
-                                                t_or(&format!("cap-{slug}"), text),
+                                                crate::site::related_link_label(href, text),
                                                 slug.to_string(),
                                                 href.to_string(),
                                             )

@@ -165,36 +165,11 @@ fn step_shortcut(slug: &str, idx: usize) -> &'static str {
     }
 }
 
-fn feature_try_url(slug: &str, command: Option<&str>) -> String {
-    if let Some(cmd) = command {
-        return run_prompt_deep_link(cmd);
+fn feature_try_url(item: &FeatureItem, command: Option<&str>) -> Option<String> {
+    if let Some(url) = item.try_url.as_deref() {
+        return Some(url.to_string());
     }
-    match slug {
-        "start-page" => "vmux://start/".to_string(),
-        "layout" | "layout-chrome" => run_prompt_deep_link(
-            "Create a new Space, split Browser beside Knowledge and Terminal, and stack a second page",
-        ),
-        "command-bar" => "vmux://shortcuts/".to_string(),
-        "knowledge" => "vmux://knowledge/".to_string(),
-        "bookmarks" => run_prompt_deep_link("Show my pinned bookmarks and saved pages"),
-        "history" => "vmux://history/".to_string(),
-        "extensions" | "themes-profiles" | "remote" => "vmux://settings/".to_string(),
-        "workspace" | "approvals" => "vmux://sessions/".to_string(),
-        "agents" => "vmux://tools/acp".to_string(),
-        "workflows" => "vmux://workflows/".to_string(),
-        "code-and-git" => {
-            run_prompt_deep_link("Open the repository files and show git status and diffs")
-        }
-        "terminal-vm" => "vmux://vm/docker/containers".to_string(),
-        "tasks" => "vmux://tasks/".to_string(),
-        "http-sql" => "vmux://http/".to_string(),
-        "compare-sessions" | "offline-spaces" => "vmux://start/".to_string(),
-        "simulator" => "vmux://simulator/".to_string(),
-        "vault" => "vmux://vault/".to_string(),
-        "inspector" => "vmux://debug/".to_string(),
-        "ui-gallery" => "vmux://ui/".to_string(),
-        _ => "vmux://start/".to_string(),
-    }
+    command.map(run_prompt_deep_link)
 }
 
 fn feature_video_starts(demo_slug: &str) -> Vec<f64> {
@@ -239,7 +214,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
         .command
         .as_deref()
         .map(|cmd| t_or(&format!("feat-{}-cmd", item.slug), cmd));
-    let try_url = feature_try_url(&item.slug, localized_cmd.as_deref());
+    let try_url = feature_try_url(item, localized_cmd.as_deref());
     let stage_tone = match item.group {
         FeatureGroup::Workspace => "media-stage media-stage-workspace",
         FeatureGroup::Agents => "media-stage media-stage-agents",
@@ -263,8 +238,10 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         InlineText { text: lead }
                     }
                 }
-                if item.command.is_none() {
-                    TryInVmuxButton { url: try_url.clone() }
+                if item.command.is_none()
+                    && let Some(url) = try_url.clone()
+                {
+                    TryInVmuxButton { url }
                 }
             }
 
@@ -278,7 +255,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             text: cmd,
                             toast_message: t("toast-command-copied").to_string(),
                         }
-                        TryInVmuxButton { url: try_url }
+                        if let Some(url) = try_url {
+                            TryInVmuxButton { url }
+                        }
                     }
                 }
             }
@@ -372,11 +351,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
 
                 if let FeatureStage::LiveComponent(name) = &item.stage {
-                    div { class: "{stage_tone} !overflow-visible",
-                        LiveFeatureComponent {
-                            name: name.clone(),
-                            active_step: current,
-                        }
+                    LiveFeatureComponent {
+                        name: name.clone(),
+                        active_step: current,
                     }
                 } else {
                 div { class: "{stage_tone}",
@@ -481,7 +458,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: icon.clone() }
                         }
-                        {t_or(&format!("demo-{icon}-title"), &t_or(&format!("cap-{icon}"), label))}
+                        {crate::site::related_link_label(href, label)}
                         span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }

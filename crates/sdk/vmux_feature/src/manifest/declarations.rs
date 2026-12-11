@@ -438,6 +438,8 @@ pub struct DemoManifest {
     pub title: String,
     pub lead: String,
     pub prompt: String,
+    #[serde(default)]
+    pub try_url: Option<String>,
     pub chapters: Vec<DemoChapterManifest>,
 }
 
@@ -462,6 +464,20 @@ impl DemoManifest {
                 "demo '{}' prompt must not use self-referential vmux.ai content",
                 self.slug
             ));
+        }
+        if let Some(url) = self.try_url.as_deref() {
+            let trimmed = url.trim();
+            if trimmed.is_empty()
+                || !trimmed.contains("://")
+                || trimmed
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
+            {
+                return Err(format!(
+                    "demo '{}' has invalid try_url '{}'",
+                    self.slug, url
+                ));
+            }
         }
         if self.chapters.is_empty() {
             return Err(format!(

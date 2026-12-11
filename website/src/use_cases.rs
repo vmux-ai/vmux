@@ -339,7 +339,7 @@ fn LiveWorkflowSection(item: &'static LiveWorkflow) -> Element {
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: icon.clone() }
                         }
-                        {t_or(&format!("cap-{icon}"), label)}
+                        {crate::site::related_link_label(href, label)}
                         span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }
@@ -405,7 +405,7 @@ fn CaseSection(entry: &'static DemoEntry, media_base_url: String) -> Element {
                         span { class: "text-text-faint transition-colors group-hover:text-text-muted",
                             DocIcon { slug: link.icon.clone() }
                         }
-                        {t_or(&format!("cap-{}", link.icon), &link.label)}
+                        {crate::site::related_link_label(&link.href, &link.label)}
                         span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }
