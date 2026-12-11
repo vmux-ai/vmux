@@ -16,6 +16,42 @@ impl BoundedFile {
         String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
+    pub fn read_optional_regular(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> io::Result<Option<Vec<u8>>> {
+        match Self::read_bytes(path.as_ref(), max_bytes, false) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn read_optional_regular_to_string(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> io::Result<Option<String>> {
+        match Self::read_optional_regular(path, max_bytes)? {
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn read_optional_following_symlinks_to_string(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+    ) -> io::Result<Option<String>> {
+        match Self::read_bytes(path.as_ref(), max_bytes, true) {
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn read_following_symlinks(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<Vec<u8>> {
         Self::read_bytes(path.as_ref(), max_bytes, true)
     }
@@ -154,6 +190,15 @@ mod tests {
         assert_eq!(
             BoundedFile::read_regular(&regular, 4).unwrap_err().kind(),
             io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            BoundedFile::read_optional_regular_to_string(dir.path().join("missing.txt"), 16)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            BoundedFile::read_optional_regular_to_string(&regular, 16).unwrap(),
+            Some("hello".to_string())
         );
 
         #[cfg(unix)]
