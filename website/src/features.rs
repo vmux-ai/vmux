@@ -479,16 +479,18 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
             }
 
-            div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
-                for (label, icon, href) in &item.links {
-                    a {
-                        class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
-                        href: "{crate::i18n::localize_href(href)}",
-                        span { class: "text-text-faint transition-colors group-hover:text-text-muted",
-                            DocIcon { slug: icon.clone() }
+            if !item.links.is_empty() {
+                div { class: "mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs",
+                    for (label, icon, href) in &item.links {
+                        a {
+                            class: "action-spring group inline-flex items-center gap-1.5 text-text-muted no-underline transition-colors hover:text-text active:scale-[0.98]",
+                            href: "{crate::i18n::localize_href(href)}",
+                            span { class: "text-text-faint transition-colors group-hover:text-text-muted",
+                                DocIcon { slug: icon.clone() }
+                            }
+                            {crate::site::related_link_label(href, label)}
+                            span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                         }
-                        {crate::site::related_link_label(href, label)}
-                        span { class: "inline-block text-text-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text-muted", "→" }
                     }
                 }
             }
