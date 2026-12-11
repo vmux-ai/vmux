@@ -1,7 +1,4 @@
 use std::fs::OpenOptions;
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct SpaceFsIo;
@@ -25,34 +22,11 @@ impl SpaceFsIo {
     }
 
     pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
-        let file = options.open(path)?;
-        let meta = file.metadata()?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_STORE_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "workspace store path must be a regular file within size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(Self::MAX_STORE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_STORE_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "workspace store exceeds size limit",
-            ));
-        }
-        Ok(bytes)
+        vmux_path::BoundedFile::read_following_symlinks(path, Self::MAX_STORE_BYTES)
     }
 
     pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
-        let bytes = Self::read(path)?;
-        String::from_utf8(bytes)
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+        vmux_path::BoundedFile::read_following_symlinks_to_string(path, Self::MAX_STORE_BYTES)
     }
 
     pub(crate) fn copy_backup_if_missing(source: &Path, backup: &Path) -> std::io::Result<()> {

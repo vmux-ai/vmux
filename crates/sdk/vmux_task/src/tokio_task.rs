@@ -6,10 +6,8 @@ use std::task::{Context, Poll, Waker};
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Component, Resource};
-use tokio::runtime::{Handle, Runtime};
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
-
-use crate::driver::TokioRuntimeDriver;
 
 #[derive(Resource, Clone, Debug)]
 pub struct TokioRuntime {
@@ -22,7 +20,10 @@ impl TokioRuntime {
         if let Ok(handle) = Handle::try_current() {
             return Self::from_handle(handle);
         }
-        let runtime = TokioRuntimeDriver::build();
+        let runtime = Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("failed to build Tokio runtime");
         let handle = runtime.handle().clone();
         Self {
             handle,

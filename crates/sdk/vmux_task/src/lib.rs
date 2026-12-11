@@ -20,8 +20,6 @@ pub use tokio_task::{
     TokioTaskOutcome,
 };
 
-#[cfg(feature = "tokio")]
-mod driver;
 mod io;
 mod io_list;
 #[cfg(feature = "tokio")]

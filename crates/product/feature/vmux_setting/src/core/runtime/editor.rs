@@ -40,7 +40,9 @@ impl AppearanceSettings {
     }
 
     pub fn from_disk() -> Self {
-        crate::driver::SettingsFileIo::read_appearance()
+        let path = vmux_ecs::profile::ProfilePaths::current().settings();
+        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 4 * 1024 * 1024)
+            .map_or_else(|_| Self::default(), |source| Self::parse_ron(&source))
     }
 
     pub(crate) fn parse_ron(source: &str) -> Self {

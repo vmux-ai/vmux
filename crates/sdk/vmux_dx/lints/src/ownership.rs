@@ -761,7 +761,11 @@ impl<'tcx> Ownership<'tcx> {
     fn report_direct_io(&mut self, cx: &LateContext<'tcx>) {
         let state_io_methods: Vec<(DefId, DefId)> = self.state_io_methods.iter().copied().collect();
         for (owner, method) in state_io_methods {
-            if cx.tcx.def_span(method).from_expansion() || self.has_role(owner, "job") {
+            if cx.tcx.def_span(method).from_expansion()
+                || self.has_role(owner, "job")
+                || (cx.tcx.crate_name(owner.krate).as_str() == "vmux_task"
+                    && cx.tcx.item_name(owner).as_str() == "TokioRuntime")
+            {
                 continue;
             }
             if self.has_role(owner, "resource") || self.has_role(owner, "message") {

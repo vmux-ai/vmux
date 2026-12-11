@@ -28,6 +28,7 @@ pub use vmux_layout::settings::{
 };
 
 mod editor;
+mod file;
 mod path_update;
 mod persistence;
 mod save;

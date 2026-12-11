@@ -78,9 +78,11 @@ pub(super) type BookmarkFilter = Or<(With<Pin>, With<Bookmark>, With<Folder>)>;
 )]
 pub(super) struct BookmarkStore;
 
-impl BookmarkStore {
-    fn load(path: &Path) -> std::io::Result<LoadWorld<BookmarkFilter>> {
-        let mut source = crate::driver::StoreIo::read_to_string(path)?;
+struct BookmarkFile<'a>(&'a Path);
+
+impl BookmarkFile<'_> {
+    fn load(&self) -> std::io::Result<LoadWorld<BookmarkFilter>> {
+        let mut source = vmux_path::BoundedFile::read_regular_to_string(self.0, 16 * 1024 * 1024)?;
         for (legacy, current) in [
             (
                 "vmux_desktop::bookmark_persistence::OfferedBookmarkDefaults",
@@ -151,7 +153,7 @@ fn load_bookmarks_on_startup(
         commands.trigger(SeedBookmarkDefaults);
         return;
     }
-    let load = match BookmarkStore::load(&path.0) {
+    let load = match BookmarkFile(&path.0).load() {
         Ok(load) => load,
         Err(error) => {
             error!(path = %path.0.display(), %error, "bookmark load failed");
@@ -189,7 +191,7 @@ fn recover_failed_load(
         return;
     };
     let (entity, path) = *pending;
-    match crate::driver::StoreIo::backup_failed(&path.0) {
+    match vmux_path::AtomicFile::backup_regular(&path.0, 16 * 1024 * 1024, "ron.restore-failed") {
         Ok(backup) => {
             warn!(
                 path = %path.0.display(),
@@ -246,7 +248,7 @@ fn write_snapshot(
         ));
         return;
     }
-    let temp = match crate::driver::StoreIo::stage_path(&request.path) {
+    let temp = match vmux_path::AtomicFile::stage_path(&request.path, "bookmarks.ron") {
         Ok(path) => path,
         Err(error) => {
             error!(%error, "bookmark write staging failed; retrying with backoff");
@@ -282,10 +284,10 @@ impl Command for WriteSnapshot {
 
     fn apply(self, world: &mut World) {
         let result = match moonshine_save::save::SaveCommand(self.save).apply(world) {
-            Ok(_) => crate::driver::StoreIo::commit_temp(&self.temp, &self.target)
+            Ok(_) => vmux_path::AtomicFile::commit_temp(&self.temp, &self.target)
                 .map_err(|error| error.to_string()),
             Err(error) => {
-                crate::driver::StoreIo::remove_temp(&self.temp);
+                vmux_path::AtomicFile::remove_temp(&self.temp);
                 Err(error.to_string())
             }
         };
