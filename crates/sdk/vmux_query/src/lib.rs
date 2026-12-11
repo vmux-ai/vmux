@@ -1,7 +1,7 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::{JobSet, JobsPlugin, Lane};
-use vmux_time::TimePlugin;
+use vmux_time::{DeadlinePlugin, TimePlugin};
 
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
@@ -22,24 +22,37 @@ mod infinite;
 mod mutation;
 mod query;
 
-#[vmux_ecs::plugin(requires(TimePlugin, JobsPlugin), configure)]
+pub(crate) struct QueryRetryTimer;
+
+pub(crate) struct QueryGcTimer;
+
 pub struct QueryRuntimePlugin;
 
-impl QueryRuntimePlugin {
-    fn configure(&self, app: &mut App) {
-        app.add_message::<QueryInvalidateTag>()
-            .configure_sets(
-                Update,
-                (QuerySet::Invalidate, QuerySet::Dispatch)
-                    .chain()
-                    .before(JobSet::Submit),
-            )
-            .configure_sets(
-                Update,
-                (QuerySet::Collect, QuerySet::Reconcile, QuerySet::Evict)
-                    .chain()
-                    .after(JobSet::Collect),
-            );
+impl Plugin for QueryRuntimePlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        if !app.is_plugin_added::<JobsPlugin>() {
+            app.add_plugins(JobsPlugin);
+        }
+        app.add_plugins((
+            DeadlinePlugin::<QueryRetryTimer>::default(),
+            DeadlinePlugin::<QueryGcTimer>::default(),
+        ))
+        .add_message::<QueryInvalidateTag>()
+        .configure_sets(
+            Update,
+            (QuerySet::Invalidate, QuerySet::Dispatch)
+                .chain()
+                .before(JobSet::Submit),
+        )
+        .configure_sets(
+            Update,
+            (QuerySet::Collect, QuerySet::Reconcile, QuerySet::Evict)
+                .chain()
+                .after(JobSet::Collect),
+        );
     }
 }
 

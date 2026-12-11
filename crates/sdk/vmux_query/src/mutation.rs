@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::OperationBundle;
+use vmux_ecs::{JobWake, OperationBundle};
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, Lane};
 
 use crate::{QueryInvalidateTag, QueryRuntimePlugin, QuerySet};
@@ -227,6 +227,7 @@ fn dispatch<M: MutationRun>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect<M: MutationRun>(
     mut ready: MessageReader<JobReady<MutationJob<M>>>,
     results: Query<&JobResult<MutationJob<M>>>,
@@ -234,17 +235,21 @@ fn collect<M: MutationRun>(
     mut completed: MessageWriter<MutationCompleted<M>>,
     mut failed: MessageWriter<MutationFailed<M>>,
     mut invalidations: MessageWriter<QueryInvalidateTag>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let mut invalidated = false;
     for event in ready.read() {
         let Ok(result) = results.get(event.entity) else {
             continue;
         };
+        let mut matched = false;
         for (entity, mut phase, mut record) in &mut records {
             if record.job != event.entity {
                 continue;
             }
-            commands.entity(event.entity).despawn();
+            matched = true;
+            commands.entity(event.entity).try_despawn();
             match &result.0 {
                 Ok(Ok(output)) => {
                     record.output = Some(output.clone());
@@ -256,6 +261,7 @@ fn collect<M: MutationRun>(
                         .chain(M::invalidate_tags(&record.input, output))
                     {
                         invalidations.write(QueryInvalidateTag { tag });
+                        invalidated = true;
                     }
                     completed.write(MutationCompleted {
                         entity,
@@ -287,5 +293,11 @@ fn collect<M: MutationRun>(
             }
             break;
         }
+        if !matched {
+            commands.entity(event.entity).try_despawn();
+        }
+    }
+    if invalidated && let Some(wake) = wake {
+        wake.0.wake_by_ref();
     }
 }

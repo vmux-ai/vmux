@@ -145,5 +145,9 @@ mod tests {
             .last_ui_state::<HarnessCounterState>(page)
             .expect("emitted state");
         assert_eq!(latest.value, 5);
+        assert_eq!(
+            harness.recorded_ui_state::<HarnessCounterState>(page),
+            Some(&HarnessCounterState { value: 5 })
+        );
     }
 }

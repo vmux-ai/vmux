@@ -138,6 +138,10 @@ impl<'a, S: UiStateContract> UiStateOps<'a, S> {
     pub fn current(self) -> Option<&'a S> {
         self.0.retained.as_ref()
     }
+
+    pub fn pending_updates(self) -> &'a [S::Update] {
+        &self.0.updates
+    }
 }
 
 pub(super) struct UiStateMut<'a, S: UiStateContract>(pub(super) &'a mut UiState<S>);
