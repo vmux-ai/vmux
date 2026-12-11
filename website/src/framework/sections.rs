@@ -5,9 +5,7 @@ use crate::i18n::t;
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::render::InlineText;
-use crate::site::{
-    CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton, run_prompt_deep_link,
-};
+use crate::site::{CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton};
 
 use super::TargetIcon;
 
@@ -347,7 +345,6 @@ pub fn ExtendWorkflowSteps() -> Element {
                             toast_message: t("toast-command-copied").to_string(),
                             dark_surface: true,
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(step.command) }
                     }
                 }
                 pre { class: "m-0 overflow-x-auto px-4 py-4",
@@ -440,7 +437,6 @@ pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
                             toast_message: t("toast-command-copied").to_string(),
                             dark_surface: true,
                         }
-                        TryInVmuxButton { url: run_prompt_deep_link(command) }
                     }
                 }
             }
@@ -518,10 +514,9 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                                 toast_message: t("toast-command-copied").to_string(),
                                 dark_surface: true,
                             }
-                            TryInVmuxButton { url: run_prompt_deep_link(&command) }
                         }
                     }
-                    div { class: "code-surface group group/try relative flex items-center gap-2 rounded-lg border px-3 py-2",
+                    div { class: "code-surface group relative flex items-center gap-2 rounded-lg border px-3 py-2",
                         span { class: "select-none font-mono text-[11px] text-white/40", "$" }
                         code { class: "min-w-0 flex-1 truncate font-mono text-xs text-[#f0f3f7]",
                             "{example.release_cmd}"
@@ -532,7 +527,6 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
                                 toast_message: t("toast-command-copied").to_string(),
                                 dark_surface: true,
                             }
-                            TryInVmuxButton { url: run_prompt_deep_link(example.release_cmd) }
                         }
                     }
                 }

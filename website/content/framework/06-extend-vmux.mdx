@@ -4,7 +4,6 @@ icon: feature-development
 nav_title: Build & Ship
 title_key: fw-extend-title
 body_key: fw-extend-body
-try_url: vmux://workflows/
 ---
 
 <ExtendWorkflowSteps />
@@ -20,7 +19,7 @@ impl Plugin for TodoPlugin {
 }
 ```
 
-```bash label="Build, test & release with vmux CLI" toast="toast-command-copied" try_prompt="Run vmux test, vmux lint, and vmux release for Desktop, Web, and Service targets"
+```bash label="Build, test & release with vmux CLI" toast="toast-command-copied"
 # 1. Iterate live with hot reload & ECS Inspector (vmux://debug/)
 vmux serve
 

@@ -5,7 +5,6 @@ icon: framework-core-concepts
 nav_title: Pure-Data ECS
 title_key: fw-ecs-title
 body_key: fw-ecs-body
-try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component data, thin handle Resources, private SystemSet phases, and direct IoTask usage
 ---
 
 <Cards cols="1" style="box">
@@ -14,7 +13,7 @@ try_prompt: Inspect a Pure-Data Bevy ECS plugin in this repo showing Component d
   <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
 </Cards>
 
-```rust label="src/todo.rs" toast="toast-code-copied" try_prompt="Create a Pure-Data Bevy ECS TodoPlugin with Component data, chained SystemSet phases, and direct IoTask async work"
+```rust label="src/todo.rs" toast="toast-code-copied"
 #[derive(Component, Clone)]
 pub struct TodoItem {
     pub title: String,

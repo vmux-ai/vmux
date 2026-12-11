@@ -5,7 +5,6 @@ icon: framework-testing-and-plugins
 nav_title: Plugins
 title_key: fw-plugins-title
 body_key: fw-plugins-body
-try_url: vmux://debug/
 ---
 
 <Cards cols="1" style="box">
@@ -14,7 +13,7 @@ try_url: vmux://debug/
   <Card title_key="fw-plug-feature-title" body_key="fw-plug-feature-body" mono="true" />
 </Cards>
 
-```rust label="src/todo_plugin.rs" toast="toast-code-copied" try_prompt="Compose TodoPlugin with chained SystemSet phases, child plugins, a platform-gated plugin, and DefaultPlugins.set(...)"
+```rust label="src/todo_plugin.rs" toast="toast-code-copied"
 use vmux_sdk::prelude::*;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,7 +45,7 @@ impl Plugin for TodoPlugin {
 
 t:fw-plug-query-body
 
-```rust label="vmux_query · SWR Cache, Pagination & Mutations" toast="toast-code-copied" try_prompt="Run `cargo run -p vmux_query --example query_demo` to inspect headless Bevy ECS SWR query caching"
+```rust label="vmux_query · SWR Cache, Pagination & Mutations" toast="toast-code-copied"
 use vmux_query::{QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QuerySnapshot};
 
 struct GreetingQuery;
