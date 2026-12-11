@@ -153,9 +153,11 @@ impl PreviewMutation<'_, '_> {
 
     pub(super) fn reset(preview: &mut Preview, story: Story) {
         let revision = preview.revision.wrapping_add(1);
+        let sidebar_filter = std::mem::take(&mut preview.sidebar_filter);
         *preview = Preview::default();
         preview.story = story;
         preview.revision = revision;
+        preview.sidebar_filter = sidebar_filter;
         let defaults = Self::definition(preview.story).defaults;
         Self::apply_args(preview, &defaults);
     }

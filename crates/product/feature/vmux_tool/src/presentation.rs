@@ -123,14 +123,36 @@ impl StateMut<'_> {
         self.touch();
     }
 
-    pub(crate) fn set_mcp_draft(&mut self, mut draft: McpDraftState) {
-        if draft.transport.is_empty() {
-            draft.transport = "http".to_string();
+    pub(crate) fn patch_mcp_draft(&mut self, patch: &McpDraftUpdateRequest) {
+        let mut next = self.0.mcp_draft.clone();
+        if let Some(id) = &patch.id {
+            next.id = id.clone();
         }
-        if self.0.mcp_draft == draft {
+        if let Some(transport) = &patch.transport {
+            next.transport = if transport.is_empty() {
+                "http".to_string()
+            } else {
+                transport.clone()
+            };
+        } else if next.transport.is_empty() {
+            next.transport = "http".to_string();
+        }
+        if let Some(target) = &patch.target {
+            next.target = target.clone();
+        }
+        if let Some(args) = &patch.args {
+            next.args = args.clone();
+        }
+        if let Some(bearer) = &patch.bearer_token_env_var {
+            next.bearer_token_env_var = bearer.clone();
+        }
+        if let Some(oauth) = patch.oauth {
+            next.oauth = oauth;
+        }
+        if self.0.mcp_draft == next {
             return;
         }
-        self.0.mcp_draft = draft;
+        self.0.mcp_draft = next;
         self.touch();
     }
 
@@ -213,7 +235,7 @@ fn filter(trigger: On<UiInput<ToolsFilterRequest>>, mut states: Query<&mut State
 
 fn update_mcp_draft(trigger: On<UiInput<McpDraftUpdateRequest>>, mut states: Query<&mut State>) {
     if let Ok(mut state) = states.get_mut(trigger.event().webview) {
-        StateMut(&mut state).set_mcp_draft(trigger.event().payload.draft.clone());
+        StateMut(&mut state).patch_mcp_draft(&trigger.event().payload);
     }
 }
 

@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 
+use dioxus::core::{Runtime, ScopeId, current_scope_id};
 use dioxus::prelude::*;
 
 use crate::platform::Platform;
@@ -16,6 +17,7 @@ struct Pending<V> {
 pub struct OptimisticMap<K: 'static, V: 'static> {
     pending: Signal<HashMap<K, Pending<V>>>,
     generation: Signal<u64>,
+    owner: ScopeId,
 }
 
 impl<K: 'static, V: 'static> Clone for OptimisticMap<K, V> {
@@ -79,11 +81,13 @@ where
         if keys.is_empty() {
             return;
         }
-        spawn(async move {
+        let owner = self.owner;
+        Runtime::current().spawn(owner, async move {
             Platform::sleep(10_000).await;
-            self.pending
-                .write()
-                .retain(|key, pending| !keys.contains(key) || pending.generation != generation);
+            if let Ok(mut pending) = self.pending.try_write() {
+                pending
+                    .retain(|key, pending| !keys.contains(key) || pending.generation != generation);
+            }
         });
     }
 
@@ -97,6 +101,7 @@ where
     K: Clone + Eq + Hash + 'static,
     V: Clone + PartialEq + 'static,
 {
+    let owner = use_hook(current_scope_id);
     let mut pending = use_signal(HashMap::<K, Pending<V>>::new);
     let generation = use_signal(|| 0u64);
     use_effect(use_reactive!(|observed| {
@@ -110,5 +115,6 @@ where
     OptimisticMap {
         pending,
         generation,
+        owner,
     }
 }
