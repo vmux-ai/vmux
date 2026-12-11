@@ -108,7 +108,7 @@ container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
 ecs = ["dep:vmux_ecs", "vmux_feature/ecs"]
-release-flags = ["ecs", "jobs", "dep:bevy_ecs", "vmux_feature/http", "dep:vmux_profile", "dep:uuid", "dep:vmux_api"]
+release-flags = ["ecs", "jobs", "dep:bevy_ecs", "vmux_feature/http", "dep:vmux_path", "dep:vmux_profile", "dep:uuid", "dep:vmux_api"]
 feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:bevy_ecs", "dep:tracing", "vmux_feature/manifest", "vmux_feature/page"]
 account = ["ecs", "dep:bevy_ecs", "dep:vmux_account"]
 account-local = ["account", "vmux_account/local"]
@@ -230,6 +230,7 @@ vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", optional = t
 vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", optional = true }
 vmux_team = { version = "=0.0.35", path = "../feature/vmux_team", default-features = false, optional = true }

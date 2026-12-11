@@ -1,14 +1,12 @@
-use std::fs::OpenOptions;
-use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
 use vmux_app::runner::HeadlessTokioRunner;
 use vmux_ecs::service::{Executor, Wake};
+use vmux_path::AtomicFile;
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DataLease, ServicePaths};
@@ -100,38 +98,8 @@ async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
     listener
 }
 
-static PID_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn write_pid_file(dir: &Path, path: &Path, pid: u32) -> std::io::Result<()> {
-    let body = pid.to_string();
-    for _ in 0..16 {
-        let seq = PID_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let temp_path = dir.join(format!(".service.pid.{pid}.{seq}.tmp"));
-        let mut file = match OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&temp_path)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        };
-        let result = file
-            .write_all(body.as_bytes())
-            .and_then(|_| file.sync_all())
-            .and_then(|_| {
-                drop(file);
-                std::fs::rename(&temp_path, path)
-            });
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temp_path);
-        }
-        return result;
-    }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::AlreadyExists,
-        "exhausted temporary PID file names",
-    ))
+fn write_pid_file(_dir: &Path, path: &Path, pid: u32) -> std::io::Result<()> {
+    AtomicFile::write(path, pid.to_string().as_bytes())
 }
 
 #[cfg(test)]

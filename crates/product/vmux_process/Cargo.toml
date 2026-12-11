@@ -24,6 +24,7 @@ tracing = "0.1"
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["headless-host", "product"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile" }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport" }
 vte = "0.15"

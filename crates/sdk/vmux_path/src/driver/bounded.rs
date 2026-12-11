@@ -172,6 +172,15 @@ impl FileLock {
             }
         }
     }
+
+    pub fn lock_shared(file: &File) -> io::Result<()> {
+        loop {
+            match file.lock_shared() {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                result => return result,
+            }
+        }
+    }
 }
 
 #[cfg(test)]
