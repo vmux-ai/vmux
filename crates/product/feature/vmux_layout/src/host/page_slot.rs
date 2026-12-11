@@ -9,7 +9,7 @@ use vmux_flex::prelude::Visibility;
 use crate::cef::Browser;
 use crate::hosted_page::{
     HandoffCommitSet, RetiredSurface, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed,
-    SurfaceHandoffOps, SurfaceInteractionRestore, SurfacePaintReady, SurfacePresentationReady,
+    SurfaceInteractionRestore, SurfacePaintReady, SurfacePresentationReady,
 };
 use crate::presentation::Layer;
 use crate::stack::Stack;
@@ -268,7 +268,9 @@ fn expire(
         let unstarted_hidden = layer == Some(&Layer::Hidden)
             && handoffs
                 .get(TransitionOps(&transition).incoming())
-                .is_ok_and(|handoff| !SurfaceHandoffOps(handoff).navigation_started());
+                .is_ok_and(|handoff| {
+                    !crate::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
+                });
         if CurrentOps(current).surface().is_none() || unstarted_hidden {
             TransitionMut(&mut transition).wait_for_explicit_failure();
             continue;
