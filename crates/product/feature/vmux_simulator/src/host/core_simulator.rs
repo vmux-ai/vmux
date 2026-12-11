@@ -10,13 +10,10 @@ use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSString, NSUUID};
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString};
-use std::future::Future;
 use std::io::Write;
-use std::pin::Pin;
 use std::process::Command;
 use std::sync::OnceLock;
-use std::task::{Context, Poll, Waker};
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct CoreSimulatorPlugin;
 
@@ -260,15 +257,12 @@ fn update_hardware_keyboard(
     mut devices: Query<(Entity, &SimulatorDevice, &mut HardwareKeyboardState)>,
     wake: Option<Res<JobWake>>,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (_, _, mut state) in &mut devices {
-        let completed = state.pending.as_mut().and_then(|pending| {
-            match Future::poll(Pin::new(&mut pending.task), &mut context) {
-                Poll::Ready(result) => Some(result),
-                Poll::Pending => None,
-            }
-        });
+        let completed = state
+            .pending
+            .as_mut()
+            .and_then(|pending| poll.poll(&mut pending.task));
         if let Some(result) = completed {
             let pending = state.pending.take().unwrap();
             match result {

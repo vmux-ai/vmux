@@ -1,10 +1,6 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::Context;
-
 use bevy_ecs::prelude::*;
 use bevy_time::{Timer, TimerMode};
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, JobWakeOps};
 
 #[derive(Component)]
 pub(super) struct ServiceConnectRetry {
@@ -47,17 +43,15 @@ impl RetryBackoff<'_> {
     }
 
     pub(super) fn poll_wake(&mut self, job_wake: Option<&JobWake>) {
-        if let Some(wake) = job_wake {
-            let mut context = Context::from_waker(&wake.0);
-            if Pin::new(&mut self.0.wake_timer)
-                .poll(&mut context)
+        if let Some(wake) = job_wake
+            && JobWakeOps(wake)
+                .poll_once(&mut self.0.wake_timer)
                 .is_ready()
-            {
-                let remaining = self.0.timer.remaining();
-                if !remaining.is_zero() {
-                    self.0.wake_timer = async_io::Timer::after(remaining);
-                    let _ = Pin::new(&mut self.0.wake_timer).poll(&mut context);
-                }
+        {
+            let remaining = self.0.timer.remaining();
+            if !remaining.is_zero() {
+                self.0.wake_timer = async_io::Timer::after(remaining);
+                let _ = JobWakeOps(wake).poll_once(&mut self.0.wake_timer);
             }
         }
     }

@@ -1,12 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::future::Future;
-use std::pin::Pin;
-use std::task::Context;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
-use vmux_ecs::{JobWake, Operation};
+use vmux_ecs::{JobWake, Operation, TaskPoll};
 use vmux_feature::http::Endpoint;
 use vmux_feature::{InstallationScope, ReleaseProvider};
 use vmux_job::{JobOwner, JobOwnerOps, JobRequest, JobResult};
@@ -109,14 +106,10 @@ fn connect(
         if !current.valid(binding) || connected.is_some() && nonce.is_some() {
             continue;
         }
-        if let Some(mut retry) = retry {
-            let waker = wake
-                .as_deref()
-                .map_or(std::task::Waker::noop(), |wake| &wake.0);
-            let mut context = Context::from_waker(waker);
-            if Pin::new(&mut retry.timer).poll(&mut context).is_pending() {
-                continue;
-            }
+        if let Some(mut retry) = retry
+            && TaskPoll(wake.as_deref()).poll(&mut retry.timer).is_none()
+        {
+            continue;
         }
         let input = Connect {
             socket: target.socket.clone(),

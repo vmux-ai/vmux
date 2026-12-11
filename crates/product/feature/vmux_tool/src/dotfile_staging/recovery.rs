@@ -1,10 +1,7 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::Context;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{JobWake, JobWakeOps, OperationRetained, OperationState, OperationTarget, TaskPoll};
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
@@ -292,16 +289,12 @@ fn retry(
         ),
     >,
     mut alarms: Query<(Entity, &mut RetryAlarm, Option<&RetryDelay>)>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake
-        .as_deref()
-        .map(|wake| &wake.0)
-        .unwrap_or(std::task::Waker::noop());
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut alarm, delay) in &mut alarms {
-        if Pin::new(&mut alarm.0).poll(&mut context).is_pending() {
+        if poll.poll(&mut alarm.0).is_none() {
             continue;
         }
         let next = delay
@@ -317,7 +310,7 @@ fn retry(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = waker.clone();
+        let waker = JobWakeOps::waker_or_noop(wake.as_deref());
         commands
             .entity(entity)
             .insert(RetryAlarm(bevy::tasks::IoTaskPool::get().spawn(
@@ -380,7 +373,7 @@ fn finish(
     packages: Query<&ChildOf, With<Package>>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
 ) {
     for (entity, work, children, failure, refused) in &work {
         if captures.iter().any(|target| {
