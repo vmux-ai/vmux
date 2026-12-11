@@ -1,9 +1,9 @@
-use std::io::{Read, Seek, SeekFrom};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
+use vmux_job::process::{BoundedProcess, ProcessError};
 
 pub(crate) struct RawHttpOutput {
     pub(crate) raw: String,
@@ -20,91 +20,35 @@ pub(crate) struct ExplorerDriver;
 
 impl ExplorerDriver {
     const MAX_ROWS: usize = 500;
-    const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
+    const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
     const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
 
     fn run_bounded(
-        mut command: Command,
+        command: Command,
         label: &str,
     ) -> Result<(Vec<u8>, Vec<u8>, bool, String), String> {
-        let mut stdout_file =
-            tempfile::tempfile().map_err(|error| format!("failed to create temp file: {error}"))?;
-        let mut stderr_file =
-            tempfile::tempfile().map_err(|error| format!("failed to create temp file: {error}"))?;
-        let stdout_stdio = stdout_file
-            .try_clone()
-            .map_err(|error| format!("failed to clone stdout file: {error}"))?;
-        let stderr_stdio = stderr_file
-            .try_clone()
-            .map_err(|error| format!("failed to clone stderr file: {error}"))?;
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout_stdio))
-            .stderr(Stdio::from(stderr_stdio))
-            .spawn()
-            .map_err(|error| format!("failed to launch {label}: {error}"))?;
-        let deadline = Instant::now() + Self::PROCESS_TIMEOUT;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None)
-                    if Instant::now() >= deadline
-                        || stdout_file
-                            .metadata()
-                            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
-                        || stderr_file
-                            .metadata()
-                            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES) =>
-                {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(25)),
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("{label} wait failed: {error}"));
-                }
-            }
-        };
-        if stdout_file
-            .metadata()
-            .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
-            || stderr_file
-                .metadata()
-                .is_ok_and(|meta| meta.len() > Self::MAX_OUTPUT_BYTES)
-        {
-            return Err(format!(
-                "{label} output exceeded {} bytes",
-                Self::MAX_OUTPUT_BYTES
-            ));
-        }
-        let Some(status) = status else {
-            return Err(format!(
-                "{label} timed out after {}s",
-                Self::PROCESS_TIMEOUT.as_secs()
-            ));
-        };
-        let _ = stdout_file.seek(SeekFrom::Start(0));
-        let _ = stderr_file.seek(SeekFrom::Start(0));
-        let mut stdout = Vec::new();
-        let mut stderr = Vec::new();
-        let _ = stdout_file
-            .take(Self::MAX_OUTPUT_BYTES + 1)
-            .read_to_end(&mut stdout);
-        let _ = stderr_file
-            .take(Self::MAX_OUTPUT_BYTES + 1)
-            .read_to_end(&mut stderr);
-        if stdout.len() as u64 > Self::MAX_OUTPUT_BYTES
-            || stderr.len() as u64 > Self::MAX_OUTPUT_BYTES
-        {
-            return Err(format!(
-                "{label} output exceeded {} bytes",
-                Self::MAX_OUTPUT_BYTES
-            ));
-        }
-        Ok((stdout, stderr, status.success(), status.to_string()))
+        let output =
+            BoundedProcess::run_output(command, Self::PROCESS_TIMEOUT, Self::MAX_OUTPUT_BYTES)
+                .map_err(|error| match error {
+                    ProcessError::Spawn(err) => format!("failed to launch {label}: {err}"),
+                    ProcessError::Io(err) => format!("{label} wait failed: {err}"),
+                    ProcessError::TimedOut => {
+                        format!(
+                            "{label} timed out after {}s",
+                            Self::PROCESS_TIMEOUT.as_secs()
+                        )
+                    }
+                    ProcessError::OutputLimitExceeded(limit) => {
+                        format!("{label} output exceeded {limit} bytes")
+                    }
+                    other => format!("{label} failed: {other}"),
+                })?;
+        Ok((
+            output.stdout,
+            output.stderr,
+            output.status.success(),
+            output.status.to_string(),
+        ))
     }
 
     pub(crate) fn send_http(

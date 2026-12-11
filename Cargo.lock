@@ -10919,6 +10919,7 @@ dependencies = [
  "vmux_cef",
  "vmux_ecs",
  "vmux_feature",
+ "vmux_job",
  "vmux_page",
  "vmux_path",
  "vmux_profile",

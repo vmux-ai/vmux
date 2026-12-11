@@ -1,13 +1,10 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Waker};
 use std::time::Duration;
 
 use async_io::Timer;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationBundle, Revision};
+use vmux_ecs::{JobWake, OperationBundle, Revision, TaskPoll};
 use vmux_job::{JobRequest, JobSet};
 use zeroize::Zeroizing;
 
@@ -245,21 +242,20 @@ fn poll(
         if let Some(credential) = credential {
             at = at.min(super::CredentialOps(credential).expires_at());
         }
-        let mut context =
-            Context::from_waker(wake.as_deref().map_or(Waker::noop(), |wake| &wake.0));
+        let poll = TaskPoll(wake.as_deref());
         let delay = Duration::from_secs(at.saturating_sub(now.0));
         if let Some(mut deadline) = deadline {
             if deadline.at != at {
                 deadline.at = at;
                 deadline.timer = Timer::after(delay);
             }
-            if Pin::new(&mut deadline.timer).poll(&mut context).is_ready() && at > now.0 {
+            if poll.poll(&mut deadline.timer).is_some() && at > now.0 {
                 deadline.timer = Timer::after(delay);
-                let _ = Pin::new(&mut deadline.timer).poll(&mut context);
+                let _ = poll.poll(&mut deadline.timer);
             }
         } else {
             let mut timer = Timer::after(delay);
-            let _ = Pin::new(&mut timer).poll(&mut context);
+            let _ = poll.poll(&mut timer);
             commands.entity(provider).insert(Deadline { at, timer });
         }
     }

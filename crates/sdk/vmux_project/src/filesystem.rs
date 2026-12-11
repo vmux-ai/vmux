@@ -323,25 +323,22 @@ struct FileWakePoll<'w> {
 }
 
 impl FileWakePoll<'_> {
-    fn poll_with<T>(wake: &FileWake, task: &mut Task<T>) -> Option<T> {
-        let mut context = std::task::Context::from_waker(&wake.0);
+    fn poll_waker<T>(waker: &Waker, task: &mut Task<T>) -> Option<T> {
+        let mut context = std::task::Context::from_waker(waker);
         match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
             std::task::Poll::Ready(value) => Some(value),
             std::task::Poll::Pending => None,
         }
     }
 
+    #[cfg(test)]
+    fn poll_with<T>(wake: &FileWake, task: &mut Task<T>) -> Option<T> {
+        Self::poll_waker(&wake.0, task)
+    }
+
     fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
-        match &self.wake {
-            Some(wake) => Self::poll_with(wake, task),
-            None => {
-                let mut context = std::task::Context::from_waker(Waker::noop());
-                match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
-                    std::task::Poll::Ready(value) => Some(value),
-                    std::task::Poll::Pending => None,
-                }
-            }
-        }
+        let waker = self.wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+        Self::poll_waker(waker, task)
     }
 }
 
