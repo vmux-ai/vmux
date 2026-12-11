@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::page::{PageRoute, PageRoutePlugin};
 
 use crate::state::HistoryUiState;
 
@@ -8,8 +7,10 @@ pub(super) struct StatePlugin;
 
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::UiStatePlugin::<HistoryUiState>::default())
-            .add_observer(page_ready);
+        app.add_plugins((
+            vmux_ecs::UiStatePlugin::<HistoryUiState>::default(),
+            PageRoutePlugin::<HistoryPageState>::default(),
+        ));
     }
 }
 
@@ -20,6 +21,12 @@ pub(super) struct HistoryPageState {
     pub(super) limit: u32,
     pub(super) has_more: bool,
     pub(super) clear_confirm_open: bool,
+}
+
+impl PageRoute for HistoryPageState {
+    fn matches(url: &str) -> bool {
+        vmux_api::VmuxRoute::parse(url).is_some_and(|route| route.is_host("history"))
+    }
 }
 
 impl Default for HistoryPageState {
@@ -33,26 +40,12 @@ impl Default for HistoryPageState {
     }
 }
 
-fn page_ready(
-    trigger: On<UiInput<PageReady>>,
-    pages: Query<&vmux_ecs::PageMetadata>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
-    let Ok(page) = pages.get(entity) else {
-        return;
-    };
-    if !vmux_api::VmuxRoute::parse(&page.url).is_some_and(|route| route.is_host("history")) {
-        return;
-    }
-    commands.entity(entity).insert(HistoryPageState::default());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::event::{HistoryLoadMoreRequest, HistoryQueryRequest};
     use crate::host::query::HistoryQueryPlugin;
+    use bevy_cef::prelude::UiInput;
 
     #[test]
     fn search_resets_pagination_and_duplicate_load_more_is_ignored() {
