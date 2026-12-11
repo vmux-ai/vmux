@@ -99,6 +99,29 @@ impl ListKeyNav {
         }
     }
 
+    pub fn intent_optional(
+        len: usize,
+        selected: Option<usize>,
+        wrap: bool,
+        key: &Key,
+    ) -> Option<ListNavIntent> {
+        if len == 0 {
+            return matches!(key, Key::Escape).then_some(ListNavIntent::Cancel);
+        }
+        match (selected, key) {
+            (None, Key::ArrowDown | Key::Home) => Some(ListNavIntent::Move(0)),
+            (None, Key::ArrowUp | Key::End) => Some(ListNavIntent::Move(len - 1)),
+            (None, Key::Escape) => Some(ListNavIntent::Cancel),
+            (None, _) => None,
+            (Some(current), _) => Self {
+                len,
+                selected: current,
+                wrap,
+            }
+            .intent(key),
+        }
+    }
+
     pub fn intent(&self, key: &Key) -> Option<ListNavIntent> {
         if self.len == 0 {
             return matches!(key, Key::Escape).then_some(ListNavIntent::Cancel);
@@ -173,5 +196,17 @@ mod tests {
             Some(ListNavIntent::Cancel)
         );
         assert_eq!(ListKeyNav::clamped(0, 0).intent(&Key::ArrowDown), None);
+        assert_eq!(
+            ListKeyNav::intent_optional(4, None, false, &Key::ArrowDown),
+            Some(ListNavIntent::Move(0))
+        );
+        assert_eq!(
+            ListKeyNav::intent_optional(4, None, false, &Key::ArrowUp),
+            Some(ListNavIntent::Move(3))
+        );
+        assert_eq!(
+            ListKeyNav::intent_optional(4, None, false, &Key::Escape),
+            Some(ListNavIntent::Cancel)
+        );
     }
 }

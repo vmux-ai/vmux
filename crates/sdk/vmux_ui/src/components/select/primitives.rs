@@ -4,6 +4,7 @@ use std::time::Duration;
 use crate::components::icon::Icon;
 use crate::components::popup::{Dismissal, Surface};
 use crate::i18n::translate;
+use crate::navigation::{ListKeyNav, ListNavIntent};
 use crate::primitives::{Attributes, ControlledState};
 use dioxus::prelude::*;
 
@@ -324,42 +325,14 @@ pub fn SelectList(props: SelectListProps) -> Element {
             aria_hidden: !is_open,
             "data-state": if is_open { "open" } else { "closed" },
             onkeydown: move |event: KeyboardEvent| {
-                let max = (state.max_index)();
+                let len = (state.max_index)().saturating_add(1);
                 let looping = (state.roving_loop)();
-                match event.key() {
-                    Key::ArrowDown => {
-                        let next = match (state.focused_index)() {
-                            Some(index) if index < max => index + 1,
-                            Some(_) if looping => 0,
-                            Some(index) => index,
-                            None => 0,
-                        };
-                        state.focused_index.set(Some(next));
-                        event.prevent_default();
-                    }
-                    Key::ArrowUp => {
-                        let next = match (state.focused_index)() {
-                            Some(0) if looping => max,
-                            Some(index) => index.saturating_sub(1),
-                            None => max,
-                        };
-                        state.focused_index.set(Some(next));
-                        event.prevent_default();
-                    }
-                    Key::Home => {
-                        state.focused_index.set(Some(0));
-                        event.prevent_default();
-                    }
-                    Key::End => {
-                        state.focused_index.set(Some(max));
-                        event.prevent_default();
-                    }
-                    Key::Escape => {
-                        state.close_and_focus_trigger();
-                        event.prevent_default();
-                    }
-                    _ => {}
+                match ListKeyNav::intent_optional(len, (state.focused_index)(), looping, &event.key()) {
+                    Some(ListNavIntent::Move(next)) => state.focused_index.set(Some(next)),
+                    Some(ListNavIntent::Cancel) => state.close_and_focus_trigger(),
+                    _ => return,
                 }
+                event.prevent_default();
             },
             ..merged,
             {props.children}

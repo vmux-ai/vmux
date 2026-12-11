@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use vmux_ecs::event::{FilePreviewItem, PreviewKind};
+use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;
 
@@ -12,22 +13,6 @@ impl PreviewDom {
 
     pub(super) fn toggle_video() {
         MediaElement::with_id("preview-video").toggle_playback();
-    }
-
-    fn format_size(bytes: u64) -> String {
-        let kb = 1024.0;
-        let mb = kb * 1024.0;
-        let gb = mb * 1024.0;
-        let b = bytes as f64;
-        if b >= gb {
-            format!("{:.1} GB", b / gb)
-        } else if b >= mb {
-            format!("{:.1} MB", b / mb)
-        } else if b >= kb {
-            format!("{:.1} KB", b / kb)
-        } else {
-            format!("{bytes} B")
-        }
     }
 }
 
@@ -91,7 +76,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
                         _ => kind.clone(),
                     }}
                 }
-                div { "{PreviewDom::format_size(*size)}" }
+                div { "{ByteSizeFormat(*size).text()}" }
                 if !modified.is_empty() {
                     div { class: "opacity-70", "{modified}" }
                 }
