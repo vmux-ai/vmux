@@ -176,7 +176,7 @@ fn drain_file_changes(
     }
     for (entity, file, missing) in &views {
         let path = vmux_path::PathIdentity::resolve(&file.path).into_path_buf();
-        let self_written = self_writes.recent(&path);
+        let self_written = self_writes.recent_for(entity, &path);
         let ancestor_changed = missing
             && (changed.iter().any(|changed| path.starts_with(changed))
                 || reconciled_dirs

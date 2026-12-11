@@ -16,11 +16,16 @@ pub(crate) struct Inputs(Vec<Completed>);
 pub(crate) struct Completed {
     pub path: PathBuf,
     pub at: Instant,
+    pub author: Option<Entity>,
 }
 
 impl Inputs {
     pub(crate) fn insert(&mut self, path: PathBuf, at: Instant) {
-        self.0.push(Completed { path, at });
+        self.insert_by(path, at, None);
+    }
+
+    pub(crate) fn insert_by(&mut self, path: PathBuf, at: Instant, author: Option<Entity>) {
+        self.0.push(Completed { path, at, author });
     }
 
     pub(crate) fn take(&mut self) -> Vec<Completed> {
@@ -47,7 +52,10 @@ impl Plugin for FileWritesPlugin {
 pub(super) struct FileWriteSet;
 
 #[derive(Component)]
-struct WrittenAt(Instant);
+struct WrittenAt {
+    at: Instant,
+    author: Option<Entity>,
+}
 
 #[derive(SystemParam)]
 pub(super) struct WriteReceipts<'w, 's> {
@@ -55,9 +63,12 @@ pub(super) struct WriteReceipts<'w, 's> {
 }
 
 impl WriteReceipts<'_, '_> {
-    pub(super) fn recent(&self, path: &Path) -> bool {
-        for (file, at) in &self.written {
-            if file.0 == path && at.0.elapsed() < Duration::from_secs(2) {
+    pub(super) fn recent_for(&self, viewer: Entity, path: &Path) -> bool {
+        for (file, receipt) in &self.written {
+            if file.0 == path
+                && receipt.at.elapsed() < Duration::from_secs(2)
+                && (receipt.author.is_none() || receipt.author == Some(viewer))
+            {
                 return true;
             }
         }
@@ -74,16 +85,23 @@ fn receive(
         Some(mut input) => input.0.take(),
         None => return,
     };
-    inputs.sort_by(|left, right| left.path.cmp(&right.path));
+    inputs.sort_by(|left, right| {
+        left.path
+            .cmp(&right.path)
+            .then(left.author.cmp(&right.author))
+    });
     let mut inputs = inputs.into_iter().peekable();
     while let Some(mut input) = inputs.next() {
-        while inputs.peek().is_some_and(|next| next.path == input.path) {
+        while inputs
+            .peek()
+            .is_some_and(|next| next.path == input.path && next.author == input.author)
+        {
             input.at = input.at.max(inputs.next().unwrap().at);
         }
         let mut existing = false;
-        for (file, mut at) in &mut receipts {
-            if file.0 == input.path {
-                at.0 = at.0.max(input.at);
+        for (file, mut receipt) in &mut receipts {
+            if file.0 == input.path && receipt.author == input.author {
+                receipt.at = receipt.at.max(input.at);
                 existing = true;
                 break;
             }
@@ -92,15 +110,18 @@ fn receive(
             commands.spawn((
                 Name::new("Editor file write receipt"),
                 FileId(input.path),
-                WrittenAt(input.at),
+                WrittenAt {
+                    at: input.at,
+                    author: input.author,
+                },
             ));
         }
     }
 }
 
 fn expire(receipts: Query<(Entity, &WrittenAt)>, mut commands: Commands) {
-    for (entity, at) in &receipts {
-        if at.0.elapsed() >= Duration::from_secs(2) {
+    for (entity, receipt) in &receipts {
+        if receipt.at.elapsed() >= Duration::from_secs(2) {
             commands.entity(entity).despawn();
         }
     }
@@ -196,7 +217,7 @@ mod tests {
             receipts
                 .get(app.world())
                 .unwrap()
-                .recent(&path.canonicalize().unwrap())
+                .recent_for(Entity::PLACEHOLDER, &path.canonicalize().unwrap())
         );
     }
 
@@ -263,7 +284,7 @@ mod tests {
         app.world_mut()
             .get_mut::<WrittenAt>(receipts[0].0)
             .unwrap()
-            .0 = Instant::now() - Duration::from_secs(3);
+            .at = Instant::now() - Duration::from_secs(3);
         app.update();
         assert!(app.world().get_entity(receipts[0].0).is_err());
         assert_eq!(std::fs::read_to_string(path).unwrap(), "latest");
@@ -307,8 +328,10 @@ mod tests {
             .iter(app.world())
             .collect();
         assert_eq!(receipts.len(), 1);
-        app.world_mut().get_mut::<WrittenAt>(receipts[0]).unwrap().0 =
-            Instant::now() - Duration::from_secs(3);
+        app.world_mut()
+            .get_mut::<WrittenAt>(receipts[0])
+            .unwrap()
+            .at = Instant::now() - Duration::from_secs(3);
         std::fs::write(&path, "external\n").unwrap();
         app.world_mut().write_message(FileWatchEvent::changed(
             vec![path],

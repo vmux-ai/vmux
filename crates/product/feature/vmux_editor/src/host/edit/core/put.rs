@@ -10,9 +10,11 @@ impl EditCoreItem<'_, '_> {
             return false;
         };
         let was_visual = self.mode.value.is_visual();
+        let mut checkpointed = false;
         if self.mode.value == EditMode::VisualBlock {
             let rows = self.block_rows();
             self.apply_block_operator(Operator::Delete, &rows, None);
+            checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
             let kind = if self.mode.value == EditMode::VisualLine {
@@ -25,12 +27,16 @@ impl EditCoreItem<'_, '_> {
                 crate::edit::register::RegistersMut(&mut self.registers)
                     .write_delete(None, RegisterValue { text, kind });
                 self.checkpoint(Group::Other);
+                checkpointed = true;
                 self.buf_remove(range.clone());
             }
             self.mode.value = EditMode::Normal;
             self.set_caret(range.start.min(TextBufferOps(&self.buffer).len_chars()));
         }
         let count = count.max(1);
+        if !checkpointed {
+            self.checkpoint(Group::Other);
+        }
         match value.kind {
             RegisterKind::Charwise => {
                 let head = self.primary().head;
@@ -41,7 +47,6 @@ impl EditCoreItem<'_, '_> {
                     BufferOps(&self.buffer).next_grapheme(head).min(line_end)
                 };
                 let text = value.text.repeat(count);
-                self.checkpoint(Group::Other);
                 self.buf_insert(at, &text);
                 let end = at + text.chars().count();
                 self.set_caret(end.saturating_sub(1).max(at));
@@ -50,7 +55,6 @@ impl EditCoreItem<'_, '_> {
                 let head = self.primary().head;
                 let (line, col) = TextBufferOps(&self.buffer).char_to_coords(head);
                 let col = if before { col } else { col + 1 };
-                self.checkpoint(Group::Other);
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
                     if target >= TextBufferOps(&self.buffer).len_lines() {
@@ -81,7 +85,6 @@ impl EditCoreItem<'_, '_> {
                 } else {
                     TextBufferOps(&self.buffer).len_chars()
                 };
-                self.checkpoint(Group::Other);
                 if at == TextBufferOps(&self.buffer).len_chars()
                     && at > 0
                     && self.buffer.rope.char(at - 1) != '\n'

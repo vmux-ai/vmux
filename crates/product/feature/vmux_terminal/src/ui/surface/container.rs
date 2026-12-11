@@ -146,6 +146,10 @@ pub fn Page() -> Element {
             },
             onmousedown: move |e: Event<MouseData>| viewport().handle_mouse_button(&e, padding, true),
             onkeydown: move |e: Event<KeyboardData>| {
+                if keys.command(&e).is_some() {
+                    keys.on_keydown(&e, |_| false);
+                    return;
+                }
                 let mods = e.modifiers();
                 let key_text = e.key().to_string();
                 if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("f")
@@ -275,6 +279,7 @@ fn TerminalSurfaceBody(
     let snippet_for_button =
         TerminalExcerpt(&base_rows).extract(selection(), history, &pattern_text);
     let escape_query = pattern_text.clone();
+    let ime = vmux_ui::ime::use_ime_guard();
 
     rsx! {
         if highlight_open || selection().is_some() || !pattern_text.is_empty() {
@@ -283,6 +288,9 @@ fn TerminalSurfaceBody(
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
+                    if ime.swallows(&event) {
+                        return;
+                    }
                     if event.key() == Key::Escape {
                         let _ = send(&TerminalHighlightRequest {
                             open: false,
@@ -294,6 +302,8 @@ fn TerminalSurfaceBody(
                     value: pattern_text.clone(),
                     size: InputSize::Sm,
                     placeholder: translate("logs-regex-placeholder"),
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
                     oninput: move |event: FormEvent| {
                         let _ = send(&TerminalHighlightRequest {
                             open: true,
