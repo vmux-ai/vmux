@@ -157,7 +157,8 @@ fn ProjectForm(entry: Option<ProjectEntry>, onclose: EventHandler<()>) -> Elemen
                             oncompositionstart: move |_| ime.start(),
                             oncompositionend: move |_| ime.commit(),
                             onkeydown: move |event: KeyboardEvent| {
-                                if event.key() == Key::Escape && ime.swallows(&event) {
+                                if ime.swallows(&event) {
+                                    event.prevent_default();
                                     event.stop_propagation();
                                 }
                             },

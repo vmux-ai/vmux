@@ -181,13 +181,18 @@ fn EditorWorkspace() -> Element {
                             let _ = EditorInput::forward_key(&e, (ws.cn.ed_mode)(), document_revision);
                             return;
                         }
+                        let mods = e.modifiers();
+                        let plain_key = !e.data().is_composing()
+                            && !mods.meta()
+                            && !mods.ctrl()
+                            && !mods.alt();
                         match current_mode {
                             Mode::Dir => match key.as_str() {
-                                "Escape" => {
+                                "Escape" if plain_key => {
                                     e.prevent_default();
                                     let _ = send(&ExplorerCloseEditor { path: (ws.doc.git_path)() });
                                 }
-                                " " => {
+                                " " if plain_key => {
                                     e.prevent_default();
                                     PreviewDom::toggle_video();
                                 }
@@ -196,7 +201,7 @@ fn EditorWorkspace() -> Element {
                                 }
                             },
                             _ => {
-                                if matches!(key.as_str(), "Escape" | "h") {
+                                if plain_key && matches!(key.as_str(), "Escape" | "h") {
                                     e.prevent_default();
                                     let _ = send(&FileDirectoryBackRequest);
                                 }
