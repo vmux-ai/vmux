@@ -12,10 +12,12 @@ use vmux_ecs::cli::{CliInvocation, CliResult, CliSet, CliWake};
 use vmux_feature::manifest::FeatureManifest;
 
 use catalog::CliCatalog;
-use parser::CliParser;
+use parser::{CliParseError, CliParser};
+use prompt::TerminalPrompt;
 
 mod catalog;
 mod parser;
+mod prompt;
 
 pub struct CliRuntimePlugin;
 
@@ -202,15 +204,22 @@ fn parse_arguments(
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
+    let terminal = TerminalPrompt::detect();
     for (entity, arguments, catalog) in &processes {
-        match CliParser::new(catalog).parse(arguments.0.iter().cloned()) {
+        let prompter =
+            terminal
+                .is_interactive()
+                .then_some(|arg: &vmux_feature::cli::CliArgumentManifest| {
+                    terminal.prompt_argument(arg)
+                });
+        match CliParser::new(catalog).parse_with_prompter(arguments.0.clone(), prompter) {
             Ok(invocation) => {
                 commands
                     .entity(entity)
                     .insert(invocation)
                     .remove::<CliArguments>();
             }
-            Err(error) => {
+            Err(CliParseError::Clap(error)) => {
                 let success = matches!(
                     error.kind(),
                     ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
@@ -222,6 +231,11 @@ fn parse_arguments(
                 } else {
                     AppExit::Error(NonZero::new(code).unwrap_or(NonZero::<u8>::MIN))
                 });
+                commands.entity(entity).despawn();
+            }
+            Err(CliParseError::Canceled(message)) => {
+                eprintln!("vmux: {message}");
+                exits.write(AppExit::Error(NonZero::<u8>::new(130).unwrap()));
                 commands.entity(entity).despawn();
             }
         }
@@ -415,5 +429,59 @@ mod tests {
         let decoded = vmux_inspect::PostMortemArchive::decode(&bytes).expect("valid archive");
         assert_eq!(decoded.0.runtime.kind, vmux_api::inspect::RuntimeKind::Cli);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_mandatory_flags_prompt_interactively_and_fail_without_prompter() {
+        let dx_manifest =
+            FeatureManifest::parse(include_str!("../../../../sdk/vmux_dx/src/feature.ron"));
+        let catalog = CliCatalog {
+            default: "dx.help".into(),
+            commands: dx_manifest.cli.unwrap().commands,
+        };
+        let parser = CliParser::new(&catalog);
+
+        let non_tty = parser.parse_with_prompter(
+            vec!["vmux".into(), "release".into()],
+            None::<fn(&vmux_feature::cli::CliArgumentManifest) -> Result<String, String>>,
+        );
+        assert!(matches!(non_tty, Err(CliParseError::Clap(_))));
+
+        let mut prompted_ids = Vec::new();
+        let release_inv = parser
+            .parse_with_prompter(
+                vec!["vmux".into(), "release".into()],
+                Some(|arg: &vmux_feature::cli::CliArgumentManifest| {
+                    prompted_ids.push((arg.id.clone(), arg.values.clone()));
+                    Ok("macos".to_string())
+                }),
+            )
+            .ok()
+            .expect("interactive selector populates missing --platform");
+        assert_eq!(release_inv.command, "dx.release");
+        assert_eq!(
+            vmux_ecs::cli::CliInvocationOps(&release_inv).value("platform"),
+            Some("macos")
+        );
+        assert_eq!(prompted_ids.len(), 1);
+        assert_eq!(prompted_ids[0].0, "platform");
+        assert!(prompted_ids[0].1.contains(&"ios".to_string()));
+
+        let new_inv = parser
+            .parse_with_prompter(
+                vec!["vmux".into(), "new".into()],
+                Some(|arg: &vmux_feature::cli::CliArgumentManifest| {
+                    assert_eq!(arg.id, "name");
+                    assert!(arg.values.is_empty());
+                    Ok("hello_vmux".to_string())
+                }),
+            )
+            .ok()
+            .expect("interactive text prompt populates missing NAME");
+        assert_eq!(new_inv.command, "dx.new");
+        assert_eq!(
+            vmux_ecs::cli::CliInvocationOps(&new_inv).value("name"),
+            Some("hello_vmux")
+        );
     }
 }
