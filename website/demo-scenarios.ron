@@ -632,6 +632,6 @@
             output: "website/public/screenshots/feature-sql.png",
             wait_sec: 2.5,
         ),
-        (slug: "layout-panes", space_name: Some("Pulse API"), url: "file://{workspace}/src/router.rs", kind: "editor", output: "website/public/screenshots/layout-panes.png", wait_sec: 3.0, seed_git_repo: true, split_url: Some("vmux://git/"), split_kind: Some("git")),
+        (slug: "layout-panes", space_name: Some("Pulse API"), url: "file://{workspace}/src/router.rs", kind: "editor", output: "website/public/screenshots/layout-panes.png", wait_sec: 4.5, seed_git_repo: true, split_url: Some("vmux://git/"), split_kind: Some("git")),
     ],
 )

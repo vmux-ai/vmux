@@ -200,8 +200,10 @@ impl SinglePaneNav<'_> {
             if err {
                 return Ok(());
             }
+            thread::sleep(Duration::from_millis(900));
+        } else {
+            thread::sleep(Duration::from_millis(500));
         }
-        thread::sleep(Duration::from_millis(500));
         let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
             return Ok(());
         };
@@ -224,8 +226,8 @@ impl SinglePaneNav<'_> {
             .map(str::to_owned);
         if let Some(root) = tabs.get_mut(target_idx).and_then(|tab| tab.get_mut("root"))
             && let Some(sid) = StageLayoutMut(root)
-                .prune_to_active_stack(focused_pane.as_deref())
-                .or_else(|| StageLayoutMut(root).prune_to_active_stack(None))
+                .prune_to_active_stack(focused_pane.as_deref(), Some(url))
+                .or_else(|| StageLayoutMut(root).prune_to_active_stack(None, Some(url)))
         {
             if !sid.is_empty() {
                 focused["stack"] = json!(sid);

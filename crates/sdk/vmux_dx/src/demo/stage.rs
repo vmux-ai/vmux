@@ -139,14 +139,26 @@ impl WallpaperSpec {
 pub(crate) struct StageLayoutMut<'a>(pub &'a mut Value);
 
 impl<'a> StageLayoutMut<'a> {
-    pub(crate) fn prune_to_active_stack(self, focused_pane: Option<&str>) -> Option<String> {
+    pub(crate) fn prune_to_active_stack(
+        self,
+        focused_pane: Option<&str>,
+        prefer_url: Option<&str>,
+    ) -> Option<String> {
         let stacks = self.find_pane_stacks_mut(focused_pane)?;
         if stacks.len() <= 1 {
             return None;
         }
-        let active = stacks
-            .iter()
-            .rfind(|s| s.get("is_active").and_then(Value::as_bool) == Some(true))
+        let active = prefer_url
+            .and_then(|target| {
+                stacks
+                    .iter()
+                    .rfind(|s| s.get("url").and_then(Value::as_str) == Some(target))
+            })
+            .or_else(|| {
+                stacks
+                    .iter()
+                    .rfind(|s| s.get("is_active").and_then(Value::as_bool) == Some(true))
+            })
             .or_else(|| stacks.last())
             .cloned()?;
         let id = active
@@ -510,7 +522,7 @@ mod tests {
                 }
             ]
         });
-        let kept = StageLayoutMut(&mut split_root).prune_to_active_stack(Some("p1"));
+        let kept = StageLayoutMut(&mut split_root).prune_to_active_stack(Some("p1"), None);
         assert_eq!(kept.as_deref(), Some("s2"));
         assert_eq!(
             split_root
@@ -526,13 +538,13 @@ mod tests {
             "kind": "pane",
             "id": "p0",
             "stacks": [
-                { "id": "a", "is_active": false },
-                { "id": "b", "is_active": true }
+                { "id": "a", "is_active": true, "url": "vmux://start/" },
+                { "id": "b", "is_active": false, "url": "file:///tmp/router.rs" }
             ]
         });
         assert_eq!(
             StageLayoutMut(&mut pane_root)
-                .prune_to_active_stack(Some("p0"))
+                .prune_to_active_stack(Some("p0"), Some("file:///tmp/router.rs"))
                 .as_deref(),
             Some("b")
         );
