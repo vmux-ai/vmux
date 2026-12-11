@@ -73,6 +73,29 @@ struct IncomingUiEventBody {
     payload: serde_json::Value,
 }
 
+struct EventBodyDecoder<'a>(&'a HttpRequest);
+
+impl EventBodyDecoder<'_> {
+    fn decode(self, max_bytes: usize) -> Result<(String, Vec<u8>), HttpResponse> {
+        if self.0.body.len() > max_bytes {
+            return Err(HttpResponse::text(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "event body too large",
+            ));
+        }
+        let parsed = serde_json::from_slice::<IncomingUiEventBody>(&self.0.body)
+            .map_err(|_| HttpResponse::text(StatusCode::BAD_REQUEST, "invalid event json"))?;
+        let value = if parsed.payload.is_null() {
+            serde_json::json!({})
+        } else {
+            parsed.payload
+        };
+        let payload = serde_json::to_vec(&value)
+            .map_err(|_| HttpResponse::text(StatusCode::BAD_REQUEST, "invalid payload"))?;
+        Ok((parsed.id, payload))
+    }
+}
+
 #[derive(SystemParam)]
 struct BridgeResponder<'w, 's> {
     responders: Query<'w, 's, &'static mut HttpResponder>,
@@ -113,45 +136,6 @@ impl BridgeResponder<'_, '_> {
         }
     }
 
-    fn decode_event(
-        &mut self,
-        entity: Entity,
-        origin: Option<&str>,
-        request: &HttpRequest,
-        bridge: &UiHttpBridge,
-    ) -> Option<(String, Vec<u8>)> {
-        if request.body.len() > bridge.max_event_bytes {
-            self.reply(
-                entity,
-                origin,
-                HttpResponse::text(StatusCode::PAYLOAD_TOO_LARGE, "event body too large"),
-            );
-            return None;
-        }
-        let Ok(parsed) = serde_json::from_slice::<IncomingUiEventBody>(&request.body) else {
-            self.reply(
-                entity,
-                origin,
-                HttpResponse::text(StatusCode::BAD_REQUEST, "invalid event json"),
-            );
-            return None;
-        };
-        let value = if parsed.payload.is_null() {
-            serde_json::json!({})
-        } else {
-            parsed.payload
-        };
-        let Ok(payload) = serde_json::to_vec(&value) else {
-            self.reply(
-                entity,
-                origin,
-                HttpResponse::text(StatusCode::BAD_REQUEST, "invalid payload"),
-            );
-            return None;
-        };
-        Some((parsed.id, payload))
-    }
-
     fn reply_ok(&mut self, entity: Entity, origin: Option<&str>) {
         let body = HttpResponse::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
             .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
@@ -169,6 +153,44 @@ impl BridgeResponder<'_, '_> {
         let body = HttpResponse::json(StatusCode::OK, &payload)
             .unwrap_or_else(|_| HttpResponse::internal_error("encode failed"));
         self.reply(entity, origin, body);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn handle_poll(
+        &mut self,
+        entity: Entity,
+        bridge_entity: Entity,
+        origin: Option<String>,
+        request: &HttpRequest,
+        outbox: &UiHttpOutbox,
+        clock: &Clock,
+        active_polls: &mut HashMap<Entity, usize>,
+        commands: &mut Commands,
+    ) {
+        let since = PollPayload::parse_since(&request.uri);
+        let wait_ms = PollPayload::parse_wait_ms(&request.uri);
+        if wait_ms > 0 && !PollPayload(outbox).has_pending(since) {
+            let count = active_polls.entry(bridge_entity).or_default();
+            if *count >= MAX_PENDING_POLLS_PER_BRIDGE {
+                self.reply(
+                    entity,
+                    origin.as_deref(),
+                    HttpResponse::text(StatusCode::TOO_MANY_REQUESTS, "too many pending polls"),
+                );
+            } else {
+                *count += 1;
+                commands.entity(entity).insert((
+                    PendingUiPoll {
+                        bridge: bridge_entity,
+                        since,
+                        origin,
+                    },
+                    Deadline::<PollTimeout>::after(clock, Duration::from_millis(wait_ms)),
+                ));
+            }
+        } else {
+            self.reply_poll_since(entity, origin.as_deref(), since, outbox);
+        }
     }
 }
 
@@ -302,47 +324,31 @@ fn serve(
                 responder.reply_ok(entity, origin.as_deref());
             }
             (Method::POST, "/__vmux/ui/event") => {
-                if let Some((id, payload)) =
-                    responder.decode_event(entity, origin.as_deref(), request, bridge)
-                {
-                    incoming.write(UiReceiveRaw::from_json(
-                        bridge.page,
-                        bridge.page_url.clone(),
-                        authority,
-                        id,
-                        payload,
-                    ));
-                    responder.reply_ok(entity, origin.as_deref());
+                match EventBodyDecoder(request).decode(bridge.max_event_bytes) {
+                    Ok((id, payload)) => {
+                        incoming.write(UiReceiveRaw::from_json(
+                            bridge.page,
+                            bridge.page_url.clone(),
+                            authority,
+                            id,
+                            payload,
+                        ));
+                        responder.reply_ok(entity, origin.as_deref());
+                    }
+                    Err(err_response) => responder.reply(entity, origin.as_deref(), err_response),
                 }
             }
             (Method::GET, "/__vmux/ui/poll") => {
-                let since = PollPayload::parse_since(&request.uri);
-                let wait_ms = PollPayload::parse_wait_ms(&request.uri);
-                if wait_ms > 0 && !PollPayload(outbox).has_pending(since) {
-                    let count = active_polls.entry(bridge_entity).or_default();
-                    if *count >= MAX_PENDING_POLLS_PER_BRIDGE {
-                        responder.reply(
-                            entity,
-                            origin.as_deref(),
-                            HttpResponse::text(
-                                StatusCode::TOO_MANY_REQUESTS,
-                                "too many pending polls",
-                            ),
-                        );
-                    } else {
-                        *count += 1;
-                        commands.entity(entity).insert((
-                            PendingUiPoll {
-                                bridge: bridge_entity,
-                                since,
-                                origin,
-                            },
-                            Deadline::<PollTimeout>::after(&clock, Duration::from_millis(wait_ms)),
-                        ));
-                    }
-                } else {
-                    responder.reply_poll_since(entity, origin.as_deref(), since, outbox);
-                }
+                responder.handle_poll(
+                    entity,
+                    bridge_entity,
+                    origin,
+                    request,
+                    outbox,
+                    &clock,
+                    &mut active_polls,
+                    &mut commands,
+                );
             }
             _ => {
                 responder.reply(entity, origin.as_deref(), HttpResponse::not_found());
