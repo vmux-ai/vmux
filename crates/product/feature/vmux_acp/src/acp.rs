@@ -242,6 +242,7 @@ fn spawn(
     sessions: Query<(
         Entity,
         &SessionId,
+        &TokioTask,
         Option<&AcpStartupFailed>,
         Option<&AcpCloseInput>,
     )>,
@@ -249,8 +250,10 @@ fn spawn(
     mut commands: Commands,
 ) {
     let mut session_ids = HashSet::new();
-    for (entity, sid, startup_failed, close_input) in &sessions {
-        if requests.iter().any(|(_, request)| request.sid == sid.0) && startup_failed.is_some() {
+    for (entity, sid, task, startup_failed, close_input) in &sessions {
+        if requests.iter().any(|(_, request)| request.sid == sid.0)
+            && (startup_failed.is_some() || vmux_ecs::TokioTaskOps(task).is_finished())
+        {
             if let Some(close_input) = close_input {
                 let _ = close_input.0.send(());
             }
