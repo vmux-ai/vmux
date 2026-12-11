@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::sync::OnceLock;
 
 use rustc_abi::ExternAbi;
 use rustc_errors::DiagDecorator;
@@ -13,28 +12,12 @@ use crate::VMUX_ECS_FREE_FN;
 use crate::ownership::Ownership;
 use crate::pure_data::PureData;
 
-static FROZEN_DEBT: OnceLock<HashSet<&'static str>> = OnceLock::new();
-
 #[derive(Default)]
 pub(super) struct FreeFn {
     reported: HashSet<DefId>,
 }
 
 impl FreeFn {
-    fn debt() -> &'static HashSet<&'static str> {
-        FROZEN_DEBT.get_or_init(|| {
-            include_str!(concat!(env!("OUT_DIR"), "/free_fn.debt"))
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .collect()
-        })
-    }
-
-    fn is_debt_allowed(key: &str) -> bool {
-        Self::debt().contains(key)
-    }
-
     pub(super) fn finish(
         &mut self,
         cx: &LateContext<'_>,
@@ -60,7 +43,7 @@ impl FreeFn {
                 continue;
             }
             let key = format!("free_fn|{crate_name}::{}", cx.tcx.def_path_str(def_id));
-            if Self::is_ui_framework_primitive(&key) || Self::is_debt_allowed(&key) {
+            if Self::is_ui_framework_primitive(&key) {
                 continue;
             }
             self.emit(cx, def_id, &key);

@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
@@ -15,8 +14,6 @@ use rustc_trait_selection::traits::type_known_to_meet_bound_modulo_regions;
 use crate::VMUX_ECS_PURE_DATA;
 use crate::ownership::Ownership;
 
-static FROZEN_DEBT: OnceLock<HashSet<&'static str>> = OnceLock::new();
-
 #[derive(Default)]
 pub(super) struct PureData {
     driver_spawns: HashMap<DefId, Vec<rustc_span::Span>>,
@@ -24,20 +21,6 @@ pub(super) struct PureData {
 }
 
 impl PureData {
-    fn debt() -> &'static HashSet<&'static str> {
-        FROZEN_DEBT.get_or_init(|| {
-            include_str!(concat!(env!("OUT_DIR"), "/pure_data.debt"))
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .collect()
-        })
-    }
-
-    fn is_debt_allowed(key: &str) -> bool {
-        Self::debt().contains(key)
-    }
-
     fn current_crate_name(cx: &LateContext<'_>) -> String {
         cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned()
     }
@@ -157,19 +140,17 @@ impl PureData {
             }
             if is_ecs_data && has_behavior_method {
                 let key = format!("impl|{crate_name}::{}", cx.tcx.def_path_str(adt.did()));
-                if !Self::is_debt_allowed(&key) {
-                    self.emit(
-                        cx,
-                        def_id,
-                        "impl",
-                        format!(
-                            "ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
-                            cx.tcx.item_name(adt.did())
-                        ),
-                        "keep Component/Resource/Message types as pure data; constructors, `self -> Self` builders, and From/TryFrom conversions are allowed, while behavior belongs in private Bevy systems or SystemParam methods",
-                        &key,
-                    );
-                }
+                self.emit(
+                    cx,
+                    def_id,
+                    "impl",
+                    format!(
+                        "ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
+                        cx.tcx.item_name(adt.did())
+                    ),
+                    "keep Component/Resource/Message types as pure data; constructors, `self -> Self` builders, and From/TryFrom conversions are allowed, while behavior belongs in private Bevy systems or SystemParam methods",
+                    &key,
+                );
             } else if !is_ecs_data
                 && has_mut_self
                 && Ownership::is_driver_file(cx, adt.did())
@@ -302,19 +283,17 @@ impl PureData {
                 continue;
             }
             let key = format!("driver_state|{crate_name}::{}", cx.tcx.def_path_str(def_id));
-            if !Self::is_debt_allowed(&key) {
-                self.emit(
-                    cx,
-                    def_id,
-                    "driver_state",
-                    format!(
-                        "driver struct `{}` retains mutable state or unmanaged thread/channel handles; collapse into a thin ECS handle component/resource driven by systems",
-                        cx.tcx.item_name(def_id)
-                    ),
-                    "keep src/driver.rs and src/driver/ strictly to stateless Input -> Output IO/FFI functions or minimal foreign callback shims",
-                    &key,
-                );
-            }
+            self.emit(
+                cx,
+                def_id,
+                "driver_state",
+                format!(
+                    "driver struct `{}` retains mutable state or unmanaged thread/channel handles; collapse into a thin ECS handle component/resource driven by systems",
+                    cx.tcx.item_name(def_id)
+                ),
+                "keep src/driver.rs and src/driver/ strictly to stateless Input -> Output IO/FFI functions or minimal foreign callback shims",
+                &key,
+            );
         }
     }
 
@@ -325,16 +304,14 @@ impl PureData {
             if key == "driver_spawn|vmux_task::driver::TokioRuntimeDriver::build" {
                 continue;
             }
-            if !Self::is_debt_allowed(&key) {
-                self.emit(
-                    cx,
-                    caller,
-                    "driver_spawn",
-                    "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use TokioTask, IoTask, JobPlugin, or AsyncChannelPlugin".to_owned(),
-                    "drive off-thread work through TokioRuntime/IoTask/JobPlugin and deliver foreign events via AsyncChannelPlugin",
-                    &key,
-                );
-            }
+            self.emit(
+                cx,
+                caller,
+                "driver_spawn",
+                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use TokioTask, IoTask, JobPlugin, or AsyncChannelPlugin".to_owned(),
+                "drive off-thread work through TokioRuntime/IoTask/JobPlugin and deliver foreign events via AsyncChannelPlugin",
+                &key,
+            );
         }
     }
 
