@@ -1,19 +1,20 @@
 use super::*;
+use crate::edit::register::{RegistersMut, RegistersOps};
 use crate::host::edit::buffer::{BufferOps, TextBufferOps};
 
 impl EditCoreItem<'_, '_> {
     pub(super) fn apply_put(&mut self, before: bool, count: usize, register: Option<char>) -> bool {
-        let Some(value) = crate::edit::register::RegistersOps(&self.registers)
-            .read(register)
-            .cloned()
-        else {
+        let Some(value) = RegistersOps(&self.registers).read(register).cloned() else {
             return false;
         };
         let was_visual = self.mode.value.is_visual();
+        let mut visual_insert_at = None;
         let mut checkpointed = false;
         if self.mode.value == EditMode::VisualBlock {
             let rows = self.block_rows();
+            let start = rows.first().map(|r| r.start);
             self.apply_block_operator(Operator::Delete, &rows, None);
+            visual_insert_at = start.map(|pos| pos.min(TextBufferOps(&self.buffer).len_chars()));
             checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
@@ -24,14 +25,15 @@ impl EditCoreItem<'_, '_> {
             };
             if range.start < range.end {
                 let text: String = self.buffer.rope.slice(range.clone()).chars().collect();
-                crate::edit::register::RegistersMut(&mut self.registers)
-                    .write_delete(None, RegisterValue { text, kind });
+                RegistersMut(&mut self.registers).write_delete(None, RegisterValue { text, kind });
                 self.checkpoint(Group::Other);
                 checkpointed = true;
                 self.buf_remove(range.clone());
             }
+            let pos = range.start.min(TextBufferOps(&self.buffer).len_chars());
+            visual_insert_at = Some(pos);
             self.mode.value = EditMode::Normal;
-            self.set_caret(range.start.min(TextBufferOps(&self.buffer).len_chars()));
+            self.set_caret(pos);
         }
         let count = count.max(1);
         if !checkpointed {
@@ -39,7 +41,7 @@ impl EditCoreItem<'_, '_> {
         }
         match value.kind {
             RegisterKind::Charwise => {
-                let head = self.primary().head;
+                let head = visual_insert_at.unwrap_or(self.primary().head);
                 let line_end = self.resolve_motion(head, Motion::LineEnd);
                 let at = if before || was_visual {
                     head
@@ -49,12 +51,17 @@ impl EditCoreItem<'_, '_> {
                 let text = value.text.repeat(count);
                 self.buf_insert(at, &text);
                 let end = at + text.chars().count();
-                self.set_caret(end.saturating_sub(1).max(at));
+                let next = if self.mode.value == EditMode::Insert {
+                    end
+                } else {
+                    end.saturating_sub(1).max(at)
+                };
+                self.set_caret(next);
             }
             RegisterKind::Blockwise => {
-                let head = self.primary().head;
+                let head = visual_insert_at.unwrap_or(self.primary().head);
                 let (line, col) = TextBufferOps(&self.buffer).char_to_coords(head);
-                let col = if before { col } else { col + 1 };
+                let col = if before || was_visual { col } else { col + 1 };
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
                     if target >= TextBufferOps(&self.buffer).len_lines() {
@@ -72,23 +79,20 @@ impl EditCoreItem<'_, '_> {
                 self.set_caret(TextBufferOps(&self.buffer).coords_to_char(line, col));
             }
             RegisterKind::Linewise => {
-                let head = self.primary().head;
-                let (line, _) = TextBufferOps(&self.buffer).char_to_coords(head);
+                let (line, _) = TextBufferOps(&self.buffer).char_to_coords(self.primary().head);
                 let mut text = value.text.repeat(count);
                 if !text.ends_with('\n') {
                     text.push('\n');
                 }
+                let ops = TextBufferOps(&self.buffer);
                 let mut at = if before {
-                    TextBufferOps(&self.buffer).line_to_char(line)
-                } else if line + 1 < TextBufferOps(&self.buffer).len_lines() {
-                    TextBufferOps(&self.buffer).line_to_char(line + 1)
+                    ops.line_to_char(line)
+                } else if line + 1 < ops.len_lines() {
+                    ops.line_to_char(line + 1)
                 } else {
-                    TextBufferOps(&self.buffer).len_chars()
+                    ops.len_chars()
                 };
-                if at == TextBufferOps(&self.buffer).len_chars()
-                    && at > 0
-                    && self.buffer.rope.char(at - 1) != '\n'
-                {
+                if at == ops.len_chars() && at > 0 && self.buffer.rope.char(at - 1) != '\n' {
                     self.buf_insert(at, "\n");
                     at += 1;
                 }

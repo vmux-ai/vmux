@@ -40,14 +40,20 @@ impl EditCoreItem<'_, '_> {
                         self.buf_remove(row.clone());
                     }
                 }
+                let caret_pos =
+                    caret.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars());
+                if operator == Operator::Change && !rows.is_empty() {
+                    let (first_line, col) = crate::host::edit::buffer::TextBufferOps(&self.buffer)
+                        .char_to_coords(caret_pos);
+                    self.carets.block_insert =
+                        Some(((0..rows.len()).map(|i| first_line + i).collect(), col));
+                }
                 self.mode.value = if operator == Operator::Change {
                     EditMode::Insert
                 } else {
                     EditMode::Normal
                 };
-                self.set_caret(
-                    caret.min(crate::host::edit::buffer::TextBufferOps(&self.buffer).len_chars()),
-                );
+                self.set_caret(caret_pos);
                 (true, Some(value))
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {

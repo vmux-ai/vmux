@@ -62,7 +62,14 @@ impl LspManager<'_, '_> {
 
     pub(crate) fn origin_document_current(&self, origin: &LspOrigin) -> bool {
         self.views.get(origin.owner).is_ok_and(|view| {
-            self.lookup.document(origin.owner, &view.path) == Some(origin.stamp.core)
+            self.lookup
+                .document(origin.owner, &view.path)
+                .is_some_and(|current| {
+                    current.document == origin.stamp.core.document
+                        && current.server == origin.stamp.core.server
+                        && current.transport == origin.stamp.core.transport
+                        && current.binding == origin.stamp.core.binding
+                })
         })
     }
 
