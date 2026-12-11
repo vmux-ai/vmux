@@ -1,7 +1,5 @@
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
@@ -273,49 +271,11 @@ impl SimulatorMediaDriver {
     const MAX_MEDIA_READ_BYTES: u64 = 32 * 1024 * 1024;
 
     pub(crate) fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
-        let pre = fs::symlink_metadata(path)
-            .map_err(|error| format!("could not stat {}: {error}", path.display()))?;
-        if !pre.file_type().is_file() {
-            return Err(format!(
-                "could not read {}: not a regular file",
-                path.display()
-            ));
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options
-            .open(path)
-            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-        let meta = file
-            .metadata()
-            .map_err(|error| format!("could not stat {}: {error}", path.display()))?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_MEDIA_READ_BYTES {
-            return Err(format!(
-                "could not read {}: file exceeds size limit",
-                path.display()
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(Self::MAX_MEDIA_READ_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-        if bytes.len() as u64 > Self::MAX_MEDIA_READ_BYTES {
-            return Err(format!(
-                "could not read {}: file exceeds size limit",
-                path.display()
-            ));
-        }
-        Ok(bytes)
+        vmux_path::BoundedFile::read_regular(path, Self::MAX_MEDIA_READ_BYTES)
+            .map_err(|error| format!("could not read {}: {error}", path.display()))
     }
 
     pub(crate) fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|error| {
-                format!("could not create directory {}: {error}", parent.display())
-            })?;
-        }
         vmux_path::AtomicFile::write(path, bytes)
             .map_err(|error| format!("could not write {}: {error}", path.display()))
     }

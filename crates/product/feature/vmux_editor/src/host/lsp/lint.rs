@@ -143,65 +143,24 @@ impl LinterSpec {
     ) -> Vec<FileDiagnostic> {
         let mut command = std::process::Command::new(program);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
-        let Ok(mut child) = command
+        command
             .args(&self.args)
             .arg("--")
             .arg(path)
-            .env("PATH", path_env)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-        else {
+            .env("PATH", path_env);
+        #[cfg(unix)]
+        let Ok(output) = vmux_job::process::BoundedProcess::run_output(
+            command,
+            Self::TIMEOUT,
+            Self::MAX_OUTPUT_BYTES as usize,
+        ) else {
             return Vec::new();
         };
-        let stdout_handle = child.stdout.take().map(|pipe| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = std::io::Read::read_to_end(
-                    &mut std::io::Read::take(pipe, Self::MAX_OUTPUT_BYTES),
-                    &mut buf,
-                );
-                buf
-            })
-        });
-        let stderr_handle = child.stderr.take().map(|pipe| {
-            std::thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = std::io::Read::read_to_end(
-                    &mut std::io::Read::take(pipe, Self::MAX_OUTPUT_BYTES),
-                    &mut buf,
-                );
-                buf
-            })
-        });
-        let deadline = std::time::Instant::now() + Self::TIMEOUT;
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Some(status),
-                Ok(None) if std::time::Instant::now() >= deadline => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-            }
-        };
-        let stdout = stdout_handle
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default();
-        let stderr = stderr_handle
-            .and_then(|handle| handle.join().ok())
-            .unwrap_or_default();
-        let Some(status) = status else {
+        #[cfg(not(unix))]
+        let Ok(output) = command.stdin(std::process::Stdio::null()).output() else {
             return Vec::new();
         };
+        let (status, stdout, stderr) = (output.status, output.stdout, output.stderr);
         let diagnostics = self.format.diagnostics(&String::from_utf8_lossy(&stdout));
         if diagnostics.is_empty() && !status.success() {
             let stderr = String::from_utf8_lossy(&stderr);
