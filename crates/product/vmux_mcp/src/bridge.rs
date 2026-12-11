@@ -58,16 +58,33 @@ impl AgentBridge {
         let connection = ServiceConnection::connect_for_profile(self.0.as_deref())
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        let response = Self::query_with(&connection, query).await?;
+        let response = AgentQuery(&connection).send(query).await?;
         Ok(McpResponse::query_response(response))
     }
 
-    pub(crate) async fn query_with(
-        connection: &ServiceConnection,
-        query: AgentRequest,
-    ) -> Result<ServiceMessage, String> {
+    pub(crate) async fn merge_live_commands(
+        self,
+        mut definitions: Vec<ToolDefinition>,
+    ) -> Result<Vec<ToolDefinition>, String> {
+        if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
+            && let Ok(ServiceMessage::AgentQueryResult(result)) = AgentQuery(&connection)
+                .send(AgentRequest::encode(&AgentListCommands)?)
+                .await
+            && !result.is_error
+            && let Ok(commands) = serde_json::from_str(&result.content)
+        {
+            definitions = ToolDefinition::merge_commands(definitions, commands)?;
+        }
+        Ok(definitions)
+    }
+}
+
+struct AgentQuery<'a>(&'a ServiceConnection);
+
+impl AgentQuery<'_> {
+    async fn send(&self, query: AgentRequest) -> Result<ServiceMessage, String> {
         let request_id = AgentRequestId::new();
-        connection
+        self.0
             .send(&ClientMessage::AgentQuery { request_id, query })
             .await
             .map_err(|error| format!("cannot send query: {error}"))?;
@@ -77,41 +94,20 @@ impl AgentBridge {
             if remaining.is_zero() {
                 return Err("timed out waiting for vmux_service query response".to_string());
             }
-            let Some(message) = tokio::time::timeout(remaining, connection.recv())
+            let Some(message) = tokio::time::timeout(remaining, self.0.recv())
                 .await
                 .map_err(|_| "timed out waiting for vmux_service query response".to_string())?
                 .map_err(|error| format!("cannot read query response: {error}"))?
             else {
                 return Err("vmux_service disconnected".to_string());
             };
-            if Self::response_request_id(&message) == Some(request_id) {
+            if matches!(&message, ServiceMessage::AgentQueryResult(r) if r.request_id == request_id)
+            {
                 return Ok(message);
             }
             if let ServiceMessage::Error { message } = message {
                 return Err(message);
             }
-        }
-    }
-
-    pub(crate) async fn merge_live_commands(
-        self,
-        mut definitions: Vec<ToolDefinition>,
-    ) -> Result<Vec<ToolDefinition>, String> {
-        if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
-            && let Ok(ServiceMessage::AgentQueryResult(result)) =
-                Self::query_with(&connection, AgentRequest::encode(&AgentListCommands)?).await
-            && !result.is_error
-            && let Ok(commands) = serde_json::from_str(&result.content)
-        {
-            definitions = ToolDefinition::merge_commands(definitions, commands)?;
-        }
-        Ok(definitions)
-    }
-
-    fn response_request_id(message: &ServiceMessage) -> Option<AgentRequestId> {
-        match message {
-            ServiceMessage::AgentQueryResult(result) => Some(result.request_id),
-            _ => None,
         }
     }
 }

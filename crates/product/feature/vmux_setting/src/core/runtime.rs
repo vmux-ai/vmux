@@ -14,6 +14,7 @@ pub use editor::{
     AppearanceSettings, ColorScheme, EditorSettings, KeyComboDef, RecordingSettings, ShortcutDef,
     ShortcutEntry, ShortcutSettings,
 };
+#[cfg(feature = "host")]
 pub(crate) use persistence::SettingsManifest;
 pub use persistence::{LastSelfWriteHash, SettingsReloaded, SettingsSaveRequest};
 pub use spaces::{
