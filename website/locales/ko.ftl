@@ -967,3 +967,11 @@ feat-annotations-s2-head = Git diff 거터 + 인라인 코멘트
 feat-annotations-s2-detail = `vmux://git/`의 줄에 마우스를 올리고 거터의 `+`를 클릭하면 경로와 줄 번호를 직접 입력하지 않고도 `file:line`과 코드 문맥을 바로 연결합니다.
 feat-annotations-s3-head = Session 일괄 전송 및 MCP 도구 연동
 feat-annotations-s3-detail = 헤더 주석 트레이에서 열린 항목을 검토하고 PNG 크롭 첨부와 함께 한 번에 Session으로 전송하세요. 에이전트는 `annotation_list`, `annotation_add`, `annotation_resolve`로 조회하고 해결합니다.
+
+feat-qs-lead = Vmux Desktop 또는 CLI를 설치하고 첫 실행에서 원하는 ACP 에이전트를 연결해 하나의 프롬프트로 바로 시작하세요.
+feat-qs-s1-head = Desktop 또는 CLI 설치
+feat-qs-s1-detail = macOS Apple Silicon용 Vmux Desktop을 다운로드하거나 한 줄 명령으로 CLI와 TUI를 설치합니다.
+feat-qs-s2-head = ACP 에이전트 연결
+feat-qs-s2-detail = 온보딩에서 Claude Code, Codex, Gemini CLI, Mistral Vibe 또는 Ollama를 선택해 팝업 로그인이나 API 키로 연결합니다.
+feat-qs-s3-head = 하나의 프롬프트로 시작
+feat-qs-s3-detail = vmux://start/에서 URL 탐색, @ 파일 첨부, /slash 워크플로, 에이전트 세션을 바로 실행하세요.

@@ -908,8 +908,8 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
-            ("/products", "data-product", 1usize),
-            ("/features", "data-feature", 28usize),
+            ("/products", "data-product", 2usize),
+            ("/features", "data-feature", 29usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/sdk", "data-framework", 12usize),
             ("/ui", "data-ui-section", 20usize),
