@@ -1,8 +1,7 @@
 use dioxus::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ui::components::dropdown::Dropdown;
-use vmux_ui::components::manager::ManagerSearchRow;
-use vmux_ui::components::page::PageToolbarRow;
+use vmux_ui::components::manager::{ManagerSearchRow, WorkspaceLayout};
 use vmux_ui::components::project_picker::ProjectSelectPopup;
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::components::tree_row::FileTreeSkeleton;
@@ -10,7 +9,6 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use super::dashboard::Split;
 use super::state::GitPageState;
 use crate::event::{GitRepositoryPickerRequest, GitRepositoryRequest};
 use crate::state::{GitPageControllerState, GitPageSnapshot, GitPanel};
@@ -227,32 +225,33 @@ pub(super) fn EmptyRepository() -> Element {
 fn GitLoadingSkeleton() -> Element {
     rsx! {
         main { class: "flex min-h-0 flex-1 flex-col bg-transparent text-foreground", "data-vmux-loading-surface": "",
-            Split {
-                width: f64::from(vmux_api::editor::TreeWidth::DEFAULT),
+            WorkspaceLayout {
+                resizable: true,
+                narrow_threshold_px: 720.0,
                 sidebar: rsx! {
-                aside { class: "flex min-h-0 flex-col overflow-hidden bg-transparent",
-                    ManagerSearchRow {
-                        div { class: "flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1",
-                            LineIconView { icon: LineIcon::Search, class: "size-3.5 shrink-0 text-muted-foreground/70" }
-                            Skeleton { class: "h-2 w-20 bg-foreground/[0.045]" }
+                    aside { class: "flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent",
+                        ManagerSearchRow {
+                            div { class: "flex h-7 min-w-0 flex-1 items-center gap-1.5 px-1",
+                                LineIconView { icon: LineIcon::Search, class: "size-3.5 shrink-0 text-muted-foreground/70" }
+                                Skeleton { class: "h-2 w-20 bg-foreground/[0.045]" }
+                            }
+                        }
+                        div { class: "min-h-0 flex-1 overflow-hidden px-2 pb-2",
+                            FileTreeSkeleton { rows: 4, class: "py-2" }
                         }
                     }
-                    div { class: "min-h-0 flex-1 overflow-hidden px-2 pb-2",
-                        FileTreeSkeleton { rows: 4, class: "py-2" }
-                    }
-                }
                 },
-                div { class: "flex min-h-0 min-w-0 flex-col",
-                    PageToolbarRow { class: "justify-end gap-2 px-3".to_string(),
+                toolbar: rsx! {
+                    div { class: "flex items-center justify-end gap-2",
                         Skeleton { class: "h-2 w-16 bg-foreground/[0.045]" }
                         Skeleton { class: "h-7 w-16 rounded-md bg-foreground/[0.055]" }
                     }
-                    section { class: "min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent pb-2.5 pr-2.5",
+                },
+                section { class: "min-h-0 min-w-0 flex-1 overflow-hidden bg-transparent px-2.5 pb-2.5",
                     div { class: "flex flex-col gap-1.5 px-3 py-3", aria_busy: true,
                         for width in ["w-3/5", "w-[54%]", "w-[57%]", "w-3/4"] {
                             Skeleton { class: "h-2.5 {width} rounded-sm bg-foreground/[0.055]" }
                         }
-                    }
                     }
                 }
             }

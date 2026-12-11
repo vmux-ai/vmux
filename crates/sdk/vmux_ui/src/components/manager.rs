@@ -51,6 +51,8 @@ pub fn WorkspaceLayout(
     #[props(default)] search: Option<Element>,
     #[props(default = true)] show_sidebar: bool,
     #[props(default)] resizable: bool,
+    #[props(default = NARROW_SIDEBAR_THRESHOLD_PX)] narrow_threshold_px: f64,
+    #[props(default)] sidebar_label: Option<String>,
     children: Element,
 ) -> Element {
     let mut sidebar_width = use_signal(|| 240u32);
@@ -85,7 +87,7 @@ pub fn WorkspaceLayout(
                     && size.width.is_finite()
                     && size.width > 0.0
                 {
-                    let should_open = size.width >= NARROW_SIDEBAR_THRESHOLD_PX;
+                    let should_open = size.width >= narrow_threshold_px;
                     if *sidebar_open.peek() != should_open {
                         sidebar_open.set(should_open);
                     }
@@ -111,7 +113,7 @@ pub fn WorkspaceLayout(
                         }
                     }
                     div {
-                        class: if resizable { "min-h-0 w-[min(var(--vmux-sidebar-width),42vw)] flex-1 overflow-y-auto px-1 pb-2" } else { "min-h-0 w-full flex-1 overflow-y-auto px-1 pb-2" },
+                        class: if resizable { "flex min-h-0 w-[min(var(--vmux-sidebar-width),42vw)] flex-1 flex-col overflow-y-auto px-1 pb-2" } else { "flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-1 pb-2" },
                         {sidebar}
                     }
                     if resizable && sidebar_open() {
@@ -130,7 +132,8 @@ pub fn WorkspaceLayout(
                     class: toolbar_class.to_string(),
                     if show_sidebar {
                         PageSidebarToggle {
-                            open: sidebar_open(), label: translate("schema-side-sheet"),
+                            open: sidebar_open(),
+                            label: sidebar_label.unwrap_or_else(|| translate("schema-side-sheet")),
                             ontoggle: move |_| {
                                 user_toggled.set(true);
                                 sidebar_open.set(!sidebar_open());
