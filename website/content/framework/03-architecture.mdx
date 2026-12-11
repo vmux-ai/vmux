@@ -25,4 +25,4 @@ try_url: vmux://debug/
 | Message / EntityEvent | Typed domain intent or lifecycle notification across plugins | Dispatched action |
 | #[ui_state] | Read-only `rkyv` snapshot or delta patch projected Host → UI | Selector / view props |
 | #[ui_event] | Permission-gated user intent sent UI → Host | Mutation callback |
-| src/driver/ | External wake I/O (`Waker` / `ChannelSender`) & non-ECS 3rd-party / FFI adapters | Isolated external service adapter |
+| Thin Handle Resource | Plain `Resource` / `Component` wrapping an OS or library handle mutated by private systems (`IoTask` / `TokioTask` / `ChannelSender` + `Waker`) | External client / ref |

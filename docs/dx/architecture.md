@@ -7,10 +7,10 @@ Vmux pairs **Dioxus** (UI) with **Bevy ECS** (canonical application state). Page
 ```mermaid
 flowchart LR
     ui["Dioxus UI"] -->|"typed UiEvent"| sys["Bevy System"]
-    sys -->|"mutates"| ecs["Canonical ECS Entities"]
+    sys -->|"mutates"| ecs["Canonical ECS Entities & Thin Handle Resources"]
     ecs -->|"projects UiState"| ui
-    sys -->|"bounded IO request"| drv["src/driver/ Adapter"]
-    drv -->|"typed result"| sys
+    sys -->|"IoTask / TokioTask / Job"| io["Off-Thread I/O & Platform FFI"]
+    io -->|"ChannelSender + Waker"| sys
 ```
 
 ## React to Vmux cheat sheet
@@ -21,7 +21,7 @@ flowchart LR
 | Props & view state | Typed `UiState` snapshots projected from ECS |
 | Store / reducer | Bevy `Entity` + `Component` + registered `System` |
 | Dispatch action | Typed `Message` / `EntityEvent` / `#[vmux_api::ui_event]` |
-| Side effects (`useEffect`) | Bounded I/O adapter under `src/driver/` |
+| Side effects (`useEffect`) | Private system mutating a thin handle `Resource`/`Component` or spawning `IoTask`/`TokioTask`/`JobPlugin` |
 | Feature module | Bevy `Plugin` + `feature.ron` manifest |
 
 ## Crate layers
@@ -82,18 +82,18 @@ Every piece of state and behavior has one clear owner (Pure Data-Oriented ECS):
 
 | Role | What belongs here | What does not |
 | --- | --- | --- |
-| **Entities & Components** | Pure canonical domain data, accepted operations, ultra-thin OS handles, identity, order, timestamps (`From`/`TryFrom` & required traits only) | Inherent behavior methods, embedded registries, or hidden workflow engines |
-| **Registered Systems** | Selection, reconciliation, polling, queues, retries, cancellation, state transitions | Direct `std::fs`, `std::process`, or network I/O |
-| **Resources** | Truly global facts (settings, runtime handles) as pure data | Per-item state or inherent behavior methods |
-| **`src/driver/` Adapters** | Pure stateless off-thread I/O / FFI functions (`Input -> Output`, via `IoTask`/`TokioTask`/`JobPlugin`) and minimal OS/C++ callback shims pushing into `ChannelSender<T>` + `Waker` | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
+| **Entities & Components** | Pure canonical domain data, accepted operations, ultra-thin OS/library handles, identity, order, timestamps (`From`/`TryFrom` & required traits only) | Inherent behavior methods, embedded registries, or hidden workflow engines |
+| **Registered Systems** | Selection, reconciliation, polling, queues, retries, cancellation, state transitions, mutating thin handle resources, and spawning `IoTask`/`TokioTask`/`JobPlugin` work | Blocking the main thread or spawning unmanaged threads/channels |
+| **Resources** | Truly global facts and ultra-thin external handles (`Clock`, `TokioRuntime`, native handles) as pure data | Per-item state or inherent behavior methods |
+| **Platform / FFI Shims** | Minimal foreign C/ObjC/C++ ABI callbacks (`platform/` or `ffi/`) pushing into `ChannelSender<T>` + `Waker` (legacy `src/driver/` files are frozen migration debt—do not add new ones) | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
 | **UI (`UiState` / `UiEvent`)** | Pure rendering and typed user intent | Direct domain mutation |
 
 ### Invariants enforced automatically
 
 | Gate | Enforces |
 | --- | --- |
-| `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`, `vmux_ecs_pure_data`) | Every declaration has a real ECS owner; direct I/O lives only under `src/driver/`; ECS data types carry no inherent behavior methods and drivers retain no stateful wrappers or unmanaged threads/channels. |
-| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`) | Minimal drivers, monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation. |
+| `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`, `vmux_ecs_pure_data`) | Every declaration has a real ECS owner; ECS data types carry no inherent behavior methods; no unmanaged threads/channels or stateful wrappers. |
+| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`) | Zero new `src/driver/` files (monotonic ratchet toward zero), monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation. |
 | `policy` tests | Production function body size (<= 100 token lines), operation/attempt cancellation hygiene, no `ecs-policy.ron` escapes. |
 
 ## Next
