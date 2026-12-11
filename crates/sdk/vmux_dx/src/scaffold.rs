@@ -575,4 +575,59 @@ mod tests {
         let main_rs = fs::read_to_string(plan.root.join("src/main.rs")).unwrap();
         assert!(main_rs.contains("UiHttpBridgeOps::new"));
     }
+
+    #[test]
+    fn all_scaffold_templates_parse_and_match_contract_wire_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        for template in [
+            ScaffoldTemplate::Desktop,
+            ScaffoldTemplate::Web,
+            ScaffoldTemplate::Tui,
+            ScaffoldTemplate::Mobile,
+            ScaffoldTemplate::Service,
+            ScaffoldTemplate::ReactVite,
+        ] {
+            let name = format!("check_{}", template.label().replace('-', "_"));
+            let plan = ScaffoldPlan::build(dir.path(), &name, template).unwrap();
+            let main_rs = plan
+                .files
+                .iter()
+                .find(|file| file.relative == Path::new("src/main.rs"))
+                .expect("every template writes src/main.rs");
+            assert!(
+                syn::parse_file(&main_rs.contents).is_ok(),
+                "template {} src/main.rs must parse as valid Rust",
+                template.label()
+            );
+            assert!(
+                !main_rs.contents.contains("On<Add,")
+                    && !main_rs.contents.contains("On<Remove,")
+                    && !main_rs.contents.contains("UiHttpBridgeConfig"),
+                "template {} uses invalid legacy observer or removed bridge API",
+                template.label()
+            );
+            if template == ScaffoldTemplate::ReactVite {
+                let app_tsx = plan
+                    .files
+                    .iter()
+                    .find(|file| file.relative == Path::new("web/src/App.tsx"))
+                    .expect("react-vite template writes web/src/App.tsx");
+                let contracts =
+                    crate::ts_codegen_rust::RustContractScanner::parse_source(&main_rs.contents);
+                assert!(
+                    !contracts.is_empty(),
+                    "react-vite template must declare UI contracts"
+                );
+                for contract in contracts {
+                    assert!(
+                        app_tsx
+                            .contents
+                            .contains(&format!("id: \"{}\"", contract.id)),
+                        "web/src/App.tsx missing Rust contract wire id `{}`",
+                        contract.id
+                    );
+                }
+            }
+        }
+    }
 }
