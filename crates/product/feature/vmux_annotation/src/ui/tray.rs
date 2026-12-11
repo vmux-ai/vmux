@@ -9,7 +9,7 @@ use vmux_api::annotation::{
     AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
-use vmux_ui::hooks::{send, use_ui_state, use_versioned_effect_from_current};
+use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -33,23 +33,12 @@ pub fn AnnotationTray(
     let quick_body = state.quick_note_draft.clone();
     let can_add_note = !quick_body.trim().is_empty();
 
-    let mut is_open = use_signal(|| tray_open);
-    if *is_open.peek() != tray_open {
-        is_open.set(tray_open);
-    }
-    let mut revision_sig = use_signal(|| dismiss_revision);
-    if *revision_sig.peek() != dismiss_revision {
-        revision_sig.set(dismiss_revision);
-    }
-    use_versioned_effect_from_current(
-        dismiss_revision,
-        move || Some((revision_sig(), ())),
-        move |()| {
-            if *is_open.peek() {
-                let _ = send(&AnnotationTrayToggleRequest { open: Some(false) });
-            }
-        },
-    );
+    let last_dismiss = use_hook(|| std::cell::Cell::new(dismiss_revision));
+    use_effect(use_reactive!(|(dismiss_revision)| {
+        if dismiss_revision != last_dismiss.replace(dismiss_revision) && ui.peek().tray_open {
+            let _ = send(&AnnotationTrayToggleRequest { open: Some(false) });
+        }
+    }));
 
     use_effect(use_reactive!(|(tray_open)| {
         on_overlay_active.call(tray_open);

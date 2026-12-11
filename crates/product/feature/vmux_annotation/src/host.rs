@@ -68,7 +68,7 @@ impl Plugin for AnnotationPlugin {
             enrich::EnrichPlugin,
             intake::IntakePlugin,
             dispatch::DispatchPlugin,
-            tool::AnnotationToolPlugin,
+            AnnotationToolPlugin,
         ));
     }
 }
