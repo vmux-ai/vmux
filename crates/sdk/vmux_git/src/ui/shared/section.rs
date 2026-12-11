@@ -241,7 +241,7 @@ pub(super) fn DiffLineRow(
                                     let file_path = section_file_path
                                         .clone()
                                         .filter(|s| !s.is_empty())
-                                        .unwrap_or_else(|| path());
+                                        .unwrap_or_else(|| path.read().clone());
                                     let _ = send(&AnnotationDraftOpenRequest {
                                         anchor: AnnotationAnchor::DiffLine {
                                             repo_root: repo_root(),
