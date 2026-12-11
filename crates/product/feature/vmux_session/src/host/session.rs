@@ -73,6 +73,20 @@ impl Plugin for ChatHostPlugin {
 }
 
 impl ChatTranscriptProjectionMut<'_> {
+    pub fn replace_tail(&mut self, tail: TranscriptTail) -> bool {
+        self.0.tail.clone_from(&tail.items);
+        self.0.tail_start = tail.start;
+        self.0.state.generation = self.0.state.generation.wrapping_add(1).max(1);
+        self.0.state.request_id = 0;
+        self.0.state.prepend_revision = 0;
+        self.0.state.items = tail.items;
+        self.0.state.loaded_start = tail.start;
+        self.0.state.total = tail.total;
+        self.0.state.loading = false;
+        self.refresh_activity();
+        true
+    }
+
     pub fn merge_tail(&mut self, tail: TranscriptTail) -> bool {
         if self.0.state.generation != 0
             && self.0.tail_start == tail.start

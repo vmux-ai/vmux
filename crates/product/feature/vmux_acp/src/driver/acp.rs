@@ -160,32 +160,38 @@ impl AcpDriver {
             .on_receive_request(
                 async move |req: RequestPermissionRequest,
                             responder: Responder<RequestPermissionResponse>,
-                            _cx| {
-                    Self::handle_permission(req, responder, &perm).await
+                            cx| {
+                    let perm = Arc::clone(&perm);
+                    cx.spawn(async move { Self::handle_permission(req, responder, &perm).await })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: ReadTextFileRequest,
                             responder: Responder<ReadTextFileResponse>,
-                            _cx| {
-                    Self::handle_read_file(req, responder, &read).await
+                            cx| {
+                    let read = Arc::clone(&read);
+                    cx.spawn(async move { Self::handle_read_file(req, responder, &read).await })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: WriteTextFileRequest,
                             responder: Responder<WriteTextFileResponse>,
-                            _cx| {
-                    Self::handle_write_file(req, responder, &write).await
+                            cx| {
+                    let write = Arc::clone(&write);
+                    cx.spawn(async move { Self::handle_write_file(req, responder, &write).await })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
             .on_receive_request(
                 async move |req: CreateTerminalRequest,
                             responder: Responder<CreateTerminalResponse>,
-                            _cx| {
-                    AcpDriver.reply(responder, Self::create_terminal(&create, req).await)
+                            cx| {
+                    let create = Arc::clone(&create);
+                    cx.spawn(async move {
+                        AcpDriver.reply(responder, Self::create_terminal(&create, req).await)
+                    })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
@@ -200,11 +206,14 @@ impl AcpDriver {
             .on_receive_request(
                 async move |req: WaitForTerminalExitRequest,
                             responder: Responder<WaitForTerminalExitResponse>,
-                            _cx| {
-                    AcpDriver.reply(
-                        responder,
-                        AcpDriver.wait_for_terminal_exit(&wait, req).await,
-                    )
+                            cx| {
+                    let wait = Arc::clone(&wait);
+                    cx.spawn(async move {
+                        AcpDriver.reply(
+                            responder,
+                            AcpDriver.wait_for_terminal_exit(&wait, req).await,
+                        )
+                    })
                 },
                 agent_client_protocol::on_receive_request!(),
             )
