@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -229,9 +229,18 @@ impl McpProxy {
             .get("mcp-session-id")
             .and_then(|value| value.to_str().ok())
         {
-            *self.session_id.lock().unwrap() = Some(session.to_string());
+            *self
+                .session_id
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = Some(session.to_string());
         }
         let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            *self
+                .session_id
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()) = None;
+        }
         let content_type = response
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
@@ -284,7 +293,12 @@ impl McpProxy {
                 reqwest::header::ACCEPT,
                 "application/json, text/event-stream",
             );
-        if let Some(session_id) = self.session_id.lock().unwrap().as_deref() {
+        if let Some(session_id) = self
+            .session_id
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .as_deref()
+        {
             request = request.header("Mcp-Session-Id", session_id);
         }
         for (name, value) in self.build_headers(
@@ -304,33 +318,6 @@ impl McpProxy {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn open_sse_stream(
-        &self,
-        stream_client: &Client,
-        url: &str,
-        headers: &BTreeMap<String, String>,
-        header_env: &BTreeMap<String, String>,
-        bearer_env: Option<&str>,
-        is_oauth: bool,
-        force_refresh: bool,
-    ) -> Result<Response, String> {
-        let mut get = stream_client
-            .get(url)
-            .header(reqwest::header::ACCEPT, "text/event-stream");
-        for (name, value) in self.build_headers(
-            url,
-            headers,
-            header_env,
-            bearer_env,
-            is_oauth,
-            force_refresh,
-        )? {
-            get = get.header(name, value);
-        }
-        get.send().map_err(|error| error.to_string())
-    }
-
-    #[allow(clippy::too_many_arguments)]
     fn relay_sse<W: Write + Send + 'static>(
         &self,
         url: &str,
@@ -342,29 +329,16 @@ impl McpProxy {
         writer: Arc<Mutex<W>>,
     ) -> Result<(), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
-        let stream_client = Client::builder()
+        let stream_client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|error| error.to_string())?;
-        let response = self.open_sse_stream(
-            &stream_client,
-            url,
-            headers,
-            header_env,
-            bearer_env,
-            is_oauth,
-            false,
-        )?;
-        let response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
-            self.open_sse_stream(
-                &stream_client,
-                url,
-                headers,
-                header_env,
-                bearer_env,
-                true,
-                true,
-            )?
+        let built = self.build_headers(url, headers, header_env, bearer_env, is_oauth, false)?;
+        let response = ProxyTransport::open_async_sse_stream(&stream_client, url, &built)?;
+        let mut response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
+            let refreshed = self.build_headers(url, headers, header_env, bearer_env, true, true)?;
+            ProxyTransport::open_async_sse_stream(&stream_client, url, &refreshed)?
         } else {
             response
         };
@@ -372,15 +346,58 @@ impl McpProxy {
             return Err(format!("MCP SSE stream failed ({})", response.status()));
         }
         let base_url = Url::parse(url).map_err(|error| error.to_string())?;
-        let mut sse_reader = BufReader::new(response);
-        let endpoint = ProxyTransport::read_sse_endpoint(&mut sse_reader, &base_url)?;
+        let handle = ProxyTransport::blocking_handle();
+        let (endpoint, leftover) = handle.block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(60),
+                ProxyTransport::read_sse_endpoint_async(&mut response, &base_url),
+            )
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE endpoint event".to_string())?
+        })?;
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
+        let (sender, receiver) = crossbeam_channel::bounded::<Value>(64);
+        let sse_task = handle.spawn(ProxyTransport::pump_sse_response(
+            response, leftover, sender,
+        ));
         let sink = Arc::clone(&writer);
-        let sse_thread = ProxyTransport::blocking_handle().spawn_blocking(move || {
-            ProxyTransport::pump_sse_messages(&mut sse_reader, &sink);
+        let writer_task = handle.spawn_blocking(move || {
+            while let Ok(frame) = receiver.recv() {
+                let mut out = sink.lock().unwrap_or_else(|error| error.into_inner());
+                if ProxyTransport::write_frame(&mut *out, &frame).is_err() {
+                    break;
+                }
+            }
         });
+        let result = self.pump_sse_stdin(
+            endpoint.as_str(),
+            url,
+            headers,
+            header_env,
+            bearer_env,
+            auth,
+            reader,
+            &writer,
+        );
+        sse_task.abort();
+        drop(writer_task);
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pump_sse_stdin<W: Write>(
+        &self,
+        endpoint: &str,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        header_env: &BTreeMap<String, String>,
+        bearer_env: Option<&str>,
+        auth: &McpAuthSpec,
+        reader: &mut dyn BufRead,
+        writer: &Arc<Mutex<W>>,
+    ) -> Result<(), String> {
         let mut line = String::new();
         loop {
             let count = ProxyTransport::read_bounded_line(
@@ -398,7 +415,7 @@ impl McpProxy {
             let message: Value = match serde_json::from_str(trimmed) {
                 Ok(value) => value,
                 Err(error) => {
-                    let mut out = writer.lock().unwrap();
+                    let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
                     ProxyTransport::write_error(
                         &mut *out,
                         None,
@@ -409,17 +426,11 @@ impl McpProxy {
             };
             let request_id = message.get("id").cloned();
             match self.post_http(
-                endpoint.as_str(),
-                url,
-                headers,
-                header_env,
-                bearer_env,
-                auth,
-                trimmed,
+                endpoint, url, headers, header_env, bearer_env, auth, trimmed,
             ) {
                 Ok(frames) => {
                     if !frames.is_empty() {
-                        let mut out = writer.lock().unwrap();
+                        let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
                         for frame in frames {
                             ProxyTransport::write_frame(&mut *out, &frame)?;
                         }
@@ -427,13 +438,12 @@ impl McpProxy {
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
-                        let mut out = writer.lock().unwrap();
+                        let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
                         ProxyTransport::write_error(&mut *out, Some(id), error)?;
                     }
                 }
             }
         }
-        drop(sse_thread);
         Ok(())
     }
 

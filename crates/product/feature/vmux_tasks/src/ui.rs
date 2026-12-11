@@ -7,6 +7,7 @@ use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::ime::use_ime_guard;
 
 use crate::{
     TaskFormState, TaskItem, TaskViewMode, TasksFilterCycleRequest, TasksFormCloseRequest,
@@ -31,6 +32,7 @@ pub(crate) struct TasksPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
+    let ime = use_ime_guard();
     let state = use_ui_state::<TasksUiState>().state;
     let current = state();
     let form = current.form.clone();
@@ -57,7 +59,12 @@ pub fn Page() -> Element {
             div {
                 class: "flex h-full min-h-0 flex-1 flex-col bg-background text-foreground outline-none",
                 tabindex: "0",
+                oncompositionstart: move |_| ime.start(),
+                oncompositionend: move |_| ime.commit(),
                 onkeydown: move |event: KeyboardEvent| {
+                    if ime.swallows(&event) {
+                        return;
+                    }
                     let mods = event.modifiers();
                     if mods.meta() || mods.ctrl() || mods.alt() {
                         return;
@@ -134,7 +141,9 @@ pub fn Page() -> Element {
                     }
                 },
                 PageBreadcrumbs { state: current.address.clone() }
-                header { class: "flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-2.5",
+                header {
+                    class: "flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-2.5",
+                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                     h1 { class: "text-sm font-semibold tracking-tight", {translate("tasks-title")} }
                     span { class: "rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground",
                         {translate_with("common-items", &[("count", TranslationValue::Number(visible.len() as i64))])}

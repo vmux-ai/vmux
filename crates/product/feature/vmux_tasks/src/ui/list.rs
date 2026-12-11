@@ -92,6 +92,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
             button {
                 r#type: "button",
                 class: "shrink-0 rounded-full border border-border/60 px-2 py-0.5 text-[10px] text-muted-foreground hover:border-border hover:text-foreground",
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 onclick: move |event| {
                     event.stop_propagation();
                     let _ = send(&TasksUpdatePriorityRequest {
@@ -104,6 +105,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
             button {
                 r#type: "button",
                 class: "shrink-0 rounded-full border border-border/60 bg-foreground/[0.04] px-2 py-0.5 text-[10px] text-foreground/85 hover:bg-foreground/[0.08]",
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 onclick: move |event| {
                     event.stop_propagation();
                     let _ = send(&TasksUpdateStatusRequest {
@@ -116,6 +118,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
             button {
                 r#type: "button",
                 class: "inline-flex shrink-0 items-center gap-1 rounded-md border border-border/60 bg-background px-2 py-1 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 onclick: move |event| {
                     event.stop_propagation();
                     let _ = send(&TasksLaunchSessionRequest { task_id: launch_id.clone() });
@@ -127,6 +130,7 @@ fn TaskRowItem(task: TaskItem, selected: bool) -> Element {
                 r#type: "button",
                 class: "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive",
                 aria_label: translate("common-delete"),
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 onclick: move |event| {
                     event.stop_propagation();
                     let _ = send(&TasksDeleteRequest { task_id: delete_id.clone() });
