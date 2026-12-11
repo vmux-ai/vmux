@@ -7,6 +7,7 @@ use self::state::LayoutUi;
 use dioxus::prelude::*;
 #[cfg(host)]
 pub(crate) use error::ErrorPage;
+use vmux_annotate::AnnotationOverlay;
 use vmux_command::CommandBarPanel;
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
@@ -31,7 +32,7 @@ mod workflow;
 
 #[vmux_page::page(
     component = Page,
-    states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState],
+    states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::annotate::AnnotationUiState],
     placement = layout,
     transparent,
     stylesheet = "./assets/index.css",
@@ -46,8 +47,31 @@ pub fn Page() -> Element {
     let layout_ui = LayoutUi::use_state();
     layout_ui.provide();
     let layout = layout_ui.use_selector(|state| state.layout.unwrap_or_default());
+    let active_page = layout_ui.use_selector(|state| {
+        state
+            .side_sheet
+            .as_ref()
+            .and_then(|sheet| sheet.active_page.as_ref())
+            .map(|page| (page.url.clone(), page.title.clone()))
+            .unwrap_or_default()
+    });
     let geometry: crate::event::LayoutGeometry = layout();
+    let (active_url, active_title) = active_page();
     let center_offset = geometry.main_cef_center_offset();
+    let content_top = if geometry.header_open {
+        geometry.header_top() + geometry.header_height
+    } else {
+        geometry.window_pad_top
+    };
+    let page_kind = if active_url.starts_with("vmux://git") {
+        "git"
+    } else if active_url.starts_with("file://") {
+        "file"
+    } else if active_url.starts_with("http://") || active_url.starts_with("https://") {
+        "browser"
+    } else {
+        "page"
+    };
 
     rsx! {
         div {
@@ -56,6 +80,22 @@ pub fn Page() -> Element {
             SideSheetView {}
             HeaderView {}
             CommandBarPanel {}
+            AnnotationOverlay {
+                active_url,
+                active_title,
+                page_kind: page_kind.to_string(),
+                left_px: geometry.main_cef_left(),
+                top_px: content_top,
+                right_px: geometry.window_pad_right,
+                bottom_px: geometry.window_pad_bottom,
+                on_overlay_active: move |active| {
+                    let _ = send(&LayoutOverlayEvent {
+                        id: "annotation-overlay".to_string(),
+                        active,
+                        kind: LayoutOverlayKind::Panel,
+                    });
+                },
+            }
             ExtensionPopup {}
             AuthenticationPopup {}
         }

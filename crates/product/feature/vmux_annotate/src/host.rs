@@ -1,0 +1,67 @@
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
+use bevy_cef::prelude::UiEventPlugin;
+use vmux_api::annotate::{
+    AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
+    AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
+    AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
+    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatusRequest,
+    AnnotationTrayToggleRequest, AnnotationUiState, AnnotationUpdateRequest,
+};
+use vmux_ecs::UiStatePlugin;
+use vmux_feature::manifest::FeaturePlugin;
+
+pub use store::ActiveAnnotationSpace;
+
+mod dispatch;
+mod intake;
+mod store;
+mod tool;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum AnnotateSet {
+    Sync,
+    Persist,
+    Project,
+}
+
+pub struct AnnotatePlugin;
+
+impl Plugin for AnnotatePlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(
+            Update,
+            (
+                AnnotateSet::Sync,
+                AnnotateSet::Persist,
+                AnnotateSet::Project,
+            )
+                .chain(),
+        )
+        .add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            UiStatePlugin::<AnnotationUiState>::default(),
+            UiEventPlugin::<(
+                AnnotationModeToggleRequest,
+                AnnotationTrayToggleRequest,
+                AnnotationDragStartRequest,
+                AnnotationDragEndRequest,
+                AnnotationDraftBodyRequest,
+                AnnotationDraftCommitRequest,
+                AnnotationDraftCancelRequest,
+            )>::default(),
+            UiEventPlugin::<(
+                AnnotationQuickNoteBodyRequest,
+                AnnotationCreateRequest,
+                AnnotationUpdateRequest,
+                AnnotationStatusRequest,
+                AnnotationDeleteRequest,
+                AnnotationClearResolvedRequest,
+                AnnotationDispatchSessionRequest,
+            )>::default(),
+            store::StorePlugin,
+            intake::IntakePlugin,
+            dispatch::DispatchPlugin,
+            tool::AnnotateToolPlugin,
+        ));
+    }
+}

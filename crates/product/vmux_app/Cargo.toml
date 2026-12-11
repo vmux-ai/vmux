@@ -25,6 +25,7 @@ hosting = ["manifest", "vmux_feature/hosting"]
 conformance = ["extension", "vmux_extension/conformance"]
 cli = [
     "ecs",
+    "annotate",
     "dep:vmux_container",
     "bookmark",
     "browser",
@@ -47,6 +48,7 @@ cli = [
 mcp = ["cli"]
 desktop = [
     "feature-flags",
+    "annotate",
     "container",
 
     "account-cloud",
@@ -180,6 +182,8 @@ workflow-core = ["ecs", "dep:vmux_workflow"]
 workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host"]
 tasks-core = ["ecs", "dep:vmux_tasks"]
 tasks = ["tasks-core", "layout-runtime", "session", "vmux_tasks/host"]
+annotate-core = ["ecs", "dep:vmux_annotate"]
+annotate = ["annotate-core", "command", "tool", "vmux_annotate/host"]
 
 [dependencies]
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"], optional = true }
@@ -191,6 +195,7 @@ bevy_ecs = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_account = { version = "=0.0.35", path = "../feature/vmux_account", optional = true }
 vmux_acp = { version = "=0.0.35", path = "../feature/vmux_acp", default-features = false, optional = true }
+vmux_annotate = { version = "=0.0.35", path = "../feature/vmux_annotate", default-features = false, optional = true }
 vmux_bookmark = { version = "=0.0.35", path = "../feature/vmux_bookmark", default-features = false, optional = true }
 vmux_browser = { version = "=0.0.35", path = "../vmux_browser", optional = true }
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", default-features = false, optional = true }

@@ -1,0 +1,70 @@
+(
+    commands: [
+        (
+            id: "annotate_toggle",
+            label: "Toggle Annotate Mode",
+            group: "Workspace",
+            shortcuts: [(shortcut: Direct("Cmd+Shift+A"))],
+        ),
+    ],
+    tools: [
+        (
+            name: "annotation_list",
+            description: "List annotations in the active Space as JSON, including anchor metadata (visual region, image region, browser element, diff line, or code range), body, and status.",
+            input_schema: (type: Object),
+        ),
+        (
+            name: "annotation_add",
+            description: "Create a page or visual annotation in the active Space so users and agents can track structured review feedback.",
+            input_schema: (
+                type: Object,
+                required: ["url", "body"],
+                properties: {
+                    "url": (type: String),
+                    "title": (type: String),
+                    "page_kind": (type: String),
+                    "body": (type: String),
+                    "x_bp": (type: Integer),
+                    "y_bp": (type: Integer),
+                    "width_bp": (type: Integer),
+                    "height_bp": (type: Integer),
+                },
+            ),
+        ),
+        (
+            name: "annotation_resolve",
+            description: "Mark an annotation as resolved by its id (from annotation_list).",
+            input_schema: (
+                type: Object,
+                required: ["id"],
+                properties: {
+                    "id": (type: String),
+                },
+            ),
+        ),
+    ],
+    workflows: [
+        (
+            id: "annotate_make_pr",
+            slash: "make-pr",
+            title: "Make a PR end to end",
+            description: "Move a task from isolated worktree and implementation through tests, preview annotation review, push, and GitHub PR checks.",
+            icon: "GitPullRequest",
+            surfaces: [PaneAgentMenu, SlashCommand],
+            contexts: [Any],
+            execution: ForegroundSession,
+            prompt: "Run the end-to-end Make a PR workflow: create or verify an isolated worktree branch, implement the requested change with targeted tests, run checks, summarize how to visually inspect or annotate the result in Vmux, and prepare the branch and PR once verified.",
+        ),
+        (
+            id: "annotate_address_open",
+            slash: "address-annotations",
+            title: "Address open annotations",
+            description: "Inspect all open annotations in the active Space via annotation_list, fix each item, verify, and resolve them.",
+            icon: "MessagesRound",
+            surfaces: [PaneAgentMenu, SlashCommand],
+            contexts: [Any],
+            execution: ForegroundSession,
+            prompt: "Call annotation_list to inspect every open annotation in the active Space, implement the requested fixes across code and UI, run targeted verification, and call annotation_resolve for each completed item.",
+        ),
+    ],
+)

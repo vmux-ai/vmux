@@ -15,7 +15,7 @@ use super::tab_drag::TabDrag;
 use super::window_drag::WindowDragRegion;
 use crate::event::{
     HeaderBackRequest, HeaderForwardRequest, HeaderPrivacyMaskToggleRequest, HeaderReloadRequest,
-    HeaderStopRequest, StackNavigationState, TabStripState,
+    HeaderStopRequest, LayoutOverlayEvent, LayoutOverlayKind, StackNavigationState, TabStripState,
 };
 use controls::{HeaderAddressBar, NavButton, TeamFacepile};
 use tab::{NewTabButton, Tab};
@@ -329,6 +329,29 @@ fn HeaderContent() -> Element {
                                 }
                             }
                         }
+                    }
+                    vmux_annotate::AnnotationTray {
+                        active_url: active_url.clone(),
+                        active_title: active_row
+                            .as_ref()
+                            .map(|row| row.title.clone())
+                            .unwrap_or_default(),
+                        page_kind: if active_url.starts_with("vmux://git") {
+                            "git".to_string()
+                        } else if active_url.starts_with("file://") {
+                            "file".to_string()
+                        } else if active_url.starts_with("http://") || active_url.starts_with("https://") {
+                            "browser".to_string()
+                        } else {
+                            "page".to_string()
+                        },
+                        on_overlay_active: move |active| {
+                            let _ = send(&LayoutOverlayEvent {
+                                id: "annotation-tray".to_string(),
+                                active,
+                                kind: LayoutOverlayKind::Popover,
+                            });
+                        },
                     }
                     super::workflow::AgentWorkflowMenu {
                         workflows,
