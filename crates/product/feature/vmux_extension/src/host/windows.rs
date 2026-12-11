@@ -342,6 +342,12 @@ impl VirtualWindows<'_, '_> {
         id
     }
 
+    pub(super) fn is_owned_by(&self, entity: Entity, caller_id: &str) -> bool {
+        self.owners
+            .get(entity)
+            .is_ok_and(|owner| owner.0 == caller_id)
+    }
+
     pub(super) fn register_popup(&mut self, url: String, host: &ExtensionWindowSnapshot) -> i32 {
         let id = self.next_window_id();
         for (_, _, mut window, ..) in &mut self.windows {
@@ -352,7 +358,11 @@ impl VirtualWindows<'_, '_> {
         window.id = id;
         window.window_type = "popup".into();
         window.focused = true;
-        self.commands.spawn((
+        let owner = url::Url::parse(&url)
+            .ok()
+            .filter(|parsed| parsed.scheme() == "chrome-extension")
+            .and_then(|parsed| parsed.host_str().map(str::to_string));
+        let mut entity = self.commands.spawn((
             Name::new("Extension window"),
             VirtualExtensionWindow,
             ExtensionWindowId(id),
@@ -362,6 +372,9 @@ impl VirtualWindows<'_, '_> {
             VirtualPopupUrl(url),
             VirtualWindowTabs::default(),
         ));
+        if let Some(extension_id) = owner {
+            entity.insert(VirtualWindowOwner(extension_id));
+        }
         self.events
             .write(ExtensionModelEvent::WindowCreated(window));
         self.events

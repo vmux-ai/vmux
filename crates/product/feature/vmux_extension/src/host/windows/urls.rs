@@ -39,7 +39,7 @@ impl WindowUrlMatch<'_> {
 }
 
 #[derive(Component, Clone, Debug, Default)]
-pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>);
+pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>, pub(super) HashSet<i32>);
 
 pub(super) struct VirtualWindowTabView<'a>(pub(super) &'a VirtualWindowTabs);
 
@@ -78,7 +78,9 @@ impl VirtualWindowTabSync<'_> {
         }
         for url in urls.iter().skip(usize::from(has_popup)) {
             if let Some(tab) = model.tabs.iter().find(|tab| {
-                !claimed.contains(&tab.id) && WindowUrlMatch(url).same_document(&tab.url)
+                !claimed.contains(&tab.id)
+                    && !self.0.1.contains(&tab.id)
+                    && WindowUrlMatch(url).same_document(&tab.url)
             }) {
                 self.0.0.push(tab.id);
                 claimed.insert(tab.id);
@@ -114,6 +116,8 @@ impl CloseWindowMatch<'_> {
     }
 }
 
+const MAX_CREATE_URLS: usize = 16;
+
 impl VirtualWindows<'_, '_> {
     pub(super) fn parse_create_urls(
         fields: &Map<String, Value>,
@@ -122,6 +126,12 @@ impl VirtualWindows<'_, '_> {
         match fields.get("url") {
             Some(Value::String(url)) => Ok(vec![Self::resolve_create_url(url, extension_id)?]),
             Some(Value::Array(values)) => {
+                if values.len() > MAX_CREATE_URLS {
+                    return Err(ExtensionApiError::new(
+                        "invalid_arguments",
+                        "too many window URLs",
+                    ));
+                }
                 let mut urls = Vec::with_capacity(values.len());
                 for value in values {
                     let Some(url) = value.as_str() else {

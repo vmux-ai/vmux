@@ -39,9 +39,12 @@ impl VirtualWindows<'_, '_> {
             .and_then(|options| options.get("populate"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let caller_id = request.caller_context.extension_id();
         let mut ordered = Vec::new();
         for (entity, wid, ..) in &self.windows {
-            ordered.push((wid.0, entity));
+            if self.is_owned_by(entity, caller_id) {
+                ordered.push((wid.0, entity));
+            }
         }
         ordered.sort_unstable_by_key(|(id, _)| *id);
         let mut claimed = HashSet::new();

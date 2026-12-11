@@ -481,16 +481,23 @@ fn removing_native_popup_preserves_matching_stack_and_closes_only_its_extra_tab(
             .single_mut(world)
             .unwrap();
         model.tabs[0].url = popup_url.clone();
-        let mut tab = model.tabs[0].clone();
-        tab.id = 8;
-        tab.url = extra_url.into();
-        model.tabs.push(tab);
     }
     let created = fixture.dispatch(
         "create",
         json!([{ "type": "popup", "url": [popup_url, extra_url] }]),
     );
     let id = created["id"].as_i64().unwrap();
+    {
+        let world = fixture.app.world_mut();
+        let mut model = world
+            .query::<&mut ExtensionModel>()
+            .single_mut(world)
+            .unwrap();
+        let mut tab = model.tabs[0].clone();
+        tab.id = 8;
+        tab.url = extra_url.into();
+        model.tabs.push(tab);
+    }
     fixture.app.update();
     fixture.dispatch("remove", json!([id]));
     fixture.app.update();

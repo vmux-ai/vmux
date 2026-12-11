@@ -41,7 +41,7 @@ impl VirtualWindows<'_, '_> {
                 .windows
                 .iter()
                 .filter(|(entity, _, _, _, urls, _, _)| {
-                    !self.owners.get(*entity).is_ok_and(|owner| owner.0 != ext)
+                    self.is_owned_by(*entity, ext)
                         && urls
                             .0
                             .iter()
@@ -55,9 +55,7 @@ impl VirtualWindows<'_, '_> {
         if let Some(id) = self
             .windows
             .iter()
-            .filter(|(entity, _, snapshot, ..)| {
-                snapshot.focused && !self.owners.get(*entity).is_ok_and(|owner| owner.0 != ext)
-            })
+            .filter(|(entity, _, snapshot, ..)| snapshot.focused && self.is_owned_by(*entity, ext))
             .map(|(_, wid, ..)| wid.0)
             .min()
         {
