@@ -1,12 +1,12 @@
 [package]
-name = "vmux_annotate"
+name = "vmux_annotation"
 description = "Cross-page visual and code annotation plugin for Vmux"
 version.workspace = true
 edition.workspace = true
 license = "GPL-3.0-or-later"
 homepage.workspace = true
 repository.workspace = true
-keywords = ["annotate", "review", "feedback", "bevy", "vmux"]
+keywords = ["annotation", "review", "feedback", "bevy", "vmux"]
 categories = ["development-tools", "gui"]
 
 [features]

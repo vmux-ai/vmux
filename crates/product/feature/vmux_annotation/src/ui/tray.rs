@@ -1,7 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
     AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,

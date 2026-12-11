@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use bevy::prelude::{App, Commands, On, Plugin, Query, ResMut};
 use bevy_cef::prelude::UiInput;
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
     AnnotationStatus, VisualRegion,
 };
@@ -223,7 +223,7 @@ mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
     use bevy::prelude::Entity;
-    use vmux_api::annotate::AnnotationCreateRequest;
+    use vmux_api::annotation::AnnotationCreateRequest;
 
     #[derive(bevy::prelude::Resource, Default)]
     struct CapturedPrompts(Vec<PromptRequest>);
@@ -236,7 +236,7 @@ mod tests {
     fn dispatch_formats_mixed_annotations_into_session_prompt_and_marks_dispatched() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotatePlugin))
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin))
             .init_resource::<CapturedPrompts>()
             .add_observer(capture_prompt);
         app.world_mut().resource_mut::<AnnotationState>().store_root =

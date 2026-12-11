@@ -7,7 +7,7 @@ use self::state::LayoutUi;
 use dioxus::prelude::*;
 #[cfg(host)]
 pub(crate) use error::ErrorPage;
-use vmux_annotate::AnnotationOverlay;
+use vmux_annotation::AnnotationOverlay;
 use vmux_command::CommandBarPanel;
 use vmux_ui::components::dropdown::Dropdown;
 use vmux_ui::hooks::{send, use_theme, use_versioned_effect_from_current};
@@ -32,7 +32,7 @@ mod workflow;
 
 #[vmux_page::page(
     component = Page,
-    states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::annotate::AnnotationUiState],
+    states = [vmux_ui::theme::ThemeUiState, crate::state::LayoutUiState, vmux_api::extension::ExtensionsUiState, vmux_api::command_bar::CommandBarUiState, vmux_api::input::KeyClaimsUiState, vmux_api::annotation::AnnotationUiState],
     placement = layout,
     transparent,
     stylesheet = "./assets/index.css",

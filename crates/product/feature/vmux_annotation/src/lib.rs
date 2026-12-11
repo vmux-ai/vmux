@@ -1,7 +1,7 @@
 #![cfg_attr(ui, allow(non_snake_case))]
 
 #[cfg(all(host, feature = "host"))]
-pub use host::{ActiveAnnotationSpace, AnnotatePlugin};
+pub use host::{ActiveAnnotationSpace, AnnotationPlugin};
 #[cfg(ui)]
 pub use ui::{AnnotationOverlay, AnnotationTray};
 

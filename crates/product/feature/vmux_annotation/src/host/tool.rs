@@ -6,7 +6,7 @@ use bevy::prelude::{
 };
 use serde::Deserialize;
 use vmux_api::BinEvent;
-use vmux_api::annotate::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
+use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_tool::{
@@ -15,9 +15,9 @@ use vmux_tool::{
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
-pub(super) struct AnnotateToolPlugin;
+pub(super) struct AnnotationToolPlugin;
 
-impl Plugin for AnnotateToolPlugin {
+impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
@@ -313,7 +313,7 @@ mod tests {
     fn mcp_add_list_and_resolve_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotatePlugin));
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()
