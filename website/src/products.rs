@@ -80,7 +80,7 @@ const PRODUCTS: &[ProductSpec] = &[
         detail_key: "prod-tui-detail",
         command: Some("vmux tui"),
         visual: ProductVisual::Image {
-            src: "/screenshots/product-tui.svg",
+            src: "/screenshots/product-tui.png",
             alt_key: "prod-tui-alt",
             stage_tone: "media-stage media-stage-tools",
         },
@@ -339,11 +339,7 @@ pub fn ProductFeatureSections() -> Element {
                                     key: "{src}",
                                     src: src.to_string(),
                                     alt: t(alt_key).to_string(),
-                                    class: if src.ends_with(".svg") {
-                                        "media-blur-reveal block h-full w-full bg-[#1e1e2e] object-contain".to_string()
-                                    } else {
-                                        "media-blur-reveal block h-full w-full object-cover".to_string()
-                                    },
+                                    class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                                 }
                             }
                         }
