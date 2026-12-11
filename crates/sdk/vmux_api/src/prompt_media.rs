@@ -114,10 +114,14 @@ impl PromptMediaPaths {
                 let Ok(url) = url::Url::parse(&token) else {
                     continue;
                 };
-                let Ok(path) = url.to_file_path() else {
-                    continue;
+                #[cfg(not(target_arch = "wasm32"))]
+                let resolved = match url.to_file_path() {
+                    Ok(path) => path.to_string_lossy().into_owned(),
+                    Err(()) => continue,
                 };
-                path.to_string_lossy().into_owned()
+                #[cfg(target_arch = "wasm32")]
+                let resolved = url.path().to_string();
+                resolved
             } else {
                 token
             };

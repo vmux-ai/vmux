@@ -83,6 +83,7 @@ pub mod starter_prompts;
 pub mod switch;
 pub mod tabs;
 pub mod textarea;
+pub mod theme_picker;
 pub mod timeline;
 pub mod toast;
 pub mod tooltip;

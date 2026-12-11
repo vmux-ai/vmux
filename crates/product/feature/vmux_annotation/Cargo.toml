@@ -11,6 +11,7 @@ categories = ["development-tools", "gui"]
 
 [features]
 default = []
+ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "vmux_ecs/host",
     "vmux_ecs/product",
@@ -28,12 +29,14 @@ host = [
 ]
 
 [dependencies]
+dioxus = { workspace = true, optional = true }
 rkyv.workspace = true
 serde.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["contracts"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }

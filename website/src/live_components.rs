@@ -8,8 +8,8 @@ use vmux_ui::components::dropdown::{DropdownOpenMode, DropdownOption};
 
 use self::annotations::AnnotationsPreview;
 use self::gallery::{LocalizationPreview, ThemesPreview, UiGalleryPreview};
+use self::workspace::CommandBarPreview;
 pub use self::workspace::MultiWindowStage;
-use self::workspace::{BookmarksPreview, CommandBarPreview};
 
 mod annotations;
 mod gallery;
@@ -114,7 +114,6 @@ pub fn LiveFeatureComponent(name: String, active_step: usize) -> Element {
         "ui-gallery" => rsx! { UiGalleryPreview {} },
         "themes" => rsx! { ThemesPreview {} },
         "localization" => rsx! { LocalizationPreview {} },
-        "bookmarks" => rsx! { BookmarksPreview {} },
         "command-bar" => rsx! { CommandBarPreview {} },
         "annotations" => rsx! { AnnotationsPreview { active_step } },
         _ => rsx! {},
@@ -371,13 +370,13 @@ mod tests {
         let themes = render_live("themes");
         assert!(themes.contains("vmux-theme-scope"));
         assert!(themes.contains("data-preset=\"studio-dusk\""));
-        assert!(themes.contains("sakura"));
-        assert!(themes.contains("ocean"));
+        assert!(themes.contains("Sakura"));
+        assert!(themes.contains("Ocean"));
 
-        let bookmarks = render_live("bookmarks");
-        assert!(bookmarks.contains("data-slot=\"card\""));
-        assert!(bookmarks.contains("data-vmux-tree-view"));
-        assert!(bookmarks.contains("Kyoto Historic Districts"));
+        let localization = render_live("localization");
+        assert!(localization.contains("data-slot=\"form-field\""));
+        assert!(localization.contains("日本語"));
+        assert!(localization.contains("العربية"));
 
         let command_bar = render_live("command-bar");
         assert!(command_bar.contains("data-vmux-command-palette"));
@@ -386,8 +385,9 @@ mod tests {
 
         let annotations = render_live("annotations");
         assert!(annotations.contains("data-vmux-annotations-preview"));
+        assert!(annotations.contains("data-vmux-dropdown-root"));
         assert!(annotations.contains("Increase CTA contrast"));
-        assert!(annotations.contains("Send 3 to Session"));
+        assert!(annotations.contains("Cap exponential backoff"));
 
         let mut dom = VirtualDom::new(MultiWindowStage);
         dom.rebuild_in_place();

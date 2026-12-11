@@ -18,12 +18,14 @@ path = "src/lib.rs"
 [dependencies]
 dioxus = { version = "=0.7.9", features = ["fullstack", "router"] }
 dioxus-primitives = { git = "https://github.com/DioxusLabs/components", package = "dioxus-primitives", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c", default-features = true }
+rkyv = "0.8"
 ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
-vmux_api = { path = "../crates/sdk/vmux_api" }
-vmux_ui = { path = "../crates/sdk/vmux_ui" }
+vmux_annotation = { path = "../crates/product/feature/vmux_annotation", default-features = false, features = ["ui"] }
+vmux_api = { path = "../crates/sdk/vmux_api", features = ["product"] }
+vmux_ui = { path = "../crates/sdk/vmux_ui", features = ["product"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 dioxus-primitives = { git = "https://github.com/DioxusLabs/components", package = "dioxus-primitives", rev = "ccdb07f69383de008a0afadda0e5ab7ec14c1a9c", features = [
