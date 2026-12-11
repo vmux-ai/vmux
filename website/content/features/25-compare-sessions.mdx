@@ -9,12 +9,8 @@ lead: Ask two coding agents the same question in parallel—like reviewing a tri
 command: /compare-sessions Review src/router.rs for retry storms or race conditions
 ---
 
-<Step title="Claude Code review" shortcut="/compare-sessions" screenshot="/screenshots/feature-compare-sessions.png" alt="Claude Code reviewing backoff_ms for retry storms, hidden 64x cap, and attempt 0/1 off-by-one edge cases">
-Catch blind spots on high-stakes PR reviews or architecture calls by sending one prompt to two agents and comparing what each spots.
-</Step>
-
-<Step title="Mistral Vibe review" screenshot="/screenshots/feature-compare-sessions-vibe.png" alt="Mistral Vibe reviewing the exact same backoff_ms function for jitter, effective cap, and max < base edge cases">
-Compare a second provider's independent review of the exact same code—catching additional edge cases like `max < base` before you merge.
+<Step title="Two providers, side by side" shortcut="/compare-sessions" screenshot="/screenshots/feature-compare-sessions.png" alt="Claude Code and Mistral Vibe reviewing the same Rust backoff_ms retry helper side by side in split panes">
+Catch blind spots on high-stakes PR reviews or architecture calls by sending one prompt to two agents in split panes and comparing what each spots before you decide.
 </Step>
 
 <RelatedLink label="Any ACP Agent" icon="agents" href="/features#agents" />
