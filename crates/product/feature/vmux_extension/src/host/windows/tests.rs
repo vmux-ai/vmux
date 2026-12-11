@@ -168,14 +168,14 @@ fn creates_queries_updates_and_removes_extension_window() {
     let mut events_cursor = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>()
+        .resource::<Messages<VirtualWindowModelEvent>>()
         .get_cursor();
     let _ = events_cursor
         .read(
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
         .count();
     fixture
@@ -195,11 +195,14 @@ fn creates_queries_updates_and_removes_extension_window() {
     let events = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>();
-    assert!(events_cursor.read(events).any(|event| matches!(
-        event,
-        ExtensionModelEvent::WindowRemoved { window_id } if *window_id == id
-    )));
+        .resource::<Messages<VirtualWindowModelEvent>>();
+    assert!(events_cursor.read(events).any(|entry| {
+        entry.owner == EXTENSION_ID
+            && matches!(
+                entry.event,
+                ExtensionModelEvent::WindowRemoved { window_id } if window_id == id
+            )
+    }));
 }
 
 #[test]
@@ -419,14 +422,14 @@ fn virtual_window_update_emits_focus_gain_and_single_focus_loss_event() {
     let mut cursor = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>()
+        .resource::<Messages<VirtualWindowModelEvent>>()
         .get_cursor();
     let _ = cursor
         .read(
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
         .count();
 
@@ -442,9 +445,10 @@ fn virtual_window_update_emits_focus_gain_and_single_focus_loss_event() {
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
-        .cloned()
+        .filter(|entry| entry.owner == EXTENSION_ID)
+        .map(|entry| entry.event.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         gain_events,
@@ -463,9 +467,10 @@ fn virtual_window_update_emits_focus_gain_and_single_focus_loss_event() {
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
-        .cloned()
+        .filter(|entry| entry.owner == EXTENSION_ID)
+        .map(|entry| entry.event.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         loss_events,
@@ -493,14 +498,14 @@ fn remove_resolves_window_id_current_for_extension_page() {
     let mut events_cursor = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>()
+        .resource::<Messages<VirtualWindowModelEvent>>()
         .get_cursor();
     let _ = events_cursor
         .read(
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
         .count();
 
@@ -528,11 +533,14 @@ fn remove_resolves_window_id_current_for_extension_page() {
     let events = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>();
-    assert!(events_cursor.read(events).any(|event| matches!(
-        event,
-        ExtensionModelEvent::WindowRemoved { window_id } if *window_id == id
-    )));
+        .resource::<Messages<VirtualWindowModelEvent>>();
+    assert!(events_cursor.read(events).any(|entry| {
+        entry.owner == EXTENSION_ID
+            && matches!(
+                entry.event,
+                ExtensionModelEvent::WindowRemoved { window_id } if window_id == id
+            )
+    }));
 
     let err = fixture
         .dispatch(
