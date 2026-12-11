@@ -12,7 +12,6 @@ use vmux_command::CommandBarPanelActive;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
-use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::{
     Browser, LayoutCef, PendingWebviewReveal,
     bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive},
@@ -114,10 +113,16 @@ struct VisibleWindowedFrameApplier<'w, 's> {
 }
 
 impl VisibleWindowedFrameApplier<'_, '_> {
+    fn clear_frame(&mut self, entity: Entity) {
+        self.commands
+            .entity(entity)
+            .remove::<(PaneFrame, FocusRing, AllCorners)>();
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn apply(
         &mut self,
-        (entity, parent): (Entity, Entity),
+        entity: Entity,
         (frame, logical, scale): (WindowedFrameRect, PaneFrame, f32),
         (layout_hidden, visible_pane_count): (bool, usize),
         (focus_ring_width, focus_ring_rgb): (f32, [f32; 3]),
@@ -281,16 +286,9 @@ fn sync_windowed_frames(
             stack_active,
             presentation == PresentationLayer::Retained,
         ) {
-            frame::FrameSyncMemoryMut(&mut applier.memory).sync_interactivity(
-                &applier.browsers,
-                entity,
-                generation,
-                false,
-            );
-            applier
-                .commands
-                .entity(entity)
-                .remove::<(PaneFrame, FocusRing, AllCorners)>();
+            let mut mem = frame::FrameSyncMemoryMut(&mut applier.memory);
+            mem.sync_interactivity(&applier.browsers, entity, generation, false);
+            applier.clear_frame(entity);
             hidden.push(entity);
             continue;
         }
@@ -312,23 +310,21 @@ fn sync_windowed_frames(
                 PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
             })
         else {
-            applier
-                .commands
-                .entity(entity)
-                .remove::<(PaneFrame, FocusRing, AllCorners)>();
+            applier.clear_frame(entity);
             continue;
         };
+        let url = page_meta.map(|meta| meta.url.as_str());
         let ring = frame::FocusRingOps::windowed_for(
             parent,
             &focus,
             visible_pane_count,
             active_panes.agent_in_pane(pane_entity),
-            page_meta.map(|meta| meta.url.as_str()),
+            url,
             &applier.settings,
             scale,
         );
         applier.apply(
-            (entity, parent),
+            entity,
             (frame, logical, scale),
             (header_frame.is_none(), visible_pane_count),
             ring,
@@ -339,12 +335,8 @@ fn sync_windowed_frames(
             host_window == focused_window.entity(),
         );
     }
-    let removed = frame::FrameSyncMemoryMut(&mut applier.memory).finalize_windowed_pass(
-        &applier.browsers,
-        visible,
-        hidden,
-    );
-    for entity in removed {
+    let mut mem = frame::FrameSyncMemoryMut(&mut applier.memory);
+    for entity in mem.finalize_windowed_pass(&applier.browsers, visible, hidden) {
         applier
             .commands
             .entity(entity)
