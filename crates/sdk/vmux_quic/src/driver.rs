@@ -95,12 +95,14 @@ impl RuntimeSpawner<'_> {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn_peer_driver(
         &self,
         server: Entity,
         peer: Entity,
         connection: Connection,
         streams: Arc<Mutex<PeerStreams>>,
+        open_bi_rx: mpsc::Receiver<Bytes>,
         frames: MessageSender<QuicFrameReceived>,
         closed: MessageSender<PeerClosed>,
     ) -> TokioTask {
@@ -114,6 +116,7 @@ impl RuntimeSpawner<'_> {
                     peer,
                     connection,
                     streams,
+                    open_bi_rx,
                     max_frame_bytes,
                     frames,
                     closed,
@@ -185,21 +188,14 @@ impl PeerDriver {
         connection.close_reason().is_some()
     }
 
-    pub(crate) fn spawn_open_bi_frame(
-        runtime: &Handle,
-        connection: Connection,
-        max_frame_bytes: usize,
-        payload: Bytes,
-    ) {
-        runtime.spawn(async move {
-            let Ok((mut send_stream, _recv_stream)) = connection.open_bi().await else {
-                return;
-            };
-            let codec = LengthPrefixed::new(max_frame_bytes);
-            if codec.write(&mut send_stream, &payload).await.is_ok() {
-                let _ = send_stream.finish();
-            }
-        });
+    async fn write_open_bi(self, connection: Connection, max_frame_bytes: usize, payload: Bytes) {
+        let Ok((mut send_stream, _recv_stream)) = connection.open_bi().await else {
+            return;
+        };
+        let codec = LengthPrefixed::new(max_frame_bytes);
+        if codec.write(&mut send_stream, &payload).await.is_ok() {
+            let _ = send_stream.finish();
+        }
     }
 
     pub(crate) async fn accept_loop(
@@ -220,14 +216,19 @@ impl PeerDriver {
                     let Some(incoming) = accepted else {
                         break;
                     };
-                    if vmux_channel::MessageSenderOps(&sender)
-                        .send(IncomingAttempt {
-                            server,
-                            incoming: Some(incoming),
-                        })
-                        .is_err()
-                    {
-                        break;
+                    match vmux_channel::MessageSenderOps(&sender).send(IncomingAttempt {
+                        server,
+                        incoming: Some(incoming),
+                    }) {
+                        Ok(()) => {}
+                        Err(error)
+                            if error.kind() == vmux_channel::ChannelSendErrorKind::Full =>
+                        {
+                            if let Some(incoming) = error.into_inner().incoming.take() {
+                                incoming.refuse();
+                            }
+                        }
+                        Err(_) => break,
                     }
                 }
             }
@@ -240,6 +241,7 @@ impl PeerDriver {
         peer: Entity,
         connection: Connection,
         streams: Arc<Mutex<PeerStreams>>,
+        mut open_bi_rx: mpsc::Receiver<Bytes>,
         max_frame_bytes: usize,
         frames: MessageSender<QuicFrameReceived>,
         closed: MessageSender<PeerClosed>,
@@ -250,11 +252,18 @@ impl PeerDriver {
             tokio::select! {
                 biased;
                 _ = connection.closed() => break,
+                Some(payload) = open_bi_rx.recv() => {
+                    tasks.spawn(Self.write_open_bi(
+                        connection.clone(),
+                        max_frame_bytes,
+                        payload,
+                    ));
+                }
                 accepted = connection.accept_bi() => {
                     match accepted {
                         Ok((send_stream, recv_stream)) => {
                             let stream_id = u64::from(recv_stream.id());
-                            let (out_tx, out_rx) = mpsc::unbounded_channel();
+                            let (out_tx, out_rx) = mpsc::channel(64);
                             if let Ok(mut registry) = streams.lock() {
                                 registry.insert(stream_id, out_tx);
                             }
@@ -274,6 +283,7 @@ impl PeerDriver {
                                 peer,
                                 stream_id,
                                 recv_stream,
+                                connection.clone(),
                                 max_frame_bytes,
                                 frames.clone(),
                                 read_streams,
@@ -314,7 +324,7 @@ impl PeerDriver {
     async fn write_stream(
         stream_id: u64,
         mut send_stream: SendStream,
-        mut outbound: mpsc::UnboundedReceiver<Bytes>,
+        mut outbound: mpsc::Receiver<Bytes>,
         connection: Connection,
         streams: Arc<Mutex<PeerStreams>>,
         max_frame_bytes: usize,
@@ -348,6 +358,7 @@ impl PeerDriver {
         peer: Entity,
         stream_id: u64,
         mut recv_stream: RecvStream,
+        connection: Connection,
         max_frame_bytes: usize,
         frames: MessageSender<QuicFrameReceived>,
         streams: Arc<Mutex<PeerStreams>>,
@@ -363,13 +374,34 @@ impl PeerDriver {
                     break;
                 }
             };
-            let msg = QuicFrameReceived {
+            let mut pending = QuicFrameReceived {
                 server,
                 peer,
                 stream_id,
                 payload: Bytes::from(body),
             };
-            if vmux_channel::MessageSenderOps(&frames).send(msg).is_err() {
+            let mut failed = false;
+            loop {
+                match vmux_channel::MessageSenderOps(&frames).send(pending) {
+                    Ok(()) => break,
+                    Err(error) if error.kind() == vmux_channel::ChannelSendErrorKind::Full => {
+                        pending = error.into_inner();
+                        tokio::select! {
+                            biased;
+                            _ = connection.closed() => {
+                                failed = true;
+                                break;
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(5)) => {}
+                        }
+                    }
+                    Err(_) => {
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            if failed {
                 delivered = false;
                 break;
             }

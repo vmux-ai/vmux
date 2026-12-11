@@ -1,8 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use crate::Order;
-
 #[crate::plugin(configure)]
 pub struct KanbanPlugin;
 
@@ -32,6 +30,9 @@ pub struct KanbanCardEntry {
     pub title: String,
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct KanbanCardOrder(pub u32);
+
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct KanbanMoveCardRequest {
     pub card_id: String,
@@ -41,7 +42,7 @@ pub struct KanbanMoveCardRequest {
 
 fn move_card(
     mut requests: MessageReader<KanbanMoveCardRequest>,
-    mut cards: Query<(Entity, &mut KanbanCardEntry, &mut Order)>,
+    mut cards: Query<(Entity, &mut KanbanCardEntry, &mut KanbanCardOrder)>,
 ) {
     for request in requests.read() {
         let moved_info = cards

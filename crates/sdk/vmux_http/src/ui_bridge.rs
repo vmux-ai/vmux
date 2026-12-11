@@ -59,7 +59,9 @@ impl Plugin for UiHttpBridgePlugin {
                     serve
                         .in_set(HttpServerSet::Serve)
                         .before(vmux_ecs::UiIpcSet::Dispatch),
-                    flush_pending_polls.after(HttpServerSet::Serve),
+                    flush_pending_polls
+                        .after(HttpServerSet::Serve)
+                        .before(HttpServerSet::Reap),
                 ),
             )
             .add_systems(Shutdown, drain_pending_polls.in_set(ShutdownSet::Drain));
@@ -105,7 +107,7 @@ impl BridgeResponder<'_, '_> {
     fn is_pending(&self, entity: Entity) -> bool {
         self.responders
             .get(entity)
-            .is_ok_and(|responder| responder.tx.is_some())
+            .is_ok_and(|responder| responder.tx.as_ref().is_some_and(|tx| !tx.is_closed()))
     }
 
     fn reply(&mut self, entity: Entity, origin: Option<&str>, response: HttpResponse) {
@@ -367,21 +369,21 @@ fn flush_pending_polls(
         if !responder.is_pending(entity) {
             commands
                 .entity(entity)
-                .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+                .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             continue;
         }
         let Ok(outbox) = bridges.get(poll.bridge) else {
             responder.reply(entity, poll.origin.as_deref(), HttpResponse::not_found());
             commands
                 .entity(entity)
-                .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+                .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             continue;
         };
         if PollPayload(outbox).has_pending(poll.since) {
             responder.reply_poll_since(entity, poll.origin.as_deref(), poll.since, outbox);
             commands
                 .entity(entity)
-                .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+                .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
         }
     }
 }
@@ -406,7 +408,7 @@ fn drain_pending_polls(
         }
         commands
             .entity(entity)
-            .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+            .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
     }
 }
 
@@ -428,5 +430,5 @@ fn on_poll_timeout(
     }
     commands
         .entity(entity)
-        .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+        .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
 }

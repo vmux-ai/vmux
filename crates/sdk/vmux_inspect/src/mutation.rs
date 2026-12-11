@@ -163,6 +163,20 @@ impl Command for StageMutateCommand {
             });
             return;
         }
+        if let Err(error) = crate::mutate_value::PrevalidateMutateCommand(req.clone()).apply(world)
+        {
+            world.write_message(MutationAudit::message(
+                &req.component_name,
+                Some(req.entity),
+                req.actor,
+                format!("rejected mutation: {error}"),
+            ));
+            world.write_message(InspectMutateComponentResponse {
+                correlation_id: req.correlation_id,
+                result: Err(error),
+            });
+            return;
+        }
         let short_name = TypeName(&req.component_name).short();
         let snap_corr = {
             let mut seq = world.resource_mut::<StagedMutationSeq>();
@@ -469,9 +483,9 @@ impl Command for RollbackMutationCommand {
     }
 }
 
-struct ResolveComponentCommand {
-    entity: Entity,
-    requested: String,
+pub(crate) struct ResolveComponentCommand {
+    pub(crate) entity: Entity,
+    pub(crate) requested: String,
 }
 
 impl Command for ResolveComponentCommand {

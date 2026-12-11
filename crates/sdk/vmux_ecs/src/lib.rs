@@ -64,7 +64,8 @@ pub use identity::{
 };
 pub use job_wake::{JobWake, JobWakeOps, TaskPoll};
 pub use kanban::{
-    KanbanCardEntry, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin, KanbanSet,
+    KanbanCardEntry, KanbanCardOrder, KanbanColumnEntry, KanbanMoveCardRequest, KanbanPlugin,
+    KanbanSet,
 };
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use launcher::{

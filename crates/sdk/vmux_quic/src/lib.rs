@@ -48,9 +48,9 @@ impl Plugin for QuicServerPlugin {
             .add_plugins((
                 ShutdownPlugin,
                 RateLimitPlugin::<IpAddr>::default(),
-                AsyncChannelPlugin::message::<IncomingAttempt>(),
+                AsyncChannelPlugin::message::<IncomingAttempt>().bounded(256),
                 AsyncChannelPlugin::message::<HandshakeOutcome>(),
-                AsyncChannelPlugin::message::<QuicFrameReceived>(),
+                AsyncChannelPlugin::message::<QuicFrameReceived>().bounded(1024),
                 AsyncChannelPlugin::message::<PeerClosed>(),
             ))
             .add_message::<QuicPeerConnected>()
@@ -396,11 +396,13 @@ fn complete_handshakes(
                 let remote_addr = PeerDriver::connection_remote_addr(&connection);
                 let alpn = PeerDriver::alpn_of(&connection);
                 let streams = Arc::new(Mutex::new(PeerStreams::default()));
+                let (open_bi_tx, open_bi_rx) = tokio::sync::mpsc::channel(64);
                 let driver_task = RuntimeSpawner(runtime).spawn_peer_driver(
                     outcome.server,
                     outcome.peer,
                     connection.clone(),
                     Arc::clone(&streams),
+                    open_bi_rx,
                     frames_tx.clone(),
                     closed_tx.clone(),
                 );
@@ -413,7 +415,7 @@ fn complete_handshakes(
                             alpn,
                             connection,
                             streams,
-                            runtime: runtime.runtime.clone(),
+                            open_bi_tx,
                             max_frame_bytes: runtime.max_frame_bytes,
                         },
                         driver_task,

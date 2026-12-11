@@ -30,11 +30,13 @@ impl DisplayRelocationPlugin {
 
 fn relocate(
     monitors_added: Query<(), Added<Monitor>>,
-    monitors_removed: RemovedComponents<Monitor>,
+    mut monitors_removed: RemovedComponents<Monitor>,
     monitors: Query<&Monitor>,
     mut windows: Query<&mut Window>,
 ) {
-    if monitors_added.is_empty() && monitors_removed.is_empty() {
+    let removed = !monitors_removed.is_empty();
+    monitors_removed.clear();
+    if monitors_added.is_empty() && !removed {
         return;
     }
     if monitors.is_empty() {
