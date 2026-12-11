@@ -285,7 +285,7 @@
             seed_note: None,
             bookmarks: [],
             steps: [
-                (action: "start_session", prompt: Some("Check the local Docker Compose nginx service in the Linux VM and verify port 8080 on localhost."), max_wait_sec: 75.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Check the local Docker Compose nginx service in the Linux VM and verify port 8080 on localhost in a concise 3-bullet summary."), max_wait_sec: 120.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://vm/docker/containers", kind: "vm")], hold_sec: 3.2),
                 (
                     action: "split_beside",
@@ -315,7 +315,7 @@
             seed_note: None,
             bookmarks: [],
             steps: [
-                (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux."), max_wait_sec: 80.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Walk through how feature.ron declares slash workflows, shortcuts, and typed MCP tools in Vmux in 3 concise bullets without running shell commands."), max_wait_sec: 120.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "vmux://workflows/", kind: "workflows")], hold_sec: 3.2),
                 (
                     action: "split_beside",
@@ -349,7 +349,7 @@
             )),
             bookmarks: [],
             steps: [
-                (action: "start_session", prompt: Some("Compare MacBook Pro 14-inch configurations (M4, M4 Pro, and M4 Max) for local AI development. Compare unified memory, GPU cores, and price, and recommend the best value."), max_wait_sec: 75.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Compare MacBook Pro 14-inch configurations (M4, M4 Pro, and M4 Max) for local AI development—unified memory, GPU cores, price, and best value—in a concise table without running shell commands."), max_wait_sec: 120.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.apple.com/mac/compare/", kind: "browser")], hold_sec: 3.2),
                 (
                     action: "split_beside",
@@ -365,7 +365,7 @@
                     weights: [1.0, 1.0],
                     column_weights: [1.0, 1.0],
                     panes: [(url: "https://www.apple.com/shop/buy-mac/macbook-pro/14-inch", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
-                    hold_sec: 3.8,
+                    hold_sec: 7.5,
                 ),
             ],
         ),
@@ -415,14 +415,14 @@
             )),
             bookmarks: [],
             steps: [
-                (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a missing-items list."), max_wait_sec: 70.0, hold_sec: 1.8),
-                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser")], hold_sec: 3.4),
+                (action: "start_session", prompt: Some("Plan a 25-minute vegetarian dinner for two with chickpeas, spinach, and rice, plus a concise missing-items list and step order, without running shell commands."), max_wait_sec: 120.0, hold_sec: 1.8),
+                (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser")], hold_sec: 3.4),
                 (
                     action: "split_beside",
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [1.0, 1.0],
-                    panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.6,
                 ),
                 (
@@ -430,7 +430,7 @@
                     mark: true,
                     weights: [1.0, 1.0],
                     column_weights: [1.0, 1.0],
-                    panes: [(url: "https://www.youtube.com/watch?v=23SfKGCepYU", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
+                    panes: [(url: "https://en.wikibooks.org/wiki/Cookbook:Dal", kind: "browser"), (url: "vmux://knowledge/", kind: "knowledge")],
                     hold_sec: 3.4,
                 ),
             ],
@@ -481,7 +481,7 @@
             )),
             bookmarks: [],
             steps: [
-                (action: "start_session", prompt: Some("Compare Niseko, Hakuba, Chamonix, and Zermatt for a weekend snowboarding trip: snowfall reliability, elevation, wind exposure, and what 48-hour forecast signals make one the top pick."), max_wait_sec: 85.0, hold_sec: 1.8),
+                (action: "start_session", prompt: Some("Compare Niseko, Hakuba, Chamonix, and Zermatt for a weekend snowboarding trip—snowfall reliability, elevation, wind exposure, and top pick—in a concise table without running shell commands."), max_wait_sec: 120.0, hold_sec: 1.8),
                 (action: "split_beside", mark: true, weights: [1.0, 1.0], panes: [(url: "https://www.niseko.ne.jp/en/niseko-snow-report/", kind: "browser")], hold_sec: 3.4),
                 (
                     action: "split_beside",
