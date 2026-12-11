@@ -128,9 +128,23 @@ struct MenuTree<'w, 's> {
     entries: Query<'w, 's, (Entity, &'static mut Entry)>,
     separators: Query<'w, 's, (), With<Separator>>,
     predefined: Query<'w, 's, (&'static Predefined, Option<&'static About>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    changed_children: ChangedTreeChildren<'w, 's>,
 }
 
 impl MenuTree<'_, '_> {
+    fn in_bar(&self, mut entity: Entity, root: Entity) -> bool {
+        loop {
+            if entity == root {
+                return true;
+            }
+            let Ok(parent) = self.parents.get(entity) else {
+                return false;
+            };
+            entity = parent.parent();
+        }
+    }
+
     fn submenu_snapshot(&self, entity: Entity) -> Option<(String, bool, Option<Vec<Entity>>)> {
         self.submenus.get(entity).ok().map(|(_, submenu, nested)| {
             (
@@ -238,7 +252,6 @@ impl MenuTree<'_, '_> {
             Option<Ref<NativeMenuWindow>>,
             Ref<MenuBar>,
         )>,
-        children_changed: bool,
         removed_children: &mut RemovedComponents<Children>,
     ) {
         let Some((bar_entity, children, window, bar)) = bar else {
@@ -251,6 +264,10 @@ impl MenuTree<'_, '_> {
             }
             return;
         };
+        let children_changed = self
+            .changed_children
+            .iter()
+            .any(|entity| self.in_bar(entity, bar_entity));
         let children_removed = removed_children.read().fold(false, |hit, e| {
             hit || e == bar_entity || self.submenus.contains(e)
         });
@@ -410,30 +427,11 @@ fn sync_bar(
     mut native: NonSendMut<NativeMenu>,
     sender: Res<EventSender>,
     bars: MenuBarQuery,
-    changed_children: ChangedTreeChildren,
-    parents: Query<&ChildOf>,
     mut removed_children: RemovedComponents<Children>,
     mut tree: MenuTree,
 ) {
     NativeMenuIo::ensure_handler(&mut native, &sender);
-    let bar = bars.iter().next();
-    let in_bar = |mut entity: Entity, root: Entity| -> bool {
-        loop {
-            if entity == root {
-                return true;
-            }
-            let Ok(parent) = parents.get(entity) else {
-                return false;
-            };
-            entity = parent.parent();
-        }
-    };
-    let children_changed = bar.as_ref().is_some_and(|(bar_entity, ..)| {
-        changed_children
-            .iter()
-            .any(|entity| in_bar(entity, *bar_entity))
-    });
-    tree.sync_bar(&mut native, bar, children_changed, &mut removed_children);
+    tree.sync_bar(&mut native, bars.iter().next(), &mut removed_children);
 }
 
 fn present_context(
