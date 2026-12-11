@@ -545,3 +545,101 @@ test("httpTransport long-poll mode sends wait_ms, delivers pushed frames, and ab
   client.dispose();
   assert.equal(aborted, true);
 });
+
+test("httpTransport ignores stale concurrent poll responses, backs off on non-JSON 200, and avoids updates double-apply on remount", async () => {
+  const CounterState = defineUiState({
+    id: "inc_counter@1",
+    initial: { total: 0 },
+    apply: (prev, updates) => ({
+      total: updates.reduce((acc, u) => acc + u.delta, prev.total),
+    }),
+  });
+
+  let resolvePoll1;
+  let resolvePoll2;
+  let pollCalls = 0;
+  let readyCalls = 0;
+  const mockFetch = (url) => {
+    if (url.includes("/__vmux/ui/ready")) {
+      readyCalls += 1;
+      return Promise.resolve({ ok: true, status: 200, async json() { return { ok: true }; } });
+    }
+    if (url.includes("/__vmux/ui/poll")) {
+      pollCalls += 1;
+      if (pollCalls === 1) {
+        return new Promise((resolve) => {
+          resolvePoll1 = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              async json() {
+                return {
+                  epoch: "e1",
+                  cursor: 1,
+                  reset: false,
+                  frames: [{ id: "inc_counter@1", version: 1, kind: "updates", payload: [{ delta: 5 }] }],
+                };
+              },
+            });
+        });
+      }
+      if (pollCalls === 2) {
+        return new Promise((resolve) => {
+          resolvePoll2 = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              async json() {
+                return {
+                  epoch: "e1",
+                  cursor: 1,
+                  reset: false,
+                  frames: [{ id: "inc_counter@1", version: 1, kind: "updates", payload: [{ delta: 5 }] }],
+                };
+              },
+            });
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        async json() {
+          throw new SyntaxError("unexpected html");
+        },
+      });
+    }
+    return Promise.resolve({ ok: true, status: 200, async json() { return { ok: true }; } });
+  };
+
+  const transport = httpTransport({
+    baseUrl: "http://127.0.0.1:3030",
+    token: "tok",
+    waitMs: 15000,
+    pollIntervalMs: 80,
+    fetch: mockFetch,
+  });
+  const client = createVmuxClient({ transport });
+  const unsub1 = client.subscribe(CounterState, () => {});
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const manualPoll = transport.pollNow();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  resolvePoll1();
+  resolvePoll2();
+  await manualPoll;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(client.getSnapshot(CounterState).total, 5, "concurrent poll must not double-apply updates");
+  assert.equal(readyCalls, 0, "concurrent poll must not trigger false cursor regression");
+
+  const callsBeforeBadJson = pollCalls;
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.ok(
+    pollCalls - callsBeforeBadJson <= 2,
+    `non-JSON 200 must back off instead of 0ms spin (calls=${pollCalls - callsBeforeBadJson})`,
+  );
+
+  unsub1();
+  const unsub2 = client.subscribe(CounterState, () => {});
+  assert.equal(client.getSnapshot(CounterState).total, 5, "remounting updates-only subscriber must not double-apply cached updates");
+  unsub2();
+  client.dispose();
+});

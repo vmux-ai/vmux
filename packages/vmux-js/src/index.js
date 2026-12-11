@@ -163,6 +163,7 @@ export function httpTransport(options = {}) {
   let activeAbort = null;
   let disposed = false;
 
+  const MAX_CACHED_UPDATES = 256;
   const cacheEnvelope = (envelope) => {
     if (envelope.kind === "snapshot") {
       cachedById.set(envelope.id, { snapshot: envelope, updates: [] });
@@ -172,6 +173,9 @@ export function httpTransport(options = {}) {
       const entry = cachedById.get(envelope.id);
       if (entry) {
         entry.updates.push(envelope);
+        if (entry.updates.length > MAX_CACHED_UPDATES) {
+          entry.updates.splice(0, entry.updates.length - MAX_CACHED_UPDATES);
+        }
       } else {
         cachedById.set(envelope.id, { snapshot: null, updates: [envelope] });
       }
@@ -207,6 +211,7 @@ export function httpTransport(options = {}) {
   const runSinglePoll = async (requestWaitMs = 0) => {
     let shouldResync = false;
     let ok = false;
+    const sentCursor = cursor;
     const controller =
       requestWaitMs > 0 && typeof AbortController === "function" ? new AbortController() : null;
     if (controller) {
@@ -222,30 +227,42 @@ export function httpTransport(options = {}) {
         init.signal = controller.signal;
       }
       const response = await fetchImpl(
-        `${baseUrl}/__vmux/ui/poll?since=${cursor}${waitSuffix}`,
+        `${baseUrl}/__vmux/ui/poll?since=${sentCursor}${waitSuffix}`,
         init,
       );
       if (response.ok) {
-        ok = true;
         const data = await response.json();
-        const epochChanged =
-          data?.epoch !== undefined &&
-          data?.epoch !== null &&
-          serverEpoch !== null &&
-          data.epoch !== serverEpoch;
-        if (data?.epoch !== undefined && data?.epoch !== null) {
-          serverEpoch = data.epoch;
-        }
-        const cursorRegressed = typeof data?.cursor === "number" && data.cursor < cursor;
-        if (epochChanged || data?.reset === true || cursorRegressed) {
-          cursor = 0;
-          shouldResync = !resyncing;
-        } else if (typeof data?.cursor === "number" && data.cursor > cursor) {
-          cursor = data.cursor;
-        }
-        if (!shouldResync && Array.isArray(data?.frames)) {
-          for (const frame of data.frames) {
-            dispatchFrame(frame);
+        if (data && typeof data === "object") {
+          ok = true;
+          const epochChanged =
+            data.epoch !== undefined &&
+            data.epoch !== null &&
+            serverEpoch !== null &&
+            data.epoch !== serverEpoch;
+          if (data.epoch !== undefined && data.epoch !== null) {
+            serverEpoch = data.epoch;
+          }
+          const hasCursor = typeof data.cursor === "number";
+          const cursorRegressed = hasCursor && data.cursor < sentCursor;
+          if (epochChanged || data.reset === true || cursorRegressed) {
+            cursor = 0;
+            shouldResync = !resyncing;
+          } else if (hasCursor && data.cursor > cursor) {
+            const delta = data.cursor - cursor;
+            cursor = data.cursor;
+            if (Array.isArray(data.frames) && data.frames.length > 0) {
+              const startIdx =
+                sentCursor < cursor && data.frames.length > delta
+                  ? data.frames.length - delta
+                  : 0;
+              for (let idx = startIdx; idx < data.frames.length; idx += 1) {
+                dispatchFrame(data.frames[idx]);
+              }
+            }
+          } else if (!hasCursor && Array.isArray(data.frames)) {
+            for (const frame of data.frames) {
+              dispatchFrame(frame);
+            }
           }
         }
       }
@@ -355,7 +372,9 @@ export function httpTransport(options = {}) {
     name: "http",
     async ready() {
       await postReady();
-      await pollOnce();
+      if (!(waitMs > 0 && longPollRunning)) {
+        await pollOnce();
+      }
     },
     async send(id, payload) {
       const response = await fetchImpl(`${baseUrl}/__vmux/ui/event`, {
@@ -366,7 +385,9 @@ export function httpTransport(options = {}) {
       if (!response.ok) {
         throw new Error(`Vmux HTTP event '${id}' failed with status ${response.status}`);
       }
-      await pollOnce();
+      if (!(waitMs > 0 && longPollRunning)) {
+        await pollOnce();
+      }
     },
     subscribe(id, onEnvelope) {
       let bucket = listenersById.get(id);
@@ -510,10 +531,17 @@ export function createVmuxClient(options = {}) {
   const attachChannel = (channel) => {
     if (!channel.unsubTransport) {
       const stateDef = channel.def;
+      let replaying = true;
+      let resetForUpdatesReplay = false;
       channel.unsubTransport = transport.subscribe(stateDef.id, (envelope) => {
         if (envelope.kind === "snapshot") {
+          resetForUpdatesReplay = true;
           channel.value = envelope.payload;
         } else if (envelope.kind === "updates") {
+          if (replaying && !resetForUpdatesReplay) {
+            channel.value = stateDef.initial;
+            resetForUpdatesReplay = true;
+          }
           channel.value = stateDef.apply(channel.value, envelope.payload);
         } else {
           return;
@@ -522,6 +550,7 @@ export function createVmuxClient(options = {}) {
           listener(channel.value);
         }
       });
+      replaying = false;
     }
   };
 
