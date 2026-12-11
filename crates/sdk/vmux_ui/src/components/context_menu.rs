@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface};
+use crate::navigation::{ListKeyNav, ListNavIntent};
 use dioxus::prelude::*;
 
 #[derive(Props, Clone, PartialEq)]
@@ -233,22 +234,10 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
                 state.set_open(false);
             },
             onkeydown: move |event: Event<KeyboardData>| {
-                match event.key() {
-                    Key::Escape => state.set_open(false),
-                    Key::ArrowDown => {
-                        let next = (state.focused)()
-                            .map(|index| (index + 1).min((state.max_index)()))
-                            .unwrap_or(0);
-                        state.focused.set(Some(next));
-                    }
-                    Key::ArrowUp => {
-                        let next = (state.focused)()
-                            .map(|index| index.saturating_sub(1))
-                            .unwrap_or((state.max_index)());
-                        state.focused.set(Some(next));
-                    }
-                    Key::Home => state.focused.set(Some(0)),
-                    Key::End => state.focused.set(Some((state.max_index)())),
+                let len = (state.max_index)().saturating_add(1);
+                match ListKeyNav::intent_optional(len, (state.focused)(), false, &event.key()) {
+                    Some(ListNavIntent::Cancel) => state.set_open(false),
+                    Some(ListNavIntent::Move(next)) => state.focused.set(Some(next)),
                     _ => return,
                 }
                 event.prevent_default();
