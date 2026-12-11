@@ -417,6 +417,137 @@
     .toast-close {
         @apply border-0 bg-transparent px-1 text-lg leading-none text-text-muted transition-colors hover:text-text;
     }
+
+    .vmux-theme-scope {
+        --surface-hue: 255;
+        --surface-chroma: 0;
+        color-scheme: light;
+        --background: oklch(0.962 var(--surface-chroma) var(--surface-hue));
+        --foreground: oklch(0.165 var(--surface-chroma) var(--surface-hue));
+        --card: oklch(0.996 var(--surface-chroma) var(--surface-hue));
+        --popover: oklch(1 var(--surface-chroma) var(--surface-hue));
+        --primary: oklch(0.205 var(--surface-chroma) var(--surface-hue));
+        --primary-foreground: oklch(0.985 var(--surface-chroma) var(--surface-hue));
+        --secondary: oklch(0.922 var(--surface-chroma) var(--surface-hue));
+        --secondary-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
+        --muted: oklch(0.922 var(--surface-chroma) var(--surface-hue));
+        --muted-foreground: oklch(0.41 var(--surface-chroma) var(--surface-hue));
+        --accent: oklch(0.905 var(--surface-chroma) var(--surface-hue));
+        --accent-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
+        --destructive: oklch(0.577 0.245 27.325);
+        --destructive-foreground: oklch(0.985 0 0);
+        --success: oklch(0.52 0.13 156);
+        --success-foreground: oklch(0.985 0 0);
+        --warning: oklch(0.56 0.145 72);
+        --warning-foreground: oklch(0.985 0 0);
+        --info: oklch(0.51 0.145 250);
+        --info-foreground: oklch(0.985 0 0);
+        --border: oklch(0.84 var(--surface-chroma) var(--surface-hue));
+        --input: oklch(0.81 var(--surface-chroma) var(--surface-hue));
+        --control-bg: oklch(1 var(--surface-chroma) var(--surface-hue));
+        --control-bg-hover: oklch(0.99 var(--surface-chroma) var(--surface-hue));
+        --control-bg-focus: oklch(1 var(--surface-chroma) var(--surface-hue));
+        --control-border: oklch(0.79 var(--surface-chroma) var(--surface-hue));
+        --control-border-hover: oklch(0.65 var(--surface-chroma) var(--surface-hue));
+        --ring: oklch(0.55 var(--surface-chroma) var(--surface-hue));
+        --primary-action-foreground: var(--background);
+        --primary-action-start: var(--foreground);
+        --primary-action-middle: var(--foreground);
+        --primary-action-end: var(--foreground);
+    }
+
+    .vmux-theme-scope[data-theme="dark"] {
+        color-scheme: dark;
+        --background: oklch(0.175 var(--surface-chroma) var(--surface-hue));
+        --foreground: oklch(0.945 var(--surface-chroma) var(--surface-hue));
+        --card: oklch(0.215 var(--surface-chroma) var(--surface-hue));
+        --popover: oklch(0.245 var(--surface-chroma) var(--surface-hue));
+        --primary: oklch(0.945 var(--surface-chroma) var(--surface-hue));
+        --primary-foreground: oklch(0.16 var(--surface-chroma) var(--surface-hue));
+        --secondary: oklch(0.245 var(--surface-chroma) var(--surface-hue));
+        --secondary-foreground: oklch(0.94 var(--surface-chroma) var(--surface-hue));
+        --muted: oklch(0.24 var(--surface-chroma) var(--surface-hue));
+        --muted-foreground: oklch(0.69 var(--surface-chroma) var(--surface-hue));
+        --accent: oklch(0.265 var(--surface-chroma) var(--surface-hue));
+        --accent-foreground: oklch(0.95 var(--surface-chroma) var(--surface-hue));
+        --destructive: oklch(0.704 0.191 22.216);
+        --destructive-foreground: oklch(0.205 0 0);
+        --success: oklch(0.76 0.15 158);
+        --success-foreground: oklch(0.205 0 0);
+        --warning: oklch(0.79 0.145 78);
+        --warning-foreground: oklch(0.205 0 0);
+        --info: oklch(0.75 0.14 246);
+        --info-foreground: oklch(0.205 0 0);
+        --border: oklch(0.82 var(--surface-chroma) var(--surface-hue) / 0.11);
+        --input: oklch(0.82 var(--surface-chroma) var(--surface-hue) / 0.15);
+        --control-bg: oklch(0.165 var(--surface-chroma) var(--surface-hue));
+        --control-bg-hover: oklch(0.185 var(--surface-chroma) var(--surface-hue));
+        --control-bg-focus: oklch(0.155 var(--surface-chroma) var(--surface-hue));
+        --control-border: oklch(0.78 var(--surface-chroma) var(--surface-hue) / 0.22);
+        --control-border-hover: oklch(0.84 var(--surface-chroma) var(--surface-hue) / 0.34);
+        --ring: oklch(0.64 var(--surface-chroma) var(--surface-hue));
+        --primary-action-foreground: var(--background);
+    }
+
+    .vmux-theme-scope[data-preset="paper"] {
+        --surface-hue: 78;
+        --surface-chroma: 0.012;
+        --primary: oklch(0.24 0.025 78);
+    }
+
+    .vmux-theme-scope[data-theme="dark"][data-preset="paper"] {
+        --surface-hue: 78;
+        --surface-chroma: 0.01;
+        --primary: oklch(0.9 0.02 78);
+    }
+
+    .vmux-theme-scope[data-preset="latte"] {
+        --surface-hue: 62;
+        --surface-chroma: 0.018;
+        --primary: oklch(0.27 0.04 52);
+    }
+
+    .vmux-theme-scope[data-theme="dark"][data-preset="latte"] {
+        --surface-hue: 62;
+        --surface-chroma: 0.014;
+        --primary: oklch(0.89 0.03 62);
+    }
+
+    .vmux-theme-scope[data-preset="sakura"] {
+        --surface-hue: 12;
+        --surface-chroma: 0.014;
+        --primary: oklch(0.32 0.065 12);
+    }
+
+    .vmux-theme-scope[data-theme="dark"][data-preset="sakura"] {
+        --surface-hue: 12;
+        --surface-chroma: 0.015;
+        --primary: oklch(0.88 0.045 12);
+    }
+
+    .vmux-theme-scope[data-preset="ocean"] {
+        --surface-hue: 235;
+        --surface-chroma: 0.015;
+        --primary: oklch(0.29 0.055 238);
+    }
+
+    .vmux-theme-scope[data-theme="dark"][data-preset="ocean"] {
+        --surface-hue: 235;
+        --surface-chroma: 0.018;
+        --primary: oklch(0.88 0.04 235);
+    }
+
+    .vmux-theme-scope[data-preset="studio-dusk"] {
+        --surface-hue: 280;
+        --surface-chroma: 0.015;
+        --primary: oklch(0.28 0.045 280);
+    }
+
+    .vmux-theme-scope[data-theme="dark"][data-preset="studio-dusk"] {
+        --surface-hue: 280;
+        --surface-chroma: 0.018;
+        --primary: oklch(0.89 0.035 280);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
