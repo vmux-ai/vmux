@@ -274,7 +274,7 @@ mod tests {
                     start_line: 182,
                     end_line: 182,
                     hunk_header: "@@ -180,4 +180,5 @@".into(),
-                    code_excerpt: "bg-chrome-surface".into(),
+                    code_excerpt: "bg-glass".into(),
                 },
                 body: "Use frosted token here".into(),
             },
