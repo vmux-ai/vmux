@@ -6,13 +6,13 @@ use bevy::prelude::{
     App, Commands, Component, Entity, IntoScheduleConfigs, Plugin, Query, Res, ResMut, Resource,
     Update,
 };
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationItem, AnnotationStatus,
     AnnotationTool, AnnotationUiState, StoredSpaceAnnotations,
 };
 use vmux_ecs::{UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
 
-use super::AnnotateSet;
+use super::AnnotationSet;
 
 const MAX_STORE_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -29,13 +29,16 @@ impl Plugin for StorePlugin {
                 Update,
                 (sync_active_space, load_space_annotations)
                     .chain()
-                    .in_set(AnnotateSet::Sync),
+                    .in_set(AnnotationSet::Sync),
             )
-            .add_systems(Update, save_dirty_annotations.in_set(AnnotateSet::Persist))
+            .add_systems(
+                Update,
+                save_dirty_annotations.in_set(AnnotationSet::Persist),
+            )
             .add_systems(
                 Update,
                 project_ui_state
-                    .in_set(AnnotateSet::Project)
+                    .in_set(AnnotationSet::Project)
                     .before(UiStateEmitSet),
             );
     }
@@ -286,7 +289,7 @@ fn project_ui_state(
 mod tests {
     use super::*;
     use bevy_cef::prelude::UiInput;
-    use vmux_api::annotate::{
+    use vmux_api::annotation::{
         AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
         AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
         AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
@@ -294,7 +297,7 @@ mod tests {
 
     fn test_app(root: PathBuf) -> App {
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotatePlugin));
+        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root = Some(root);
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("space-pr".to_string()));

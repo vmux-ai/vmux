@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
     AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
     AnnotationItem, AnnotationModeToggleRequest, AnnotationStatus, AnnotationTool,

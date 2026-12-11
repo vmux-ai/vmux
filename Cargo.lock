@@ -10559,7 +10559,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_annotate"
+name = "vmux_annotation"
 version = "0.0.35"
 dependencies = [
  "bevy",
@@ -10613,7 +10613,7 @@ dependencies = [
  "uuid",
  "vmux_account",
  "vmux_acp",
- "vmux_annotate",
+ "vmux_annotation",
  "vmux_api",
  "vmux_bookmark",
  "vmux_browser",
@@ -11445,7 +11445,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
- "vmux_annotate",
+ "vmux_annotation",
  "vmux_api",
  "vmux_cef",
  "vmux_command",

@@ -453,8 +453,8 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_annotate"
-dir = "crates/product/feature/vmux_annotate"
+name = "vmux_annotation"
+dir = "crates/product/feature/vmux_annotation"
 tier = "product"
 in_sdk_closure = false
 

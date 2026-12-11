@@ -1,6 +1,6 @@
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
 use bevy_cef::prelude::UiEventPlugin;
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
     AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
@@ -18,22 +18,22 @@ mod store;
 mod tool;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum AnnotateSet {
+pub(crate) enum AnnotationSet {
     Sync,
     Persist,
     Project,
 }
 
-pub struct AnnotatePlugin;
+pub struct AnnotationPlugin;
 
-impl Plugin for AnnotatePlugin {
+impl Plugin for AnnotationPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
             (
-                AnnotateSet::Sync,
-                AnnotateSet::Persist,
-                AnnotateSet::Project,
+                AnnotationSet::Sync,
+                AnnotationSet::Persist,
+                AnnotationSet::Project,
             )
                 .chain(),
         )
@@ -61,7 +61,7 @@ impl Plugin for AnnotatePlugin {
             store::StorePlugin,
             intake::IntakePlugin,
             dispatch::DispatchPlugin,
-            tool::AnnotateToolPlugin,
+            tool::AnnotationToolPlugin,
         ));
     }
 }

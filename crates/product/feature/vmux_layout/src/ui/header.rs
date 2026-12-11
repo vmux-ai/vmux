@@ -330,7 +330,7 @@ fn HeaderContent() -> Element {
                             }
                         }
                     }
-                    vmux_annotate::AnnotationTray {
+                    vmux_annotation::AnnotationTray {
                         active_url: active_url.clone(),
                         active_title: active_row
                             .as_ref()

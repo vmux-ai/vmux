@@ -106,7 +106,7 @@ fn spawn_update_state(mut commands: Commands) {
 
 fn sync_annotation_space(
     spaces: Query<&crate::space::SpaceId, (With<crate::space::Space>, With<vmux_ecs::Active>)>,
-    target: Option<ResMut<vmux_annotate::ActiveAnnotationSpace>>,
+    target: Option<ResMut<vmux_annotation::ActiveAnnotationSpace>>,
 ) {
     let Some(mut target) = target else {
         return;

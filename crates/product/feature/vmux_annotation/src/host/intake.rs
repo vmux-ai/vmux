@@ -4,7 +4,7 @@ use bevy::prelude::{
     App, Commands, Entity, IntoScheduleConfigs, MessageReader, On, Plugin, Query, ResMut, Update,
 };
 use bevy_cef::prelude::UiInput;
-use vmux_api::annotate::{
+use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
     AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDragEndRequest,

@@ -31,7 +31,7 @@ extern crate self as vmux_api;
 
 pub mod address;
 #[cfg(feature = "product")]
-pub mod annotate;
+pub mod annotation;
 pub mod avatar;
 pub mod bin_event;
 #[cfg(feature = "product")]
