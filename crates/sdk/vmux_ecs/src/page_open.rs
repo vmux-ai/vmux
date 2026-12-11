@@ -50,6 +50,11 @@ pub enum PageOpenTarget {
     ContainingStack(Entity),
     ActiveStackInPane(Entity),
     NewStackInPane(Entity),
+    SplitColumn {
+        group: PageOpenId,
+        index: usize,
+        count: usize,
+    },
 }
 
 #[derive(Message, Clone, Debug)]

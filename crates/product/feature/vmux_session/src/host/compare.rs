@@ -5,10 +5,10 @@ use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_api::protocol::AgentCommandResult;
-use vmux_ecs::PageOpenTarget;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
+use vmux_ecs::{PageOpenId, PageOpenTarget};
 use vmux_session::{AgentId, Route};
 
 use super::session::StartRequest;
@@ -109,12 +109,18 @@ fn on_ui(
     let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, cwd) else {
         return;
     };
-    for agent in plan.agents {
+    let group = PageOpenId::new();
+    let count = plan.agents.len();
+    for (index, agent) in plan.agents.into_iter().enumerate() {
         starts.write(StartRequest::from_prompt(
             &plan.prompt,
             plan.cwd.clone(),
             AgentId(agent),
-            PageOpenTarget::NewStack,
+            PageOpenTarget::SplitColumn {
+                group,
+                index,
+                count,
+            },
             Vec::new(),
         ));
     }
@@ -139,13 +145,19 @@ fn on_agent(
         let result = match ComparePlan::build(&request.payload.prompt, &request.payload.agents, cwd)
         {
             Ok(plan) => {
-                let mut launched = Vec::with_capacity(plan.agents.len());
-                for agent in plan.agents {
+                let group = PageOpenId::new();
+                let count = plan.agents.len();
+                let mut launched = Vec::with_capacity(count);
+                for (index, agent) in plan.agents.into_iter().enumerate() {
                     let start = StartRequest::from_prompt(
                         &plan.prompt,
                         plan.cwd.clone(),
                         AgentId(agent.clone()),
-                        PageOpenTarget::NewStack,
+                        PageOpenTarget::SplitColumn {
+                            group,
+                            index,
+                            count,
+                        },
                         Vec::new(),
                     );
                     let id = crate::host::session::start::StartRequestOps(&start)
@@ -235,5 +247,24 @@ mod tests {
             .drain()
             .collect();
         assert_eq!(starts.len(), 3);
+        let mut group = None;
+        for (expected_idx, req) in starts.iter().enumerate() {
+            match *crate::host::session::start::StartRequestOps(req).target() {
+                PageOpenTarget::SplitColumn {
+                    group: g,
+                    index,
+                    count,
+                } => {
+                    assert_eq!(index, expected_idx);
+                    assert_eq!(count, 3);
+                    if let Some(prev) = group {
+                        assert_eq!(g, prev);
+                    } else {
+                        group = Some(g);
+                    }
+                }
+                ref other => panic!("expected SplitColumn target, got {other:?}"),
+            }
+        }
     }
 }

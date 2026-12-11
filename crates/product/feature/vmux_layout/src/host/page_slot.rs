@@ -9,8 +9,9 @@ use vmux_flex::prelude::Visibility;
 use crate::cef::Browser;
 use crate::hosted_page::{
     HandoffCommitSet, RetiredSurface, SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed,
-    SurfaceInteractionRestore, SurfacePaintReady, SurfacePresentationReady,
+    SurfaceHandoffOps, SurfaceInteractionRestore, SurfacePaintReady, SurfacePresentationReady,
 };
+use crate::presentation::Layer;
 use crate::stack::Stack;
 
 use prepare::PreparePlugin;
@@ -251,7 +252,8 @@ fn refresh_pending(
 }
 
 fn expire(
-    mut transitions: Query<(&Current, &mut Transition)>,
+    mut transitions: Query<(&Current, &mut Transition, Option<&Layer>)>,
+    handoffs: Query<&SurfaceHandoff>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
 ) {
     let now = clock
@@ -259,11 +261,15 @@ fn expire(
         .map_or_else(std::time::Instant::now, |clock| {
             vmux_ecs::time::ClockOps(clock).now()
         });
-    for (current, mut transition) in &mut transitions {
+    for (current, mut transition, layer) in &mut transitions {
         if !TransitionOps(&transition).timed_out_at(now) {
             continue;
         }
-        if CurrentOps(current).surface().is_none() {
+        let unstarted_hidden = layer == Some(&Layer::Hidden)
+            && handoffs
+                .get(TransitionOps(&transition).incoming())
+                .is_ok_and(|handoff| !SurfaceHandoffOps(handoff).navigation_started());
+        if CurrentOps(current).surface().is_none() || unstarted_hidden {
             TransitionMut(&mut transition).wait_for_explicit_failure();
             continue;
         }

@@ -32,7 +32,7 @@ impl Plugin for PreparePlugin {
 #[derive(SystemParam)]
 struct SlotMetadataResolver<'w, 's> {
     currents: Query<'w, 's, &'static Current>,
-    children: Query<'w, 's, &'static Children>,
+    parents: Query<'w, 's, &'static ChildOf>,
     metadata: Query<'w, 's, &'static PageMetadata>,
     surfaces: Query<'w, 's, (), With<Browser>>,
 }
@@ -51,24 +51,17 @@ impl SlotMetadataResolver<'_, '_> {
             .get(stack)
             .ok()
             .and_then(|current| CurrentOps(current).surface())
+            .filter(|surface| {
+                self.parents
+                    .get(*surface)
+                    .is_ok_and(|parent| parent.parent() == stack)
+            })
             .or_else(|| handoff_ops.retain_visible().then_some(incoming))
             .or_else(|| {
                 handoff_ops
                     .previous()
                     .iter()
                     .copied()
-                    .find(|surface| self.surfaces.contains(*surface))
-            })
-            .or_else(|| {
-                previous_stack
-                    .and_then(|stack| CurrentOps(self.currents.get(stack).ok()?).surface())
-            })
-            .or_else(|| {
-                let previous = previous_stack?;
-                self.children
-                    .get(previous)
-                    .ok()?
-                    .iter()
                     .find(|surface| self.surfaces.contains(*surface))
             });
         let pending = self

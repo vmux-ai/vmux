@@ -177,15 +177,15 @@ impl Topology<'_, '_> {
     fn stack(&mut self, stack: &proto::Stack, parent: Entity) -> Entity {
         if let Some(id) = stack.id.as_deref() {
             let entity = NodeIdParser(id).parse().unwrap().1;
-            self.commands.entity(entity).insert(ChildOf(parent));
+            let mut target = self.commands.entity(entity);
+            target
+                .insert(ChildOf(parent))
+                .remove::<crate::presentation::Transition>();
             if !stack.title.is_empty() {
                 let title = stack.title.clone();
-                self.commands
-                    .entity(entity)
+                target
                     .entry::<PageMetadata>()
-                    .and_modify(move |mut metadata| {
-                        metadata.title = title;
-                    });
+                    .and_modify(move |mut m| m.title = title);
             }
             return entity;
         }
@@ -222,23 +222,21 @@ impl Topology<'_, '_> {
     pub(super) fn zoom(&mut self, tab: Entity, leaf: Option<Entity>, hidden: Vec<Entity>) {
         self.commands
             .entity(tab)
-            .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
-        self.commands.entity(tab).remove::<Zoomed>();
+            .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>, Zoomed)>();
         if let Some(leaf) = leaf {
             self.commands.entity(tab).insert(Zoomed { leaf, hidden });
         }
     }
 
     pub(super) fn focus(&mut self, focus: &proto::Focus) {
-        if let Some(id) = focus
+        let id = focus
             .stack
             .as_deref()
             .or(focus.pane.as_deref())
-            .or(focus.tab.as_deref())
-        {
-            self.commands.trigger(vmux_ecs::ActivateRequest {
-                entity: NodeIdParser(id).parse().unwrap().1,
-            });
+            .or(focus.tab.as_deref());
+        if let Some(id) = id {
+            let entity = NodeIdParser(id).parse().unwrap().1;
+            self.commands.trigger(vmux_ecs::ActivateRequest { entity });
         }
     }
 }
