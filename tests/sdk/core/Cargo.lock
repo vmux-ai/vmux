@@ -3808,6 +3808,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "vmux_path",
  "zeroize",
 ]
 
