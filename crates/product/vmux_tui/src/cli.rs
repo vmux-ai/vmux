@@ -13,6 +13,7 @@ use crate::driver::page_host::TuiPageHostRunner;
 use crate::driver::service::ServiceDriver;
 use crate::driver::terminal::{TerminalDriver, TerminalIo};
 use crate::session::{TuiDisplay, TuiSessionPlugin};
+use crate::start_tui::StartInitRequest;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
@@ -32,11 +33,92 @@ fn handle(
         let result = match invocation.command.as_str() {
             "dx.tui" => TuiCliInvocation(invocation).execute(),
             "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
-            "dx.start" | "dx.tui.start" => TuiPageHostRunner::run_start(invocation),
+            "dx.tui.start" => StartCliRunner(invocation).run_tui(),
+            "dx.start" => StartCliRunner(invocation).run_cli(),
             "dx.tui.open" => TuiPageHostRunner::run_open(invocation),
             _ => continue,
         };
         commands.entity(entity).insert(result);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct StartCliRunner<'a>(&'a CliInvocation);
+
+impl StartCliRunner<'_> {
+    fn build_init(self) -> Result<StartInitRequest, String> {
+        let workspace = TuiPageHostRunner::resolve_workspace_path(self.0)?;
+        let ops = CliInvocationOps(self.0);
+        let prompt_parts = ops.values("prompt");
+        let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
+        Ok(StartInitRequest {
+            workspace,
+            agent: ops.value("agent").map(str::to_string),
+            model: ops.value("model").map(str::to_string),
+            mode: ops.value("mode").map(str::to_string),
+            resume: ops.value("resume").map(str::to_string),
+            resume_latest: ops.flag("continue"),
+            initial_prompt,
+        })
+    }
+
+    fn run_cli(self) -> CliResult {
+        let init = match self.build_init() {
+            Ok(init) => init,
+            Err(error) => return CliResult(Err(error)),
+        };
+        let ops = CliInvocationOps(self.0);
+        if !TerminalIo::is_tty() && !ops.flag("interactive") {
+            let summary = StartCliSummary(&init).format();
+            TerminalIo::write_stdout(&summary);
+            return CliResult::default();
+        }
+        TuiPageHostRunner::run_start_with_init(init, !ops.flag("no-mouse"))
+    }
+
+    fn run_tui(self) -> CliResult {
+        let init = match self.build_init() {
+            Ok(init) => init,
+            Err(error) => return CliResult(Err(error)),
+        };
+        if !TerminalIo::is_tty() {
+            return CliResult(Err(
+                "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
+                    .into(),
+            ));
+        }
+        TuiPageHostRunner::run_start_with_init(init, !CliInvocationOps(self.0).flag("no-mouse"))
+    }
+}
+
+pub(crate) struct StartCliSummary<'a>(pub(crate) &'a StartInitRequest);
+
+impl StartCliSummary<'_> {
+    pub(crate) fn format(self) -> String {
+        let init = self.0;
+        let mut lines = vec![format!("workspace: {}", init.workspace)];
+        if let Some(agent) = init.agent.as_deref() {
+            lines.push(format!("agent: {agent}"));
+        }
+        if let Some(model) = init.model.as_deref() {
+            lines.push(format!("model: {model}"));
+        }
+        if let Some(mode) = init.mode.as_deref() {
+            lines.push(format!("mode: {mode}"));
+        }
+        if let Some(resume) = init.resume.as_deref() {
+            lines.push(format!("resume: {resume}"));
+        } else if init.resume_latest {
+            lines.push("resume: latest".to_string());
+        }
+        if let Some(prompt) = init.initial_prompt.as_deref() {
+            lines.push(format!("prompt: {prompt}"));
+        }
+        lines.push(
+            "hint: run `vmux tui start` or `vmux start --interactive` in a TTY for the full-screen TUI"
+                .to_string(),
+        );
+        format!("{}\n", lines.join("\n"))
     }
 }
 

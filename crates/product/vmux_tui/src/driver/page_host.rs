@@ -113,24 +113,12 @@ impl TuiPageHostRunner {
         }
     }
 
-    pub(crate) fn run_start(invocation: &CliInvocation) -> CliResult {
-        let workspace = match Self::resolve_workspace(invocation) {
-            Ok(path) => path,
-            Err(error) => return CliResult(Err(error)),
-        };
-        let ops = CliInvocationOps(invocation);
-        let prompt_parts = ops.values("prompt");
-        let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
-        let init = StartInitRequest {
-            workspace,
-            agent: ops.value("agent").map(str::to_string),
-            model: ops.value("model").map(str::to_string),
-            mode: ops.value("mode").map(str::to_string),
-            resume: ops.value("resume").map(str::to_string),
-            resume_latest: ops.flag("continue"),
-            initial_prompt,
-        };
-        Self::run_url(START_PAGE_URL, !ops.flag("no-mouse"), Some(init))
+    pub(crate) fn run_start_with_init(init: StartInitRequest, mouse_enabled: bool) -> CliResult {
+        Self::run_url(START_PAGE_URL, mouse_enabled, Some(init))
+    }
+
+    pub(crate) fn resolve_workspace_path(invocation: &CliInvocation) -> Result<String, String> {
+        Self::resolve_workspace(invocation)
     }
 
     pub(crate) fn run_open(invocation: &CliInvocation) -> CliResult {
@@ -326,5 +314,25 @@ mod tests {
             Some(AppExit::Success),
             "expected StartExitRequest on vmux://sessions/ to pass permissions"
         );
+    }
+
+    #[test]
+    fn scriptable_start_formats_plain_stdout_without_tty_or_json() {
+        let init = StartInitRequest {
+            workspace: "/work/pulse-api".to_string(),
+            agent: Some("claude".to_string()),
+            model: Some("sonnet".to_string()),
+            mode: None,
+            resume: None,
+            resume_latest: true,
+            initial_prompt: Some("Fix failing tests".to_string()),
+        };
+        let output = crate::cli::StartCliSummary(&init).format();
+        assert!(output.contains("workspace: /work/pulse-api"));
+        assert!(output.contains("agent: claude"));
+        assert!(output.contains("resume: latest"));
+        assert!(output.contains("prompt: Fix failing tests"));
+        assert!(output.contains("vmux tui start"));
+        assert!(!output.trim_start().starts_with('{'));
     }
 }
