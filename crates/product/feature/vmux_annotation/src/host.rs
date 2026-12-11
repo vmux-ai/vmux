@@ -12,6 +12,7 @@ use vmux_ecs::UiStatePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use store::ActiveAnnotationSpace;
+pub use tool::AnnotationToolPlugin;
 
 mod capture;
 mod dispatch;
@@ -67,7 +68,7 @@ impl Plugin for AnnotationPlugin {
             enrich::EnrichPlugin,
             intake::IntakePlugin,
             dispatch::DispatchPlugin,
-            tool::AnnotationToolPlugin,
+            AnnotationToolPlugin,
         ));
     }
 }

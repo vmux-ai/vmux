@@ -345,6 +345,8 @@ fn HeaderContent() -> Element {
                         } else {
                             "page".to_string()
                         },
+                        dismiss_revision: LayoutUi::current()
+                            .use_selector(|ui| ui.overlay_dismiss_revision)(),
                         on_overlay_active: move |active| {
                             let _ = send(&LayoutOverlayEvent {
                                 id: "annotation-tray".to_string(),

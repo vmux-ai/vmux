@@ -95,8 +95,11 @@ pub(super) struct AnnotationRecords<'w, 's> {
 }
 
 impl AnnotationRecords<'_, '_> {
-    pub(super) fn create(
-        &mut self,
+    pub(super) fn create_in(
+        state: &mut AnnotationState,
+        commands: &mut Commands,
+        capture_writer: &mut MessageWriter<super::capture::AnnotationCaptureRequest>,
+        enrich_writer: &mut MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
         anchor: AnnotationAnchor,
         body: String,
     ) -> Option<AnnotationItem> {
@@ -104,20 +107,20 @@ impl AnnotationRecords<'_, '_> {
         if trimmed.is_empty() {
             return None;
         }
-        let number = self.state.next_number.max(1);
-        self.state.next_number = number.saturating_add(1);
+        let number = state.next_number.max(1);
+        state.next_number = number.saturating_add(1);
         let now = WallTimestamp(SystemTime::now()).secs();
         let item = AnnotationItem {
-            id: format!("ann-{}-{number}", self.state.active_space_id),
+            id: format!("ann-{}-{number}", state.active_space_id),
             number,
-            space_id: self.state.active_space_id.clone(),
+            space_id: state.active_space_id.clone(),
             anchor,
             body: trimmed,
             status: AnnotationStatus::Open,
             created_at_secs: now,
             updated_at_secs: now,
         };
-        self.commands.spawn(AnnotationRecord { item: item.clone() });
+        commands.spawn(AnnotationRecord { item: item.clone() });
         match &item.anchor {
             AnnotationAnchor::VisualRegion { url, region, .. } => {
                 let has_coords = region.x_bp > 0
@@ -125,39 +128,51 @@ impl AnnotationRecords<'_, '_> {
                     || region.width_bp > 0
                     || region.height_bp > 0;
                 if has_coords && region.crop_path.is_none() {
-                    self.capture_writer
-                        .write(super::capture::AnnotationCaptureRequest {
-                            annotation_id: item.id.clone(),
-                            region: region.clone(),
-                        });
+                    capture_writer.write(super::capture::AnnotationCaptureRequest {
+                        annotation_id: item.id.clone(),
+                        region: region.clone(),
+                    });
                 }
                 if has_coords && (url.starts_with("http://") || url.starts_with("https://")) {
                     let cx = region.x_bp.saturating_add(region.width_bp / 2).min(10_000);
                     let cy = region.y_bp.saturating_add(region.height_bp / 2).min(10_000);
-                    self.enrich_writer
-                        .write(super::enrich::AnnotationDomEnrichRequest {
-                            annotation_id: item.id.clone(),
-                            x_bp: cx,
-                            y_bp: cy,
-                        });
+                    enrich_writer.write(super::enrich::AnnotationDomEnrichRequest {
+                        annotation_id: item.id.clone(),
+                        x_bp: cx,
+                        y_bp: cy,
+                    });
                 }
             }
             AnnotationAnchor::ImageRegion { region, .. }
             | AnnotationAnchor::BrowserElement { region, .. } => {
                 if region.crop_path.is_none() {
-                    self.capture_writer
-                        .write(super::capture::AnnotationCaptureRequest {
-                            annotation_id: item.id.clone(),
-                            region: region.clone(),
-                        });
+                    capture_writer.write(super::capture::AnnotationCaptureRequest {
+                        annotation_id: item.id.clone(),
+                        region: region.clone(),
+                    });
                 }
             }
             AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => {}
         }
-        self.state.dirty_store = true;
-        self.state.dirty_ui = true;
-        self.state.last_error = None;
+        state.dirty_store = true;
+        state.dirty_ui = true;
+        state.last_error = None;
         Some(item)
+    }
+
+    pub(super) fn create(
+        &mut self,
+        anchor: AnnotationAnchor,
+        body: String,
+    ) -> Option<AnnotationItem> {
+        Self::create_in(
+            &mut self.state,
+            &mut self.commands,
+            &mut self.capture_writer,
+            &mut self.enrich_writer,
+            anchor,
+            body,
+        )
     }
 }
 
@@ -214,6 +229,26 @@ fn load_space_annotations(
             .profile()
             .join("annotations")
     });
+    if state.dirty_store
+        && let Some(prev_space) = state.loaded_space_id.as_deref()
+    {
+        let mut prev_items: Vec<AnnotationItem> = existing
+            .iter()
+            .filter(|(_, rec)| rec.item.space_id == prev_space)
+            .map(|(_, rec)| rec.item.clone())
+            .collect();
+        prev_items.sort_by_key(|item| item.number);
+        let stored = StoredSpaceAnnotations {
+            version: 1,
+            next_number: state.next_number,
+            items: prev_items,
+        };
+        let prev_path = StoreFilePath(&root, prev_space).resolve();
+        if let Ok(serialized) = ron::ser::to_string_pretty(&stored, ron::ser::PrettyConfig::new()) {
+            let _ =
+                vmux_path::AtomicFile::write_with_mode(&prev_path, serialized.as_bytes(), 0o644);
+        }
+    }
     for (entity, _) in &existing {
         commands.entity(entity).despawn();
     }
@@ -287,7 +322,10 @@ fn project_ui_state(
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,
 ) {
-    if !state.dirty_ui {
+    let needs_init = targets
+        .iter()
+        .any(|(_, existing)| UiStateOps(existing).current().is_none());
+    if !state.dirty_ui && !needs_init {
         return;
     }
     let mut items: Vec<AnnotationItem> = records

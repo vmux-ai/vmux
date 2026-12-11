@@ -15,7 +15,8 @@ pub struct Browser;
 #[require(
     crate::LayoutUiStateUpdates,
     ReloadRevision,
-    crate::overlay::LayoutOverlayDismissRevision
+    crate::overlay::LayoutOverlayDismissRevision,
+    vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>
 )]
 pub struct LayoutCef;
 

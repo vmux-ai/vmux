@@ -8,7 +8,7 @@ use vmux_api::annotation::{
     AnnotationItem, AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
     AnnotationStatusRequest, AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
-use vmux_ui::components::dropdown::{DropdownAlign, DropdownPopup};
+use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -18,6 +18,7 @@ pub fn AnnotationTray(
     active_url: String,
     active_title: String,
     page_kind: String,
+    #[props(default)] dismiss_revision: u64,
     on_overlay_active: EventHandler<bool>,
 ) -> Element {
     let ui = use_ui_state::<AnnotationUiState>().state;
@@ -32,9 +33,19 @@ pub fn AnnotationTray(
     let quick_body = state.quick_note_draft.clone();
     let can_add_note = !quick_body.trim().is_empty();
 
+    let last_dismiss = use_hook(|| std::cell::Cell::new(dismiss_revision));
+    use_effect(use_reactive!(|(dismiss_revision)| {
+        if dismiss_revision != last_dismiss.replace(dismiss_revision) && ui.peek().tray_open {
+            let _ = send(&AnnotationTrayToggleRequest { open: Some(false) });
+        }
+    }));
+
     use_effect(use_reactive!(|(tray_open)| {
         on_overlay_active.call(tray_open);
     }));
+    use_drop(move || {
+        on_overlay_active.call(false);
+    });
 
     let trigger_class = if mode_active {
         "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-1.5 text-foreground transition-colors hover:bg-primary/20"
@@ -52,7 +63,12 @@ pub fn AnnotationTray(
     let note_submit_body = quick_body.clone();
 
     rsx! {
-        div { class: "relative shrink-0",
+        Dropdown {
+            open: tray_open,
+            class: "relative shrink-0".to_string(),
+            on_dismiss: move |_| {
+                let _ = send(&AnnotationTrayToggleRequest { open: Some(false) });
+            },
             button {
                 r#type: "button",
                 "data-vmux-dropdown-trigger": "true",

@@ -25,6 +25,7 @@ hosting = ["manifest", "vmux_feature/hosting"]
 conformance = ["extension", "vmux_extension/conformance"]
 cli = [
     "ecs",
+    "annotation",
     "dep:vmux_container",
     "bookmark",
     "browser",
