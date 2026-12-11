@@ -360,6 +360,10 @@ impl HeadlessTokioRunner {
         } else {
             exit
         };
+        if let Some(mut exits) = world.get_resource_mut::<Messages<AppExit>>() {
+            exits.write(exit.clone());
+        }
+        let _ = world.try_run_schedule(bevy_app::Last);
         if let Err(error) = world.try_run_schedule(Shutdown) {
             tracing::debug!(%error, "no shutdown schedule participants");
         }
@@ -373,22 +377,12 @@ impl HeadlessTokioRunner {
         (exit, timeout)
     }
 
-    fn complete_shutdown(sub_app: &mut SubApp) {
-        let world = sub_app.world_mut();
-        if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
-            vmux_ecs::ShutdownStateMut(&mut state).finish();
-        }
-        if let Err(error) = world.try_run_schedule(ShutdownComplete) {
-            tracing::debug!(%error, "no final shutdown schedule participants");
-        }
-    }
-
     fn finish(&mut self, app: &mut App, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while Self::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
+        while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
-            if !Self::has_pending_shutdown(app.main_mut()) {
+            if !DrainDeadline::has_pending_shutdown(app.main_mut()) {
                 break;
             }
             let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
@@ -396,16 +390,16 @@ impl HeadlessTokioRunner {
             };
             self.park_drain(wait);
         }
-        Self::complete_shutdown(app.main_mut());
+        DrainDeadline::complete_shutdown(app.main_mut());
         exit
     }
 
     async fn finish_async(&mut self, app: &mut App, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while Self::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
+        while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
-            if !Self::has_pending_shutdown(app.main_mut()) {
+            if !DrainDeadline::has_pending_shutdown(app.main_mut()) {
                 break;
             }
             let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
@@ -413,16 +407,16 @@ impl HeadlessTokioRunner {
             };
             self.park_drain_async(wait).await;
         }
-        Self::complete_shutdown(app.main_mut());
+        DrainDeadline::complete_shutdown(app.main_mut());
         exit
     }
 
     async fn finish_sub_app_async(&mut self, sub_app: &mut SubApp, exit: AppExit) -> AppExit {
         let (exit, timeout) = self.begin_shutdown(sub_app, exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while Self::has_pending_shutdown(sub_app) && !deadline.expired() {
+        while DrainDeadline::has_pending_shutdown(sub_app) && !deadline.expired() {
             sub_app.update();
-            if !Self::has_pending_shutdown(sub_app) {
+            if !DrainDeadline::has_pending_shutdown(sub_app) {
                 break;
             }
             let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
@@ -430,21 +424,8 @@ impl HeadlessTokioRunner {
             };
             self.park_drain_async(wait).await;
         }
-        Self::complete_shutdown(sub_app);
+        DrainDeadline::complete_shutdown(sub_app);
         exit
-    }
-
-    fn has_pending_shutdown(sub_app: &mut SubApp) -> bool {
-        let world = sub_app.world_mut();
-        world
-            .query_filtered::<Entity, With<ShutdownBarrier>>()
-            .iter(world)
-            .next()
-            .is_some()
-            || world
-                .query_filtered::<&TokioTask, With<ShutdownPending>>()
-                .iter(world)
-                .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
     }
 
     fn park_drain(&mut self, wait: Duration) {
@@ -505,5 +486,28 @@ impl DrainDeadline {
             return None;
         }
         Some(remaining.min(poll_interval))
+    }
+
+    fn complete_shutdown(sub_app: &mut SubApp) {
+        let world = sub_app.world_mut();
+        if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
+            vmux_ecs::ShutdownStateMut(&mut state).finish();
+        }
+        if let Err(error) = world.try_run_schedule(ShutdownComplete) {
+            tracing::debug!(%error, "no final shutdown schedule participants");
+        }
+    }
+
+    fn has_pending_shutdown(sub_app: &mut SubApp) -> bool {
+        let world = sub_app.world_mut();
+        world
+            .query_filtered::<Entity, With<ShutdownBarrier>>()
+            .iter(world)
+            .next()
+            .is_some()
+            || world
+                .query_filtered::<&TokioTask, With<ShutdownPending>>()
+                .iter(world)
+                .any(|task| !vmux_task::TokioTaskOps(task).is_finished())
     }
 }

@@ -43,10 +43,22 @@ pub struct PathIdentity(PathBuf);
 impl PathIdentity {
     pub fn resolve(path: impl AsRef<Path>) -> Self {
         let path = path.as_ref();
-        if let Ok(canonical) = path.canonicalize() {
+        let anchored = if path.is_absolute() {
+            path.to_path_buf()
+        } else if let Ok(cwd) = std::env::current_dir() {
+            cwd.join(path)
+        } else {
+            path.to_path_buf()
+        };
+        if let Ok(canonical) = anchored.canonicalize() {
             return Self(canonical);
         }
-        let normalized = Self::normalize(path);
+        if let Some(resolved) =
+            driver::symlink::SymlinkResolver.resolve_through_existing_ancestor(&anchored)
+        {
+            return Self(resolved);
+        }
+        let normalized = Self::normalize(&anchored);
         let mut suffix = Vec::new();
         let mut current = normalized.as_path();
         while let Some(name) = current.file_name() {

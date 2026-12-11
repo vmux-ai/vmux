@@ -114,10 +114,12 @@ impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
         let current = self.deadlines.get(entity).ok();
         if let Some(due) = due {
             if self.clock.is_some() && current.is_none_or(|deadline| deadline.at != due) {
-                self.commands.entity(entity).insert(Deadline::<T>::at(due));
+                self.commands
+                    .entity(entity)
+                    .try_insert(Deadline::<T>::at(due));
             }
         } else if current.is_some() {
-            self.commands.entity(entity).remove::<Deadline<T>>();
+            self.commands.entity(entity).try_remove::<Deadline<T>>();
         }
     }
 }
@@ -328,7 +330,7 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
     let at = match debounce.due_at {
         Some(at) => at,
         None => {
-            let at = now + debounce.window;
+            let at = now.checked_add(debounce.window).unwrap_or(now);
             debounce.due_at = Some(at);
             at
         }
@@ -427,7 +429,7 @@ fn sync<T: Send + Sync + 'static>(
         let at = match debounce.due_at {
             Some(at) => at,
             None => {
-                let at = now + debounce.window;
+                let at = now.checked_add(debounce.window).unwrap_or(now);
                 debounce.due_at = Some(at);
                 at
             }

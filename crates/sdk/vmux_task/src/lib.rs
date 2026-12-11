@@ -376,6 +376,7 @@ fn collect<T: Send + Sync + 'static>(
             token: pending.token.clone(),
             value,
         });
+        waker.wake_by_ref();
     }
 }
 
