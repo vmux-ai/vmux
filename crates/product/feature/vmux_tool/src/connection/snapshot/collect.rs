@@ -19,7 +19,7 @@ impl Plugin for CollectPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (manifest, lease, schedule, poll_lease, poll_credentials)
+            (manifest, lease, poll_lease, schedule, poll_credentials)
                 .chain()
                 .in_set(Stage::Collect),
         );
@@ -52,17 +52,24 @@ fn lease(
             Without<Refused>,
         ),
     >,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, credentials) in &snapshots {
         let access = credentials.0.access.clone();
+        let waker = waker.clone();
         commands
             .entity(entity)
             .insert(CredentialLeaseTask(IoTaskPool::get().spawn(async move {
-                access
+                let result = access
                     .transaction()
                     .await
-                    .map(|lease| CredentialLease { _lease: lease })
+                    .map(|lease| CredentialLease { _lease: lease });
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+                result
             })));
     }
 }
@@ -166,10 +173,15 @@ fn poll_credentials(
             source_tick: request.source_tick,
             storage: request.storage.clone(),
         };
+        let task_waker = wake.as_deref().map(|wake| wake.0.clone());
         commands
             .entity(entity)
             .insert(CredentialReadTask(IoTaskPool::get().spawn(async move {
-                super::CredentialReadRequestOps(&request).load()
+                let result = super::CredentialReadRequestOps(&request).load();
+                if let Some(waker) = task_waker {
+                    waker.wake();
+                }
+                result
             })));
     }
     let waker = wake
