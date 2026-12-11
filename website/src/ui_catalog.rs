@@ -357,7 +357,7 @@ pub fn UiCatalog() -> Element {
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
                                 href: "#button",
-                                "Browse components"
+                                "Component gallery"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
