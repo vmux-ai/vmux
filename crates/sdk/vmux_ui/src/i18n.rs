@@ -301,10 +301,10 @@ mod tests {
     fn falls_back_to_english_for_unknown_locale_and_missing_message() {
         seed_defaults();
         assert_eq!(Locale::from("zz-ZZ").translate("common-open"), "Open");
-        Locale::from("de")
-            .register_catalog("common-open = Öffnen")
+        Locale::from("da")
+            .register_catalog("common-open = Åbn")
             .unwrap();
-        assert_eq!(Locale::from("de").translate("common-close"), "Close");
+        assert_eq!(Locale::from("da").translate("common-close"), "Close");
     }
 
     #[test]
@@ -336,11 +336,11 @@ mod tests {
     #[test]
     fn registered_catalog_overrides_english_and_keeps_fallback() {
         seed_defaults();
-        Locale::from("fr")
-            .register_catalog("common-open = Ouvrir")
+        Locale::from("nb")
+            .register_catalog("common-open = Åpne")
             .unwrap();
-        assert_eq!(Locale::from("fr-FR").translate("common-open"), "Ouvrir");
-        assert_eq!(Locale::from("fr-FR").translate("common-close"), "Close");
+        assert_eq!(Locale::from("nb-NO").translate("common-open"), "Åpne");
+        assert_eq!(Locale::from("nb-NO").translate("common-close"), "Close");
     }
 
     #[test]
