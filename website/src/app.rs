@@ -3,10 +3,12 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
-use crate::{features, framework, landing, legal, use_cases};
+use crate::{features, framework, landing, legal, products, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Tools in one open-source Rust workspace: a Chromium browser, any ACP agent, and real tools built around your work—starting with programming and expanding to everyday and creative tasks.";
+const PRODUCTS_TITLE: &str = "Vmux Products — Desktop, TUI, Mobile, CLI & Service";
+const PRODUCTS_DESCRIPTION: &str = "One portable Rust ECS host powering Vmux Desktop, Vmux TUI, Vmux Mobile (iOS Companion), and the headless Vmux CLI & Service.";
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
@@ -43,6 +45,8 @@ pub enum Route {
     HomeStatic {},
     #[route("/use-cases")]
     UseCasesPage {},
+    #[route("/products")]
+    ProductsPage {},
     #[route("/features")]
     FeaturesPage {},
     #[route("/dx")]
@@ -57,6 +61,8 @@ pub enum Route {
     LocaleHome { lang: String },
     #[route("/:lang/use-cases")]
     LocaleUseCasesPage { lang: String },
+    #[route("/:lang/products")]
+    LocaleProductsPage { lang: String },
     #[route("/:lang/features")]
     LocaleFeaturesPage { lang: String },
     #[route("/:lang/dx")]
@@ -85,6 +91,15 @@ impl Route {
                 lang: prefix.to_string(),
             },
             None => Self::UseCasesPage {},
+        }
+    }
+
+    pub fn products(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleProductsPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::ProductsPage {},
         }
     }
 
@@ -128,6 +143,7 @@ impl Route {
         match self {
             Self::Home {} | Self::HomeStatic {} | Self::LocaleHome { .. } => "/",
             Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. } => "/use-cases",
+            Self::ProductsPage {} | Self::LocaleProductsPage { .. } => "/products",
             Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => "/features",
             Self::DxPage {}
             | Self::FrameworkPage {}
@@ -141,6 +157,7 @@ impl Route {
     pub fn for_locale(&self, target: Locale) -> Self {
         match self.base_path() {
             "/use-cases" => Self::use_cases(target),
+            "/products" => Self::products(target),
             "/features" => Self::features(target),
             "/framework" => Self::framework(target),
             "/privacy" => Self::privacy(target),
@@ -153,6 +170,13 @@ impl Route {
         matches!(
             self,
             Self::UseCasesPage {} | Self::LocaleUseCasesPage { .. }
+        )
+    }
+
+    pub fn is_products(&self) -> bool {
+        matches!(
+            self,
+            Self::ProductsPage {} | Self::LocaleProductsPage { .. }
         )
     }
 
@@ -179,6 +203,7 @@ pub fn all_static_paths() -> Vec<String> {
         "/".to_string(),
         "/_home".to_string(),
         "/use-cases".to_string(),
+        "/products".to_string(),
         "/features".to_string(),
         "/dx".to_string(),
         "/framework".to_string(),
@@ -189,6 +214,7 @@ pub fn all_static_paths() -> Vec<String> {
         if let Some(prefix) = locale.url_prefix() {
             routes.push(format!("/{prefix}"));
             routes.push(format!("/{prefix}/use-cases"));
+            routes.push(format!("/{prefix}/products"));
             routes.push(format!("/{prefix}/features"));
             routes.push(format!("/{prefix}/framework"));
             routes.push(format!("/{prefix}/privacy"));
@@ -327,6 +353,42 @@ fn UseCasesPage() -> Element {
 fn LocaleUseCasesPage(lang: String) -> Element {
     let locale = resolve_locale(Some(&lang));
     rsx! { UseCasesView { locale } }
+}
+
+#[component]
+fn ProductsView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        PRODUCTS_TITLE.to_string()
+    } else {
+        format!("Vmux — {}", locale.lookup("prod-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        PRODUCTS_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("prod-subtitle").to_string()
+    };
+    rsx! {
+        Metadata {
+            title,
+            description,
+            keywords: "vmux desktop, vmux tui, vmux mobile, ios companion, vmux cli, rust ecs service".to_string(),
+            base_path: "/products",
+            locale,
+        }
+        products::Products {}
+    }
+}
+
+#[component]
+fn ProductsPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { ProductsView { locale } }
+}
+
+#[component]
+fn LocaleProductsPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { ProductsView { locale } }
 }
 
 #[component]
@@ -711,13 +773,21 @@ mod tests {
         let ko_use_cases = render_route("/ko/use-cases");
         assert!(ko_use_cases.contains("href=\"/ko/features\""));
 
+        let ja_products = render_route("/ja/products");
+        assert!(ja_products.contains("Vmux Desktop"));
+        assert!(ja_products.contains("Vmux TUI"));
+        assert!(ja_products.contains("Vmux Mobile"));
+        assert!(ja_products.contains("Vmux CLI"));
+
         let paths = all_static_paths();
+        assert!(paths.contains(&"/products".to_string()));
         assert!(paths.contains(&"/framework".to_string()));
         assert!(paths.contains(&"/ja".to_string()));
+        assert!(paths.contains(&"/ja/products".to_string()));
         assert!(paths.contains(&"/ja/framework".to_string()));
         assert!(paths.contains(&"/zh-hans/features".to_string()));
         assert!(paths.contains(&"/pt-br/use-cases".to_string()));
-        assert_eq!(paths.len(), 8 + 14 * 6);
+        assert_eq!(paths.len(), 9 + 14 * 7);
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
@@ -738,6 +808,7 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
+            ("/products", "data-product", 4usize),
             ("/features", "data-feature", 27usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/framework", "data-framework", 11usize),

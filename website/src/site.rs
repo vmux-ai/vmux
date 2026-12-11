@@ -64,6 +64,7 @@ pub fn SiteNav() -> Element {
     let route = use_route::<Route>();
     let current = i18n::current_locale();
     let use_cases_active = route.is_use_cases();
+    let products_active = route.is_products();
     let features_active = route.is_features();
     let framework_active = route.is_framework();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
@@ -82,6 +83,11 @@ pub fn SiteNav() -> Element {
                         "Vmux"
                     }
                     div { class: "hidden items-center gap-1 sm:flex",
+                        Link {
+                            class: if products_active { active_pill } else { idle_pill },
+                            to: Route::products(current),
+                            "{t(\"nav-products\")}"
+                        }
                         Link {
                             class: if use_cases_active { active_pill } else { idle_pill },
                             to: Route::use_cases(current),
@@ -107,6 +113,11 @@ pub fn SiteNav() -> Element {
                     }
                 }
                 div { class: "flex items-center gap-1.5 sm:gap-2",
+                    Link {
+                        class: if products_active { mobile_active } else { mobile_idle },
+                        to: Route::products(current),
+                        "{t(\"nav-products\")}"
+                    }
                     Link {
                         class: if use_cases_active { mobile_active } else { mobile_idle },
                         to: Route::use_cases(current),
