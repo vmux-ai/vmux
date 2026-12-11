@@ -1,5 +1,27 @@
 use regex::RegexBuilder;
 
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum HttpRequestTab {
+    #[default]
+    Headers,
+    Body,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum HttpResponseTab {
+    #[default]
+    Body,
+    Headers,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct HttpHistoryRow {
+    pub method: String,
+    pub url: String,
+    pub status_code: Option<u16>,
+    pub elapsed_ms: u64,
+}
+
 #[vmux_api::ui_state(Default, Eq)]
 pub struct HttpExplorerUiState {
     pub initialized: bool,
@@ -7,12 +29,22 @@ pub struct HttpExplorerUiState {
     pub url: String,
     pub headers_text: String,
     pub request_body: String,
+    pub request_tab: HttpRequestTab,
+    pub response_tab: HttpResponseTab,
     pub loading: bool,
     pub status_code: Option<u16>,
     pub response_headers: String,
     pub response_body: String,
+    pub response_bytes: u64,
     pub elapsed_ms: u64,
     pub error: String,
+    pub history: Vec<HttpHistoryRow>,
+}
+
+#[vmux_api::ui_event(Copy, Default, Eq)]
+pub struct HttpExplorerTabRequest {
+    pub request_tab: Option<HttpRequestTab>,
+    pub response_tab: Option<HttpResponseTab>,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -31,6 +63,14 @@ pub struct HttpExplorerSendRequest {
     pub body: String,
 }
 
+#[vmux_api::contract(Default, Eq)]
+pub struct SqlHistoryRow {
+    pub connection: String,
+    pub query: String,
+    pub row_count: u32,
+    pub elapsed_ms: u64,
+}
+
 #[vmux_api::ui_state(Default, Eq)]
 pub struct SqlExplorerUiState {
     pub initialized: bool,
@@ -42,6 +82,7 @@ pub struct SqlExplorerUiState {
     pub row_count: u32,
     pub elapsed_ms: u64,
     pub error: String,
+    pub history: Vec<SqlHistoryRow>,
 }
 
 #[vmux_api::ui_event(Default, Eq)]

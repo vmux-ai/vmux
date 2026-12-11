@@ -1,0 +1,215 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
+
+use bevy::prelude::*;
+use bevy::tasks::Task;
+use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use vmux_ecs::page::HostedPage;
+use vmux_ecs::{JobWake, UiState, UiStatePlugin, UiStateWrite};
+
+use crate::driver::explorer::{ExplorerDriver, SqlExplorerOutput};
+use crate::explorer::{
+    SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
+};
+
+use super::ExplorerSet;
+
+pub(super) struct SqlExplorerPlugin;
+
+impl Plugin for SqlExplorerPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(
+            vmux_ecs::page::PageManifestOps(&crate::SqlExplorer::manifest())
+                .plugin()
+                .hosted(HostedPage::subtree(
+                    crate::SqlExplorer::url(),
+                    "SQL Explorer",
+                )),
+        )
+        .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
+        .add_plugins(UiEventPlugin::<(
+            SqlExplorerDraftRequest,
+            SqlExplorerRunRequest,
+        )>::default())
+        .add_observer(on_draft)
+        .add_observer(on_run)
+        .add_systems(Update, poll_tasks.in_set(ExplorerSet::Poll))
+        .add_systems(Update, project_ui.in_set(ExplorerSet::Project));
+    }
+}
+
+#[derive(Component, Clone, Default)]
+pub(in crate::host) struct SqlExplorerState {
+    pub(in crate::host) initialized: bool,
+    pub(in crate::host) request_id: u64,
+    pub(in crate::host) connection: String,
+    pub(in crate::host) query: String,
+    pub(in crate::host) loading: bool,
+    pub(in crate::host) columns: Vec<String>,
+    pub(in crate::host) rows: Vec<Vec<String>>,
+    pub(in crate::host) row_count: u32,
+    pub(in crate::host) elapsed_ms: u64,
+    pub(in crate::host) error: String,
+    pub(in crate::host) history: Vec<SqlHistoryRow>,
+}
+
+#[derive(Component)]
+pub(in crate::host) struct SqlExplorerTask {
+    pub(in crate::host) page: Entity,
+    pub(in crate::host) request_id: u64,
+    pub(in crate::host) task: Task<Result<SqlExplorerOutput, String>>,
+}
+
+fn on_draft(
+    trigger: On<UiInput<SqlExplorerDraftRequest>>,
+    mut states: Query<&mut SqlExplorerState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    if let Ok(mut state) = states.get_mut(page) {
+        state.initialized = true;
+        state.connection = payload.connection;
+        state.query = payload.query;
+    } else {
+        commands.entity(page).insert(SqlExplorerState {
+            initialized: true,
+            connection: payload.connection,
+            query: payload.query,
+            ..Default::default()
+        });
+    }
+}
+
+fn on_run(
+    trigger: On<UiInput<SqlExplorerRunRequest>>,
+    mut states: Query<&mut SqlExplorerState>,
+    existing_tasks: Query<(Entity, &SqlExplorerTask)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().webview;
+    let payload = trigger.event().payload.clone();
+    let (request_id, history) = states
+        .get(page)
+        .map(|state| (state.request_id.wrapping_add(1), state.history.clone()))
+        .unwrap_or_else(|_| (1, Vec::new()));
+    for (task_entity, task) in &existing_tasks {
+        if task.page == page {
+            commands.entity(task_entity).despawn();
+        }
+    }
+    let next = SqlExplorerState {
+        initialized: true,
+        request_id,
+        connection: payload.connection.clone(),
+        query: payload.query.clone(),
+        loading: true,
+        columns: Vec::new(),
+        rows: Vec::new(),
+        row_count: 0,
+        elapsed_ms: 0,
+        error: String::new(),
+        history,
+    };
+    if let Ok(mut state) = states.get_mut(page) {
+        *state = next;
+    } else {
+        commands.entity(page).insert(next);
+    }
+    let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
+    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
+        let result = ExplorerDriver::run_sql(&payload.connection, &payload.query);
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        result
+    });
+    commands.spawn(SqlExplorerTask {
+        page,
+        request_id,
+        task,
+    });
+}
+
+fn poll_tasks(
+    mut tasks: Query<(Entity, &mut SqlExplorerTask)>,
+    mut states: Query<&mut SqlExplorerState>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+    let mut context = Context::from_waker(waker);
+    for (entity, mut pending) in &mut tasks {
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
+            continue;
+        };
+        commands.entity(entity).despawn();
+        if let Ok(mut state) = states.get_mut(pending.page) {
+            if state.request_id != pending.request_id {
+                continue;
+            }
+            state.loading = false;
+            match result {
+                Ok(output) => {
+                    state.row_count = output.rows.len() as u32;
+                    state.columns = output.columns;
+                    state.rows = output.rows;
+                    state.elapsed_ms = output.elapsed_ms;
+                    state.error.clear();
+                    let row = SqlHistoryRow {
+                        connection: state.connection.clone(),
+                        query: state.query.clone(),
+                        row_count: state.row_count,
+                        elapsed_ms: output.elapsed_ms,
+                    };
+                    state.history.retain(|item| {
+                        !(item.connection == row.connection && item.query == row.query)
+                    });
+                    state.history.insert(0, row);
+                    state.history.truncate(12);
+                }
+                Err(error) => {
+                    state.error = error;
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn project_ui(
+    pages: Query<
+        (
+            Entity,
+            &SqlExplorerState,
+            Option<&UiState<SqlExplorerUiState>>,
+        ),
+        Changed<SqlExplorerState>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, state, current) in &pages {
+        let snapshot = SqlExplorerUiState {
+            initialized: state.initialized,
+            connection: state.connection.clone(),
+            query: state.query.clone(),
+            loading: state.loading,
+            columns: state.columns.clone(),
+            rows: state.rows.clone(),
+            row_count: state.row_count,
+            elapsed_ms: state.elapsed_ms,
+            error: state.error.clone(),
+            history: state.history.clone(),
+        };
+        if current
+            .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))
+        {
+            continue;
+        }
+        commands.trigger(UiStateWrite::<SqlExplorerUiState>::from_event(
+            entity, &snapshot,
+        ));
+    }
+}

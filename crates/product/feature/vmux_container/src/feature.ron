@@ -54,7 +54,7 @@
         command_bar: true,
         permissions: [
             "PageAddressPublish", "PageAddressRequest", "PageAddressUiState", "PageReady", "ThemeUiState", "OpenRequest",
-            "HttpExplorerUiState", "HttpExplorerDraftRequest", "HttpExplorerSendRequest",
+            "HttpExplorerUiState", "HttpExplorerDraftRequest", "HttpExplorerSendRequest", "HttpExplorerTabRequest",
         ],
     ), (
         name: "sql",
