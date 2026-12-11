@@ -5,19 +5,15 @@ use crate::scaffold::ScaffoldFile;
 pub(crate) const REACT_VITE_MAIN: &str = r#"use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
-use vmux_sdk::http::{HttpServer, UiHttpBridgeConfig, UiHttpBridgePlugin};
 use vmux_sdk::prelude::*;
 
 fn main() {
     let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
-    let bridge = UiHttpBridgeConfig::new()
-        .allowed_origin("http://127.0.0.1:5173")
-        .allowed_origin("http://localhost:5173");
     App::new()
         .add_plugins((
             ServerPlugins,
             UiPlugin::<CounterUiState, IncrementEvent>::default(),
-            UiHttpBridgePlugin::new(bridge),
+            UiHttpBridgePlugin,
             HostPlugin { addr },
         ))
         .run();
@@ -32,16 +28,22 @@ impl Plugin for HostPlugin {
         let addr = self.addr;
         app.insert_resource(Counter(0))
             .add_systems(Startup, move |mut commands: Commands| {
-                commands.spawn(HttpServer::bind(addr));
-                commands.spawn(
-                    UiSurface::new(
-                        "app://home/",
-                        "__NAME__",
-                        &[CounterUiState::PERMISSION, IncrementEvent::PERMISSION],
+                let page = commands
+                    .spawn(
+                        UiSurface::new(
+                            "http://127.0.0.1:3030/",
+                            "__NAME__",
+                            &[CounterUiState::PERMISSION, IncrementEvent::PERMISSION],
+                        )
+                        .json(),
                     )
-                    .json(),
-                );
-                println!("__NAME__ Rust ECS host listening on http://{addr}");
+                    .id();
+                let mut bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+                bridge.allowed_origins.push("http://127.0.0.1:5173".into());
+                bridge.allowed_origins.push("http://localhost:5173".into());
+                let token = bridge.token.clone();
+                commands.spawn((HttpServer::bind(addr), bridge, UiHttpOutbox::default()));
+                println!("__NAME__ Rust ECS host listening on http://{addr} (token={token})");
             })
             .add_observer(on_ready)
             .add_observer(on_increment);
@@ -90,7 +92,9 @@ const REACT_VITE_PACKAGE_JSON: &str = r#"{
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "codegen": "vmux dx codegen --from-rust ../src --out src/contracts.ts",
+    "codegen:watch": "vmux dx codegen --from-rust ../src --out src/contracts.ts --watch"
   },
   "dependencies": {
     "@vmux/sdk": "^__VERSION__",
@@ -154,7 +158,7 @@ import { createVmuxClient } from "@vmux/sdk";
 import { VmuxProvider } from "@vmux/sdk/react";
 import { App } from "./App";
 
-const client = createVmuxClient();
+const client = createVmuxClient({ waitMs: 15000 });
 
 createRoot(document.getElementById("root")!).render(
   <VmuxProvider client={client}>

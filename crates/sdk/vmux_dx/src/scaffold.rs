@@ -568,5 +568,11 @@ mod tests {
         assert!(app_tsx.contains("useUiState"));
         assert!(app_tsx.contains("useSendUiEvent"));
         assert!(!app_tsx.contains("__NAME__"));
+        let main_tsx = fs::read_to_string(plan.root.join("web/src/main.tsx")).unwrap();
+        assert!(main_tsx.contains("waitMs: 15000"));
+        let pkg_json = fs::read_to_string(plan.root.join("web/package.json")).unwrap();
+        assert!(pkg_json.contains("vmux dx codegen --from-rust"));
+        let main_rs = fs::read_to_string(plan.root.join("src/main.rs")).unwrap();
+        assert!(main_rs.contains("UiHttpBridgeOps::new"));
     }
 }

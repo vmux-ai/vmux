@@ -45,7 +45,7 @@ pub use vmux_ecs::{
     ToastTone, TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet,
     TreeSetExpandedRequest, TreeToggleExpandRequest,
 };
-#[cfg(any(feature = "ui", feature = "page-host"))]
+#[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{
     UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin,
@@ -54,6 +54,8 @@ pub use vmux_ecs::{
 };
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
+#[cfg(feature = "ui-bridge")]
+pub use vmux_http::{HttpServer, UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox};
 #[cfg(feature = "web")]
 pub use vmux_http::{
     WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
@@ -109,6 +111,11 @@ pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 pub use vmux_store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, StorePath, StoreWriteRequest,
     StoreWriteResult,
+};
+#[cfg(feature = "test-harness")]
+pub use vmux_test::{
+    RecordedUiState, RecordedUiStateView, TestApp, TestAppExt, TestPagePlugin,
+    UiStateRecorderPlugin,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
