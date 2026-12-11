@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::demo::quality::{PacingPlan, PngSurface, RawSegment};
+use crate::demo::quality::{ChapterMarkScaler, PacingPlan, PngSurface, RawSegment};
 use crate::demo::stage::WallpaperSpec;
 use crate::demo::sync::RecordedDemo;
 
@@ -93,13 +93,7 @@ impl MediaDriver {
         ])?;
 
         let final_dur = (Self::probe_duration(&out_mp4)? * 10.0).round() / 10.0;
-        let mut scaled_marks = vec![0.0];
-        for &mark in job.marks.iter().skip(1) {
-            let prev = *scaled_marks.last().unwrap_or(&0.0);
-            let mapped = plan.map_timestamp(mark);
-            let val = ((mapped.max(prev + 1.0).min(final_dur - 1.5)) * 10.0).round() / 10.0;
-            scaled_marks.push(val);
-        }
+        let scaled_marks = ChapterMarkScaler(&plan).scale(&job.marks, final_dur);
 
         let poster_ss = (scaled_marks.last().copied().unwrap_or(0.0) + 1.5)
             .min(final_dur - 0.8)
@@ -171,11 +165,16 @@ impl MediaDriver {
             let mid = (start + ((end - start) * 0.65).max(0.8)).min(final_dur - 0.4);
             times.push(mid.max(0.2));
         }
-        while times.len() < 4 {
+        let target_count = if times.len() <= 4 {
+            4
+        } else {
+            times.len().next_multiple_of(2)
+        };
+        while times.len() < target_count {
             times.push((final_dur - 0.5).max(0.5));
         }
-        let mut frames = Vec::with_capacity(4);
-        for (idx, ts) in times.iter().take(4).enumerate() {
+        let mut frames = Vec::with_capacity(times.len());
+        for (idx, ts) in times.iter().enumerate() {
             let fp = out_dir.join(format!("_frame_{slug}_{idx}.png"));
             let ts_arg = format!("{ts:.2}");
             Self::run_ffmpeg(&[
@@ -193,7 +192,7 @@ impl MediaDriver {
             frames.push(fp);
         }
         let mut blank_chapters = Vec::new();
-        for (idx, fp) in frames.iter().enumerate() {
+        for (idx, fp) in frames.iter().take(marks.len().max(1)).enumerate() {
             if let Ok(bytes) = fs::read(fp)
                 && let Ok(surface) = PngSurface::decode(&bytes)
                 && surface.is_blank_pane((0.48, 0.14, 0.98, 0.88))
@@ -205,20 +204,28 @@ impl MediaDriver {
                 ));
             }
         }
-        let result = Self::run_ffmpeg(&[
-            "-y",
-            "-i",
-            frames[0].to_str().unwrap_or_default(),
-            "-i",
-            frames[1].to_str().unwrap_or_default(),
-            "-i",
-            frames[2].to_str().unwrap_or_default(),
-            "-i",
-            frames[3].to_str().unwrap_or_default(),
-            "-filter_complex",
-            "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2",
-            out_audit.to_str().unwrap_or_default(),
-        ]);
+        let rows = frames.len() / 2;
+        let mut filter_parts = Vec::new();
+        for r in 0..rows {
+            filter_parts.push(format!(
+                "[{}:v][{}:v]hstack=inputs=2[r{r}]",
+                r * 2,
+                r * 2 + 1
+            ));
+        }
+        let row_labels: String = (0..rows).map(|r| format!("[r{r}]")).collect();
+        filter_parts.push(format!("{row_labels}vstack=inputs={rows}"));
+        let filter_complex = filter_parts.join(";");
+        let mut args: Vec<String> = vec!["-y".to_string()];
+        for fp in &frames {
+            args.push("-i".to_string());
+            args.push(fp.to_string_lossy().into_owned());
+        }
+        args.push("-filter_complex".to_string());
+        args.push(filter_complex);
+        args.push(out_audit.to_string_lossy().into_owned());
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let result = Self::run_ffmpeg(&arg_refs);
         for fp in frames {
             let _ = fs::remove_file(fp);
         }

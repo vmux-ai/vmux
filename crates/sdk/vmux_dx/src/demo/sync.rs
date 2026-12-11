@@ -1,4 +1,74 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize)]
+struct ManifestFile {
+    #[serde(default)]
+    hero: Option<ManifestDemoEntry>,
+    #[serde(default)]
+    use_cases: Vec<ManifestDemoEntry>,
+    #[serde(default)]
+    features: Vec<ManifestDemoEntry>,
+    #[serde(default)]
+    demos: Vec<ManifestDemoEntry>,
+}
+
+#[derive(Deserialize)]
+struct ManifestDemoEntry {
+    slug: String,
+    #[serde(default)]
+    chapters: Vec<ron::Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ManifestSummary {
+    pub chapter_counts: BTreeMap<String, usize>,
+}
+
+impl ManifestSummary {
+    pub(crate) fn parse_ron(text: &str) -> Self {
+        if let Ok(parsed) = ron::from_str::<ManifestFile>(text) {
+            let chapter_counts: BTreeMap<String, usize> = parsed
+                .hero
+                .into_iter()
+                .chain(parsed.use_cases)
+                .chain(parsed.features)
+                .chain(parsed.demos)
+                .filter(|demo| !demo.slug.trim().is_empty())
+                .map(|demo| (demo.slug, demo.chapters.len()))
+                .collect();
+            if !chapter_counts.is_empty() {
+                return Self { chapter_counts };
+            }
+        }
+        let mut chapter_counts = BTreeMap::new();
+        let mut current_slug: Option<String> = None;
+        let mut in_chapters = false;
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if let Some(rest) = line.strip_prefix("slug:") {
+                let value = rest.trim().trim_end_matches(',').trim_matches('"');
+                if !value.is_empty() {
+                    current_slug = Some(value.to_owned());
+                    chapter_counts.entry(value.to_owned()).or_insert(0);
+                    in_chapters = false;
+                }
+            } else if let Some(rest) = line.strip_prefix("chapters:") {
+                in_chapters = !rest.trim().starts_with("[]");
+            } else if in_chapters && line.starts_with(']') {
+                in_chapters = false;
+            } else if in_chapters
+                && line.contains("start_sec:")
+                && let Some(slug) = current_slug.as_deref()
+                && let Some(count) = chapter_counts.get_mut(slug)
+            {
+                *count += 1;
+            }
+        }
+        Self { chapter_counts }
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct RecordedDemo {
@@ -47,6 +117,7 @@ impl DemosRonIndex<'_> {
             let indent = line.len() - line.trim_start().len();
             let trimmed = line.trim_start();
             if trimmed.starts_with("links:")
+                || trimmed.starts_with("variants:")
                 || trimmed.starts_with("slug:")
                 || (trimmed.starts_with(')') && indent < slug_indent)
             {
@@ -204,5 +275,49 @@ mod tests {
         let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
         assert!(synced.contains("slug: \"hero\",\n        icon_slug: \"make-a-pr\",\n        prompt: \"hero prompt\",\n        agent: Some(\"Mistral Vibe\"),\n        video: \"/demos/hero-new.mp4\","));
         assert!(synced.contains("slug: \"make-a-pr\",\n            icon_slug: \"make-a-pr\",\n            prompt: \"pr prompt\",\n            agent: Some(\"Codex\"),\n            video: \"/demos/make-a-pr-new.mp4\","));
+    }
+
+    #[test]
+    fn sync_preserves_client_variant_media_fields() {
+        let source = concat!(
+            "        (\n",
+            "            slug: \"git-review\",\n",
+            "            prompt: \"review\",\n",
+            "            video: \"/demos/git-old.mp4\",\n",
+            "            poster: \"/demos/git-old.jpg\",\n",
+            "            r2_key: Some(\"demos/git-old.mp4\"),\n",
+            "            poster_r2_key: Some(\"demos/git-old.jpg\"),\n",
+            "            sha256: Some(\"old\"),\n",
+            "            duration_sec: 10.0,\n",
+            "            variants: [\n",
+            "                (\n",
+            "                    client: Tui,\n",
+            "                    video: Some(\"/demos/git-tui.mp4\"),\n",
+            "                    r2_key: Some(\"demos/git-tui.mp4\"),\n",
+            "                ),\n",
+            "            ],\n",
+            "            links: [],\n",
+            "        ),\n",
+        );
+        let manifest = vec![RecordedDemo {
+            slug: "git-review".into(),
+            raw_duration_sec: 18.0,
+            duration_sec: 18.0,
+            chapters_start_sec: vec![0.0],
+            mp4_path: String::new(),
+            mp4_bytes: 0,
+            mp4_sha256: "newsha".into(),
+            r2_key: "demos/git-new.mp4".into(),
+            poster_path: String::new(),
+            poster_bytes: 0,
+            poster_r2_key: "demos/git-new.jpg".into(),
+            audit_path: String::new(),
+            agent_id: None,
+            agent_label: None,
+        }];
+        let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
+        assert!(synced.contains("r2_key: Some(\"demos/git-new.mp4\"),"));
+        assert!(synced.contains("video: Some(\"/demos/git-tui.mp4\"),"));
+        assert!(synced.contains("r2_key: Some(\"demos/git-tui.mp4\"),"));
     }
 }
