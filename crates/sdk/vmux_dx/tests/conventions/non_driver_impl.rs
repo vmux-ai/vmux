@@ -240,7 +240,24 @@ fn is_driver_source(rel: &Path) -> bool {
     })
 }
 
+fn resolve_base_ref(root: &Path) -> String {
+    if let Ok(output) = Command::new("git")
+        .args(["merge-base", "origin/main", "HEAD"])
+        .current_dir(root)
+        .output()
+        && output.status.success()
+        && let Ok(sha) = String::from_utf8(output.stdout)
+    {
+        let trimmed = sha.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    String::from("origin/main")
+}
+
 fn load_base_source(root: &Path, rel: &str) -> Option<String> {
+    let base_ref = resolve_base_ref(root);
     let mut candidates = vec![rel.to_string()];
     if let Some(rest) = rel.strip_prefix("crates/sdk/") {
         candidates.push(format!("crates/util/{rest}"));
@@ -254,7 +271,7 @@ fn load_base_source(root: &Path, rel: &str) -> Option<String> {
     }
     for candidate in candidates {
         let output = Command::new("git")
-            .args(["show", &format!("origin/main:{candidate}")])
+            .args(["show", &format!("{base_ref}:{candidate}")])
             .current_dir(root)
             .output()
             .ok()?;
