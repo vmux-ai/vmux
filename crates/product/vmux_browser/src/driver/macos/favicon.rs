@@ -1,14 +1,25 @@
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
+use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 use vmux_path::{AtomicFile, BoundedFile};
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
+const FAVICON_WORKER_COUNT: usize = 2;
+const FAVICON_QUEUE_CAPACITY: usize = 64;
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+static FAVICON_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
+    BlockingPool::new("vmux-favicon", FAVICON_WORKER_COUNT, FAVICON_QUEUE_CAPACITY)
+});
+
+static FAVICON_IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<AssetReply>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static FAVICON_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::new(|| {
     reqwest::blocking::Client::builder()
@@ -111,14 +122,42 @@ impl FaviconProxyRequest {
     }
 
     pub(super) fn fetch(self, reply: AssetReply) {
-        bevy::tasks::IoTaskPool::get()
-            .spawn(async move {
-                match self.load_or_fetch() {
-                    Some(bytes) => reply.respond(200, "image/png", bytes),
-                    None => reply.respond(404, "text/plain", Vec::new()),
+        let should_enqueue = {
+            let mut in_flight = FAVICON_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = in_flight.entry(self.host.clone()).or_default();
+            let first = entry.is_empty();
+            entry.push(reply);
+            first
+        };
+        if !should_enqueue {
+            return;
+        }
+        let host = self.host.clone();
+        if let Some(task) = FAVICON_POOL.spawn(None, move || {
+            let bytes = self.load_or_fetch();
+            let waiters = FAVICON_IN_FLIGHT
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&self.host)
+                .unwrap_or_default();
+            for waiter in waiters {
+                match &bytes {
+                    Some(data) => waiter.respond(200, "image/png", data.clone()),
+                    None => waiter.respond(404, "text/plain", Vec::new()),
                 }
-            })
-            .detach();
+            }
+        }) {
+            std::mem::forget(task);
+        } else {
+            let waiters = FAVICON_IN_FLIGHT
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&host)
+                .unwrap_or_default();
+            for waiter in waiters {
+                waiter.respond(404, "text/plain", Vec::new());
+            }
+        }
     }
 }
 
