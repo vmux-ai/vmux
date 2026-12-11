@@ -128,15 +128,12 @@ impl Parse for FnPageArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use syn::parse_quote;
 
     #[test]
     fn fn_page_expands_component_and_static_page_impl() {
-        let func: ItemFn = parse_quote! {
-            pub fn TodoPageView() -> Element {
-                rsx! { main { "Todo" } }
-            }
-        };
+        let func: ItemFn =
+            syn::parse_str("pub fn TodoPageView() -> Element { rsx! { main { \"Todo\" } } }")
+                .unwrap();
         let args: TokenStream = quote!(
             url = "app://todo/",
             title = "Todo",
