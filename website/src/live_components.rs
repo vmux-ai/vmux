@@ -6,6 +6,7 @@ use vmux_ui::components::breadcrumb::{
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 
 use self::gallery::{ThemesPreview, UiGalleryPreview};
+pub use self::workspace::MultiWindowStage;
 use self::workspace::{BookmarksPreview, CommandBarPreview};
 
 mod gallery;
@@ -273,5 +274,12 @@ mod tests {
         assert!(command_bar.contains("data-vmux-command-palette"));
         assert!(command_bar.contains("Open Git Review"));
         assert!(command_bar.contains("/compare-sessions"));
+
+        let mut dom = VirtualDom::new(MultiWindowStage);
+        dom.rebuild_in_place();
+        let multi = dioxus_ssr::render(&dom);
+        assert!(multi.contains("data-multi-window-stage"));
+        assert!(multi.contains("/screenshots/layout-panes.png"));
+        assert!(multi.contains("/screenshots/feature-knowledge.png"));
     }
 }

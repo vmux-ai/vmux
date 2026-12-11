@@ -8,7 +8,7 @@ use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::lightbox::ExpandableImage;
-use crate::live_components::LiveFeatureComponent;
+use crate::live_components::{LiveFeatureComponent, MultiWindowStage};
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
@@ -356,8 +356,14 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         active_step: current,
                     }
                 } else {
+                {
+                    let show_multi_window = item.slug == "layout" && current == 0;
+                    rsx! {
                 div { class: "{stage_tone}",
-                    div { class: "media-window",
+                    if show_multi_window {
+                        MultiWindowStage {}
+                    }
+                    div { class: if show_multi_window { "hidden" } else { "media-window" },
                         match &item.stage {
                             FeatureStage::LiveComponent(_) => rsx! {},
                             FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } => {
@@ -431,6 +437,8 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                             }
                         }
                     }
+                }
+                }
                 }
                 }
 

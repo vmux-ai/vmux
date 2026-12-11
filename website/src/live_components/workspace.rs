@@ -9,6 +9,32 @@ use vmux_ui::components::icon::Icon;
 use vmux_ui::components::tree_view::{TreeNode, TreeView};
 use vmux_ui::icon::LineIcon;
 
+use crate::lightbox::ExpandableImage;
+
+#[component]
+pub fn MultiWindowStage() -> Element {
+    rsx! {
+        div {
+            "data-multi-window-stage": "",
+            class: "relative aspect-[1568/964] w-full",
+            div { class: "absolute left-0 top-0 w-[74%] overflow-hidden rounded-xl shadow-[0_20px_48px_rgb(34_28_58/0.18),0_4px_14px_rgb(34_28_58/0.08),0_0_0_1px_rgb(255_255_255/0.55)]",
+                ExpandableImage {
+                    src: "/screenshots/layout-panes.png".to_string(),
+                    alt: "Primary wide Vmux window running Pulse API Space with Code Editor and Git Review".to_string(),
+                    class: "media-blur-reveal block h-auto w-full".to_string(),
+                }
+            }
+            div { class: "absolute bottom-0 right-0 z-10 w-[52%] overflow-hidden rounded-xl shadow-[0_24px_56px_rgb(24_20_48/0.24),0_6px_18px_rgb(24_20_48/0.12),0_0_0_1px_rgb(255_255_255/0.65)]",
+                ExpandableImage {
+                    src: "/screenshots/feature-knowledge.png".to_string(),
+                    alt: "Secondary compact Vmux window attached to an independent Knowledge Space".to_string(),
+                    class: "media-blur-reveal block h-auto w-full".to_string(),
+                }
+            }
+        }
+    }
+}
+
 fn bookmark_tree() -> Vec<TreeNode> {
     vec![
         TreeNode {
