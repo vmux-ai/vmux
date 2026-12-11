@@ -8,7 +8,6 @@ static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct CaptureFsIo;
 
-#[allow(dead_code)]
 impl CaptureFsIo {
     pub(crate) fn create_dir_all(path: &Path) -> io::Result<()> {
         std::fs::create_dir_all(path)
