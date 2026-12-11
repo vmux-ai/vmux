@@ -124,6 +124,14 @@
         color: #d2a8ff;
     }
 
+    .code-surface .syn-tag {
+        color: #7ee787;
+    }
+
+    .code-surface .syn-attribute-name {
+        color: #79c0ff;
+    }
+
     .code-surface .syn-variable {
         color: #ffa657;
     }

@@ -254,13 +254,35 @@ pub fn TutorialFigure(src: String, alt: String, caption: String) -> Element {
 
 #[component]
 pub(crate) fn TargetIcon(target: &'static str) -> Element {
+    let container_class = match target {
+        "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => {
+            "inline-flex h-5 shrink-0 items-center justify-center gap-1 rounded-md text-current"
+        }
+        _ => "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
+    };
     rsx! {
         span {
             title: "{target}",
             aria_label: "{target}",
-            class: "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-current",
+            class: container_class,
             match target {
                 "Dioxus Rust UI" | "Rust Dioxus (rkyv)" | "Full Rust (Dioxus)" => rsx! {
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "1.8",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        path { d: "M6 3c0 5 12 5 12 9s-12 4-12 9" }
+                        path { d: "M18 3c0 5-12 5-12 9s12 4 12 9" }
+                        path { d: "M8 5.5h8" }
+                        path { d: "M9.5 9h5" }
+                        path { d: "M9.5 15h5" }
+                        path { d: "M8 18.5h8" }
+                    }
                     svg {
                         class: "h-3.5 w-3.5",
                         view_box: "0 0 24 24",
