@@ -4,7 +4,7 @@ use bevy_cef::core::prelude::{CefTransitionCore, WebviewCommittedNavigationEvent
 use bevy_ecs::prelude::*;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
-use vmux_ecs::page::PageReady;
+use vmux_ecs::page::{PageReady, PrewarmedPage};
 use vmux_ecs::{
     CreatedAt, LastVisitedAt, Operation, OperationState, Order, PageMetadata, TransitionType,
     UnixMillis, Url, Visit, VisitCount, VisitedUrl,
@@ -113,11 +113,26 @@ fn requested(
 }
 
 #[cfg(feature = "host")]
-type ReadyPages = (Added<PageReady>, Without<Url>, Without<Recording>);
+type ReadyPages = (
+    Added<PageReady>,
+    Without<PrewarmedPage>,
+    Without<Url>,
+    Without<Recording>,
+);
+
+#[cfg(feature = "host")]
+type ClaimedPages = (
+    With<PageReady>,
+    Without<PrewarmedPage>,
+    Without<Url>,
+    Without<Recording>,
+);
 
 #[cfg(feature = "host")]
 fn ready(
-    pages: Query<&PageMetadata, ReadyPages>,
+    pages: Query<(Entity, &PageMetadata), ReadyPages>,
+    claimed_pages: Query<&PageMetadata, ClaimedPages>,
+    mut claimed: RemovedComponents<PrewarmedPage>,
     orders: Query<&Order, With<Recording>>,
     mut commands: Commands,
 ) {
@@ -126,7 +141,21 @@ fn ready(
         next = next.max(order.0.saturating_add(1));
     }
     let now = UnixMillis::now().0;
-    for page in &pages {
+    let mut seen = std::collections::HashSet::new();
+    let mut candidates: Vec<&PageMetadata> = Vec::new();
+    for (entity, page) in &pages {
+        if seen.insert(entity) {
+            candidates.push(page);
+        }
+    }
+    for entity in claimed.read() {
+        if seen.insert(entity)
+            && let Ok(page) = claimed_pages.get(entity)
+        {
+            candidates.push(page);
+        }
+    }
+    for page in candidates {
         let Some(route) = VmuxRoute::parse(&page.url) else {
             continue;
         };

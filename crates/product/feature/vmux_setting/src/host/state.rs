@@ -92,6 +92,7 @@ fn settings_request(
     trigger: On<UiInput<SettingsRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
+    mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
@@ -108,6 +109,7 @@ fn settings_request(
     };
     match crate::AppSettingsMut(&mut settings).apply_update(&evt.path, value) {
         Ok(()) => {
+            local_edit.0 = true;
             for mut view in &mut views {
                 view.drafts.remove(&evt.path);
                 view.errors.remove(&evt.path);
@@ -247,6 +249,7 @@ fn clear_external_drafts(
     }
     for mut view in &mut views {
         view.drafts.clear();
+        view.errors.clear();
     }
 }
 
@@ -254,6 +257,7 @@ fn reset(
     trigger: On<UiInput<SettingsResetRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
+    mut local_edit: ResMut<LocalEditApplied>,
     defaults: Option<Res<crate::core::runtime::SettingsDefaults>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -274,6 +278,7 @@ fn reset(
     };
     match crate::AppSettingsMut(&mut settings).apply_update(path, default_value) {
         Ok(()) => {
+            local_edit.0 = true;
             for mut view in &mut views {
                 view.drafts.remove(path);
                 view.errors.remove(path);
