@@ -8,6 +8,7 @@ use crate::lightbox::ExpandableImage;
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
     CopyButton, DownloadButton, INSTALL_CMD, SectionAnchorButton, SiteFooter, SiteNav,
+    TryInVmuxButton,
 };
 
 #[derive(PartialEq)]
@@ -136,13 +137,146 @@ pub fn products_sidebar_group() -> SidebarGroup {
             label: None,
             icon_slug: None,
             rail: true,
-            items: vec![SidebarItem {
-                slug: "clients".to_string(),
-                icon_slug: Some("layout".to_string()),
-                label: t("nav-products").to_string(),
-                nested: false,
-            }],
+            items: vec![
+                SidebarItem {
+                    slug: "clients".to_string(),
+                    icon_slug: Some("layout".to_string()),
+                    label: t("nav-products").to_string(),
+                    nested: false,
+                },
+                SidebarItem {
+                    slug: "quickstart".to_string(),
+                    icon_slug: Some("framework-quickstart".to_string()),
+                    label: t("fw-nav-quickstart").to_string(),
+                    nested: false,
+                },
+            ],
         }],
+    }
+}
+
+#[component]
+fn QuickstartSection() -> Element {
+    let mut step = use_signal(|| 0usize);
+    let current = step().min(2);
+    let step_heads = [
+        t("feat-qs-s1-head"),
+        t("feat-qs-s2-head"),
+        t("feat-qs-s3-head"),
+    ];
+    let step_details = [
+        t("feat-qs-s1-detail"),
+        t("feat-qs-s2-detail"),
+        t("feat-qs-s3-detail"),
+    ];
+
+    rsx! {
+        section {
+            id: "quickstart",
+            "data-product": "quickstart",
+            "data-feature": "quickstart",
+            class: "group/try scroll-mt-24 py-12 sm:py-16",
+            div { class: "flex flex-wrap items-start justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    h2 { class: "group/heading flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text sm:text-3xl",
+                        span { "{t(\"fw-nav-quickstart\")}" }
+                        SectionAnchorButton { id: "quickstart".to_string() }
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted sm:text-base",
+                        "{t(\"feat-qs-lead\")}"
+                    }
+                }
+                if current == 0 {
+                    DownloadButton {}
+                } else if current == 1 {
+                    TryInVmuxButton { url: "vmux://start/onboarding/agent".to_string() }
+                } else {
+                    TryInVmuxButton { url: "vmux://start/".to_string() }
+                }
+            }
+
+            div { role: "tablist", class: "mt-5 flex flex-wrap items-center gap-1.5",
+                for (idx, label) in step_heads.iter().enumerate() {
+                    button {
+                        key: "qs-{idx}",
+                        r#type: "button",
+                        role: "tab",
+                        aria_selected: if idx == current { "true" } else { "false" },
+                        class: if idx == current {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-text shadow-xs"
+                        } else {
+                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
+                        },
+                        onclick: move |_| step.set(idx),
+                        span { class: "font-mono text-[10px] text-text-faint", "0{idx + 1}" }
+                        span { "{label}" }
+                    }
+                }
+            }
+
+            p { class: "mt-3 max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",
+                "{step_details[current]}"
+            }
+
+            div { class: "mt-5",
+                if current == 0 {
+                    div { class: "code-surface overflow-hidden rounded-xl border",
+                        div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
+                            div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
+                                span { class: "select-none text-white/40", "$" }
+                                code { class: "min-w-0 truncate text-[#f0f3f7]", "{INSTALL_CMD}" }
+                            }
+                            CopyButton {
+                                text: INSTALL_CMD.to_string(),
+                                toast_message: t("toast-install-copied").to_string(),
+                                dark_surface: true,
+                            }
+                        }
+                        pre { class: "m-0 overflow-x-auto px-4 py-4",
+                            code { class: "block font-mono text-xs leading-6 text-[#cbd5e1] sm:text-[13px]",
+                                span { class: "block",
+                                    span { class: "select-none text-white/40", "$ " }
+                                    span { class: "text-[#f0f3f7]", "vmux desktop" }
+                                    span { class: "text-[#9ca3af]", "    # launch Vmux Desktop (macOS Apple Silicon)" }
+                                }
+                                span { class: "block",
+                                    span { class: "select-none text-white/40", "$ " }
+                                    span { class: "text-[#f0f3f7]", "vmux tui" }
+                                    span { class: "text-[#9ca3af]", "        # launch keyboard-first terminal workspace" }
+                                }
+                                span { class: "block",
+                                    span { class: "select-none text-white/40", "$ " }
+                                    span { class: "text-[#f0f3f7]", "vmux start" }
+                                    span { class: "text-[#9ca3af]", "      # start or resume an ACP agent session" }
+                                }
+                            }
+                        }
+                    }
+                } else if current == 1 {
+                    div { class: "media-stage media-stage-agents",
+                        div { class: "media-window",
+                            ExpandableImage {
+                                key: "qs-onboarding",
+                                src: "/screenshots/feature-onboarding.png".to_string(),
+                                alt: "Conversational Agent Onboarding authenticating Claude Code, Codex, Gemini CLI, or Mistral Vibe".to_string(),
+                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                            }
+                        }
+                    }
+                } else {
+                    div { class: "media-stage media-stage-workspace",
+                        div { class: "media-window",
+                            ExpandableImage {
+                                key: "qs-start",
+                                src: "/screenshots/feature-start-page.png".to_string(),
+                                alt: "Prompt-first Vmux Start page for opening URLs, attaching @ files, and starting ACP Sessions".to_string(),
+                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -257,6 +391,7 @@ pub fn ProductFeatureSections() -> Element {
                 }
             }
         }
+        QuickstartSection {}
     }
 }
 

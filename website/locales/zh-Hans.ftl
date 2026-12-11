@@ -967,3 +967,11 @@ feat-annotations-s2-head = Git 差异行首 + 行内评论
 feat-annotations-s2-detail = 在 `vmux://git/` 中悬停任意代码行并点击行首 `+`，无需手动输入路径或行号即可直接将反馈锚定到 `file:line` 及代码上下文。
 feat-annotations-s3-head = 批量发送至 Session 与 MCP 工具
 feat-annotations-s3-detail = 在顶部标注托盘中检查所有未处理条目，并连同 PNG 裁剪附件一轮发送给 Session。Agent 可通过 `annotation_list`、`annotation_add` 和 `annotation_resolve` 查询与标记完成。
+
+feat-qs-lead = 安装 Vmux Desktop 或 CLI，在首次启动时连接任意 ACP 智能体，无需手动配置即可从一个提示开始工作。
+feat-qs-s1-head = 安装 Desktop 或 CLI
+feat-qs-s1-detail = 下载适用于 macOS Apple Silicon 的 Vmux Desktop，或用一条命令安装独立 CLI 与 TUI。
+feat-qs-s2-head = 连接 ACP 智能体
+feat-qs-s2-detail = 在引导流程中选择 Claude Code、Codex、Gemini CLI、Mistral Vibe 或 Ollama，通过弹窗登录或内联 API 密钥完成认证。
+feat-qs-s3-head = 从一个提示出发
+feat-qs-s3-detail = 在 vmux://start/ 输入网址浏览、用 @ 附加文件、触发 /slash 工作流或开启智能体会话。

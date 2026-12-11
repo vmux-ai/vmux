@@ -967,3 +967,11 @@ feat-annotations-s2-head = تعليقات مباشرة من زر + في فروق
 feat-annotations-s2-detail = مرّر المؤشر على أي سطر في `vmux://git/` وانقر `+` في الهامش لربط الملاحظة مباشرة بـ `file:line` مع سياق الشيفرة.
 feat-annotations-s3-head = إرسال دفعة واحدة إلى Session وأدوات MCP
 feat-annotations-s3-detail = راجع الملاحظات المفتوحة في درج التعليقات وأرسلها جميعاً مع مرفقات PNG في دورة واحدة. يستخدم الوكلاء `annotation_list` و`annotation_add` و`annotation_resolve`.
+
+feat-qs-lead = ثبّت Vmux Desktop أو CLI، وصل أي وكيل ACP عند أول تشغيل، وابدأ العمل من أمر واحد دون إعداد يدوي.
+feat-qs-s1-head = تثبيت Desktop أو CLI
+feat-qs-s1-detail = نزّل Vmux Desktop لنظام macOS Apple Silicon أو ثبّت أداة CLI وواجهة TUI بأمر واحد.
+feat-qs-s2-head = توصيل وكيل ACP
+feat-qs-s2-detail = اختر Claude Code أو Codex أو Gemini CLI أو Mistral Vibe أو Ollama في شاشة الترحيب وسجّل الدخول بنافذة منبثقة أو مفتاح API.
+feat-qs-s3-head = ابدأ من أمر واحد
+feat-qs-s3-detail = تصفّح أي رابط، أرفق ملفات عبر @، شغّل أوامر /slash أو ابدأ جلسة وكيل من vmux://start/.

@@ -967,3 +967,11 @@ feat-annotations-s2-head = Git 差分の + ガターからインラインコメ�
 feat-annotations-s2-detail = `vmux://git/` の各行にホバーしてガターの `+` をクリックするだけで、パスや行番号を手入力せず `file:line` とコード抜粋付きでフィードバックを残せます。
 feat-annotations-s3-head = Session 一括送信 & MCP ツール連携
 feat-annotations-s3-detail = ヘッダーの注釈トレイで未対応項目を確認し、PNG クロップ添付ごと 1 ターンで Session へ一括送信。エージェントは `annotation_list`・`annotation_add`・`annotation_resolve` で参照・解決できます。
+
+feat-qs-lead = Vmux Desktop または CLI をインストールし、初回起動で好きな ACP エージェントを接続して、1 つのプロンプトからすぐ作業を開始できます。
+feat-qs-s1-head = Desktop / CLI をインストール
+feat-qs-s1-detail = macOS Apple Silicon 向け Vmux Desktop をダウンロードするか、1 コマンドで CLI・TUI を導入します。
+feat-qs-s2-head = ACP エージェントを接続
+feat-qs-s2-detail = 初回オンボーディングで Claude Code / Codex / Gemini CLI / Mistral Vibe / Ollama を選び、ポップアップ認証または API キーで接続します。
+feat-qs-s3-head = 1 つのプロンプトから開始
+feat-qs-s3-detail = vmux://start/ から URL 閲覧・@ ファイル添付・/slash ワークフロー・エージェントセッションをそのまま始められます。

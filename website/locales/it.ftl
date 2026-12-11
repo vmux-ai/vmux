@@ -967,3 +967,11 @@ feat-annotations-s2-head = Commenti inline dal gutter + sui diff Git
 feat-annotations-s2-detail = Passa su qualsiasi riga in `vmux://git/` e clicca `+` nel gutter per ancorare il feedback a `file:line` con il contesto del codice.
 feat-annotations-s3-head = Invio in blocco alla Session e tool MCP
 feat-annotations-s3-detail = Rivedi le note aperte nel pannello Annotazioni e inviale con gli allegati PNG in un unico turno. Gli agenti usano `annotation_list`, `annotation_add` e `annotation_resolve`.
+
+feat-qs-lead = Installa Vmux Desktop o la CLI, collega qualsiasi agente ACP al primo avvio e inizia da un singolo prompt senza configurazione manuale.
+feat-qs-s1-head = Installa Desktop o CLI
+feat-qs-s1-detail = Scarica Vmux Desktop per macOS Apple Silicon o installa CLI e TUI con un solo comando.
+feat-qs-s2-head = Collega un agente ACP
+feat-qs-s2-detail = Scegli Claude Code, Codex, Gemini CLI, Mistral Vibe o Ollama nell’onboarding iniziale e accedi via popup o API key.
+feat-qs-s3-head = Inizia da un prompt
+feat-qs-s3-detail = Apri qualsiasi URL, allega file con @, esegui workflow /slash o avvia una Session su vmux://start/.
