@@ -5,7 +5,7 @@ use crate::components::dropdown::{DropdownOpenMode, DropdownToggleIndicator, Dro
 use crate::components::tree_row::{SIDEBAR_CARD_CHEVRON_CLOSED, SIDEBAR_CARD_CHEVRON_OPEN};
 use crate::icon::{LineIcon, LineIconView};
 
-pub const SHEET_SECTION: &str = "mb-2 flex min-w-0 shrink-0 flex-col rounded-lg bg-shell-surface p-1 @max-[12rem]:rounded-md @max-[12rem]:p-0.5";
+pub const SHEET_SECTION: &str = "flex min-w-0 shrink-0 flex-col border-b border-border/70 p-1.5 last:border-b-0 @max-[12rem]:p-0.5";
 
 #[component]
 pub fn SheetHeaderAction(

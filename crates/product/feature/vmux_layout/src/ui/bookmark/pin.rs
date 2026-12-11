@@ -56,7 +56,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         } else if active {
                             "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-foreground/[0.09] text-foreground transition-colors"
                         } else {
-                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-foreground/[0.04] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
                         },
                         onclick: {
                             let u = url_open.clone();

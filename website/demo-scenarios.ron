@@ -523,7 +523,7 @@
             url: "vmux://knowledge/",
             kind: "knowledge",
             output: "website/public/screenshots/feature-knowledge.png",
-            wait_sec: 2.5,
+            wait_sec: 4.5,
             seed_notes: [
                 (
                     filename: "macbook-ai-shortlist.md",
