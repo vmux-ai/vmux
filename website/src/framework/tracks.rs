@@ -8,15 +8,8 @@ use super::sections::ClientSwitcherBar;
 
 const RUST_QS_CMD: &str = "vmux new todo_app --template desktop\ncd todo_app\nvmux serve";
 
-const RUST_QS_CODE: &str = r#"use bevy_ecs::prelude::*;
-use dioxus::prelude::*;
+const RUST_QS_HOST: &str = r#"use bevy_ecs::prelude::*;
 use vmux_sdk::prelude::*;
-
-#[page(url = "app://todo/", title = "Todo")]
-#[component]
-fn TodoPageView() -> Element {
-    rsx! { main { h1 { "Todo" } } }
-}
 
 fn main() {
     App::new()
@@ -24,11 +17,29 @@ fn main() {
             DefaultPlugins.set(WindowHostPlugin::new(
                 WindowHostConfig::new("Todo")
                     .size(960, 640)
-                    .page_of::<TodoPageView>(),
+                    .page_of::<TodoCounter>(),
             )),
-            TodoPlugin,
+            UiPlugin::<TodoUiState, AddTodo>::default(),
         ))
+        .add_observer(on_add_todo)
         .run();
+}"#;
+
+const RUST_QS_UI: &str = r#"use dioxus::prelude::*;
+use vmux_sdk::prelude::*;
+
+#[page(url = "app://todo/", title = "Todo", states = [TodoUiState], events = [AddTodo])]
+#[component]
+pub fn TodoCounter() -> Element {
+    let state = use_ui_state::<TodoUiState>().state;
+    rsx! {
+        button {
+            onclick: move |_| {
+                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
+            },
+            "Remaining: {state.read().remaining}"
+        }
+    }
 }"#;
 
 const JS_QS_CMD: &str = "npm install @vmux/sdk\ncargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo";
@@ -141,13 +152,19 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     )),
                 }
                 CodeBlock {
-                    label: "src/main.rs".to_string(),
+                    label: "src/main.rs (Rust Bevy ECS Host · Binary rkyv)".to_string(),
                     lang: "rust".to_string(),
-                    code: RUST_QS_CODE.to_string(),
+                    code: RUST_QS_HOST.to_string(),
                     toast: t("toast-code-copied").to_string(),
                     try_url: Some(run_prompt_deep_link(
                         "Run `vmux example desktop_counter` to launch a minimal Vmux SDK desktop app",
                     )),
+                }
+                CodeBlock {
+                    label: "src/view.rs (Dioxus Rust UI)".to_string(),
+                    lang: "rust".to_string(),
+                    code: RUST_QS_UI.to_string(),
+                    toast: t("toast-code-copied").to_string(),
                 }
             }
             div { class: if current == 1 { "space-y-4" } else { "hidden" },
