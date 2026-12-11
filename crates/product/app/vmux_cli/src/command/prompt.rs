@@ -193,8 +193,8 @@ impl<'a> SelectorView<'a> {
     fn header(&self, out: &mut impl Write) -> io::Result<()> {
         writeln!(
             out,
-            "{}?{} {} {}(↑/↓ to move, Enter to select, Esc to cancel){}",
-            self.accent, "\x1b[0m", self.label, self.muted, "\x1b[0m"
+            "{}?\x1b[0m {} {}(↑/↓ to move, Enter to select, Esc to cancel)\x1b[0m",
+            self.accent, self.label, self.muted
         )
     }
 
@@ -288,10 +288,10 @@ impl<'a> RawSelector<'a> {
                         self.view.finish(&mut stderr, None)?;
                         return Ok(Err("prompt canceled".into()));
                     }
-                    if seq == [b'[', b'A'] {
+                    if seq == *b"[A" {
                         selected = (selected + len - 1) % len;
                         self.view.draw(&mut stderr, selected, true)?;
-                    } else if seq == [b'[', b'B'] {
+                    } else if seq == *b"[B" {
                         selected = (selected + 1) % len;
                         self.view.draw(&mut stderr, selected, true)?;
                     }
