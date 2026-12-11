@@ -4,18 +4,19 @@ use crate::Route;
 use crate::demos;
 use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, StepMedia, all_features};
 use crate::framework::{ClientSwitcherBar, ClientVariantStage};
-use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
+use crate::hooks::{use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
-use crate::layout_guide::LayoutLayerGuide;
+use crate::layout_guide::{FeatureChapterVideo, LayoutLayerGuide};
 use crate::lightbox::ExpandableImage;
-use crate::live_components::{LiveFeatureComponent, MultiWindowStage};
+use crate::live_components::LiveFeatureComponent;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
     CopyButton, DownloadButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton,
     run_prompt_deep_link,
 };
+use crate::video_player::ChapterVideoPlayer;
 
 struct FeatureSubgroupBucket {
     label_key: &'static str,
@@ -204,7 +205,7 @@ fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String
 fn FeatureSection(item: &'static FeatureItem) -> Element {
     let mut active_step = use_signal(|| 0usize);
     let mut active_client = use_signal(|| 0usize);
-    let mut step_progress = use_signal(|| 0.0f64);
+    let step_progress = use_signal(|| 0.0f64);
     if let FeatureStage::ChapterVideo {
         video_id,
         demo_slug,
@@ -300,19 +301,25 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     ClientVariantStage { variant: variant.clone() }
                 }
             } else {
+            {
+                let is_chapter_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
+                let step_video_entry = if matches!(item.stage, FeatureStage::StepMedia) {
+                    item.steps
+                        .get(current)
+                        .and_then(|s| s.media.as_ref())
+                        .and_then(|m| match m {
+                            StepMedia::Video { demo_slug, .. } => demos::catalog().find(demo_slug),
+                            StepMedia::Screenshot { .. } => None,
+                        })
+                } else {
+                    None
+                };
+                rsx! {
             div { class: "mt-6 space-y-3",
-                if item.steps.len() > 1 {
+                if item.steps.len() > 1 && !is_chapter_video {
                     div { class: "flex flex-wrap items-center gap-1.5",
                         for (idx, step) in item.steps.iter().enumerate() {
                             {
-                                let is_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
-                                let fill_pct = if !is_video || idx < current {
-                                    100.0
-                                } else if idx == current {
-                                    (step_progress() * 100.0).clamp(0.0, 100.0)
-                                } else {
-                                    0.0
-                                };
                                 let shortcut = step
                                     .shortcut
                                     .as_deref()
@@ -327,27 +334,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                         } else {
                                             "action-spring relative inline-flex cursor-pointer items-center gap-2 overflow-hidden rounded-full border border-border bg-bg px-3 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
                                         },
-                                        onclick: move |_| {
-                                            active_step.set(idx);
-                                            if let FeatureStage::ChapterVideo {
-                                                video_id,
-                                                demo_slug,
-                                                ..
-                                            } = &item.stage
-                                            {
-                                                step_progress.set(0.0);
-                                                let starts = feature_video_starts(demo_slug);
-                                                let sec = starts.get(idx).copied().unwrap_or(0.0);
-                                                seek_video(video_id, sec);
-                                            }
-                                        },
-                                        if idx == current && is_video {
-                                            span {
-                                                aria_hidden: "true",
-                                                class: "pointer-events-none absolute bottom-0 left-0 h-[2px] bg-text/70 will-change-[width]",
-                                                style: "width: {fill_pct:.2}%",
-                                            }
-                                        }
+                                        onclick: move |_| active_step.set(idx),
                                         span {
                                             InlineText { text: t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head) }
                                         }
@@ -368,41 +355,49 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                         name: name.clone(),
                         active_step: current,
                     }
-                } else {
-                {
-                    let show_multi_window = item.slug == "layout" && current == 0;
-                    rsx! {
-                div { class: "{stage_tone} relative",
-                    if show_multi_window {
-                        MultiWindowStage {}
+                } else if let Some(entry) = step_video_entry {
+                    ChapterVideoPlayer {
+                        key: "{entry.slug}",
+                        entry,
+                        media_base_url: demos::catalog().effective_media_base_url().to_string(),
+                        always_mounted: false,
+                        side_chapters: entry.chapters.len() > 1,
                     }
-                    div {
-                        class: if show_multi_window {
-                            "media-window pointer-events-none invisible absolute inset-0"
-                        } else {
-                            "media-window"
-                        },
-                        match &item.stage {
-                            FeatureStage::LiveComponent(_) => rsx! {},
-                            FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } => {
-                                let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
-                                let click_video_id = video_id.as_str();
-                                rsx! {
-                                    video {
-                                        id: "{video_id}",
-                                        class: "block h-full w-full cursor-pointer object-cover",
-                                        src: "{src}",
-                                        poster: "{resolved_poster}",
-                                        autoplay: true,
-                                        muted: true,
-                                        r#loop: true,
-                                        playsinline: true,
-                                        preload: "metadata",
-                                        aria_label: "{alt}",
-                                        onclick: move |_| crate::video_hooks::toggle_play(click_video_id),
-                                    }
-                                }
+                } else if let FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } = &item.stage {
+                    {
+                        let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                        let starts = feature_video_starts(demo_slug);
+                        let shortcuts: Vec<&'static str> = item
+                            .steps
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, step)| {
+                                step.shortcut
+                                    .as_deref()
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| step_shortcut(&item.slug, idx))
+                            })
+                            .collect();
+                        rsx! {
+                            FeatureChapterVideo {
+                                item,
+                                video_id: video_id.clone(),
+                                src,
+                                poster: resolved_poster,
+                                alt: alt.clone(),
+                                stage_tone,
+                                starts,
+                                shortcuts,
+                                active_step,
+                                step_progress,
                             }
+                        }
+                    }
+                } else {
+                div { class: "{stage_tone} relative",
+                    div { class: "media-window",
+                        match &item.stage {
+                            FeatureStage::LiveComponent(_) | FeatureStage::ChapterVideo { .. } => rsx! {},
                             FeatureStage::StepMedia => {
                                 match item.steps.get(current).and_then(|s| s.media.as_ref()) {
                                     Some(StepMedia::Video { demo_slug, poster, alt }) => {
@@ -457,18 +452,18 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                 }
                 }
-                }
-                }
 
-                if item.steps.len() > 1
+                if item.slug == "layout" {
+                    LayoutLayerGuide { active_step: current }
+                } else if item.steps.len() > 1
+                    && !is_chapter_video
                     && let Some(step) = item.steps.get(current)
                 {
                     p { class: "max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",
                         InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, current + 1), &step.detail) }
                     }
-                    if item.slug == "layout" {
-                        LayoutLayerGuide { active_step: current }
-                    }
+                }
+            }
                 }
             }
             }

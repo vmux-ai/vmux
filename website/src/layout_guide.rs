@@ -1,8 +1,12 @@
 use dioxus::prelude::*;
 
-use crate::i18n::t;
+use crate::feature_catalog::FeatureItem;
+use crate::i18n::{t, t_or};
+use crate::live_components::MultiWindowStage;
 use crate::mdx::render::InlineText;
 use crate::site::TryInVmuxButton;
+use crate::video_hooks::seek_to;
+use crate::video_player::format_timecode;
 
 struct LayerAction {
     label_key: &'static str,
@@ -149,6 +153,130 @@ pub fn LayoutLayerGuide(active_step: usize) -> Element {
                         }
                         dd { class: "text-xs leading-relaxed text-text-muted",
                             InlineText { text: t(action.desc_key).to_string() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn FeatureChapterVideo(
+    item: &'static FeatureItem,
+    video_id: String,
+    src: String,
+    poster: String,
+    alt: String,
+    stage_tone: &'static str,
+    starts: Vec<f64>,
+    shortcuts: Vec<&'static str>,
+    mut active_step: Signal<usize>,
+    mut step_progress: Signal<f64>,
+) -> Element {
+    let current = active_step().min(item.steps.len().saturating_sub(1));
+    let show_multi_window = item.slug == "layout" && current == 0;
+    let click_video_id = video_id.clone();
+
+    rsx! {
+        div { class: "grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+            div { class: "{stage_tone} relative",
+                if show_multi_window {
+                    MultiWindowStage {}
+                }
+                div {
+                    class: if show_multi_window {
+                        "media-window pointer-events-none invisible absolute inset-0"
+                    } else {
+                        "media-window"
+                    },
+                    video {
+                        id: "{video_id}",
+                        class: "block h-full w-full cursor-pointer object-cover",
+                        src: "{src}",
+                        poster: "{poster}",
+                        autoplay: true,
+                        muted: true,
+                        r#loop: true,
+                        playsinline: true,
+                        preload: "metadata",
+                        aria_label: "{alt}",
+                        onclick: move |_| crate::video_hooks::toggle_play(&click_video_id),
+                    }
+                }
+            }
+            ol {
+                role: "group",
+                aria_label: "Chapter timeline",
+                class: "m-0 flex list-none flex-col border-l border-border",
+                for (idx, step) in item.steps.iter().enumerate() {
+                    {
+                        let start = starts.get(idx).copied().unwrap_or(0.0);
+                        let fill_pct = if idx < current {
+                            100.0
+                        } else if idx == current {
+                            (step_progress() * 100.0).clamp(0.0, 100.0)
+                        } else {
+                            0.0
+                        };
+                        let shortcut = shortcuts.get(idx).copied().unwrap_or("");
+                        let vid = video_id.clone();
+                        rsx! {
+                            li {
+                                button {
+                                    r#type: "button",
+                                    aria_pressed: if idx == current { "true" } else { "false" },
+                                    class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40",
+                                    onclick: move |_| {
+                                        active_step.set(idx);
+                                        step_progress.set(0.0);
+                                        seek_to(&vid, start, true);
+                                    },
+                                    if idx == current {
+                                        span {
+                                            aria_hidden: "true",
+                                            class: "pointer-events-none absolute -left-[2px] top-0 h-full w-[2px] bg-text/20",
+                                        }
+                                        span {
+                                            aria_hidden: "true",
+                                            class: "pointer-events-none absolute -left-[2px] top-0 w-[2px] bg-text will-change-[height]",
+                                            style: "height: {fill_pct:.2}%",
+                                        }
+                                    }
+                                    span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
+                                        "0{idx + 1}"
+                                    }
+                                    div { class: "min-w-0 flex-1",
+                                        div { class: "flex items-baseline justify-between gap-2",
+                                            div { class: "flex min-w-0 flex-wrap items-center gap-1.5",
+                                                p { class: if idx == current { "text-sm font-medium text-text" } else { "text-sm font-medium text-text-muted" },
+                                                    InlineText { text: t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head) }
+                                                }
+                                                if !shortcut.is_empty() {
+                                                    kbd { class: "rounded border border-border bg-code-bg px-1 py-0.5 font-mono text-[10px] text-text-faint",
+                                                        "{shortcut}"
+                                                    }
+                                                }
+                                            }
+                                            span { class: "shrink-0 font-mono text-[10px] text-text-faint",
+                                                "{format_timecode(start)}"
+                                            }
+                                        }
+                                        div {
+                                            class: if idx == current {
+                                                "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                            } else {
+                                                "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                            },
+                                            div { class: "overflow-hidden",
+                                                p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                                    InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
