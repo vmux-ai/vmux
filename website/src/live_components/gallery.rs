@@ -143,6 +143,7 @@ pub(super) fn ThemesPreview() -> Element {
     let mut switch_on = use_signal(|| true);
     let mut checked = use_signal(|| true);
     let mut filter = use_signal(|| "appearance.preset".to_string());
+    let mut status = use_signal(|| "Live tokens".to_string());
 
     let preset_id = preset().as_str();
 
@@ -168,7 +169,7 @@ pub(super) fn ThemesPreview() -> Element {
                             }
                         }
                         div { class: "flex items-center gap-1.5",
-                            Badge { tone: BadgeTone::Success, dot: true, "Live tokens" }
+                            Badge { tone: BadgeTone::Success, dot: true, "{status()}" }
                             Badge { tone: BadgeTone::Info, "oklch" }
                         }
                     }
@@ -193,9 +194,33 @@ pub(super) fn ThemesPreview() -> Element {
                     }
 
                     div { class: "mt-4 flex flex-wrap items-center gap-2",
-                        Button { variant: ButtonVariant::Primary, size: ButtonSize::Sm, "Apply theme" }
-                        Button { variant: ButtonVariant::Secondary, size: ButtonSize::Sm, "Reset" }
-                        Button { variant: ButtonVariant::Outline, size: ButtonSize::Sm, "Preview" }
+                        Button {
+                            variant: ButtonVariant::Primary,
+                            size: ButtonSize::Sm,
+                            onclick: move |_| status.set(format!("Applied {}", preset().as_str())),
+                            "Apply theme"
+                        }
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Sm,
+                            onclick: move |_| {
+                                mode.set("light");
+                                preset.set(ThemePreset::StudioDusk);
+                                filter.set("appearance.preset".to_string());
+                                status.set("Reset to defaults".to_string());
+                            },
+                            "Reset"
+                        }
+                        Button {
+                            variant: ButtonVariant::Outline,
+                            size: ButtonSize::Sm,
+                            onclick: move |_| {
+                                let next = if mode() == "light" { "dark" } else { "light" };
+                                mode.set(next);
+                                status.set(format!("Previewing {next}"));
+                            },
+                            "Preview"
+                        }
                     }
                 }
             }

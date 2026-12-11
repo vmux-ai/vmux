@@ -298,11 +298,23 @@ mod tests {
             assert!(!item.steps.is_empty(), "{} missing steps", item.slug);
             match &item.stage {
                 FeatureStage::ChapterVideo { demo_slug, .. } => {
+                    let demo = catalog.find(demo_slug).unwrap_or_else(|| {
+                        panic!("{} references unknown demo '{}'", item.slug, demo_slug)
+                    });
                     assert!(
-                        catalog.find(demo_slug).is_some(),
-                        "{} references unknown demo '{}'",
+                        demo.sha256.is_some(),
+                        "{} references placeholder demo '{}' without recorded sha256",
                         item.slug,
                         demo_slug
+                    );
+                    assert_eq!(
+                        item.steps.len(),
+                        demo.chapters.len(),
+                        "{} has {} steps but demo '{}' has {} chapters",
+                        item.slug,
+                        item.steps.len(),
+                        demo_slug,
+                        demo.chapters.len()
                     );
                 }
                 FeatureStage::StepMedia => {

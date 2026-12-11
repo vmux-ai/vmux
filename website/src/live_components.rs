@@ -291,7 +291,13 @@ fn HeaderBreadcrumbPreview() -> Element {
                     Button {
                         variant: if disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                         size: ButtonSize::Xs,
-                        onclick: move |_| disabled.set(!disabled()),
+                        onclick: move |_| {
+                            let next = !disabled();
+                            disabled.set(next);
+                            if next {
+                                open_menu.set(None);
+                            }
+                        },
                         if disabled() { "true" } else { "false" }
                     }
                 }

@@ -108,6 +108,7 @@ pub(super) fn PrimitivesFormsSections() -> Element {
     let mut btn_disabled = use_signal(|| false);
     let mut badge_variant = use_signal(|| BadgeVariant::Soft);
     let mut query = use_signal(|| "vmux://ui/".to_string());
+    let mut invalid_route = use_signal(|| "invalid://route".to_string());
     let mut notes =
         use_signal(|| "Ship pure-data ECS plugins across Desktop, Web, and Mobile.".to_string());
     let mut auto_save = use_signal(|| true);
@@ -230,7 +231,9 @@ pub(super) fn PrimitivesFormsSections() -> Element {
                 div { class: "grid gap-4 rounded-2xl border border-border bg-surface/60 p-6 sm:grid-cols-2",
                     Card { class: "gap-2 p-5 py-5",
                         p { class: "text-sm font-semibold text-foreground", "Card Surface" }
-                        p { class: "text-xs leading-relaxed text-muted-foreground", "Uses semantic `bg-card` and `border-border/70` tokens across every theme preset." }
+                        p { class: "text-xs leading-relaxed text-muted-foreground",
+                            crate::ui_catalog::InlineText { text: "Uses semantic `bg-card` and `border-border/70` tokens across every theme preset.".to_string() }
+                        }
                     }
                     SectionCard {
                         title: "Connected Services".to_string(),
@@ -322,9 +325,10 @@ pub(super) fn PrimitivesFormsSections() -> Element {
                         }
                         Input {
                             size: InputSize::Md,
-                            invalid: true,
-                            value: "invalid://route".to_string(),
+                            invalid: !invalid_route().starts_with("vmux://"),
+                            value: invalid_route(),
                             placeholder: "Invalid state",
+                            oninput: move |e: FormEvent| invalid_route.set(e.value()),
                         }
                     }
                     Textarea {

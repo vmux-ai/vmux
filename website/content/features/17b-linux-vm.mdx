@@ -12,12 +12,16 @@ try_url: vmux://vm/docker/containers
 
 <ChapterVideo id="features-containers-video" demo="containers" poster="/screenshots/containers-vm.png" alt="Integrated Apple Silicon Linux VM and Docker Compose manager in Vmux" />
 
-<Step title="Apple Silicon Linux VM">
-Boot an isolated Linux guest with a native Docker daemon and persistent guest disks directly from Vmux—no separate Docker Desktop required.
+<Step title="Start Session & boot VM">
+Boot an isolated Apple Silicon Linux guest with a native Docker daemon and persistent guest disks directly from Vmux—no separate Docker Desktop required.
 </Step>
 
 <Step title="Compose stack lifecycle">
-Discover Docker Compose stacks automatically and start, stop, or inspect individual container logs from `vmux://vm/docker/containers`.
+Discover Docker Compose stacks automatically and start, stop, or inspect containers from `vmux://vm/docker/containers`.
+</Step>
+
+<Step title="Verify in Terminal">
+Inspect running services with `docker ps` and probe the forwarded service with `curl` directly in a split Terminal pane.
 </Step>
 
 <Step title="Automatic localhost port forwarding">

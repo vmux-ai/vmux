@@ -63,6 +63,7 @@ pub fn use_video_chapters(
     starts: Vec<f64>,
     active_step: Signal<usize>,
     step_progress: Signal<f64>,
+    mounted: bool,
 ) {
     #[cfg(target_arch = "wasm32")]
     let guards =
@@ -74,17 +75,24 @@ pub fn use_video_chapters(
             drop_guards.borrow_mut().clear();
         });
     }
-    use_effect(move || {
+    use_effect(use_reactive!(|mounted| {
         #[cfg(target_arch = "wasm32")]
         {
-            *guards.borrow_mut() =
-                wasm::attach_video_chapters(video_id, starts.clone(), active_step, step_progress);
+            guards.borrow_mut().clear();
+            if mounted {
+                *guards.borrow_mut() = wasm::attach_video_chapters(
+                    video_id,
+                    starts.clone(),
+                    active_step,
+                    step_progress,
+                );
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (video_id, &starts, active_step, step_progress);
+            let _ = (video_id, &starts, active_step, step_progress, mounted);
         }
-    });
+    }));
 }
 
 pub fn seek_video(video_id: &'static str, seconds: f64) {

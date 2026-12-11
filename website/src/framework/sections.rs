@@ -395,7 +395,44 @@ pub fn ClientSwitcherBar(
 pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
     rsx! {
         div { class: "space-y-3",
-            if let Some(src) = variant.screenshot.as_deref() {
+            if let Some(video_src) = variant.video.as_deref().or(variant.r2_key.as_deref()) {
+                {
+                    let base = crate::demos::catalog().effective_media_base_url();
+                    let resolved_video = if video_src.starts_with("http") || video_src.starts_with('/') {
+                        video_src.to_string()
+                    } else {
+                        format!("{}/{video_src}", base.trim_end_matches('/'))
+                    };
+                    let resolved_poster = variant
+                        .poster
+                        .as_deref()
+                        .or(variant.poster_r2_key.as_deref())
+                        .map(|p| {
+                            if p.starts_with("http") || p.starts_with('/') {
+                                p.to_string()
+                            } else {
+                                format!("{}/{p}", base.trim_end_matches('/'))
+                            }
+                        })
+                        .unwrap_or_default();
+                    rsx! {
+                        div { class: "media-window overflow-hidden rounded-xl border border-border",
+                            video {
+                                key: "{resolved_video}",
+                                class: "block h-full w-full object-cover",
+                                src: "{resolved_video}",
+                                poster: "{resolved_poster}",
+                                autoplay: true,
+                                muted: true,
+                                r#loop: true,
+                                playsinline: true,
+                                preload: "metadata",
+                                aria_label: "{variant.alt}",
+                            }
+                        }
+                    }
+                }
+            } else if let Some(src) = variant.screenshot.as_deref() {
                 ExpandableImage {
                     key: "{src}",
                     src: src.to_string(),

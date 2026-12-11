@@ -25,3 +25,4 @@ pub mod ui_catalog;
 pub mod use_cases;
 pub mod video_hooks;
 pub mod video_player;
+pub mod web_host;

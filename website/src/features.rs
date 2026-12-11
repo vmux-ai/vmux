@@ -203,6 +203,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
             feature_video_starts(demo_slug),
             active_step,
             step_progress,
+            active_client() == 0,
         );
     }
     let current = active_step().min(item.steps.len().saturating_sub(1));
@@ -358,11 +359,16 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 {
                     let show_multi_window = item.slug == "layout" && current == 0;
                     rsx! {
-                div { class: "{stage_tone}",
+                div { class: "{stage_tone} relative",
                     if show_multi_window {
                         MultiWindowStage {}
                     }
-                    div { class: if show_multi_window { "hidden" } else { "media-window" },
+                    div {
+                        class: if show_multi_window {
+                            "media-window pointer-events-none invisible absolute inset-0"
+                        } else {
+                            "media-window"
+                        },
                         match &item.stage {
                             FeatureStage::LiveComponent(_) => rsx! {},
                             FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } => {
