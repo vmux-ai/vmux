@@ -78,11 +78,19 @@ fn drain_watch(
         if event.error.is_some() {
             continue;
         }
-        if event
-            .paths
-            .iter()
-            .any(|path| PathIdentity::resolve(path).as_path().starts_with(&root))
-        {
+        let matches = if event.need_rescan {
+            event.paths.is_empty()
+                || event.paths.iter().any(|path| {
+                    let resolved = PathIdentity::resolve(path);
+                    resolved.as_path().starts_with(&root) || root.starts_with(resolved.as_path())
+                })
+        } else {
+            event
+                .paths
+                .iter()
+                .any(|path| PathIdentity::resolve(path).as_path().starts_with(&root))
+        };
+        if matches {
             dirty = true;
         }
     }

@@ -94,6 +94,12 @@ impl VirtualWindows<'_, '_> {
             .and_then(|options| options.get("populate"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let mut claimed: HashSet<i32> = self
+            .windows
+            .iter()
+            .filter(|(_, wid, ..)| wid.0 != id)
+            .flat_map(|(_, _, _, _, _, _, tabs)| tabs.0.iter().copied())
+            .collect();
         if let Some((entity, _, snapshot, _, urls, popup_url, mut tabs)) =
             self.windows.iter_mut().find(|(_, wid, ..)| wid.0 == id)
         {
@@ -112,7 +118,7 @@ impl VirtualWindows<'_, '_> {
                 &urls.0,
                 popup_url.is_some(),
                 model,
-                &mut HashSet::new(),
+                &mut claimed,
             );
             let materialized = VirtualWindowView(&snapshot).to_snapshot(id);
             if !VirtualWindowView::matches_type(&materialized, options) {

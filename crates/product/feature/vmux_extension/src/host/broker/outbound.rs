@@ -98,17 +98,30 @@ impl PendingEventDispatch<'_, '_> {
 
 fn forward_model_events(
     mut events: MessageReader<ExtensionModelEvent>,
+    mut virtual_events: MessageReader<super::super::model::VirtualWindowModelEvent>,
     subscriptions: Query<(&crate::Id, &BridgeSubscription)>,
     server: Single<&ExtensionBridgeServer>,
     mut pending: PendingEventDispatch,
 ) {
     let mut queued = HashMap::new();
-    for event in events.read() {
+    let scoped: Vec<(Option<&str>, &ExtensionModelEvent)> = events
+        .read()
+        .map(|event| (None, event))
+        .chain(
+            virtual_events
+                .read()
+                .map(|event| (Some(event.owner.as_str()), &event.event)),
+        )
+        .collect();
+    for (owner, event) in scoped {
         let mut conformance_sent = HashSet::new();
         let mut window_sent = HashSet::new();
         let window_payload = WindowEventPayload(event).encode();
         for (id, subscription) in &subscriptions {
             let extension_id = id.0.as_str();
+            if owner.is_some_and(|allowed| allowed != extension_id) {
+                continue;
+            }
             if ExtensionBridge(&server)
                 .authorization(extension_id)
                 .is_none()

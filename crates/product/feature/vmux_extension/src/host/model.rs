@@ -110,6 +110,12 @@ impl ExtensionIdCounter<'_> {
     }
 }
 
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VirtualWindowModelEvent {
+    pub(crate) owner: String,
+    pub(crate) event: ExtensionModelEvent,
+}
+
 #[derive(Message, Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 #[allow(clippy::enum_variant_names)]

@@ -162,7 +162,9 @@ fn drain_local_state(
             Ok(()) => {
                 let message = result_message
                     .map(|m| m.0.clone())
-                    .or_else(|| url.map(|u| u.0.clone()))
+                    .or_else(|| {
+                        url.and_then(|u| crate::storage::VaultStatus::sanitize_remote_url(&u.0))
+                    })
                     .unwrap_or_default();
                 commands
                     .entity(entity)

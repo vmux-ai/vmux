@@ -8,6 +8,7 @@ use super::bridge::BridgeAuthorization;
 use super::manager_page::popup;
 use super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
+    VirtualWindowModelEvent,
 };
 use snapshot::{VirtualWindowSnapshot, VirtualWindowView};
 pub use urls::CloseExtensionWindowRequest;
@@ -37,6 +38,7 @@ impl Plugin for ExtensionWindowsPlugin {
         app.add_message::<OpenExtensionWindowRequest>()
             .add_message::<CloseExtensionWindowRequest>()
             .add_message::<UpdateHostWindowRequest>()
+            .add_message::<VirtualWindowModelEvent>()
             .add_plugins(lifecycle::LifecyclePlugin);
     }
 }
@@ -315,24 +317,37 @@ pub(super) struct VirtualWindows<'w, 's> {
     close_window: MessageWriter<'w, CloseExtensionWindowRequest>,
     update_host_window: MessageWriter<'w, UpdateHostWindowRequest>,
     events: MessageWriter<'w, ExtensionModelEvent>,
+    virtual_events: MessageWriter<'w, VirtualWindowModelEvent>,
     commands: Commands<'w, 's>,
 }
 
 impl VirtualWindows<'_, '_> {
+    pub(super) fn emit_virtual_event(&mut self, owner: &str, event: ExtensionModelEvent) {
+        self.virtual_events.write(VirtualWindowModelEvent {
+            owner: owner.to_string(),
+            event,
+        });
+    }
+
     pub(super) fn focus_popup(&mut self, id: i32) {
-        let Some((_, _, snapshot, _, _, _, _)) =
+        let Some((entity, _, snapshot, _, _, _, _)) =
             self.windows.iter().find(|(_, wid, ..)| wid.0 == id)
         else {
             return;
         };
+        let owner = self.owners.get(entity).ok().map(|o| o.0.clone());
         let changed = self.last_focused.0 != Some(id) || !snapshot.focused;
         for (_, wid, mut window, ..) in &mut self.windows {
             window.focused = wid.0 == id;
         }
         self.last_focused.0 = Some(id);
         if changed {
-            self.events
-                .write(ExtensionModelEvent::WindowFocusChanged { window_id: id });
+            let event = ExtensionModelEvent::WindowFocusChanged { window_id: id };
+            if let Some(owner) = owner {
+                self.emit_virtual_event(&owner, event);
+            } else {
+                self.events.write(event);
+            }
         }
     }
 
@@ -372,13 +387,21 @@ impl VirtualWindows<'_, '_> {
             VirtualPopupUrl(url),
             VirtualWindowTabs::default(),
         ));
-        if let Some(extension_id) = owner {
-            entity.insert(VirtualWindowOwner(extension_id));
+        if let Some(extension_id) = owner.as_deref() {
+            entity.insert(VirtualWindowOwner(extension_id.to_string()));
         }
-        self.events
-            .write(ExtensionModelEvent::WindowCreated(window));
-        self.events
-            .write(ExtensionModelEvent::WindowFocusChanged { window_id: id });
+        if let Some(extension_id) = owner.as_deref() {
+            self.emit_virtual_event(extension_id, ExtensionModelEvent::WindowCreated(window));
+            self.emit_virtual_event(
+                extension_id,
+                ExtensionModelEvent::WindowFocusChanged { window_id: id },
+            );
+        } else {
+            self.events
+                .write(ExtensionModelEvent::WindowCreated(window));
+            self.events
+                .write(ExtensionModelEvent::WindowFocusChanged { window_id: id });
+        }
         id
     }
 
@@ -388,17 +411,27 @@ impl VirtualWindows<'_, '_> {
         else {
             return;
         };
+        let owner = self.owners.get(entity).ok().map(|o| o.0.clone());
         let focused = snapshot.focused;
         let host_window_id = host.map(|host| host.0);
         self.commands.entity(entity).despawn();
-        self.events
-            .write(ExtensionModelEvent::WindowRemoved { window_id: id });
+        if let Some(owner) = owner.as_deref() {
+            self.emit_virtual_event(owner, ExtensionModelEvent::WindowRemoved { window_id: id });
+        } else {
+            self.events
+                .write(ExtensionModelEvent::WindowRemoved { window_id: id });
+        }
         if focused {
             let fallback = Self::focus_fallback(host_window_id, model);
             self.last_focused.0 = (fallback >= 0).then_some(fallback);
-            self.events.write(ExtensionModelEvent::WindowFocusChanged {
+            let event = ExtensionModelEvent::WindowFocusChanged {
                 window_id: fallback,
-            });
+            };
+            if let Some(owner) = owner.as_deref() {
+                self.emit_virtual_event(owner, event);
+            } else {
+                self.events.write(event);
+            }
         }
     }
 

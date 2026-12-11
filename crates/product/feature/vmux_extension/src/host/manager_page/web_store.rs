@@ -240,10 +240,11 @@ fn add(
 
 fn emit_install_result(
     mut completed: MessageReader<ExtensionInstallCompleted>,
+    injectors: Query<&WebStoreInjector>,
     browsers: NonSend<Browsers>,
 ) {
     for result in completed.read() {
-        if !browsers.can_emit_to(&result.requester) {
+        if !injectors.contains(result.requester) || !browsers.can_emit_to(&result.requester) {
             continue;
         }
         let detail = serde_json::json!({ "id": result.id, "success": result.success });
