@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::agent::AgentRequestReady;
 
+use crate::host::acp::config_projection::AcpSessionConfigStateOps;
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
     AcpSessionConfigRequestCounter, AgentPreferences, Kind, ModelSelectionSet, RememberMode,
@@ -48,8 +49,9 @@ impl bevy::prelude::Plugin for ConfigPlugin {
                 SetAgentEffort,
                 SelectMode,
                 PageReady,
+                StartSelectModel,
+                StartSelectMode,
             )>::default())
-            .add_plugins(UiEventPlugin::<(StartSelectModel, StartSelectMode)>::default())
             .add_observer(select_model)
             .add_observer(select_mode)
             .add_observer(set_effort)
@@ -115,8 +117,7 @@ impl PendingSessionConfigs<'_, '_> {
         let (entity, _, state) = sessions
             .iter()
             .find(|(_, session_id, _)| session_id.0 == sid)?;
-        let model = crate::host::acp::config_projection::AcpSessionConfigStateOps(state)
-            .category("model")?;
+        let model = AcpSessionConfigStateOps(state).category("model")?;
         let mut models = Vec::new();
         for option in &model.values {
             models.push(ModelOptionEntry {
@@ -125,19 +126,12 @@ impl PendingSessionConfigs<'_, '_> {
                 description: option.description.clone().unwrap_or_default(),
             });
         }
-        let thought = crate::host::acp::config_projection::AcpSessionConfigStateOps(state)
-            .category("thought_level");
+        let thought = AcpSessionConfigStateOps(state).category("thought_level");
         Some(RemoteModelState {
             models,
             selected_id: self.display_value(entity, model).to_string(),
             effort_levels: thought
-                .map(|config| {
-                    config
-                        .values
-                        .iter()
-                        .map(|option| option.value.clone())
-                        .collect()
-                })
+                .map(|c| c.values.iter().map(|o| o.value.clone()).collect())
                 .unwrap_or_default(),
             effort: thought
                 .map(|config| self.display_value(entity, config).to_string())
@@ -162,29 +156,26 @@ fn answer_remote_model_commands(
                 },
                 None => AgentCommandResult::Error("no such session".to_string()),
             }
-        } else if let Ok(Some(payload)) = request.request.decode::<AgentSelectModel>() {
-            if !sessions
-                .iter()
-                .any(|(_, session_id, _)| session_id.0 == payload.sid)
-            {
-                AgentCommandResult::Error("no such session".to_string())
-            } else {
+        } else if let Some((sid, category, value)) = request
+            .request
+            .decode::<AgentSelectModel>()
+            .ok()
+            .flatten()
+            .map(|p| (p.sid, "model", p.model_id))
+            .or_else(|| {
+                request
+                    .request
+                    .decode::<AgentSetEffort>()
+                    .ok()
+                    .flatten()
+                    .map(|p| (p.sid, "thought_level", p.level))
+            })
+        {
+            if sessions.iter().any(|(_, id, _)| id.0 == sid) {
                 selects.write(SessionConfigSelectRequest {
-                    sid: payload.sid,
-                    category: "model",
-                    value: payload.model_id,
-                });
-                AgentCommandResult::Ok
-            }
-        } else if let Ok(Some(payload)) = request.request.decode::<AgentSetEffort>() {
-            if sessions
-                .iter()
-                .any(|(_, session_id, _)| session_id.0 == payload.sid)
-            {
-                selects.write(SessionConfigSelectRequest {
-                    sid: payload.sid,
-                    category: "thought_level",
-                    value: payload.level,
+                    sid,
+                    category,
+                    value,
                 });
                 AgentCommandResult::Ok
             } else {
@@ -211,7 +202,7 @@ fn apply_session_selection(
     mut requests: MessageWriter<AcpSetSessionConfigRequest>,
     mut commands: Commands,
 ) {
-    let mut queued_pending: Vec<(Entity, Option<String>, String)> = Vec::new();
+    let mut queued_pending: Vec<(Entity, Option<String>, String, Entity)> = Vec::new();
     for request in reader.read() {
         let Some((entity, session_id, agent_id, mut state)) = sessions
             .iter_mut()
@@ -219,7 +210,7 @@ fn apply_session_selection(
         else {
             continue;
         };
-        let Some(config) = crate::host::acp::config_projection::AcpSessionConfigStateOps(&state)
+        let Some(config) = AcpSessionConfigStateOps(&state)
             .category(request.category)
             .cloned()
         else {
@@ -228,22 +219,17 @@ fn apply_session_selection(
         let current_display = queued_pending
             .iter()
             .rev()
-            .find(|(owner, config_id, _)| *owner == entity && *config_id == config.config_id)
-            .map(|(_, _, value)| value.as_str())
+            .find(|(o, c, _, _)| *o == entity && *c == config.config_id)
+            .map(|(_, _, value, _)| value.as_str())
             .or_else(|| {
                 pending
                     .iter()
-                    .find(|(_, parent, entry)| {
-                        parent.parent() == entity && entry.config_id == config.config_id
-                    })
-                    .map(|(_, _, entry)| entry.value.as_str())
+                    .find(|(_, p, e)| p.parent() == entity && e.config_id == config.config_id)
+                    .map(|(_, _, e)| e.value.as_str())
             })
             .unwrap_or(config.current_value.as_str());
         if current_display == request.value
-            || !config
-                .values
-                .iter()
-                .any(|option| option.value == request.value)
+            || !config.values.iter().any(|o| o.value == request.value)
         {
             continue;
         }
@@ -268,10 +254,16 @@ fn apply_session_selection(
         });
         for (child, parent, entry) in &pending {
             if parent.parent() == entity && entry.config_id == config.config_id {
-                commands.entity(child).despawn();
+                commands.entity(child).try_despawn();
             }
         }
-        commands.spawn((
+        for (_, _, _, spawned) in queued_pending
+            .iter()
+            .filter(|(owner, cfg, _, _)| *owner == entity && *cfg == config.config_id)
+        {
+            commands.entity(*spawned).try_despawn();
+        }
+        let spawned = commands.spawn((
             ChildOf(entity),
             PendingAcpSessionConfig {
                 request_id,
@@ -279,7 +271,12 @@ fn apply_session_selection(
                 value: request.value.clone(),
             },
         ));
-        queued_pending.push((entity, config.config_id, request.value.clone()));
+        queued_pending.push((
+            entity,
+            config.config_id,
+            request.value.clone(),
+            spawned.id(),
+        ));
         state.set_changed();
     }
 }
@@ -301,9 +298,7 @@ fn remember_model_lists(
     mut remembered: MessageWriter<RememberModels>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(model) =
-            crate::host::acp::config_projection::AcpSessionConfigStateOps(state).category("model")
-        else {
+        let Some(model) = AcpSessionConfigStateOps(state).category("model") else {
             continue;
         };
         let listed = model
@@ -335,9 +330,7 @@ fn remember_mode_lists(
     mut remembered: MessageWriter<RememberModes>,
 ) {
     for (entity, agent_id, state) in &sessions {
-        let Some(mode) =
-            crate::host::acp::config_projection::AcpSessionConfigStateOps(state).category("mode")
-        else {
+        let Some(mode) = AcpSessionConfigStateOps(state).category("mode") else {
             continue;
         };
         let modes = mode
@@ -443,10 +436,7 @@ fn apply_last_used_model(
         if model_id.is_empty() {
             continue;
         }
-        let Some(model) = crate::host::acp::config_projection::AcpSessionConfigStateOps(&state)
-            .category("model")
-            .cloned()
-        else {
+        let Some(model) = AcpSessionConfigStateOps(&state).category("model").cloned() else {
             continue;
         };
         let has_pending = pending.has_pending(entity, &model.config_id);

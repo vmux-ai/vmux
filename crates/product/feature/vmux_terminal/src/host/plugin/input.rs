@@ -124,7 +124,7 @@ fn term_key(
     mut terminals: Query<
         (
             &ProcessId,
-            &TerminalMode,
+            &mut TerminalMode,
             &mut TerminalCopyMode,
             &mut TerminalShortcutState,
         ),
@@ -138,7 +138,7 @@ fn term_key(
 ) {
     let entity = trigger.event_target();
     let event = &trigger.payload;
-    let Ok((pid, mode, mut copy_mode, mut shortcuts)) = terminals.get_mut(entity) else {
+    let Ok((pid, mut mode, mut copy_mode, mut shortcuts)) = terminals.get_mut(entity) else {
         return;
     };
     let (consumed, command) = ShortcutResolver(&mut shortcuts).resolve(event, &keymap);
@@ -177,7 +177,7 @@ fn term_key(
         }
     }
 
-    if CopyModeKeyMapper(&mut copy_mode).is_active_with(mode) {
+    if CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode) {
         let key = TerminalInput::key(event);
         let mapped = CopyModeKeyMapper(&mut copy_mode).map_keys(CopyModeKeyInput {
             key: &key,
@@ -188,6 +188,7 @@ fn term_key(
         for k in mapped {
             if CopyModeKeyMapper::key_exits(k) {
                 CopyModeState(&mut copy_mode).set(false);
+                mode.copy_mode = false;
             }
             service_requests.write(ServiceRequest(ClientMessage::CopyModeKey {
                 process_id,

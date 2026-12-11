@@ -24,6 +24,7 @@ impl Plugin for HandoffPlugin {
             JobPlugin::<SaveHandoffJob>::default(),
         ))
         .add_systems(Startup, spawn)
+        .add_observer(clear_saved_on_session_id_remove)
         .add_systems(
             Update,
             (
@@ -157,6 +158,15 @@ struct LoadHandoff {
 #[derive(Component)]
 struct SaveHandoff;
 
+#[derive(Component)]
+pub(crate) struct HandoffSaved;
+
+fn clear_saved_on_session_id_remove(trigger: On<Remove<AcpSessionId>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event_target())
+        .try_remove::<HandoffSaved>();
+}
+
 fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
     if !existing.is_empty() {
         return;
@@ -227,44 +237,64 @@ fn apply_load(
 fn request_save(
     root: Single<&HandoffRoot>,
     mut created: MessageReader<crate::host::event::AcpSessionCreated>,
-    sessions: Query<(
-        Entity,
-        &vmux_session::SessionId,
-        &vmux_session::AgentId,
-        &ImportedConversation,
-    )>,
+    sessions: Query<
+        (
+            Entity,
+            &vmux_session::SessionId,
+            &vmux_session::AgentId,
+            Option<&AcpSessionId>,
+            &ImportedConversation,
+        ),
+        Without<HandoffSaved>,
+    >,
     handoffs: HandoffMessages,
     mut commands: Commands,
 ) {
-    for event in created.read() {
-        for (session, session_id, agent_id, imported) in &sessions {
-            if session_id.0 != event.sid || imported.first_prompt.is_none() {
+    let created_events: Vec<(String, String)> = created
+        .read()
+        .map(|event| (event.sid.clone(), event.acp_session_id.clone()))
+        .collect();
+    for (session, session_id, agent_id, acp_session_id, imported) in &sessions {
+        if imported.first_prompt.is_none() {
+            continue;
+        }
+        let Some(remote_id) = acp_session_id
+            .map(|id| id.0.as_str())
+            .filter(|id| !id.is_empty())
+            .or_else(|| {
+                created_events
+                    .iter()
+                    .find(|(sid, _)| sid == &session_id.0)
+                    .map(|(_, id)| id.as_str())
+                    .filter(|id| !id.is_empty())
+            })
+        else {
+            continue;
+        };
+        let record = HandoffRecord {
+            source_agent: imported.source_agent.clone(),
+            source_sid: imported.source_sid.clone(),
+            messages: handoffs.messages(session),
+            truncated: imported.truncated,
+            first_prompt: imported.first_prompt.clone(),
+        };
+        let bytes = match record.encode() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                bevy::log::warn!("acp: failed to encode handoff metadata: {error}");
                 continue;
             }
-            let record = HandoffRecord {
-                source_agent: imported.source_agent.clone(),
-                source_sid: imported.source_sid.clone(),
-                messages: handoffs.messages(session),
-                truncated: imported.truncated,
-                first_prompt: imported.first_prompt.clone(),
-            };
-            let bytes = match record.encode() {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    bevy::log::warn!("acp: failed to encode handoff metadata: {error}");
-                    continue;
-                }
-            };
-            let path = HandoffRecord::path(&root.0, &agent_id.0, &event.acp_session_id);
-            commands.spawn((
-                Operation::bundle("acp.handoff.save").unwrap(),
-                SaveHandoff,
-                JobRequest(SaveHandoffJob {
-                    path,
-                    bytes: bytes.into(),
-                }),
-            ));
-        }
+        };
+        let path = HandoffRecord::path(&root.0, &agent_id.0, remote_id);
+        commands.entity(session).insert(HandoffSaved);
+        commands.spawn((
+            Operation::bundle("acp.handoff.save").unwrap(),
+            SaveHandoff,
+            JobRequest(SaveHandoffJob {
+                path,
+                bytes: bytes.into(),
+            }),
+        ));
     }
 }
 

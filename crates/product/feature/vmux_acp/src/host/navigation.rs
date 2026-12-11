@@ -442,6 +442,7 @@ impl SessionRuntime<'_, '_> {
             vmux_session::RunState,
             vmux_session::AgentTurnMeta,
             ImportedConversation,
+            super::handoff::HandoffSaved,
             super::handoff::PendingHandoff,
             vmux_ecs::agent::AgentSessionRoot,
             vmux_ecs::team::Agent,

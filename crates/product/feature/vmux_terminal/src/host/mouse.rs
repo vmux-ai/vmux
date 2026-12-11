@@ -81,21 +81,24 @@ impl MouseSession<'_> {
         }
         self.0.last_extend_cell = Some((event.col, event.row));
         if let Some((start_col, start_row)) = self.0.pending_anchor.take() {
-            self.0.drag_visual_active = true;
-            CopyModeState(copy_mode).set(true);
-            return vec![
-                ClientMessage::EnterCopyMode { process_id },
-                ClientMessage::SetSelection {
-                    process_id,
-                    range: Some(TermSelectionRange {
-                        start_col,
-                        start_row,
-                        end_col: event.col,
-                        end_row: event.row,
-                        is_block: false,
-                    }),
-                },
-            ];
+            let enter_copy_mode = !copy_mode.active;
+            self.0.drag_visual_active = enter_copy_mode;
+            let mut messages = Vec::with_capacity(2);
+            if enter_copy_mode {
+                CopyModeState(copy_mode).set(true);
+                messages.push(ClientMessage::EnterCopyMode { process_id });
+            }
+            messages.push(ClientMessage::SetSelection {
+                process_id,
+                range: Some(TermSelectionRange {
+                    start_col,
+                    start_row,
+                    end_col: event.col,
+                    end_row: event.row,
+                    is_block: false,
+                }),
+            });
+            return messages;
         }
         vec![ClientMessage::ExtendSelectionTo {
             process_id,
@@ -238,7 +241,7 @@ fn term(
     mut terminals: Query<
         (
             &ProcessId,
-            &TerminalMode,
+            &mut TerminalMode,
             &mut TerminalMouseState,
             &mut TerminalCopyMode,
         ),
@@ -248,7 +251,7 @@ fn term(
 ) {
     let entity = trigger.event_target();
     let event = &trigger.payload;
-    let Ok((process_id, mode, mut selection, mut copy_mode)) = terminals.get_mut(entity) else {
+    let Ok((process_id, mut mode, mut selection, mut copy_mode)) = terminals.get_mut(entity) else {
         return;
     };
     let process_id = *process_id;
@@ -271,6 +274,9 @@ fn term(
         Instant::now(),
         &mut copy_mode,
     ) {
+        if matches!(message, ClientMessage::ExitCopyMode { .. }) {
+            mode.copy_mode = false;
+        }
         service_requests.write(ServiceRequest(message));
     }
 }
