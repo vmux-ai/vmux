@@ -23,6 +23,7 @@ serde_json = { workspace = true }
 tracing-appender = { version = "0.2", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"], optional = true }
 url = { workspace = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

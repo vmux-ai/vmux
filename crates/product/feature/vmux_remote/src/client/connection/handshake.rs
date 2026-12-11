@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Query, Res};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{OperationRetained, OperationState};
+use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
 use super::{
@@ -16,7 +16,7 @@ use super::{
 };
 use crate::client::MaterializeAdoptSet;
 use crate::client::catalog::ReconcileSessions;
-use crate::client::credentials::CredentialsPath;
+use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::{
     CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
     ReadSessionsReceipt, UpgradedPairCredentials,

@@ -11656,6 +11656,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "vmux_path",
  "zeroize",
 ]
 

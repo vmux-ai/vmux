@@ -55,8 +55,10 @@ pub(crate) struct ReadSessionsReceipt(pub(crate) Result<Vec<RemoteSession>, ApiE
 #[derive(Component)]
 pub(crate) struct UpgradedPairCredentials(pub(crate) Credentials);
 
+type SessionsFetchOutput = (Result<Vec<RemoteSession>, ApiError>, Option<Credentials>);
+
 #[derive(Component)]
-struct ReadSessionsTask(JoinHandle<(Result<Vec<RemoteSession>, ApiError>, Option<Credentials>)>);
+struct ReadSessionsTask(JoinHandle<SessionsFetchOutput>);
 
 #[derive(Component)]
 pub(crate) struct ReadAgentsJob {
