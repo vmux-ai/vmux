@@ -12,7 +12,7 @@ use crate::{
     QueryRetryTimer, QueryRuntimePlugin, QuerySet, QuerySubscriptionManaged, QueryTags,
 };
 
-use super::collect::{evict, resolve_errors, resolve_values};
+use super::collect::QueryCacheCollectPlugin;
 use super::subscription::QueryCacheSubscriptionPlugin;
 use super::types::{
     QueryCacheCancel, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta, QueryFetchPending,
@@ -50,6 +50,7 @@ where
         .add_plugins((
             IoTaskPlugin::<(V,), E>::default(),
             QueryCacheSubscriptionPlugin::<K, V, E>::default(),
+            QueryCacheCollectPlugin::<K, V, E>::default(),
         ))
         .add_message::<QueryCacheFetch<K, V>>()
         .add_message::<QueryCacheCancel<K, V>>()
@@ -75,12 +76,7 @@ where
             (dispatch::<K, V, E>, retry_due::<K, V, E>)
                 .chain()
                 .in_set(QuerySet::Dispatch),
-        )
-        .add_systems(
-            Update,
-            (resolve_values::<K, V, E>, resolve_errors::<K, V, E>).in_set(QuerySet::Collect),
-        )
-        .add_systems(Update, evict::<K, V, E>.in_set(QuerySet::Evict));
+        );
     }
 
     fn is_unique(&self) -> bool {

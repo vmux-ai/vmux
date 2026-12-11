@@ -1,15 +1,47 @@
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::time::Duration;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, IoTask, TaskError};
 use vmux_time::{Clock, ClockOps, Deadline};
 
 use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryAt, QueryRetryTimer,
+    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryAt, QueryRetryTimer, QuerySet,
 };
 
 use super::types::{QueryCacheMeta, QueryFetchPending};
+
+#[vmux_ecs::phantom_default]
+pub(super) struct QueryCacheCollectPlugin<
+    K: Component + Clone + Eq + Hash,
+    V: Component + Clone,
+    E: Clone + From<String> + Send + Sync + 'static,
+>(
+    PhantomData<fn() -> K>,
+    PhantomData<fn() -> V>,
+    PhantomData<fn() -> E>,
+);
+
+impl<K, V, E> Plugin for QueryCacheCollectPlugin<K, V, E>
+where
+    K: Component + Clone + Eq + Hash,
+    V: Component + Clone,
+    E: Clone + From<String> + Send + Sync + 'static,
+{
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (resolve_values::<K, V, E>, resolve_errors::<K, V, E>).in_set(QuerySet::Collect),
+        )
+        .add_systems(Update, evict::<K, V, E>.in_set(QuerySet::Evict));
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
 
 type ValueEntries<'w, 's, K, V, E> = Query<
     'w,
@@ -66,7 +98,7 @@ type ActiveDeadlines<'w, 's, K, V, E> = Query<
     ),
 >;
 
-pub(super) fn resolve_values<
+fn resolve_values<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
@@ -87,7 +119,7 @@ pub(super) fn resolve_values<
     }
 }
 
-pub(super) fn resolve_errors<
+fn resolve_errors<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + From<String> + Send + Sync + 'static,
@@ -131,7 +163,7 @@ pub(super) fn resolve_errors<
     }
 }
 
-pub(super) fn evict<
+fn evict<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
