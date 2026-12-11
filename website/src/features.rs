@@ -308,7 +308,69 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     ClientVariantStage { variant: variant.clone() }
                 }
             } else {
-            div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+            div { class: "mt-6 space-y-3",
+                if item.steps.len() > 1 {
+                    div { class: "flex flex-wrap items-center gap-1.5",
+                        for (idx, step) in item.steps.iter().enumerate() {
+                            {
+                                let is_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
+                                let fill_pct = if !is_video || idx < current {
+                                    100.0
+                                } else if idx == current {
+                                    (step_progress() * 100.0).clamp(0.0, 100.0)
+                                } else {
+                                    0.0
+                                };
+                                let shortcut = step
+                                    .shortcut
+                                    .as_deref()
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| step_shortcut(&item.slug, idx));
+                                rsx! {
+                                    button {
+                                        r#type: "button",
+                                        aria_pressed: if idx == current { "true" } else { "false" },
+                                        class: if idx == current {
+                                            "action-spring relative inline-flex cursor-pointer items-center gap-2 overflow-hidden rounded-full border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-text shadow-xs"
+                                        } else {
+                                            "action-spring relative inline-flex cursor-pointer items-center gap-2 overflow-hidden rounded-full border border-border bg-bg px-3 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
+                                        },
+                                        onclick: move |_| {
+                                            active_step.set(idx);
+                                            if let FeatureStage::ChapterVideo {
+                                                video_id,
+                                                demo_slug,
+                                                ..
+                                            } = &item.stage
+                                            {
+                                                step_progress.set(0.0);
+                                                let starts = feature_video_starts(demo_slug);
+                                                let sec = starts.get(idx).copied().unwrap_or(0.0);
+                                                seek_video(video_id, sec);
+                                            }
+                                        },
+                                        if idx == current && is_video {
+                                            span {
+                                                aria_hidden: "true",
+                                                class: "pointer-events-none absolute bottom-0 left-0 h-[2px] bg-text/70 will-change-[width]",
+                                                style: "width: {fill_pct:.2}%",
+                                            }
+                                        }
+                                        span {
+                                            InlineText { text: t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head) }
+                                        }
+                                        if !shortcut.is_empty() {
+                                            kbd { class: "rounded border border-border bg-code-bg px-1 py-0.5 font-mono text-[10px] text-text-faint",
+                                                "{shortcut}"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if let FeatureStage::LiveComponent(name) = &item.stage {
                     div { class: "{stage_tone} !overflow-visible",
                         LiveFeatureComponent {
@@ -395,84 +457,11 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 }
                 }
 
-                ol { class: "m-0 flex list-none flex-col border-l border-border",
-                    for (idx, step) in item.steps.iter().enumerate() {
-                        {
-                            let is_video = matches!(item.stage, FeatureStage::ChapterVideo { .. });
-                            let fill_pct = if !is_video || idx < current {
-                                100.0
-                            } else if idx == current {
-                                (step_progress() * 100.0).clamp(0.0, 100.0)
-                            } else {
-                                0.0
-                            };
-                            let shortcut = step
-                                .shortcut
-                                .as_deref()
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or_else(|| step_shortcut(&item.slug, idx));
-                            rsx! {
-                                li {
-                                    button {
-                                        r#type: "button",
-                                        aria_pressed: if idx == current { "true" } else { "false" },
-                                        class: "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:rounded-r-lg focus-visible:bg-surface/80",
-                                        onclick: move |_| {
-                                            active_step.set(idx);
-                                            if let FeatureStage::ChapterVideo {
-                                                video_id,
-                                                demo_slug,
-                                                ..
-                                            } = &item.stage
-                                            {
-                                                step_progress.set(0.0);
-                                                let starts = feature_video_starts(demo_slug);
-                                                let sec = starts.get(idx).copied().unwrap_or(0.0);
-                                                seek_video(video_id, sec);
-                                            }
-                                        },
-                                        if idx == current {
-                                            span {
-                                                aria_hidden: "true",
-                                                class: "pointer-events-none absolute -left-[2px] top-0 h-full w-[2px] bg-text/20",
-                                            }
-                                            span {
-                                                aria_hidden: "true",
-                                                class: "pointer-events-none absolute -left-[2px] top-0 w-[2px] bg-text will-change-[height]",
-                                                style: "height: {fill_pct:.2}%",
-                                            }
-                                        }
-                                        span { class: if idx == current { "shrink-0 font-mono text-[11px] text-text" } else { "shrink-0 font-mono text-[11px] text-text-faint" },
-                                            "0{idx + 1}"
-                                        }
-                                        div { class: "min-w-0 flex-1",
-                                            div { class: "flex items-baseline justify-between gap-2",
-                                                p { class: if idx == current { "min-w-0 text-sm font-medium text-text" } else { "min-w-0 text-sm font-medium text-text-muted" },
-                                                    InlineText { text: t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head) }
-                                                }
-                                                if !shortcut.is_empty() {
-                                                    kbd { class: "shrink-0 rounded border border-border bg-code-bg px-1.5 py-0.5 font-mono text-[10px] text-text-faint",
-                                                        "{shortcut}"
-                                                    }
-                                                }
-                                            }
-                                            div {
-                                                class: if idx == current {
-                                                    "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
-                                                } else {
-                                                    "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
-                                                },
-                                                div { class: "overflow-hidden",
-                                                    p { class: "pt-1 text-xs leading-relaxed text-text-muted",
-                                                        InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail) }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                if item.steps.len() > 1
+                    && let Some(step) = item.steps.get(current)
+                {
+                    p { class: "max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",
+                        InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, current + 1), &step.detail) }
                     }
                 }
             }
