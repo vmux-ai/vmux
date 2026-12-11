@@ -25,9 +25,17 @@ Stage or unstage individual hunks inline, inspect branch status, and prepare cle
 <RelatedLink label="Git Worktrees" icon="make-a-pr" href="/features#worktrees" />
 <RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
 
-<ClientVariant client="tui" command="vmux tui git" alt="Inspect inline Git diffs, branches, and stashes in the terminal TUI">
-$ vmux tui git
-  Branch    main  (+14 -3 across 2 files)
-  Files     src/router.rs  ·  src/cache.rs
-  Keys      j/k move · s stage hunk · c commit · q quit
+<ClientVariant client="tui" command="vmux tui git --view changes" alt="Inspect inline Git diffs, branches, commits, and stashes in the terminal TUI">
+$ vmux tui git --help
+Open the Git page in the terminal sharing canonical ECS
+
+Usage: vmux tui git [OPTIONS] [PATH]
+
+Options:
+      --view <VIEW>        [changes, branch-changes, branches, commits, stashes]
+      --commit <SHA>       Select a specific commit
+      --profile <PROFILE>  Vmux profile name (defaults to VMUX_PROFILE)
+      --no-mouse           Disable terminal mouse capture
+
+Keys  1-4 panels · space stage/unstage · c commit · x discard · ? help
 </ClientVariant>

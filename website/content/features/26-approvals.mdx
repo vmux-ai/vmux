@@ -16,8 +16,14 @@ Every file write and shell command pauses with exact arguments and inline diffs 
 <RelatedLink label="Remote iOS Companion" icon="remote" href="/features#remote" />
 <ClientVariant client="tui" command="vmux tui start --agent claude" alt="Approve or deny ACP tool calls directly from the terminal TUI">
 $ vmux tui start --agent claude
-  Session   claude · worktree main
-  Approve   [1] Allow  [2] Allow always  [3] Deny
-  Command   cargo test -p vmux_layout --lib
+Start or resume an ACP coding agent session in the terminal
+
+Approval modal keys (canonical StartTuiPlugin):
+  y / Enter   Allow tool call once
+  a           Allow always for this tool
+  n / Esc     Deny tool call
+
+Composer keys:
+  Enter send · S-Tab mode · Ctrl+O expand · Ctrl+C stop
 </ClientVariant>
 <ClientVariant client="mobile" screenshot="/screenshots/remote-iphone.png" alt="Approve waiting Mac tool calls securely from the paired iOS companion" />

@@ -16,14 +16,36 @@ Install and switch between 47+ ACP providers (Claude, Codex, Gemini, Mistral, Op
 <RelatedLink label="Explicit Approvals" icon="agents" href="/features#approvals" />
 <RelatedLink label="Multi-Agent Compare" icon="agents" href="/features#compare-sessions" />
 <ClientVariant client="tui" command="vmux tui start --agent claude" alt="Switch and run any ACP provider directly in the terminal TUI">
-$ vmux tui start --agent claude
-  Session   claude · worktree main
-  Provider  Claude Code (ACP) · connected
-  Switch    /agent codex | gemini | mistral-vibe | ollama
+$ vmux tui start --help
+Start or resume an ACP coding agent session in the terminal
+
+Usage: vmux tui start [OPTIONS] [PATH] [-- [PROMPT]...]
+
+Options:
+  -a, --agent <AGENT>      ACP agent id (e.g. claude, codex, gemini)
+  -m, --model <MODEL>      Initial model id
+      --mode <MODE>        Initial agent mode
+  -r, --resume <SESSION>   Resume a specific ACP session id
+  -c, --continue           Resume the most recent ACP session in this workspace
+
+Slash  /agent · /model · /mode · /resume · /new · /clear · /help · /exit
+Keys   Enter send · S-Tab mode · Ctrl+O expand · Ctrl+C stop
 </ClientVariant>
-<ClientVariant client="cli" command="vmux start --agent codex &quot;Explain this workspace&quot;" alt="Start or resume any ACP provider directly from the CLI">
-$ vmux start --agent codex "Explain this workspace"
-  Connected to local Vmux daemon (profile: personal)
-  Streaming transcript · Ctrl+C detaches without stopping
+<ClientVariant client="cli" command="vmux start --agent codex . -- &quot;Explain this workspace&quot;" alt="Start or resume any ACP provider directly from the CLI">
+$ vmux start --help
+Start or resume an ACP coding agent session in the terminal
+
+Usage: vmux start [OPTIONS] [PATH] [-- [PROMPT]...]
+
+Arguments:
+  [PATH]       Workspace directory path (defaults to current directory)
+  [PROMPT]...  Initial prompt to send immediately
+
+Options:
+  -a, --agent <AGENT>     ACP agent id (e.g. claude, codex, gemini)
+  -m, --model <MODEL>     Initial model id
+      --mode <MODE>       Initial agent mode
+  -r, --resume <SESSION>  Resume a specific ACP session id
+  -c, --continue          Resume the most recent ACP session in this workspace
 </ClientVariant>
 <ClientVariant client="mobile" screenshot="/screenshots/feature-simulator.png" alt="Resume Mac ACP sessions from the iOS companion" />

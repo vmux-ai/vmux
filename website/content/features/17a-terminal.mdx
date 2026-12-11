@@ -15,9 +15,19 @@ Native local PTYs with persistent scrollback across Tab and Space switches, dock
 
 <RelatedLink label="Built-in Linux VM" icon="containers" href="/features#linux-vm" />
 <RelatedLink label="Code Editor" icon="code-and-git" href="/features#code-editor" />
-<ClientVariant client="cli" command="vmux test && vmux lint" alt="Run headless workspace tests and lint checks from the CLI">
-$ vmux test && vmux lint
-  test result: ok. 20 passed; 0 failed
-  fmt       clean
-  clippy    0 warnings
+<ClientVariant client="cli" command="vmux terminal run --mode split --direction right &quot;git status --short&quot;" alt="Run commands, read scrollback, and send input to visible Vmux terminals from the CLI">
+$ vmux terminal --help
+Run commands and interact with Vmux terminals
+
+Usage: vmux terminal [OPTIONS] <COMMAND>
+
+Commands:
+  run   Run a command in a visible terminal pane and return its output
+  read  Read visible scrollback text of a terminal
+  send  Send text to a terminal
+
+Options:
+      --json                 Output machine-readable JSON
+      --anchor <PROCESS_ID>  Agent anchor process ID (defaults to VMUX_ANCHOR)
+      --profile <PROFILE>    Vmux profile name (defaults to VMUX_PROFILE)
 </ClientVariant>

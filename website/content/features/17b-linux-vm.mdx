@@ -29,9 +29,9 @@ Wildcard guest bindings (`-p 8080:80`) forward automatically to macOS `localhost
 
 <ClientVariant client="cli" command="vmux container start && vmux container status" alt="Boot and inspect the built-in Linux VM and Docker runtime from the CLI">
 $ vmux container start
-  Linux VM  running (Apple Virtualization, 2 vCPU, 2 GiB)
-  Docker    ready · localhost:8080 forwarded automatically
+Docker ready: unix://~/.vmux/container/docker.sock
+docker --host unix://~/.vmux/container/docker.sock compose up
 
 $ vmux container status
-  vmux-demo-web-1   Up 1m   0.0.0.0:8080->80/tcp
+running=true docker_ready=true socket=~/.vmux/container/docker.sock log=~/.vmux/container/vm.log
 </ClientVariant>
