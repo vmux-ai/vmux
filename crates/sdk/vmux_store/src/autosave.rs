@@ -442,6 +442,7 @@ fn dispatch<S: Send + Sync + 'static>(
 fn on_result<S: Send + Sync + 'static>(
     result: On<StoreWriteResult<S>>,
     clock: Res<Clock>,
+    wake: Option<Res<vmux_time::TimeWake>>,
     mut stores: Query<ResultStoreItem<'_, S>, With<AutoSave<S>>>,
     mut commands: Commands,
 ) {
@@ -463,6 +464,9 @@ fn on_result<S: Send + Sync + 'static>(
             {
                 if policy.debounce.is_zero() {
                     commands.entity(entity).insert(SaveDue::<S>::default());
+                    if let Some(wake) = wake.as_deref() {
+                        wake.0.wake_by_ref();
+                    }
                 } else {
                     commands
                         .entity(entity)

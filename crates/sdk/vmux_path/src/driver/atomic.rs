@@ -52,12 +52,10 @@ impl AtomicFile {
 
     pub fn stage_path(target: impl AsRef<Path>, fallback_name: &str) -> io::Result<PathBuf> {
         let target = target.as_ref();
-        let parent = target.parent().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "staged path requires a parent directory",
-            )
-        })?;
+        let parent = target
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)?;
         let seq = STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let name = target
@@ -70,6 +68,10 @@ impl AtomicFile {
     pub fn commit_temp(temp: impl AsRef<Path>, target: impl AsRef<Path>) -> io::Result<()> {
         let temp = temp.as_ref();
         let target = target.as_ref();
+        let parent = target
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
         let file = OpenOptions::new().read(true).open(temp)?;
         file.sync_all()?;
         drop(file);
@@ -77,7 +79,7 @@ impl AtomicFile {
             let _ = std::fs::remove_file(temp);
             return Err(error);
         }
-        Ok(())
+        Self::sync_parent(parent)
     }
 
     pub fn remove_temp(temp: impl AsRef<Path>) {
@@ -95,8 +97,8 @@ impl AtomicFile {
             .unwrap_or_default()
             .as_nanos();
         let backup = path.with_extension(format!("{extension_prefix}-{stamp}"));
-        let raw = crate::BoundedFile::read_regular_to_string(path, max_bytes)?;
-        Self::write(&backup, raw.as_bytes())?;
+        let raw = crate::BoundedFile::read_regular(path, max_bytes)?;
+        Self::write(&backup, &raw)?;
         Ok(backup)
     }
 

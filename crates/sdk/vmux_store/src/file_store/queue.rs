@@ -250,10 +250,6 @@ fn admit_saves<S: FileStoreCodec>(
 fn dispatch<S: FileStoreCodec>(
     loads: QueuedLoads<S>,
     saves: QueuedSaves<S>,
-    mut active: ResMut<ActiveStorePaths>,
-    roots: Query<(&StorePath, &StoreScope)>,
-    mut save_results: MessageWriter<FileSaveResult<S>>,
-    wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {
     let mut entries: Vec<(u64, Entity, bool)> = Vec::new();
@@ -267,72 +263,136 @@ fn dispatch<S: FileStoreCodec>(
 
     for (_, entity, is_load) in entries {
         if is_load {
-            let Ok((_, canonical, _, queued)) = loads.get(entity) else {
-                continue;
-            };
-            let ticket = &queued.ticket;
-            if !roots
-                .get(ticket.owner)
-                .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
-            {
-                commands.entity(entity).despawn();
-                continue;
-            }
-            if !active.0.insert(canonical.0.clone()) {
-                continue;
-            }
-            let path = canonical.0.clone();
-            commands
-                .entity(entity)
-                .remove::<(QueuedOrder, QueuedLoad<S>)>()
-                .insert((
-                    InFlightStoreIo,
-                    ActiveLoad::<S> {
-                        ticket: ticket.clone(),
-                        marker: PhantomData,
-                    },
-                    IoTask::spawn(async move { S::read(&path).map(LoadedSnapshot::<S>) }),
-                ));
-            continue;
+            commands.queue(DispatchQueuedLoad::<S> {
+                entity,
+                marker: PhantomData,
+            });
+        } else {
+            commands.queue(DispatchQueuedSave::<S> {
+                entity,
+                marker: PhantomData,
+            });
         }
-        let Ok((_, canonical, _, queued)) = saves.get(entity) else {
-            continue;
+    }
+}
+
+struct DispatchQueuedLoad<S: FileStoreCodec> {
+    entity: Entity,
+    marker: PhantomData<fn() -> S>,
+}
+
+impl<S: FileStoreCodec> Command for DispatchQueuedLoad<S> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some((canonical, ticket)) = world
+            .get::<CanonicalStorePath>(self.entity)
+            .zip(world.get::<QueuedLoad<S>>(self.entity))
+            .map(|(c, q)| (c.0.clone(), q.ticket.clone()))
+        else {
+            return;
         };
-        let ticket = &queued.ticket;
-        if !roots
-            .get(ticket.owner)
-            .is_ok_and(|(path, scope)| path.0 == ticket.path && scope.0 == *ticket)
+        let valid_owner = world
+            .get::<StorePath>(ticket.owner)
+            .zip(world.get::<StoreScope>(ticket.owner))
+            .is_some_and(|(path, scope)| path.0 == ticket.path && scope.0 == ticket);
+        if !valid_owner {
+            if let Ok(entity) = world.get_entity_mut(self.entity) {
+                entity.despawn();
+            }
+            return;
+        }
+        if !world
+            .resource_mut::<ActiveStorePaths>()
+            .0
+            .insert(canonical.clone())
         {
-            save_results.write(FileSaveResult::new(
-                ticket.clone(),
-                queued.revision,
+            return;
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+            entity.remove::<(QueuedOrder, QueuedLoad<S>)>().insert((
+                InFlightStoreIo,
+                ActiveLoad::<S> {
+                    ticket,
+                    marker: PhantomData,
+                },
+                IoTask::spawn(async move { S::read(&canonical).map(LoadedSnapshot::<S>) }),
+            ));
+        } else {
+            world
+                .resource_mut::<ActiveStorePaths>()
+                .0
+                .remove(&canonical);
+        }
+    }
+}
+
+struct DispatchQueuedSave<S: FileStoreCodec> {
+    entity: Entity,
+    marker: PhantomData<fn() -> S>,
+}
+
+impl<S: FileStoreCodec> Command for DispatchQueuedSave<S> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Some((canonical, ticket, revision, snapshot)) = world
+            .get::<CanonicalStorePath>(self.entity)
+            .zip(world.get::<QueuedSave<S>>(self.entity))
+            .map(|(c, q)| {
+                (
+                    c.0.clone(),
+                    q.ticket.clone(),
+                    q.revision,
+                    q.snapshot.clone(),
+                )
+            })
+        else {
+            return;
+        };
+        let valid_owner = world
+            .get::<StorePath>(ticket.owner)
+            .zip(world.get::<StoreScope>(ticket.owner))
+            .is_some_and(|(path, scope)| path.0 == ticket.path && scope.0 == ticket);
+        if !valid_owner {
+            world.write_message(FileSaveResult::<S>::new(
+                ticket,
+                revision,
                 Err(FileStoreError::StaleTicket),
             ));
-            if let Some(wake) = wake.as_deref() {
+            if let Some(wake) = world.get_resource::<TaskWake>() {
                 wake.0.wake_by_ref();
             }
-            commands.entity(entity).despawn();
-            continue;
+            if let Ok(entity) = world.get_entity_mut(self.entity) {
+                entity.despawn();
+            }
+            return;
         }
-        if !active.0.insert(canonical.0.clone()) {
-            continue;
+        if !world
+            .resource_mut::<ActiveStorePaths>()
+            .0
+            .insert(canonical.clone())
+        {
+            return;
         }
-        let path = canonical.0.clone();
-        let snapshot = queued.snapshot.clone();
-        commands
-            .entity(entity)
-            .remove::<(QueuedOrder, QueuedSave<S>)>()
-            .insert((
+        if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+            entity.remove::<(QueuedOrder, QueuedSave<S>)>().insert((
                 InFlightStoreIo,
                 ActiveSave::<S> {
-                    ticket: ticket.clone(),
-                    revision: queued.revision,
+                    ticket,
+                    revision,
                     marker: PhantomData,
                 },
                 IoTask::spawn(async move {
-                    S::write(&path, &snapshot).map(|()| SavedSnapshot::<S>(PhantomData))
+                    S::write(&canonical, &snapshot).map(|()| SavedSnapshot::<S>(PhantomData))
                 }),
             ));
+        } else {
+            world
+                .resource_mut::<ActiveStorePaths>()
+                .0
+                .remove(&canonical);
+        }
     }
 }
 

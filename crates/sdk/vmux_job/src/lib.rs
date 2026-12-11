@@ -261,7 +261,9 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
                 continue;
             }
         } else {
-            commands.entity(entity).insert(JobOwner::<J>::of(parent));
+            commands
+                .entity(entity)
+                .try_insert(JobOwner::<J>::of(parent));
         }
         let native = commands
             .spawn((
@@ -276,7 +278,7 @@ fn accept<J: Job>(requests: PendingJobs<J>, mut commands: Commands) {
                 JobCapture,
             ))
             .id();
-        commands.entity(entity).insert(JobSubmitted::<J> {
+        commands.entity(entity).try_insert(JobSubmitted::<J> {
             task: native,
             marker: PhantomData,
         });
@@ -314,7 +316,7 @@ fn submit<J: Job>(
         let wake = wake.as_deref().map(|wake| wake.0.clone());
         match BlockingRuntimeOps(&runtime).try_spawn(lane, wake, move || job.run()) {
             Ok(task) => {
-                commands.entity(native).insert((
+                commands.entity(native).try_insert((
                     OperationState::Running,
                     JobRunning::<J> {
                         task,
@@ -323,15 +325,15 @@ fn submit<J: Job>(
                 ));
                 commands
                     .entity(owner)
-                    .remove::<JobRequest<J>>()
-                    .insert(OperationState::Running);
+                    .try_remove::<JobRequest<J>>()
+                    .try_insert(OperationState::Running);
             }
             Err(SpawnError::Full) => {}
             Err(error) => {
                 commands
                     .entity(owner)
-                    .remove::<(JobRequest<J>, JobSubmitted<J>)>()
-                    .insert(JobResult::<J>(Err(error.to_string())));
+                    .try_remove::<(JobRequest<J>, JobSubmitted<J>)>()
+                    .try_insert(JobResult::<J>(Err(error.to_string())));
                 commands.entity(native).try_despawn();
                 ready.write(JobReady::of(owner));
             }
@@ -377,8 +379,8 @@ fn collect<J: Job>(
         let result = result.map_err(|panic| WorkerPanic(panic).message());
         commands
             .entity(owner)
-            .remove::<JobSubmitted<J>>()
-            .insert(JobResult::<J>(result));
+            .try_remove::<JobSubmitted<J>>()
+            .try_insert(JobResult::<J>(result));
         commands.entity(native).try_despawn();
         ready.write(JobReady::of(owner));
     }
@@ -408,9 +410,9 @@ fn cancel<J: Job>(
         }
         commands
             .entity(entity)
-            .remove::<(JobSubmitted<J>, JobRequest<J>, JobResult<J>, JobOwner<J>)>();
+            .try_remove::<(JobSubmitted<J>, JobRequest<J>, JobResult<J>, JobOwner<J>)>();
         if changed_owner && matches!(state, OperationState::Pending | OperationState::Running) {
-            commands.entity(entity).insert(OperationState::Canceled);
+            commands.entity(entity).try_insert(OperationState::Canceled);
         }
     }
 }
