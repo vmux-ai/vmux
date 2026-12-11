@@ -48,11 +48,10 @@ impl Plugin for ExplorerPlugin {
         .add_observer(on_sql_draft)
         .add_observer(on_sql_run)
         .add_observer(on_log_filter)
+        .add_plugins(super::explorer_query::ExplorerQueryPlugin)
         .add_systems(
             Update,
             (
-                super::explorer_query::init_http_from_url,
-                super::explorer_query::init_sql_from_url,
                 poll_http_tasks,
                 poll_sql_tasks,
                 project_http_ui,

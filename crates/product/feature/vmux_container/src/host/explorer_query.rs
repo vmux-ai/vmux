@@ -5,7 +5,15 @@ use crate::driver::explorer::ExplorerDriver;
 
 use super::explorer::{HttpExplorerState, HttpExplorerTask, SqlExplorerState, SqlExplorerTask};
 
-pub(super) fn init_http_from_url(
+pub(super) struct ExplorerQueryPlugin;
+
+impl Plugin for ExplorerQueryPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (init_http_from_url, init_sql_from_url));
+    }
+}
+
+fn init_http_from_url(
     pages: Query<(Entity, &PageMetadata), Without<HttpExplorerState>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -66,7 +74,7 @@ pub(super) fn init_http_from_url(
     }
 }
 
-pub(super) fn init_sql_from_url(
+fn init_sql_from_url(
     pages: Query<(Entity, &PageMetadata), Without<SqlExplorerState>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
