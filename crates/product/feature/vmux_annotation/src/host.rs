@@ -12,6 +12,7 @@ use vmux_ecs::UiStatePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use store::ActiveAnnotationSpace;
+pub use tool::AnnotationToolPlugin;
 
 mod capture;
 mod dispatch;

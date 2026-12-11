@@ -9,19 +9,25 @@ use vmux_api::BinEvent;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, VisualRegion};
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
-pub(super) struct AnnotationToolPlugin;
+pub struct AnnotationToolPlugin;
 
 impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<FeaturePlugin<crate::Feature>>() {
+            app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        }
         app.add_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
+            .add_message::<super::capture::AnnotationCaptureRequest>()
+            .add_message::<super::enrich::AnnotationDomEnrichRequest>()
             .add_message::<AnnotationListQuery>()
             .add_message::<AnnotationAddQuery>()
             .add_message::<AnnotationResolveQuery>()
@@ -206,21 +212,26 @@ fn route_queries(
 fn answer_list(
     mut queries: MessageReader<AnnotationListQuery>,
     records: Query<&AnnotationRecord>,
-    state: Res<AnnotationState>,
+    state: Option<Res<AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
-        let mut items: Vec<AnnotationItem> = records
-            .iter()
-            .filter(|rec| rec.item.space_id == state.active_space_id)
-            .map(|rec| rec.item.clone())
-            .collect();
-        items.sort_by_key(|item| item.number);
-        let result = serde_json::to_string(&serde_json::json!({
-            "space_id": state.active_space_id,
-            "items": items,
-        }))
-        .map_err(|error| error.to_string());
+        let result = match state.as_deref() {
+            Some(state) => {
+                let mut items: Vec<AnnotationItem> = records
+                    .iter()
+                    .filter(|rec| rec.item.space_id == state.active_space_id)
+                    .map(|rec| rec.item.clone())
+                    .collect();
+                items.sort_by_key(|item| item.number);
+                serde_json::to_string(&serde_json::json!({
+                    "space_id": state.active_space_id,
+                    "items": items,
+                }))
+                .map_err(|error| error.to_string())
+            }
+            None => Err("annotation state is unavailable".to_string()),
+        };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(query.request_id, result),
         )));
@@ -229,27 +240,42 @@ fn answer_list(
 
 fn answer_add(
     mut queries: MessageReader<AnnotationAddQuery>,
-    mut records: AnnotationRecords,
+    mut state: Option<ResMut<AnnotationState>>,
+    mut commands: Commands,
+    mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
+    mut enrich_writer: MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
-        let payload = &query.payload;
-        let anchor = AnnotationAnchor::VisualRegion {
-            url: payload.url.clone(),
-            title: payload.title.clone(),
-            page_kind: payload.page_kind.clone(),
-            region: VisualRegion {
-                x_bp: payload.x_bp,
-                y_bp: payload.y_bp,
-                width_bp: payload.width_bp,
-                height_bp: payload.height_bp,
-                crop_path: None,
-                context_path: None,
-            },
-        };
-        let result = match records.create(anchor, payload.body.clone()) {
-            Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
-            None => Err("annotation body cannot be empty".to_string()),
+        let result = match state.as_deref_mut() {
+            Some(state) => {
+                let payload = &query.payload;
+                let anchor = AnnotationAnchor::VisualRegion {
+                    url: payload.url.clone(),
+                    title: payload.title.clone(),
+                    page_kind: payload.page_kind.clone(),
+                    region: VisualRegion {
+                        x_bp: payload.x_bp,
+                        y_bp: payload.y_bp,
+                        width_bp: payload.width_bp,
+                        height_bp: payload.height_bp,
+                        crop_path: None,
+                        context_path: None,
+                    },
+                };
+                match AnnotationRecords::create_in(
+                    state,
+                    &mut commands,
+                    &mut capture_writer,
+                    &mut enrich_writer,
+                    anchor,
+                    payload.body.clone(),
+                ) {
+                    Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
+                    None => Err("annotation body cannot be empty".to_string()),
+                }
+            }
+            None => Err("annotation state is unavailable".to_string()),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(query.request_id, result),
@@ -260,24 +286,29 @@ fn answer_add(
 fn answer_resolve(
     mut queries: MessageReader<AnnotationResolveQuery>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Option<ResMut<AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
-        let mut found = None;
-        for mut record in &mut records {
-            if record.item.id == query.id {
-                record.item.status = AnnotationStatus::Resolved;
-                record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
-                state.dirty_store = true;
-                state.dirty_ui = true;
-                found = Some(record.item.clone());
-                break;
+        let result = match state.as_deref_mut() {
+            Some(state) => {
+                let mut found = None;
+                for mut record in &mut records {
+                    if record.item.id == query.id {
+                        record.item.status = AnnotationStatus::Resolved;
+                        record.item.updated_at_secs = WallTimestamp(SystemTime::now()).secs();
+                        state.dirty_store = true;
+                        state.dirty_ui = true;
+                        found = Some(record.item.clone());
+                        break;
+                    }
+                }
+                match found {
+                    Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
+                    None => Err(format!("annotation '{}' not found", query.id)),
+                }
             }
-        }
-        let result = match found {
-            Some(item) => serde_json::to_string(&item).map_err(|error| error.to_string()),
-            None => Err(format!("annotation '{}' not found", query.id)),
+            None => Err("annotation state is unavailable".to_string()),
         };
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
             AgentQueryResult::text(query.request_id, result),

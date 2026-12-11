@@ -27,6 +27,7 @@ impl Plugin for VmuxToolPlugin {
             vmux_space::SpaceToolPlugin,
             vmux_terminal::TerminalToolPlugin,
             vmux_simulator::SimulatorToolPlugin,
+            vmux_annotation::AnnotationToolPlugin,
         ));
     }
 }
