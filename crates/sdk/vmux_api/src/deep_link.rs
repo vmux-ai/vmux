@@ -5,15 +5,20 @@ pub const MAX_DEEP_LINK_URL_BYTES: usize = 2048;
 
 const ALLOWED_INTERNAL_HOSTS: &[&str] = &[
     "debug",
+    "git",
     "history",
+    "http",
     "knowledge",
     "layout",
+    "projects",
     "sessions",
     "settings",
     "shortcuts",
     "simulator",
     "spaces",
+    "sql",
     "start",
+    "tasks",
     "team",
     "terminal",
     "tools",
@@ -445,6 +450,20 @@ mod tests {
                 url: "vmux://vm/docker/containers".to_string()
             })
         );
+        for route in [
+            "vmux://git/",
+            "vmux://http/",
+            "vmux://projects/",
+            "vmux://sql/",
+            "vmux://tasks/",
+        ] {
+            assert_eq!(
+                DeepLinkIntent::parse(route),
+                Ok(DeepLinkIntent::OpenPage {
+                    url: route.to_string()
+                })
+            );
+        }
         assert_eq!(
             DeepLinkIntent::parse("vmux://debug/../secret"),
             Err(DeepLinkError::InvalidTargetUrl)

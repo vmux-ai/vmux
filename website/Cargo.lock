@@ -3975,6 +3975,8 @@ dependencies = [
  "heck",
  "proc-macro2",
  "quote",
+ "ron",
+ "serde",
  "syn 2.0.117",
 ]
 

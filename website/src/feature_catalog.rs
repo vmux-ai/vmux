@@ -75,6 +75,7 @@ pub struct FeatureItem {
     pub title: String,
     pub lead: String,
     pub command: Option<String>,
+    pub try_url: Option<String>,
     pub steps: Vec<FeatureStep>,
     pub variants: Vec<ClientDemoVariant>,
     pub links: Vec<(String, String, String)>,
@@ -171,6 +172,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
     let title = doc.required("title").map_err(|e| format!("{file}: {e}"))?;
     let lead = doc.required("lead").map_err(|e| format!("{file}: {e}"))?;
     let command = doc.field("command").map(str::to_string);
+    let try_url = doc.field("try_url").map(str::to_string);
 
     let mut video: Option<FeatureStage> = None;
     let mut live_component: Option<String> = None;
@@ -244,6 +246,7 @@ fn parse_feature_mdx(file: &str, raw: &str) -> Result<FeatureItem, String> {
         title,
         lead,
         command,
+        try_url,
         steps,
         variants,
         links,
@@ -379,6 +382,120 @@ mod tests {
                 item.slug,
                 item.title
             );
+        }
+    }
+
+    #[test]
+    fn every_feature_try_url_is_valid_deep_link_declared_in_feature_ron() {
+        let mut declared_routes = std::collections::BTreeSet::<String>::new();
+        for (_crate_name, raw) in crate::generated::FEATURE_RON_ALL_SOURCES {
+            for line in raw.lines() {
+                let trimmed = line.trim();
+                for key in ["url: \"", "manifest_url: \""] {
+                    for rest in trimmed.split(key).skip(1) {
+                        if let Some((val, _)) = rest.split_once('"') {
+                            if val.starts_with("vmux://") {
+                                declared_routes.insert(val.to_string());
+                            } else if let Some(scheme) = val.strip_suffix("://")
+                                && !scheme.is_empty()
+                            {
+                                declared_routes.insert(format!("vmux://{scheme}/"));
+                            }
+                        }
+                    }
+                }
+                if let Some(rest) = trimmed.split("route: \"").nth(1)
+                    && let Some((route, _)) = rest.split_once('"')
+                    && !route.is_empty()
+                {
+                    declared_routes.insert(format!("vmux://tools/{route}"));
+                }
+            }
+        }
+        assert!(
+            declared_routes.contains("vmux://tasks/"),
+            "feature.ron scan must discover vmux://tasks/"
+        );
+        let mut with_try = 0usize;
+        for item in all_features() {
+            let Some(url) = item.try_url.as_deref() else {
+                continue;
+            };
+            with_try += 1;
+            let parsed = vmux_api::deep_link::DeepLinkIntent::parse(url).unwrap_or_else(|err| {
+                panic!(
+                    "feature '{}' try_url '{}' rejected by DeepLinkIntent::parse: {err}",
+                    item.slug, url
+                )
+            });
+            if let vmux_api::deep_link::DeepLinkIntent::OpenPage { url: page_url } = parsed {
+                let host_root = page_url
+                    .strip_prefix("vmux://")
+                    .and_then(|rest| rest.split('/').next())
+                    .map(|host| format!("vmux://{host}/"))
+                    .unwrap_or_default();
+                assert!(
+                    declared_routes.contains(&page_url) || declared_routes.contains(&host_root),
+                    "feature '{}' try_url '{}' is not declared in any crate feature.ron",
+                    item.slug,
+                    page_url
+                );
+            }
+        }
+        assert!(
+            with_try >= 20,
+            "expected >= 20 features with verified try_url, got {with_try}"
+        );
+    }
+
+    #[test]
+    fn related_links_have_distinct_labels_and_valid_targets_on_all_pages() {
+        let feature_slugs: std::collections::BTreeSet<&str> =
+            all_features().iter().map(|f| f.slug.as_str()).collect();
+        for locale in [crate::i18n::Locale::EnUs, crate::i18n::Locale::Ja] {
+            for item in all_features() {
+                let mut seen = std::collections::BTreeSet::new();
+                for (label, _icon, href) in &item.links {
+                    if let Some(target) = href.strip_prefix("/features#") {
+                        assert!(
+                            feature_slugs.contains(target),
+                            "feature '{}' links to unknown feature anchor '{href}'",
+                            item.slug
+                        );
+                    }
+                    let rendered = crate::site::related_link_label_for(locale, href, label);
+                    assert!(
+                        seen.insert(rendered.clone()),
+                        "feature '{}' ({:?}) renders duplicate related link label '{}' (href='{}')",
+                        item.slug,
+                        locale,
+                        rendered,
+                        href
+                    );
+                }
+            }
+            for case in &demos::catalog().use_cases {
+                let mut seen = std::collections::BTreeSet::new();
+                for link in &case.links {
+                    if let Some(target) = link.href.strip_prefix("/features#") {
+                        assert!(
+                            feature_slugs.contains(target),
+                            "use-case '{}' links to unknown feature anchor '{}'",
+                            case.slug,
+                            link.href
+                        );
+                    }
+                    let rendered =
+                        crate::site::related_link_label_for(locale, &link.href, &link.label);
+                    assert!(
+                        seen.insert(rendered.clone()),
+                        "use-case '{}' ({:?}) renders duplicate related link label '{}'",
+                        case.slug,
+                        locale,
+                        rendered
+                    );
+                }
+            }
         }
     }
 

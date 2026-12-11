@@ -18,7 +18,15 @@ fn main() {
 
     let feature_mdx = collect_ordered_mdx(&features_dir, "content/features");
     let use_case_mdx = collect_ordered_mdx(&use_cases_dir, "content/use-cases");
-    let feature_rons = collect_feature_rons(&crates_dir, &manifest_dir);
+    let all_feature_rons = collect_all_feature_rons(&crates_dir);
+    let demo_feature_rons: Vec<&(String, PathBuf)> = all_feature_rons
+        .iter()
+        .filter(|(_, path)| {
+            fs::read_to_string(path)
+                .map(|raw| raw.contains("demos:"))
+                .unwrap_or(false)
+        })
+        .collect();
 
     let mut out = String::new();
     out.push_str("pub const FEATURE_MDX_SOURCES: &[(&str, &str)] = &[\n");
@@ -38,7 +46,16 @@ fn main() {
     out.push_str("];\n\n");
 
     out.push_str("pub const FEATURE_RON_DEMOS_SOURCES: &[(&str, &str)] = &[\n");
-    for (crate_name, abs_path) in &feature_rons {
+    for (crate_name, abs_path) in &demo_feature_rons {
+        let escaped = abs_path.to_string_lossy().replace('\\', "/");
+        out.push_str(&format!(
+            "    ({crate_name:?}, include_str!({escaped:?})),\n"
+        ));
+    }
+    out.push_str("];\n\n");
+
+    out.push_str("#[cfg(test)]\npub const FEATURE_RON_ALL_SOURCES: &[(&str, &str)] = &[\n");
+    for (crate_name, abs_path) in &all_feature_rons {
         let escaped = abs_path.to_string_lossy().replace('\\', "/");
         out.push_str(&format!(
             "    ({crate_name:?}, include_str!({escaped:?})),\n"
@@ -90,11 +107,10 @@ fn parse_frontmatter_order(raw: &str) -> Option<u32> {
     None
 }
 
-fn collect_feature_rons(crates_dir: &Path, manifest_dir: &Path) -> Vec<(String, PathBuf)> {
+fn collect_all_feature_rons(crates_dir: &Path) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     walk_feature_rons(crates_dir, &mut found);
     found.sort_by(|a, b| a.0.cmp(&b.0));
-    let _ = manifest_dir;
     found
 }
 
@@ -113,17 +129,13 @@ fn walk_feature_rons(dir: &Path, out: &mut Vec<(String, PathBuf)>) {
         let manifest = path.join("src/feature.ron");
         if manifest.is_file() {
             println!("cargo:rerun-if-changed={}", manifest.display());
-            if let Ok(raw) = fs::read_to_string(&manifest)
-                && raw.contains("demos:")
-            {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("feature")
-                    .to_string();
-                let canonical = fs::canonicalize(&manifest).unwrap_or(manifest);
-                out.push((name, canonical));
-            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("feature")
+                .to_string();
+            let canonical = fs::canonicalize(&manifest).unwrap_or(manifest);
+            out.push((name, canonical));
         }
         walk_feature_rons(&path, out);
     }
