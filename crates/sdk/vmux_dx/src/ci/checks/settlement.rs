@@ -39,11 +39,11 @@ struct Record {
 }
 #[derive(Component)]
 struct RecordWrite;
-struct RecordOps<'a>(#[allow(dead_code)] &'a Record);
+struct RecordOps<'a>(&'a str);
 
 impl RecordOps<'_> {
-    fn valid_name(name: &str) -> bool {
-        let Some(name) = name.strip_prefix("ci-check-v2-") else {
+    fn valid_name(&self) -> bool {
+        let Some(name) = self.0.strip_prefix("ci-check-v2-") else {
             return false;
         };
         let Some((number, name)) = name.split_once('-') else {
@@ -111,7 +111,7 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        if !RecordOps::valid_name(&name)
+        if !RecordOps(&name).valid_name()
             || !super::ChecksOps::sha(&tree)
             || !run.bytes().all(|byte| byte.is_ascii_digit())
             || attempt
@@ -208,7 +208,7 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
 }
 fn verify(requests: VerifyRequests<'_, '_>, mut io: Io) {
     for (entity, verification) in &requests {
-        match VerificationOps::check(&verification.results, verification.distribution) {
+        match VerificationOps(verification).check() {
             Ok(()) => {
                 io.commands.entity(entity).insert(Completed(Ok(0)));
             }
@@ -221,7 +221,7 @@ struct Verification {
     results: Value,
     distribution: bool,
 }
-struct VerificationOps<'a>(#[allow(dead_code)] &'a Verification);
+struct VerificationOps<'a>(&'a Verification);
 
 impl VerificationOps<'_> {
     fn result(results: &Value, name: &str, required: bool, reused: bool) -> Result<(), String> {
@@ -242,7 +242,9 @@ impl VerificationOps<'_> {
             _ => Err(format!("Invalid CI selection: {name}")),
         }
     }
-    fn check(results: &Value, distribution: bool) -> Result<(), String> {
+    fn check(&self) -> Result<(), String> {
+        let results = &self.0.results;
+        let distribution = self.0.distribution;
         Self::result(results, "plan", true, false)?;
         Self::result(results, "changes", true, false)?;
         let outputs = &results["changes"]["outputs"];

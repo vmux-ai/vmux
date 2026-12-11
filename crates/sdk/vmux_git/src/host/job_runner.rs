@@ -249,7 +249,7 @@ impl DiffOutputReader<'_> {
         let (first_line, total_lines, has_more, branch_page_complete) =
             DiffSourceLoader::window_bounds(&job, source_total, &lines);
         let markers = if job.scope.is_file() {
-            DiffLineMarkers::from_lines(&lines)
+            DiffLineMarkers(&lines).collect()
         } else {
             Vec::new()
         };
@@ -337,10 +337,11 @@ impl DiffSourceLoader<'_> {
     }
 }
 
-struct DiffLineMarkers<'a>(#[allow(dead_code)] &'a DiffOutput);
+struct DiffLineMarkers<'a>(&'a [DiffLine]);
 
 impl DiffLineMarkers<'_> {
-    fn from_lines(lines: &[DiffLine]) -> Vec<GitLineMarker> {
+    fn collect(&self) -> Vec<GitLineMarker> {
+        let lines = self.0;
         let mut hunk_kinds = HashMap::<u32, (bool, bool)>::new();
         for line in lines {
             if let Some(hunk) = line.hunk {

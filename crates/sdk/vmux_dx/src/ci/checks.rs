@@ -208,12 +208,12 @@ impl ChecksOps<'_> {
         };
         let lint = format!(
             "{};compiler={}",
-            ProfileOps::text(settings, "VMUX_LINT_SCOPE"),
+            ProfileOps(settings).text("VMUX_LINT_SCOPE"),
             Self::boolean(settings, "VMUX_COMPILER_REQUIRED")
         );
         let rust = format!(
             "{};records={}",
-            ProfileOps::text(settings, "VMUX_TEST_SCOPE"),
+            ProfileOps(settings).text("VMUX_TEST_SCOPE"),
             Self::boolean(settings, "VMUX_RECORDS")
         );
         let features = format!(
@@ -270,11 +270,11 @@ impl ChecksOps<'_> {
     }
 }
 
-struct ProfileOps<'a>(#[allow(dead_code)] &'a Profile);
+struct ProfileOps<'a>(&'a Settings);
 
-impl ProfileOps<'_> {
-    fn text<'a>(settings: &'a Settings, key: &str) -> &'a str {
-        settings.0.get(key).and_then(OsStr::to_str).unwrap_or("")
+impl<'a> ProfileOps<'a> {
+    fn text(self, key: &str) -> &'a str {
+        self.0.0.get(key).and_then(OsStr::to_str).unwrap_or("")
     }
 }
 
@@ -295,7 +295,7 @@ impl Profile {
             ("flags", "RUSTFLAGS"),
             ("encoded", "CARGO_ENCODED_RUSTFLAGS"),
         ] {
-            execution.insert(name, ProfileOps::text(settings, key));
+            execution.insert(name, ProfileOps(settings).text(key));
         }
         let matrix = match key {
             "test-rust" => Some(("test", "test", "true")),
