@@ -55,7 +55,7 @@ pub(super) fn DiffSectionBody(
                 } if (normalized_repo.is_empty()
                         || ann_repo.is_empty()
                         || ann_repo.trim_end_matches('/') == normalized_repo)
-                    && diff_file_path_matches(file_path, &effective_file)
+                    && DiffAnnotationPath(file_path).matches(&effective_file)
             )
         })
         .cloned()
@@ -327,41 +327,37 @@ pub(super) struct VisibleDiffSection {
     pub(super) bottom_spacer: f64,
 }
 
-fn diff_file_path_matches(annotation_path: &str, diff_path: &str) -> bool {
-    let ann = annotation_path
-        .trim_start_matches("./")
-        .trim_end_matches('/');
-    let diff = diff_path.trim_start_matches("./").trim_end_matches('/');
-    if ann.is_empty() || diff.is_empty() {
-        return false;
+struct DiffAnnotationPath<'a>(&'a str);
+
+impl DiffAnnotationPath<'_> {
+    fn matches(self, diff_path: &str) -> bool {
+        let ann = self.0.trim_start_matches("./").trim_end_matches('/');
+        let diff = diff_path.trim_start_matches("./").trim_end_matches('/');
+        if ann.is_empty() || diff.is_empty() {
+            return false;
+        }
+        ann == diff
+            || diff
+                .strip_suffix(ann)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+            || ann
+                .strip_suffix(diff)
+                .is_some_and(|prefix| prefix.ends_with('/'))
     }
-    ann == diff
-        || diff
-            .strip_suffix(ann)
-            .is_some_and(|prefix| prefix.ends_with('/'))
-        || ann
-            .strip_suffix(diff)
-            .is_some_and(|prefix| prefix.ends_with('/'))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::diff_file_path_matches;
+    use super::DiffAnnotationPath;
 
     #[test]
     fn diff_file_path_matching_requires_non_empty_and_segment_boundaries() {
-        assert!(!diff_file_path_matches("", "src/main.rs"));
-        assert!(!diff_file_path_matches("src/main.rs", ""));
-        assert!(diff_file_path_matches("src/router.rs", "src/router.rs"));
-        assert!(diff_file_path_matches(
-            "src/router.rs",
-            "/repo/src/router.rs"
-        ));
-        assert!(diff_file_path_matches(
-            "/repo/src/router.rs",
-            "src/router.rs"
-        ));
-        assert!(!diff_file_path_matches("router.rs", "src/api_router.rs"));
-        assert!(!diff_file_path_matches("src/api_router.rs", "router.rs"));
+        assert!(!DiffAnnotationPath("").matches("src/main.rs"));
+        assert!(!DiffAnnotationPath("src/main.rs").matches(""));
+        assert!(DiffAnnotationPath("src/router.rs").matches("src/router.rs"));
+        assert!(DiffAnnotationPath("src/router.rs").matches("/repo/src/router.rs"));
+        assert!(DiffAnnotationPath("/repo/src/router.rs").matches("src/router.rs"));
+        assert!(!DiffAnnotationPath("router.rs").matches("src/api_router.rs"));
+        assert!(!DiffAnnotationPath("src/api_router.rs").matches("router.rs"));
     }
 }
