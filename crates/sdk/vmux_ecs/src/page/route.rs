@@ -16,7 +16,7 @@ pub struct PageRoutePlugin<S: PageRoute>(PhantomData<fn() -> S>);
 impl<S: PageRoute> Plugin for PageRoutePlugin<S> {
     fn build(&self, app: &mut App) {
         app.add_observer(attach_on_ready::<S>)
-            .add_systems(PreUpdate, (attach_on_route::<S>, retire::<S>));
+            .add_systems(PreUpdate, (attach::<S>, retire::<S>));
     }
 
     fn is_unique(&self) -> bool {
@@ -43,7 +43,7 @@ type RouteAttachPages<'w, 's, S> =
 type RouteRetirePages<'w, 's, S> =
     Query<'w, 's, (Entity, &'static PageMetadata), (With<S>, Changed<PageMetadata>)>;
 
-fn attach_on_route<S: PageRoute>(pages: RouteAttachPages<S>, mut commands: Commands) {
+fn attach<S: PageRoute>(pages: RouteAttachPages<S>, mut commands: Commands) {
     for (entity, page) in &pages {
         if S::matches(&page.url) {
             commands.entity(entity).insert(S::default());
