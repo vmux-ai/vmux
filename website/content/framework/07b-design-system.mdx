@@ -1,0 +1,86 @@
+---
+slug: design-system
+icon: ui-gallery
+nav_title: Design System & UI
+title_key: fw-nav-design-system
+body_key: fw-design-system-body
+try_url: vmux://ui/
+---
+
+## Tailwind CSS v4 & semantic tokens
+
+Declare a `[[assets.tailwind]]` entry in `vmux.toml` and import `vmux_ui/assets/theme.css` alongside Tailwind v4. `vmux serve` compiles and live-reloads styles automatically; `vmux release` bundles minified CSS into your desktop, web, or mobile artifact.
+
+```toml label="vmux.toml" toast="toast-code-copied"
+[project]
+name = "todo_app"
+kind = "app"
+
+[targets.desktop]
+package = "todo_app"
+
+[[assets.tailwind]]
+dir = "."
+input = "assets/tailwind.css"
+output = "assets/tailwind.out.css"
+```
+
+```css label="assets/tailwind.css" toast="toast-code-copied"
+@import "vmux_ui/assets/theme.css";
+@import "tailwindcss";
+@source "./src/**/*.rs";
+```
+
+## Live theming & 6 curated presets
+
+Call `use_theme()` at the root of your Dioxus page so every semantic token (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`) adapts automatically across Light, Dark, and all 6 presets. Try switching modes and presets directly on real `vmux_ui` components below:
+
+<LiveComponent name="themes" />
+
+## Shared `vmux_ui` component library
+
+Compose native-feeling interfaces from typed Dioxus primitives (`Button`, `Badge`, `Input`, `Switch`, `Checkbox`, `Breadcrumbs`, `Dialog`, `DataTable`, `Sheet`, `Tabs`) without rebuilding accessibility, focus rings, or dark-mode styles from scratch.
+
+```rust label="src/todo/view.rs" toast="toast-code-copied"
+use dioxus::prelude::*;
+use vmux_ui::components::badge::{Badge, BadgeTone};
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::hooks::{use_theme, use_ui_state};
+
+#[component]
+pub fn TodoToolbar() -> Element {
+    use_theme();
+    let state = use_ui_state::<TodoUiState>().state;
+    rsx! {
+        div { class: "flex items-center gap-3 rounded-xl border border-border bg-card p-4",
+            Input { size: InputSize::Sm, placeholder: "Filter tasks..." }
+            Badge { tone: BadgeTone::Success, dot: true, "{state.read().open_count} open" }
+            Button { variant: ButtonVariant::Primary, size: ButtonSize::Sm, "New task" }
+        }
+    }
+}
+```
+
+<LiveComponent name="ui-gallery" />
+
+## Component Gallery (`vmux://ui/`) & stories
+
+Add a `*.stories.ron` manifest beside any `vmux_ui` component to expose interactive prop controls and preset states inside the built-in Component Gallery at `vmux://ui/`.
+
+```ron label="crates/sdk/vmux_ui/src/components/button.stories.ron" toast="toast-code-copied"
+#![enable(implicit_some)]
+(
+    id: "button",
+    title: "Button",
+    category: "gallery-category-primitives",
+    components: ["Button", "IconButton"],
+    controls: ["disabled", "text", "button_variant", "button_size"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+        (name: "WithContent", args: (text: "Sample content")),
+    ],
+)
+```

@@ -748,6 +748,14 @@ mod tests {
                 && framework_html.contains("vmux release --platform tui"),
             "/framework must render 2-track Full Rust / JS SDK switchers, vmux_query, and JS/TS target"
         );
+        assert!(
+            framework_html.contains("data-framework=\"design-system\"")
+                && framework_html.contains("vmux.toml")
+                && framework_html.contains("button.stories.ron")
+                && framework_html.contains("vmux-theme-scope")
+                && framework_html.contains("role=\"switch\""),
+            "/framework must render Design System & UI section with Tailwind, stories.ron, and live vmux_ui previews"
+        );
         let examples_start = framework_html
             .find("id=\"examples\"")
             .expect("/framework missing examples section");
