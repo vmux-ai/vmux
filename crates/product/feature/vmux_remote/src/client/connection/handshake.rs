@@ -163,6 +163,38 @@ type AttemptSourceQuery<'w, 's> = Query<
     With<ConnectionSource>,
 >;
 
+trait PairPersistOps {
+    fn persist_upgraded(
+        &mut self,
+        source: Entity,
+        epoch: u64,
+        path: &CredentialsPath,
+        credentials: &Credentials,
+    );
+}
+
+impl PairPersistOps for ConnectionOps<'_, '_> {
+    fn persist_upgraded(
+        &mut self,
+        source: Entity,
+        epoch: u64,
+        path: &CredentialsPath,
+        credentials: &Credentials,
+    ) {
+        self.commands.spawn((
+            Operation::bundle("mobile.credentials.persist")
+                .unwrap()
+                .running(),
+            OperationRetained,
+            super::CredentialPersistOp { source, epoch },
+            crate::client::io::PersistCredentialsJob {
+                path: path.0.clone(),
+                credentials: credentials.clone(),
+            },
+        ));
+    }
+}
+
 fn adopt_attempt_sessions(
     mut ops: Query<(
         Entity,
@@ -248,20 +280,7 @@ fn adopt_attempt_sessions(
                         ops_cmd.schedule_close(displaced);
                     }
                     if let Some(upgraded) = upgraded {
-                        ops_cmd.commands.spawn((
-                            Operation::bundle("mobile.credentials.persist")
-                                .unwrap()
-                                .running(),
-                            OperationRetained,
-                            super::CredentialPersistOp {
-                                source: attempt.source,
-                                epoch: attempt.epoch,
-                            },
-                            crate::client::io::PersistCredentialsJob {
-                                path: path.0.clone(),
-                                credentials: upgraded.0.clone(),
-                            },
-                        ));
+                        ops_cmd.persist_upgraded(attempt.source, attempt.epoch, path, &upgraded.0);
                         draft.0.clear();
                     }
                     *auth = AuthStage::Paired;
