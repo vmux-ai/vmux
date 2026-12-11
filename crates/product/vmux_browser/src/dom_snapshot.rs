@@ -323,7 +323,12 @@ impl RawDomNode {
             "header" => "banner".to_string(),
             "footer" => "contentinfo".to_string(),
             "aside" => "complementary".to_string(),
-            "input" => match self.attr("type").unwrap_or("text") {
+            "input" => match self
+                .attr("type")
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+                .unwrap_or("text")
+            {
                 "checkbox" => "checkbox".to_string(),
                 "radio" => "radio".to_string(),
                 "submit" | "button" | "reset" => "button".to_string(),
@@ -335,17 +340,10 @@ impl RawDomNode {
     }
 
     fn name(&self) -> String {
-        let candidate = self
-            .attr("aria-label")
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| self.attr("alt").filter(|value| !value.trim().is_empty()))
-            .or_else(|| self.attr("title").filter(|value| !value.trim().is_empty()))
-            .or_else(|| {
-                self.attr("placeholder")
-                    .filter(|value| !value.trim().is_empty())
-            })
-            .map(str::to_string)
-            .unwrap_or_else(|| self.text.trim().to_string());
+        let candidate = ["aria-label", "alt", "title", "placeholder"]
+            .into_iter()
+            .find_map(|key| self.attr(key).filter(|value| !value.trim().is_empty()))
+            .unwrap_or_else(|| self.text.trim());
         let mut name = candidate.split_whitespace().collect::<Vec<_>>().join(" ");
         if name.chars().count() > Self::NAME_CAP {
             name = name.chars().take(Self::NAME_CAP).collect();
@@ -354,8 +352,11 @@ impl RawDomNode {
     }
 
     fn value(&self) -> Option<String> {
+        let is_password = self
+            .attr("type")
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("password"));
         match self.tag.as_str() {
-            "input" if self.attr("type") == Some("password") => None,
+            "input" if is_password => None,
             "input" | "textarea" | "select" => Some(self.value.clone()),
             _ => None,
         }

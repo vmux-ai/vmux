@@ -33,11 +33,16 @@ impl LaunchAgent {
         }
     }
 
-    pub fn plist_path(&self) -> PathBuf {
-        let home = std::env::var_os("HOME").expect("HOME not set");
-        PathBuf::from(home)
+    pub fn plist_path(&self) -> std::io::Result<PathBuf> {
+        let home = std::env::var_os("HOME").ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "HOME environment variable is not set",
+            )
+        })?;
+        Ok(PathBuf::from(home)
             .join("Library/LaunchAgents")
-            .join(format!("{}.plist", self.label()))
+            .join(format!("{}.plist", self.label())))
     }
 }
 
@@ -62,7 +67,7 @@ mod tests {
 
     #[test]
     fn plist_path_lives_in_user_launchagents() {
-        let path = LaunchAgent::for_profile("dev").plist_path();
+        let path = LaunchAgent::for_profile("dev").plist_path().unwrap();
         let path = path.to_string_lossy();
         assert!(path.contains("Library/LaunchAgents"));
         assert!(path.ends_with("ai.vmux.service.dev.plist"));

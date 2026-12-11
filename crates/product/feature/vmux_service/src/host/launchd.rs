@@ -62,7 +62,7 @@ impl LaunchAgent {
     }
 
     pub fn install(&self, binary_path: &Path) -> std::io::Result<PathBuf> {
-        let plist = self.plist_path();
+        let plist = self.plist_path()?;
         crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
         crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
         let log = ServicePaths::current().log();
@@ -72,7 +72,7 @@ impl LaunchAgent {
     }
 
     pub fn uninstall(&self) -> std::io::Result<()> {
-        let plist = self.plist_path();
+        let plist = self.plist_path()?;
         if plist.exists() {
             let _ = self.bootout();
             crate::driver::service::ServiceFsIo::remove_file(&plist)?;
@@ -81,9 +81,7 @@ impl LaunchAgent {
     }
 
     pub fn bootout(&self) -> std::io::Result<()> {
-        let uid = self.uid();
-        let label = self.label();
-        let target = format!("gui/{uid}/{label}");
+        let target = format!("gui/{}/{}", self.uid(), self.label());
         let status = crate::driver::service::ServiceFsIo::run_launchctl(&[
             std::ffi::OsStr::new("bootout"),
             std::ffi::OsStr::new(&target),
@@ -97,7 +95,7 @@ impl LaunchAgent {
     pub fn ensure_running(&self, binary_path: &Path) -> std::io::Result<()> {
         crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::dir())?;
         crate::driver::service::ServiceFsIo::create_dir_all(&ServicePaths::log_dir())?;
-        let plist = self.plist_path();
+        let plist = self.plist_path()?;
         let log = ServicePaths::current().log();
         let rewrote = self.reconcile_plist_at(&plist, binary_path, &log)?;
         if rewrote {

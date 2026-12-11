@@ -90,11 +90,17 @@ impl StackCloser<'_, '_> {
             .or_else(|| self.pane_stacks.first(pane))
     }
 
-    fn tree_contains_stack_other_than(&self, root: Entity, ignored_stack: Entity) -> bool {
+    fn tree_contains_stack_other_than(
+        &self,
+        root: Entity,
+        ignored_stack: Entity,
+        closed: &HashSet<Entity>,
+    ) -> bool {
         let mut pending = vec![root];
         while let Some(entity) = pending.pop() {
             if self.stacks.contains(entity)
                 && entity != ignored_stack
+                && !closed.contains(&entity)
                 && !self.retiring.contains(entity)
             {
                 return true;
@@ -105,8 +111,8 @@ impl StackCloser<'_, '_> {
         }
         false
     }
-    fn closes_tab(&mut self, tab: Entity, stack: Entity) -> bool {
-        if self.tree_contains_stack_other_than(tab, stack) {
+    fn closes_tab(&mut self, tab: Entity, stack: Entity, closed: &HashSet<Entity>) -> bool {
+        if self.tree_contains_stack_other_than(tab, stack, closed) {
             return false;
         }
         let Ok(parent) = self.child_of.get(tab) else {
@@ -180,6 +186,7 @@ impl PaneSiblingCollapser<'_, '_> {
         parent: Entity,
         sibling: Entity,
         closer: &StackCloser,
+        closed: &HashSet<Entity>,
         commands: &mut Commands,
     ) {
         let sibling_children: Vec<Entity> = closer
@@ -188,7 +195,9 @@ impl PaneSiblingCollapser<'_, '_> {
             .map(|children| children.iter().collect())
             .unwrap_or_default();
         for &child in &sibling_children {
-            commands.entity(child).insert(ChildOf(parent));
+            if !closed.contains(&child) {
+                commands.entity(child).try_insert(ChildOf(parent));
+            }
         }
         let new_active_pane;
         if closer.splits.contains(sibling) {
@@ -227,16 +236,26 @@ impl PaneSiblingCollapser<'_, '_> {
             commands.entity(sibling).try_despawn();
         }
         commands.entity(pane).try_despawn();
-        let next = closer.first_stack_to_activate(new_active_pane).or_else(|| {
-            sibling_children
-                .iter()
-                .copied()
-                .find(|&entity| closer.stacks.contains(entity))
-        });
+        let next = closer
+            .first_stack_to_activate(new_active_pane)
+            .filter(|entity| !closed.contains(entity))
+            .or_else(|| {
+                sibling_children
+                    .iter()
+                    .copied()
+                    .find(|&entity| closer.stacks.contains(entity) && !closed.contains(&entity))
+            });
         commands.trigger(vmux_ecs::ActivateRequest {
             entity: next.unwrap_or(new_active_pane),
         });
     }
+}
+
+#[derive(Default)]
+struct CloseBatch {
+    closed: HashSet<Entity>,
+    closed_panes: HashSet<Entity>,
+    collapsed_splits: HashSet<Entity>,
 }
 
 #[derive(SystemParam)]
@@ -251,17 +270,30 @@ impl LastStackCloser<'_, '_> {
         stack: Entity,
         tab: Entity,
         close_tab: bool,
+        batch: &mut CloseBatch,
         closer: &mut StackCloser,
         commands: &mut Commands,
     ) {
-        if close_tab && closer.closes_tab(tab, stack) {
+        if close_tab && closer.closes_tab(tab, stack, &batch.closed) {
             return;
         }
-        let split_parent = match closer.child_of.get(pane).map(Relationship::get) {
-            Ok(parent) if closer.splits.contains(parent) => Some(parent),
-            _ => None,
+        let split_parent = closer
+            .child_of
+            .get(pane)
+            .map(Relationship::get)
+            .ok()
+            .filter(|parent| closer.splits.contains(*parent));
+        let replacement_leaf = match split_parent {
+            Some(parent)
+                if batch.collapsed_splits.contains(&parent)
+                    || batch.closed_panes.contains(&pane) =>
+            {
+                Some(parent)
+            }
+            None => Some(pane),
+            Some(_) => None,
         };
-        let Some(parent) = split_parent else {
+        if let Some(leaf) = replacement_leaf {
             let visible = closer.presentation.retained(stack).unwrap_or(stack);
             let pending = closer.transitions.get(stack).ok();
             commands.entity(stack).insert(Retiring);
@@ -271,11 +303,10 @@ impl LastStackCloser<'_, '_> {
             let mut transition = Transition::retiring(visible, stack, pending);
             if !close_tab && let Some(children) = closer.panes.children(pane) {
                 for sibling in children.iter() {
-                    if sibling == stack || !closer.stacks.contains(sibling) {
-                        continue;
+                    if sibling != stack && closer.stacks.contains(sibling) {
+                        commands.entity(sibling).insert(Retiring);
+                        crate::presentation::TransitionMut(&mut transition).retire(sibling);
                     }
-                    commands.entity(sibling).insert(Retiring);
-                    crate::presentation::TransitionMut(&mut transition).retire(sibling);
                 }
             }
             let replacement = commands
@@ -283,7 +314,7 @@ impl LastStackCloser<'_, '_> {
                     Stack::bundle(),
                     LastActivatedAt::now(),
                     transition,
-                    ChildOf(pane),
+                    ChildOf(leaf),
                 ))
                 .id();
             closer.page_open_requests.write(PageOpenRequest {
@@ -292,42 +323,44 @@ impl LastStackCloser<'_, '_> {
                 request_id: None,
             });
             return;
-        };
+        }
+        let Some(parent) = split_parent else { return };
         commands.entity(stack).try_despawn();
         let Some(siblings) = closer.panes.children(parent) else {
             return;
         };
         let pane_siblings: Vec<Entity> = siblings
             .iter()
-            .filter(|&entity| {
-                entity != pane && (closer.panes.is_leaf(entity) || closer.splits.contains(entity))
+            .filter(|&e| {
+                e != pane
+                    && !batch.closed_panes.contains(&e)
+                    && (closer.panes.is_leaf(e) || closer.splits.contains(e))
             })
             .collect();
         if pane_siblings.len() >= 2 {
+            batch.closed_panes.insert(pane);
             commands.entity(pane).try_despawn();
-            let new_active_pane = pane_siblings
+            let newest = pane_siblings
                 .iter()
                 .copied()
-                .max_by_key(|&entity| {
-                    closer
-                        .pane_ts
-                        .get(entity)
-                        .map(|(_, time)| time.0)
-                        .unwrap_or(0)
-                })
+                .max_by_key(|&e| closer.pane_ts.get(e).map(|(_, t)| t.0).unwrap_or(0))
                 .unwrap_or(pane_siblings[0]);
-            let focus_leaf = closer.panes.first_leaf(new_active_pane);
+            let leaf = closer.panes.first_leaf(newest);
             let target = closer
-                .first_stack_to_activate(focus_leaf)
-                .unwrap_or(focus_leaf);
+                .first_stack_to_activate(leaf)
+                .filter(|e| !batch.closed.contains(e))
+                .unwrap_or(leaf);
             commands.trigger(vmux_ecs::ActivateRequest { entity: target });
             return;
         }
         let Some(sibling) = pane_siblings.into_iter().next() else {
             return;
         };
+        batch.closed_panes.insert(pane);
+        batch.closed_panes.insert(sibling);
+        batch.collapsed_splits.insert(parent);
         self.collapser
-            .collapse(pane, parent, sibling, closer, commands);
+            .collapse(pane, parent, sibling, closer, &batch.closed, commands);
     }
 }
 
@@ -343,7 +376,7 @@ impl StackCloseRunner<'_, '_> {
         &mut self,
         request: CloseStackRequest,
         requested: &HashSet<Entity>,
-        closed: &HashSet<Entity>,
+        batch: &mut CloseBatch,
         closer: &mut StackCloser,
     ) {
         if closer.retiring.contains(request.stack) {
@@ -372,7 +405,7 @@ impl StackCloseRunner<'_, '_> {
             && let Some(visible) = closer.presentation.retained(request.stack)
             && visible != request.stack
             && !requested.contains(&visible)
-            && !closed.contains(&visible)
+            && !batch.closed.contains(&visible)
             && closer
                 .transitions
                 .get(request.stack)
@@ -392,12 +425,19 @@ impl StackCloseRunner<'_, '_> {
             .filter(|&entity| {
                 closer.stacks.contains(entity)
                     && !closer.retiring.contains(entity)
-                    && !closed.contains(&entity)
+                    && !batch.closed.contains(&entity)
             })
             .collect();
         if request.reason == CloseStackReason::ResetPane {
-            self.last
-                .close_last(pane, request.stack, tab, false, closer, &mut self.commands);
+            self.last.close_last(
+                pane,
+                request.stack,
+                tab,
+                false,
+                batch,
+                closer,
+                &mut self.commands,
+            );
             return;
         }
         if stacks_in_pane.len() <= 1 {
@@ -409,6 +449,7 @@ impl StackCloseRunner<'_, '_> {
                 request.stack,
                 tab,
                 request.reason != CloseStackReason::ResetPane,
+                batch,
                 closer,
                 &mut self.commands,
             );
@@ -470,9 +511,9 @@ fn drain_pending(
             .ok()
             .is_some_and(|parent| closer.active_stack(parent.parent()) == Some(request.stack))
     });
-    let mut closed = HashSet::new();
+    let mut batch = CloseBatch::default();
     for request in requests {
-        runner.run(request, &requested, &closed, &mut closer);
-        closed.insert(request.stack);
+        runner.run(request, &requested, &mut batch, &mut closer);
+        batch.closed.insert(request.stack);
     }
 }
