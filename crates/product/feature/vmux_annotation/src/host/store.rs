@@ -3,14 +3,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Plugin, Query, Res,
-    ResMut, Resource, Update,
+    App, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Or, Plugin, Query, Res,
+    ResMut, Resource, Update, With,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationItem, AnnotationStatus,
     AnnotationTool, AnnotationUiState, StoredSpaceAnnotations,
 };
-use vmux_ecs::{UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
 
 use super::AnnotationSet;
 
@@ -316,15 +316,35 @@ fn save_dirty_annotations(records: Query<&AnnotationRecord>, mut state: ResMut<A
     state.dirty_store = false;
 }
 
+#[allow(clippy::type_complexity)]
 fn project_ui_state(
     records: Query<&AnnotationRecord>,
-    targets: Query<(Entity, &UiState<AnnotationUiState>)>,
+    targets: Query<
+        (
+            Entity,
+            Option<&PageMetadata>,
+            Option<&UiState<AnnotationUiState>>,
+        ),
+        Or<(With<UiState<AnnotationUiState>>, With<PageMetadata>)>,
+    >,
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,
 ) {
-    let needs_init = targets
-        .iter()
-        .any(|(_, existing)| UiStateOps(existing).current().is_none());
+    let mut active_targets = Vec::new();
+    let mut needs_init = false;
+    for (entity, metadata, existing) in &targets {
+        let is_git_page = metadata.is_some_and(|meta| meta.url.starts_with("git://"));
+        if existing.is_none() && !is_git_page {
+            continue;
+        }
+        if existing.is_none_or(|current| {
+            UiStateOps(current).current().is_none()
+                && UiStateOps(current).pending_updates().is_empty()
+        }) {
+            needs_init = true;
+        }
+        active_targets.push((entity, existing));
+    }
     if !state.dirty_ui && !needs_init {
         return;
     }
@@ -350,8 +370,11 @@ fn project_ui_state(
         quick_note_draft: state.quick_note_draft.clone(),
         last_error: state.last_error.clone(),
     };
-    for (entity, existing) in &targets {
-        if UiStateOps(existing).current() == Some(&snapshot) {
+    for (entity, existing) in active_targets {
+        if existing.is_some_and(|current| {
+            UiStateOps(current).current() == Some(&snapshot)
+                || UiStateOps(current).pending_updates().last() == Some(&snapshot)
+        }) {
             continue;
         }
         commands.trigger(UiStateWrite::<AnnotationUiState>::from_event(
@@ -515,5 +538,54 @@ mod tests {
         let stored = read_stored(dir.path(), "space-pr");
         assert_eq!(stored.items.len(), 1);
         assert_eq!(stored.items[0].id, "ann-space-pr-2");
+    }
+
+    #[test]
+    fn git_pages_receive_annotation_ui_state_projection_automatically() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = test_app(dir.path().to_path_buf());
+        app.world_mut()
+            .insert_resource(ActiveAnnotationSpace("git-space".to_string()));
+        app.update();
+
+        app.world_mut().trigger(UiInput {
+            webview: Entity::PLACEHOLDER,
+            payload: AnnotationCreateRequest {
+                anchor: AnnotationAnchor::DiffLine {
+                    repo_root: "/work/repo".into(),
+                    file_path: "src/router.rs".into(),
+                    side: vmux_api::annotation::AnnotationDiffSide::Right,
+                    start_line: 42,
+                    end_line: 42,
+                    hunk_header: String::new(),
+                    code_excerpt: String::new(),
+                },
+                body: "Cap retry backoff".into(),
+            },
+        });
+        app.update();
+
+        let git_page = app
+            .world_mut()
+            .spawn(PageMetadata {
+                url: "git:///work/repo".into(),
+                title: "Git".into(),
+                ..Default::default()
+            })
+            .id();
+        app.update();
+
+        let projected = app
+            .world()
+            .get::<UiState<AnnotationUiState>>(git_page)
+            .and_then(|state| {
+                UiStateOps(state)
+                    .current()
+                    .or_else(|| UiStateOps(state).pending_updates().last())
+            })
+            .expect("git:// page should receive AnnotationUiState projection");
+        assert_eq!(projected.open_count, 1);
+        assert_eq!(projected.items.len(), 1);
+        assert_eq!(projected.items[0].body, "Cap retry backoff");
     }
 }

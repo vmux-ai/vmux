@@ -16,6 +16,7 @@ pub fn Page() -> Element {
     use_theme();
     use_ui_state::<crate::state::GitUiState>();
     use_ui_state::<crate::review::GitReviewUiState>();
+    use_ui_state::<vmux_api::annotation::AnnotationUiState>();
     use_ui_state::<vmux_api::page_location::PageLocationUiState>();
     use_ui_state::<vmux_api::address::PageAddressUiState>();
     let state = GitPageState::use_state();
