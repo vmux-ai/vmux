@@ -5,6 +5,7 @@ pub use types::{
     QuerySubscriptionManaged,
 };
 
+mod invalidate;
 mod subscription;
 mod systems;
 mod types;

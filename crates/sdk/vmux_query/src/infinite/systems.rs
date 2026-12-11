@@ -9,13 +9,14 @@ use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
 use vmux_time::{Clock, ClockOps, Deadline};
 
 use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRuntimePlugin,
-    QuerySet, QuerySubscriptionManaged, QueryTags,
+    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet,
+    QuerySubscriptionManaged, QueryTags,
 };
 
+use super::invalidate::InfiniteInvalidatePlugin;
 use super::subscription::InfiniteQuerySubscriptionPlugin;
 use super::types::{
-    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
+    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight,
     InfinitePageDirection, InfinitePageJob, InfinitePages, InfiniteQueryFetch, InfiniteQueryKey,
 };
 
@@ -37,17 +38,11 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
             .add_plugins((
                 JobPlugin::<InfinitePageJob<Q>>::default(),
                 InfiniteQuerySubscriptionPlugin::<Q>::default(),
+                InfiniteInvalidatePlugin::<Q>::default(),
             ))
             .add_message::<InfiniteFetchRequest<Q>>()
             .add_message::<FetchNextPage<Q>>()
             .add_message::<FetchPreviousPage<Q>>()
-            .add_message::<InfiniteInvalidate<Q>>()
-            .add_systems(
-                Update,
-                (invalidate::<Q>, invalidate_by_tag::<Q>)
-                    .chain()
-                    .in_set(QuerySet::Invalidate),
-            )
             .add_systems(
                 Update,
                 (dispatch_initial::<Q>, fetch_next::<Q>, fetch_previous::<Q>)
@@ -65,35 +60,6 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
 
 #[derive(Resource)]
 struct RegisteredInfiniteQuery<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
-
-type InvalidatePages<'w, 's, Q> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q>,
-        &'static mut InfinitePages<Q>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static InfiniteInFlight>,
-    ),
->;
-
-type TagInvalidatePages<'w, 's, Q> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q>,
-        &'static QueryTags,
-        &'static mut InfinitePages<Q>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static InfiniteInFlight>,
-    ),
->;
 
 type DispatchPages<'w, 's, Q> = Query<
     'w,
@@ -155,90 +121,6 @@ type ActivePageDeadlines<'w, 's, Q> = Query<
         With<QueryGcDeadline>,
     ),
 >;
-
-fn invalidate<Q: InfiniteQueryFetch>(
-    mut requests: MessageReader<InfiniteInvalidate<Q>>,
-    mut entries: InvalidatePages<Q>,
-    clock: Res<Clock>,
-    mut commands: Commands,
-) {
-    let now = ClockOps(&clock).unix_millis();
-    let mut started = HashSet::new();
-    for request in requests.read() {
-        for (entity, entry_key, mut pages, mut phase, policy, is_active, in_flight) in &mut entries
-        {
-            if request.key.as_ref().is_some_and(|t| t != &entry_key.key) {
-                continue;
-            }
-            pages.fetched_at_ms = None;
-            if request.refetch_active && is_active && in_flight.is_none() && started.insert(entity)
-            {
-                let job = commands
-                    .spawn((
-                        OperationBundle::named("vmux_query_page"),
-                        JobRequest(InfinitePageJob::<Q> {
-                            key: entry_key.key.clone(),
-                            cursor: None,
-                            lane: policy.lane,
-                        }),
-                    ))
-                    .id();
-                *phase = if pages.pages.is_empty() {
-                    QueryPhase::Pending
-                } else {
-                    QueryPhase::Refreshing
-                };
-                commands.entity(entity).insert(InfiniteInFlight {
-                    job,
-                    direction: InfinitePageDirection::Initial,
-                    started_at_ms: now,
-                });
-            }
-        }
-    }
-}
-
-fn invalidate_by_tag<Q: InfiniteQueryFetch>(
-    mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidatePages<Q>,
-    clock: Res<Clock>,
-    mut commands: Commands,
-) {
-    let now = ClockOps(&clock).unix_millis();
-    let mut started = HashSet::new();
-    for request in requests.read() {
-        for (entity, entry_key, tags, mut pages, mut phase, policy, is_active, in_flight) in
-            &mut entries
-        {
-            if !tags.tags.iter().any(|tag| tag == &request.tag) {
-                continue;
-            }
-            pages.fetched_at_ms = None;
-            if is_active && in_flight.is_none() && started.insert(entity) {
-                let job = commands
-                    .spawn((
-                        OperationBundle::named("vmux_query_page"),
-                        JobRequest(InfinitePageJob::<Q> {
-                            key: entry_key.key.clone(),
-                            cursor: None,
-                            lane: policy.lane,
-                        }),
-                    ))
-                    .id();
-                *phase = if pages.pages.is_empty() {
-                    QueryPhase::Pending
-                } else {
-                    QueryPhase::Refreshing
-                };
-                commands.entity(entity).insert(InfiniteInFlight {
-                    job,
-                    direction: InfinitePageDirection::Initial,
-                    started_at_ms: now,
-                });
-            }
-        }
-    }
-}
 
 fn dispatch_initial<Q: InfiniteQueryFetch>(
     mut requests: MessageReader<InfiniteFetchRequest<Q>>,

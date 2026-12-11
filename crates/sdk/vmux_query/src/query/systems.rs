@@ -9,14 +9,14 @@ use vmux_job::{JobPlugin, JobReady, JobRequest, JobResult};
 use vmux_time::{Clock, ClockOps, Deadline};
 
 use crate::{
-    QueryGcTimer, QueryInvalidateTag, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin,
-    QuerySet, QueryTags,
+    QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin, QuerySet, QueryTags,
 };
 
+use super::invalidate::QueryInvalidatePlugin;
 use super::subscription::QuerySubscriptionPlugin;
 use super::types::{
-    QueryCancelRequest, QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
-    QueryInvalidate, QueryJob, QueryKey, QueryRetryAt, QuerySnapshot, QuerySubscriptionManaged,
+    QueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight, QueryJob, QueryKey,
+    QueryRetryAt, QuerySnapshot, QuerySubscriptionManaged,
 };
 
 #[vmux_ecs::phantom_default]
@@ -34,16 +34,9 @@ impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
             .add_plugins((
                 JobPlugin::<QueryJob<Q>>::default(),
                 QuerySubscriptionPlugin::<Q>::default(),
+                QueryInvalidatePlugin::<Q>::default(),
             ))
             .add_message::<QueryFetchRequest<Q>>()
-            .add_message::<QueryCancelRequest<Q>>()
-            .add_message::<QueryInvalidate<Q>>()
-            .add_systems(
-                Update,
-                (invalidate::<Q>, invalidate_by_tag::<Q>, cancel::<Q>)
-                    .chain()
-                    .in_set(QuerySet::Invalidate),
-            )
             .add_systems(
                 Update,
                 (dispatch::<Q>, retry_due::<Q>)
@@ -61,47 +54,6 @@ impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
 
 #[derive(Resource)]
 struct RegisteredQuery<Q: QueryFetch>(PhantomData<fn() -> Q>);
-
-type InvalidateEntries<'w, 's, Q> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q>,
-        &'static mut QuerySnapshot<Q>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
-type TagInvalidateEntries<'w, 's, Q> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q>,
-        &'static QueryTags,
-        &'static mut QuerySnapshot<Q>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
-type CancelEntries<'w, 's, Q> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q>,
-        &'static QuerySnapshot<Q>,
-        &'static mut QueryPhase,
-        Option<&'static QueryInFlight>,
-    ),
->;
 
 type DispatchEntries<'w, 's, Q> = Query<
     'w,
@@ -128,7 +80,7 @@ type RetryEntries<'w, 's, Q> = Query<
         &'static QueryPolicy,
         &'static QueryRetryAt,
     ),
-    Without<QueryInFlight>,
+    (Without<QueryInFlight>, With<Active>),
 >;
 
 type CollectEntries<'w, 's, Q> = Query<
@@ -140,6 +92,7 @@ type CollectEntries<'w, 's, Q> = Query<
         &'static mut QueryPhase,
         &'static QueryPolicy,
         &'static QueryInFlight,
+        Has<Active>,
     ),
 >;
 
@@ -151,127 +104,13 @@ type InactiveEntries<'w, 's, Q> = Query<
         &'static QueryPolicy,
         Option<&'static QueryGcDeadline>,
         Option<&'static QueryInFlight>,
+        Has<QueryRetryAt>,
     ),
     (With<QueryKey<Q>>, Without<Active>),
 >;
 
 type ActiveDeadlines<'w, 's, Q> =
     Query<'w, 's, Entity, (With<QueryKey<Q>>, With<Active>, With<QueryGcDeadline>)>;
-
-fn invalidate<Q: QueryFetch>(
-    mut requests: MessageReader<QueryInvalidate<Q>>,
-    mut entries: InvalidateEntries<Q>,
-    clock: Res<Clock>,
-    mut commands: Commands,
-) {
-    let now = ClockOps(&clock).unix_millis();
-    let mut started = HashSet::new();
-    for request in requests.read() {
-        for (entity, entry_key, mut snapshot, mut phase, policy, is_active, in_flight) in
-            &mut entries
-        {
-            if request.key.as_ref().is_some_and(|t| t != &entry_key.key) {
-                continue;
-            }
-            snapshot.fetched_at_ms = None;
-            commands
-                .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
-            if request.refetch_active && is_active && in_flight.is_none() && started.insert(entity)
-            {
-                let job = commands
-                    .spawn((
-                        OperationBundle::named("vmux_query"),
-                        JobRequest(QueryJob::<Q> {
-                            key: entry_key.key.clone(),
-                            lane: policy.lane,
-                        }),
-                    ))
-                    .id();
-                *phase = if snapshot.data.is_some() {
-                    QueryPhase::Refreshing
-                } else {
-                    QueryPhase::Pending
-                };
-                commands.entity(entity).insert(QueryInFlight {
-                    job,
-                    attempt: 1,
-                    started_at_ms: now,
-                });
-            }
-        }
-    }
-}
-
-fn invalidate_by_tag<Q: QueryFetch>(
-    mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidateEntries<Q>,
-    clock: Res<Clock>,
-    mut commands: Commands,
-) {
-    let now = ClockOps(&clock).unix_millis();
-    let mut started = HashSet::new();
-    for request in requests.read() {
-        for (entity, entry_key, tags, mut snapshot, mut phase, policy, is_active, in_flight) in
-            &mut entries
-        {
-            if !tags.tags.iter().any(|tag| tag == &request.tag) {
-                continue;
-            }
-            snapshot.fetched_at_ms = None;
-            commands
-                .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
-            if is_active && in_flight.is_none() && started.insert(entity) {
-                let job = commands
-                    .spawn((
-                        OperationBundle::named("vmux_query"),
-                        JobRequest(QueryJob::<Q> {
-                            key: entry_key.key.clone(),
-                            lane: policy.lane,
-                        }),
-                    ))
-                    .id();
-                *phase = if snapshot.data.is_some() {
-                    QueryPhase::Refreshing
-                } else {
-                    QueryPhase::Pending
-                };
-                commands.entity(entity).insert(QueryInFlight {
-                    job,
-                    attempt: 1,
-                    started_at_ms: now,
-                });
-            }
-        }
-    }
-}
-
-fn cancel<Q: QueryFetch>(
-    mut requests: MessageReader<QueryCancelRequest<Q>>,
-    mut entries: CancelEntries<Q>,
-    mut commands: Commands,
-) {
-    for request in requests.read() {
-        for (entity, entry_key, snapshot, mut phase, in_flight) in &mut entries {
-            if entry_key.key != request.key {
-                continue;
-            }
-            if let Some(running) = in_flight {
-                commands.entity(running.job).try_despawn();
-                commands.entity(entity).remove::<QueryInFlight>();
-            }
-            commands
-                .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
-            *phase = if snapshot.data.is_some() {
-                QueryPhase::Ready
-            } else {
-                QueryPhase::Idle
-            };
-        }
-    }
-}
 
 fn dispatch<Q: QueryFetch>(
     mut requests: MessageReader<QueryFetchRequest<Q>>,
@@ -426,7 +265,7 @@ fn collect<Q: QueryFetch>(
             continue;
         };
         let mut matched = false;
-        for (entity, mut snapshot, mut phase, policy, in_flight) in &mut entries {
+        for (entity, mut snapshot, mut phase, policy, in_flight, is_active) in &mut entries {
             if in_flight.job != event.entity {
                 continue;
             }
@@ -447,7 +286,7 @@ fn collect<Q: QueryFetch>(
             };
             if let Some(error) = failure {
                 snapshot.error = Some(error);
-                if in_flight.attempt <= policy.retry_max {
+                if is_active && in_flight.attempt <= policy.retry_max {
                     let shift = in_flight.attempt.saturating_sub(1).min(30);
                     let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
                     let base = policy.retry_base_ms.max(0);
@@ -493,7 +332,12 @@ fn evict<Q: QueryFetch>(
             .entity(entity)
             .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
     }
-    for (entity, policy, deadline, in_flight) in &inactive {
+    for (entity, policy, deadline, in_flight, has_retry) in &inactive {
+        if has_retry {
+            commands
+                .entity(entity)
+                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+        }
         if in_flight.is_some() {
             continue;
         }

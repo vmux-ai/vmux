@@ -5,6 +5,7 @@ pub use types::{
     InfiniteQueryFetch, InfiniteQueryKey, InfiniteQuerySubscription,
 };
 
+mod invalidate;
 mod subscription;
 mod systems;
 mod types;
