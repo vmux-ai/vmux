@@ -17,7 +17,7 @@ Short names like `counter` or `project` resolve automatically and enable require
 Examples are organized under [`examples/`](https://github.com/vmux-ai/vmux/tree/main/examples) in three top-level directories:
 
 - `apps/` — full Desktop, Web, TUI, Mobile, and Service/Daemon client apps.
-- `features/` — 16 standalone CEF-free desktop apps isolating individual product feature crates.
+- `features/` — 17 standalone CEF-free desktop apps isolating individual product feature crates.
 - `primitives/` — 18 focused ECS, concurrency, layout, menu, and manifest primitive visualizers.
 
 ## Apps
@@ -46,7 +46,7 @@ Examples are organized under [`examples/`](https://github.com/vmux-ai/vmux/tree/
 
 ## Standalone features
 
-All 16 feature examples launch CEF-free desktop windows via `vmux example feature_<name>`:
+All 17 feature examples launch CEF-free desktop windows via `vmux example feature_<name>`:
 
 | Example | File | What it demonstrates |
 |---|---|---|
@@ -66,6 +66,7 @@ All 16 feature examples launch CEF-free desktop windows via `vmux example featur
 | ACP Approvals | [`examples/features/acp.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/features/acp.rs) | `ApprovalPlugin`: workspace-scoped tool approval grants and `Grants::allows` evaluation. |
 | Service Auth & Pairing | [`examples/features/service.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/features/service.rs) | `vmux_service`: relay URL configuration, pairing token rotation, and deep-link generation. |
 | Component Gallery | [`examples/features/gallery.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/features/gallery.rs) | `vmux_gallery::Story`: story catalog filter and RON preset metadata browser. |
+| Annotations | [`examples/features/annotation.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/features/annotation.rs) | `vmux_api::annotation`: universal Pin/Box, DOM, Image, and Git diff annotations with batch Session prompt preview. |
 
 ## Primitives
 

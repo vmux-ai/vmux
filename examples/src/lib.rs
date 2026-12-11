@@ -53,4 +53,5 @@ pub const FEATURE_EXAMPLES: &[(&str, &str)] = &[
     ("feature-acp", "feature_acp"),
     ("feature-service", "feature_service"),
     ("feature-gallery", "feature_gallery"),
+    ("feature-annotation", "feature_annotation"),
 ];

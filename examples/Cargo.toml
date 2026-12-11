@@ -127,6 +127,9 @@ feature-gallery = [
     "window",
     "vmux_app/gallery-core",
 ]
+feature-annotation = [
+    "window",
+]
 
 [dependencies]
 bevy_app = { workspace = true }
@@ -378,6 +381,11 @@ required-features = ["feature-service"]
 name = "feature_gallery"
 path = "features/gallery.rs"
 required-features = ["feature-gallery"]
+
+[[example]]
+name = "feature_annotation"
+path = "features/annotation.rs"
+required-features = ["feature-annotation"]
 
 [[example]]
 name = "tray"

@@ -6,10 +6,12 @@ use vmux_ui::components::breadcrumb::{
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dropdown::{DropdownOpenMode, DropdownOption};
 
+use self::annotations::AnnotationsPreview;
 use self::gallery::{ThemesPreview, UiGalleryPreview};
 pub use self::workspace::MultiWindowStage;
 use self::workspace::{BookmarksPreview, CommandBarPreview};
 
+mod annotations;
 mod gallery;
 mod workspace;
 
@@ -107,13 +109,13 @@ fn page_options(surface: &str) -> Vec<BreadcrumbOption> {
 
 #[component]
 pub fn LiveFeatureComponent(name: String, active_step: usize) -> Element {
-    let _ = active_step;
     match name.as_str() {
         "header-breadcrumb" => rsx! { HeaderBreadcrumbPreview {} },
         "ui-gallery" => rsx! { UiGalleryPreview {} },
         "themes" => rsx! { ThemesPreview {} },
         "bookmarks" => rsx! { BookmarksPreview {} },
         "command-bar" => rsx! { CommandBarPreview {} },
+        "annotations" => rsx! { AnnotationsPreview { active_step } },
         _ => rsx! {},
     }
 }
@@ -343,6 +345,11 @@ mod tests {
         assert!(command_bar.contains("data-vmux-command-palette"));
         assert!(command_bar.contains("Open Git Review"));
         assert!(command_bar.contains("/compare-sessions"));
+
+        let annotations = render_live("annotations");
+        assert!(annotations.contains("data-vmux-annotations-preview"));
+        assert!(annotations.contains("Increase CTA contrast"));
+        assert!(annotations.contains("Send 3 to Session"));
 
         let mut dom = VirtualDom::new(MultiWindowStage);
         dom.rebuild_in_place();
