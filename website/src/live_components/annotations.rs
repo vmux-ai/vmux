@@ -7,6 +7,7 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
     let mut tab = use_signal(|| if active_step == 1 { "diff" } else { "visual" });
     let mut resolved_one = use_signal(|| false);
     let mut dispatched = use_signal(|| false);
+    let mut sent_count = use_signal(|| 0usize);
 
     use_effect(use_reactive!(|(active_step)| {
         if active_step == 1 {
@@ -130,7 +131,7 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
                     }
                     div { class: "flex items-center justify-between gap-2 border-t border-border/60 pt-2.5",
                         if dispatched() {
-                            span { class: "font-mono text-[11px] text-emerald-500", "Sent 3 annotations + PNG crops to Session" }
+                            span { class: "font-mono text-[11px] text-emerald-500", "Sent {sent_count()} annotations + PNG crops to Session" }
                             Button {
                                 variant: ButtonVariant::Ghost,
                                 size: ButtonSize::Xs,
@@ -143,7 +144,10 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
                                 variant: ButtonVariant::Primary,
                                 size: ButtonSize::Xs,
                                 disabled: open_count == 0,
-                                onclick: move |_| dispatched.set(true),
+                                onclick: move |_| {
+                                    sent_count.set(open_count);
+                                    dispatched.set(true);
+                                },
                                 "Send {open_count} to Session"
                             }
                         }

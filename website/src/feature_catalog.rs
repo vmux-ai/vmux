@@ -299,15 +299,12 @@ mod tests {
             assert!(!item.steps.is_empty(), "{} missing steps", item.slug);
             match &item.stage {
                 FeatureStage::ChapterVideo { demo_slug, .. } => {
-                    let demo = catalog.find(demo_slug).unwrap_or_else(|| {
-                        panic!("{} references unknown demo '{}'", item.slug, demo_slug)
+                    let demo = catalog.find_recorded(demo_slug).unwrap_or_else(|| {
+                        panic!(
+                            "{} references unknown or unrecorded demo '{}'",
+                            item.slug, demo_slug
+                        )
                     });
-                    assert!(
-                        demo.sha256.is_some(),
-                        "{} references placeholder demo '{}' without recorded sha256",
-                        item.slug,
-                        demo_slug
-                    );
                     assert_eq!(
                         item.steps.len(),
                         demo.chapters.len(),
@@ -323,8 +320,8 @@ mod tests {
                         match step.media.as_ref() {
                             Some(StepMedia::Video { demo_slug, .. }) => {
                                 assert!(
-                                    catalog.find(demo_slug).is_some(),
-                                    "{} step {} references unknown demo '{}'",
+                                    catalog.find_recorded(demo_slug).is_some(),
+                                    "{} step {} references unknown or unrecorded demo '{}'",
                                     item.slug,
                                     idx + 1,
                                     demo_slug
@@ -456,8 +453,8 @@ mod tests {
             }
         }
         assert!(
-            with_try >= 20,
-            "expected >= 20 features with verified try_url, got {with_try}"
+            with_try >= 29,
+            "expected >= 29 features with verified try_url, got {with_try}"
         );
     }
 

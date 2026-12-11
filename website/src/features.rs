@@ -195,7 +195,7 @@ fn feature_video_starts(demo_slug: &str) -> Vec<f64> {
 fn feature_video_urls(demo_slug: &str, fallback_poster: &str) -> (String, String) {
     let data = demos::catalog();
     let base = data.effective_media_base_url();
-    if let Some(entry) = data.find(demo_slug) {
+    if let Some(entry) = data.find_recorded(demo_slug) {
         return (entry.video_url(base), entry.poster_url(base));
     }
     ("/vmux-demo.mp4".to_string(), fallback_poster.to_string())

@@ -250,6 +250,7 @@ pub(super) fn CommandBarPreview() -> Element {
         .collect();
     let count = filtered.len();
     let nav_items = filtered.clone();
+    let select_items = filtered.clone();
 
     rsx! {
         div { class: "rounded-2xl border border-border bg-surface/60",
@@ -265,7 +266,12 @@ pub(super) fn CommandBarPreview() -> Element {
                         query.set(next);
                         selected_index.set(0);
                     },
-                    on_select: move |id: String| last_selected.set(id),
+                    on_select: move |id: String| {
+                        if let Some(pos) = select_items.iter().position(|item| item.id == id) {
+                            selected_index.set(pos);
+                        }
+                        last_selected.set(id);
+                    },
                     on_navigate: move |intent: PaletteNavigationIntent| match intent {
                         PaletteNavigationIntent::Previous if count > 0 => {
                             let cur = selected_index().min(count - 1);
@@ -275,8 +281,9 @@ pub(super) fn CommandBarPreview() -> Element {
                             let cur = selected_index().min(count - 1);
                             selected_index.set((cur + 1) % count);
                         }
-                        PaletteNavigationIntent::Confirm => {
-                            if let Some(item) = nav_items.get(selected_index()) {
+                        PaletteNavigationIntent::Confirm if count > 0 => {
+                            let idx = selected_index().min(count - 1);
+                            if let Some(item) = nav_items.get(idx) {
                                 last_selected.set(item.id.clone());
                             }
                         }
