@@ -29,6 +29,7 @@ pub(super) fn DiffSectionBody(
     gutter_width: usize,
 ) -> Element {
     let show_hunk_actions = !path().is_empty();
+    let section_file_path = section.file_path.clone();
     rsx! {
         div { "data-vmux-height-body": "",
             if placeholder {
@@ -52,6 +53,7 @@ pub(super) fn DiffSectionBody(
                                     hunk,
                                     repo_root,
                                     path,
+                                    section_file_path: section_file_path.clone(),
                                     path_bytes: path_bytes.clone(),
                                 }
                             }

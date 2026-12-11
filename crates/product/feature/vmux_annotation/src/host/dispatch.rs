@@ -7,6 +7,7 @@ use vmux_api::annotation::{
     AnnotationStatus, VisualRegion,
 };
 use vmux_api::command_bar::PromptRequest;
+use vmux_api::prompt_media::ChatSubmitAttachment;
 
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
 
@@ -24,14 +25,13 @@ impl AnnotationPromptFormatter<'_> {
     pub(super) fn format(&self, extra_instruction: Option<&str>) -> String {
         let mut out = String::from("Address the following user annotations:\n");
         for item in self.0 {
-            let anchor = AnchorPromptView(&item.anchor);
             out.push_str(&format!(
                 "\n{}. [{}] {}\n",
                 item.number,
-                anchor.label(),
+                AnchorPromptView(&item.anchor).label(),
                 item.body
             ));
-            anchor.append_details(&mut out);
+            AnchorDetails(&item.anchor).append(&mut out);
         }
         if let Some(extra) = extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
             out.push_str("\nAdditional context:\n");
@@ -83,11 +83,12 @@ impl AnchorPromptView<'_> {
                     AnnotationDiffSide::Left => "LEFT",
                     AnnotationDiffSide::Right => "RIGHT",
                 };
-                if start_line == end_line {
-                    format!("diff · {file_path}:{start_line} ({side_str})")
+                let span = if start_line == end_line {
+                    format!("{start_line}")
                 } else {
-                    format!("diff · {file_path}:{start_line}-{end_line} ({side_str})")
-                }
+                    format!("{start_line}-{end_line}")
+                };
+                format!("diff · {file_path}:{span} ({side_str})")
             }
             AnnotationAnchor::CodeRange {
                 file_path,
@@ -95,21 +96,27 @@ impl AnchorPromptView<'_> {
                 end_line,
                 ..
             } => {
-                if start_line == end_line {
-                    format!("code · {file_path}:{start_line}")
+                let span = if start_line == end_line {
+                    format!("{start_line}")
                 } else {
-                    format!("code · {file_path}:{start_line}-{end_line}")
-                }
+                    format!("{start_line}-{end_line}")
+                };
+                format!("code · {file_path}:{span}")
             }
         }
     }
+}
 
-    fn append_details(&self, out: &mut String) {
+struct AnchorDetails<'a>(&'a AnnotationAnchor);
+
+impl AnchorDetails<'_> {
+    fn append(&self, out: &mut String) {
         match self.0 {
             AnnotationAnchor::BrowserElement {
                 role,
                 accessible_name,
                 text_excerpt,
+                region,
                 ..
             } => {
                 if !role.is_empty() || !accessible_name.is_empty() {
@@ -117,6 +124,9 @@ impl AnchorPromptView<'_> {
                 }
                 if !text_excerpt.is_empty() {
                     out.push_str(&format!("   - Excerpt: {text_excerpt}\n"));
+                }
+                if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!("   - Crop: {path}\n"));
                 }
             }
             AnnotationAnchor::DiffLine {
@@ -143,7 +153,12 @@ impl AnchorPromptView<'_> {
                     out.push_str(&format!("   - Code: `{code_excerpt}`\n"));
                 }
             }
-            AnnotationAnchor::VisualRegion { .. } | AnnotationAnchor::ImageRegion { .. } => {}
+            AnnotationAnchor::VisualRegion { region, .. }
+            | AnnotationAnchor::ImageRegion { region, .. } => {
+                if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!("   - Crop: {path}\n"));
+                }
+            }
         }
     }
 }
@@ -201,6 +216,33 @@ fn on_session(
         }
         _ => None,
     });
+    let mut attachments = Vec::<ChatSubmitAttachment>::new();
+    for item in &selected {
+        let crop_path = match &item.anchor {
+            AnnotationAnchor::VisualRegion { region, .. }
+            | AnnotationAnchor::ImageRegion { region, .. }
+            | AnnotationAnchor::BrowserElement { region, .. } => region.crop_path.as_deref(),
+            AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => None,
+        };
+        let Some(path) = crop_path.filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if attachments.iter().any(|existing| existing.path == path) {
+            continue;
+        }
+        let name = path
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("annotation-crop.png")
+            .to_string();
+        attachments.push(ChatSubmitAttachment {
+            path: path.to_string(),
+            name,
+            mime_type: "image/png".to_string(),
+            size: 0,
+        });
+    }
     let prompt = AnnotationPromptFormatter(&selected).format(req.extra_instruction.as_deref());
     state.mode_active = false;
     state.tray_open = false;
@@ -213,7 +255,7 @@ fn on_session(
         payload: PromptRequest {
             text: prompt,
             target_url,
-            attachments: Vec::new(),
+            attachments,
         },
     });
 }
@@ -257,7 +299,7 @@ mod tests {
                         y_bp: 2000,
                         width_bp: 2500,
                         height_bp: 1500,
-                        crop_path: None,
+                        crop_path: Some("/tmp/crops/ann-1.png".into()),
                         context_path: None,
                     },
                 },
@@ -299,6 +341,10 @@ mod tests {
         assert!(captured[0].text.contains("Increase button contrast"));
         assert!(captured[0].text.contains("src/header.rs:182 (RIGHT)"));
         assert!(captured[0].text.contains("Run tests after fixing"));
+        assert!(captured[0].text.contains("/tmp/crops/ann-1.png"));
+        assert_eq!(captured[0].attachments.len(), 1);
+        assert_eq!(captured[0].attachments[0].path, "/tmp/crops/ann-1.png");
+        assert_eq!(captured[0].attachments[0].mime_type, "image/png");
 
         let mut q = app.world_mut().query::<&AnnotationRecord>();
         assert!(

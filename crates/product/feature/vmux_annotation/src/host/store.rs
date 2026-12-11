@@ -3,8 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, Plugin, Query, Res, ResMut, Resource,
-    Update,
+    App, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Plugin, Query, Res,
+    ResMut, Resource, Update,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationItem, AnnotationStatus,
@@ -90,6 +90,8 @@ impl Default for AnnotationState {
 pub(super) struct AnnotationRecords<'w, 's> {
     pub(super) state: ResMut<'w, AnnotationState>,
     pub(super) commands: Commands<'w, 's>,
+    capture_writer: MessageWriter<'w, super::capture::AnnotationCaptureRequest>,
+    enrich_writer: MessageWriter<'w, super::enrich::AnnotationDomEnrichRequest>,
 }
 
 impl AnnotationRecords<'_, '_> {
@@ -116,6 +118,42 @@ impl AnnotationRecords<'_, '_> {
             updated_at_secs: now,
         };
         self.commands.spawn(AnnotationRecord { item: item.clone() });
+        match &item.anchor {
+            AnnotationAnchor::VisualRegion { url, region, .. } => {
+                let has_coords = region.x_bp > 0
+                    || region.y_bp > 0
+                    || region.width_bp > 0
+                    || region.height_bp > 0;
+                if has_coords && region.crop_path.is_none() {
+                    self.capture_writer
+                        .write(super::capture::AnnotationCaptureRequest {
+                            annotation_id: item.id.clone(),
+                            region: region.clone(),
+                        });
+                }
+                if has_coords && (url.starts_with("http://") || url.starts_with("https://")) {
+                    let cx = region.x_bp.saturating_add(region.width_bp / 2).min(10_000);
+                    let cy = region.y_bp.saturating_add(region.height_bp / 2).min(10_000);
+                    self.enrich_writer
+                        .write(super::enrich::AnnotationDomEnrichRequest {
+                            annotation_id: item.id.clone(),
+                            x_bp: cx,
+                            y_bp: cy,
+                        });
+                }
+            }
+            AnnotationAnchor::ImageRegion { region, .. }
+            | AnnotationAnchor::BrowserElement { region, .. } => {
+                if region.crop_path.is_none() {
+                    self.capture_writer
+                        .write(super::capture::AnnotationCaptureRequest {
+                            annotation_id: item.id.clone(),
+                            region: region.clone(),
+                        });
+                }
+            }
+            AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => {}
+        }
         self.state.dirty_store = true;
         self.state.dirty_ui = true;
         self.state.last_error = None;
