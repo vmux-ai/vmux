@@ -155,34 +155,8 @@ impl AgentConfigPaths {
 
     fn read_optional(path: &Path) -> io::Result<String> {
         const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::custom_flags(
-            &mut options,
-            libc::O_NONBLOCK | libc::O_CLOEXEC,
-        );
-        let file = match options.open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(String::new()),
-            Err(error) => return Err(error),
-        };
-        let meta = file.metadata()?;
-        if !meta.file_type().is_file() || meta.len() > MAX_CONFIG_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "agent config must be a regular file within size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        io::Read::read_to_end(&mut io::Read::take(file, MAX_CONFIG_BYTES + 1), &mut bytes)?;
-        if bytes.len() as u64 > MAX_CONFIG_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "agent config exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        vmux_path::BoundedFile::read_optional_following_symlinks_to_string(path, MAX_CONFIG_BYTES)
+            .map(Option::unwrap_or_default)
     }
 
     fn write_changed(path: &Path, existing: &str, updated: &str) -> io::Result<()> {

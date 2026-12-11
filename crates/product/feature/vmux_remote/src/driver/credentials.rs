@@ -1,7 +1,3 @@
-use std::fs::OpenOptions;
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 pub(crate) struct CredentialsFile;
@@ -10,39 +6,7 @@ impl CredentialsFile {
     const MAX_CREDENTIALS_BYTES: u64 = 64 * 1024;
 
     pub(crate) fn read(path: &Path) -> Result<Option<String>, String> {
-        let meta = match std::fs::symlink_metadata(path) {
-            Ok(meta) => meta,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err("credentials path must be a regular file".to_string());
-        }
-        if meta.len() > Self::MAX_CREDENTIALS_BYTES {
-            return Err("credentials file exceeds size limit".to_string());
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-        let file = match options.open(path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let opened = file.metadata().map_err(|error| error.to_string())?;
-        if !opened.file_type().is_file() || opened.len() > Self::MAX_CREDENTIALS_BYTES {
-            return Err("credentials path must be a regular file within size limit".to_string());
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(Self::MAX_CREDENTIALS_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > Self::MAX_CREDENTIALS_BYTES {
-            return Err("credentials file exceeds size limit".to_string());
-        }
-        String::from_utf8(bytes)
-            .map(Some)
+        vmux_path::BoundedFile::read_optional_regular_to_string(path, Self::MAX_CREDENTIALS_BYTES)
             .map_err(|error| error.to_string())
     }
 
