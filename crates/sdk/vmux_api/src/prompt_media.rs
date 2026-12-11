@@ -77,6 +77,20 @@ impl ChatAttachments {
 
 pub struct PromptMediaPaths;
 
+fn file_url_to_path(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw).ok()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        url.to_file_path()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Some(url.path().to_string())
+    }
+}
+
 impl PromptMediaPaths {
     pub fn videos(text: &str) -> Vec<String> {
         let mut paths = Vec::new();
@@ -111,17 +125,10 @@ impl PromptMediaPaths {
                 }
             }
             let path = if token.starts_with("file://") {
-                let Ok(url) = url::Url::parse(&token) else {
+                let Some(path) = file_url_to_path(&token) else {
                     continue;
                 };
-                #[cfg(not(target_arch = "wasm32"))]
-                let resolved = match url.to_file_path() {
-                    Ok(path) => path.to_string_lossy().into_owned(),
-                    Err(()) => continue,
-                };
-                #[cfg(target_arch = "wasm32")]
-                let resolved = url.path().to_string();
-                resolved
+                path
             } else {
                 token
             };
