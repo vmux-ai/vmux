@@ -33,6 +33,9 @@ impl ThemeStore {
 
     pub fn load_shared_settings() -> Option<ThemePreset> {
         let path = Self::shared_settings_path()?;
+        if !fs::symlink_metadata(&path).ok()?.file_type().is_file() {
+            return None;
+        }
         let bytes = Self::read_regular_bounded(&path, MAX_SHARED_SETTINGS_BYTES).ok()?;
         let source = std::str::from_utf8(&bytes).ok()?;
         SharedSettings::new(source).parse()
