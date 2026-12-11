@@ -33,6 +33,13 @@ fn handle(
         let result = match invocation.command.as_str() {
             "dx.tui" => TuiCliInvocation(invocation).execute(),
             "dx.tui.git" => TuiPageHostRunner::run_git(invocation),
+            "dx.tui.edit" => match TuiPageHostRunner::resolve_workspace_path(invocation) {
+                Ok(path) => TuiPageHostRunner::run_open_url(
+                    &format!("file://{path}"),
+                    !CliInvocationOps(invocation).flag("no-mouse"),
+                ),
+                Err(error) => CliResult(Err(error)),
+            },
             "dx.tui.start" => StartCliRunner(invocation).run_tui(),
             "dx.start" => StartCliRunner(invocation).run_cli(),
             "dx.tui.open" => TuiPageHostRunner::run_open(invocation),

@@ -1,0 +1,278 @@
+#![allow(non_snake_case)]
+
+use std::path::PathBuf;
+
+use bevy::prelude::{
+    App, AppExit, Commands, Component, Entity, MessageWriter, On, Plugin, Query, Update,
+};
+use dioxus::prelude::*;
+use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
+use vmux_tui_dom::prelude::*;
+use vmux_ui::hooks::{send, use_theme, use_ui_state};
+
+use crate::driver::io::TuiFs;
+
+use super::contract::{
+    EncodedKey, KNOWLEDGE_PAGE_URL, KnowledgeTuiInitRequest, KnowledgeTuiKeyRequest,
+    KnowledgeTuiUiState,
+};
+
+const BG_SURFACE: Color = Color::Rgb(24, 24, 37);
+const BG_PANEL: Color = Color::Rgb(30, 30, 46);
+const BG_ACTIVE: Color = Color::Rgb(49, 50, 68);
+const FG_PRIMARY: Color = Color::Rgb(205, 214, 244);
+const FG_MUTED: Color = Color::Rgb(147, 153, 178);
+const FG_ACCENT: Color = Color::Rgb(137, 180, 250);
+const FG_YELLOW: Color = Color::Rgb(249, 226, 175);
+
+type KnowledgeRequests = (KnowledgeTuiInitRequest, KnowledgeTuiKeyRequest);
+
+pub struct KnowledgeTuiPlugin;
+
+impl Plugin for KnowledgeTuiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiPlugin::<KnowledgeTuiUiState, KnowledgeRequests>::default())
+            .add_observer(on_init)
+            .add_observer(on_key)
+            .add_systems(Update, project_state);
+        app.world_mut()
+            .spawn((TuiPageRegistration::subtree(KNOWLEDGE_PAGE_URL, Page),));
+    }
+}
+
+#[derive(Component, Clone, Default)]
+struct KnowledgePageState {
+    data: KnowledgeTuiUiState,
+    dirty_ui: bool,
+}
+
+fn on_init(
+    trigger: On<UiEvent<KnowledgeTuiInitRequest>>,
+    mut pages: Query<&mut KnowledgePageState>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().page;
+    let root = trigger
+        .event()
+        .payload
+        .root
+        .as_deref()
+        .map(PathBuf::from)
+        .unwrap_or_else(TuiFs::knowledge_root);
+    let mut data = KnowledgeTuiUiState {
+        root: root.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    KnowledgeLoader(&mut data).reload();
+    let next = KnowledgePageState {
+        data,
+        dirty_ui: true,
+    };
+    if let Ok(mut existing) = pages.get_mut(page) {
+        *existing = next;
+    } else {
+        commands.entity(page).insert(next);
+    }
+}
+
+fn on_key(
+    trigger: On<UiEvent<KnowledgeTuiKeyRequest>>,
+    mut pages: Query<&mut KnowledgePageState>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Ok(mut state) = pages.get_mut(trigger.event().page) else {
+        return;
+    };
+    let req = &trigger.event().payload;
+    if (req.ctrl && req.key == "c") || (!state.data.filtering && req.key == "q") {
+        exit.write(AppExit::Success);
+        return;
+    }
+    if state.data.filtering {
+        match req.key.as_str() {
+            "Escape" | "Enter" => state.data.filtering = false,
+            "Backspace" => {
+                state.data.filter.pop();
+                state.data.selected = 0;
+                KnowledgeLoader(&mut state.data).read_selected();
+            }
+            other if other.chars().count() == 1 => {
+                state.data.filter.push_str(other);
+                state.data.selected = 0;
+                KnowledgeLoader(&mut state.data).read_selected();
+            }
+            _ => {}
+        }
+    } else {
+        let filtered = KnowledgeLoader(&mut state.data).filtered_notes();
+        match req.key.as_str() {
+            "j" | "Down" if state.data.selected + 1 < filtered.len() => {
+                state.data.selected += 1;
+                KnowledgeLoader(&mut state.data).read_selected();
+            }
+            "k" | "Up" => {
+                state.data.selected = state.data.selected.saturating_sub(1);
+                KnowledgeLoader(&mut state.data).read_selected();
+            }
+            "/" => {
+                state.data.filtering = true;
+                state.data.filter.clear();
+            }
+            "r" => KnowledgeLoader(&mut state.data).reload(),
+            _ => {}
+        }
+    }
+    state.dirty_ui = true;
+}
+
+fn project_state(
+    mut pages: Query<(Entity, &mut KnowledgePageState)>,
+    mut writer: UiStateWriter<KnowledgeTuiUiState>,
+) {
+    for (entity, mut state) in &mut pages {
+        if !state.dirty_ui {
+            continue;
+        }
+        state.dirty_ui = false;
+        writer.push(entity, state.data.clone());
+    }
+}
+
+struct KnowledgeLoader<'a>(&'a mut KnowledgeTuiUiState);
+
+impl KnowledgeLoader<'_> {
+    fn reload(&mut self) {
+        let root = PathBuf::from(&self.0.root);
+        self.0.notes = TuiFs::list_workspace_files(&root, Some("md"));
+        self.0.selected = self.0.selected.min(self.0.notes.len().saturating_sub(1));
+        self.read_selected();
+    }
+
+    fn filtered_notes(&self) -> Vec<String> {
+        let needle = self.0.filter.trim().to_ascii_lowercase();
+        self.0
+            .notes
+            .iter()
+            .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
+            .cloned()
+            .collect()
+    }
+
+    fn read_selected(&mut self) {
+        let list = self.filtered_notes();
+        let Some(rel) = list.get(self.0.selected).cloned() else {
+            self.0.content = "No notes found.".to_string();
+            return;
+        };
+        let path = PathBuf::from(&self.0.root).join(&rel);
+        match TuiFs::read_text_file(&path) {
+            Ok(body) => {
+                self.0.content = body;
+                self.0.scroll_top = 0;
+                self.0.status_message = rel;
+            }
+            Err(error) => {
+                self.0.content = error;
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Page() -> Element {
+    use_theme();
+    let state = use_ui_state::<KnowledgeTuiUiState>().state.read().clone();
+    let needle = state.filter.trim().to_ascii_lowercase();
+    let visible_notes: Vec<(usize, String)> = state
+        .notes
+        .iter()
+        .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
+        .enumerate()
+        .take(28)
+        .map(|(idx, note)| (idx, note.clone()))
+        .collect();
+    let content_lines: Vec<(usize, String)> = state
+        .content
+        .lines()
+        .enumerate()
+        .skip(state.scroll_top)
+        .take(28)
+        .map(|(i, line)| (i, line.to_string()))
+        .collect();
+
+    rsx! {
+        View {
+            direction: FlexDirection::Column,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            bg: BG_PANEL,
+            fg: FG_PRIMARY,
+            on_key: move |key: TuiKeyEvent| {
+                if let Some((encoded, ctrl)) = EncodedKey(key).encode() {
+                    let _ = send(&KnowledgeTuiKeyRequest { key: encoded, ctrl });
+                }
+            },
+            View {
+                direction: FlexDirection::Row,
+                width: Val::Percent(100.0),
+                height: Val::Px(1.0),
+                column_gap: 1,
+                bg: BG_SURFACE,
+                Badge { label: "vmux knowledge".to_string(), fg: Color::Rgb(17, 17, 27), bg: FG_ACCENT, bold: true }
+                Text { text: state.status_message.clone(), fg: FG_PRIMARY, flex_grow: 1.0 }
+                Text { text: format!("{} notes", visible_notes.len()), fg: FG_MUTED }
+            }
+            View {
+                direction: FlexDirection::Row,
+                width: Val::Percent(100.0),
+                flex_grow: 1.0,
+                View {
+                    direction: FlexDirection::Column,
+                    width: Val::Px(28.0),
+                    height: Val::Percent(100.0),
+                    bg: BG_SURFACE,
+                    padding: EdgeInsets::all(1),
+                    Text { text: "NOTES".to_string(), fg: FG_ACCENT, bold: true }
+                    for (idx, note) in visible_notes {
+                        View {
+                            key: "{idx}",
+                            width: Val::Percent(100.0),
+                            height: Val::Px(1.0),
+                            bg: if idx == state.selected { BG_ACTIVE } else { BG_SURFACE },
+                            Text {
+                                text: note,
+                                fg: if idx == state.selected { FG_PRIMARY } else { FG_MUTED },
+                            }
+                        }
+                    }
+                }
+                View {
+                    direction: FlexDirection::Column,
+                    flex_grow: 1.0,
+                    height: Val::Percent(100.0),
+                    bg: BG_PANEL,
+                    padding: EdgeInsets::all(1),
+                    for (idx, line) in content_lines {
+                        Text { key: "{idx}", text: line, fg: FG_PRIMARY }
+                    }
+                }
+            }
+            View {
+                direction: FlexDirection::Row,
+                width: Val::Percent(100.0),
+                height: Val::Px(1.0),
+                column_gap: 2,
+                bg: BG_SURFACE,
+                if state.filtering {
+                    Text { text: format!("/{}", state.filter), fg: FG_YELLOW, flex_grow: 1.0 }
+                } else {
+                    Text { text: state.root.clone(), fg: FG_MUTED, flex_grow: 1.0 }
+                }
+                KeyHint { shortcut: "j/k".to_string(), label: "select".to_string(), key_fg: FG_ACCENT, label_fg: FG_MUTED }
+                KeyHint { shortcut: "/".to_string(), label: "filter".to_string(), key_fg: FG_YELLOW, label_fg: FG_MUTED }
+                KeyHint { shortcut: "r".to_string(), label: "refresh".to_string(), key_fg: FG_MUTED, label_fg: FG_MUTED }
+                KeyHint { shortcut: "q".to_string(), label: "quit".to_string(), key_fg: FG_MUTED, label_fg: FG_MUTED }
+            }
+        }
+    }
+}

@@ -6,6 +6,8 @@ use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "runtime")]
+use std::process::Command;
 
 #[cfg(feature = "runtime")]
 use crate::render::SanitizedTerminalText;
@@ -170,6 +172,122 @@ impl TuiFs {
         #[cfg(not(target_os = "macos"))]
         {
             true
+        }
+    }
+
+    pub(crate) fn list_workspace_files(root: &Path, ext_filter: Option<&str>) -> Vec<String> {
+        let mut results = Vec::new();
+        let mut stack = vec![(root.to_path_buf(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            if depth > 4 || results.len() >= 200 {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                if results.len() >= 200 {
+                    break;
+                }
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.starts_with('.') && name != ".github" && name != ".vmux" {
+                    continue;
+                }
+                if matches!(name.as_str(), "target" | "node_modules" | ".git") {
+                    continue;
+                }
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    stack.push((path, depth + 1));
+                } else if kind.is_file() {
+                    if let Some(ext) = ext_filter
+                        && path.extension().and_then(|s| s.to_str()) != Some(ext)
+                    {
+                        continue;
+                    }
+                    if let Ok(rel) = path.strip_prefix(root) {
+                        results.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        results.sort();
+        results
+    }
+
+    pub(crate) fn read_text_file(path: &Path) -> Result<String, String> {
+        vmux_path::BoundedFile::read_regular_to_string(path, 2 * 1024 * 1024)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn write_text_file(path: &Path, content: &str) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        vmux_path::AtomicFile::write_with_mode(path, content.as_bytes(), 0o644)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn knowledge_root() -> PathBuf {
+        vmux_ecs::profile::ProfilePaths::current()
+            .config()
+            .join("knowledge")
+    }
+
+    pub(crate) fn list_docker_containers() -> Result<Vec<(String, String, String, String)>, String>
+    {
+        let output = Command::new("docker")
+            .args([
+                "ps",
+                "-a",
+                "--format",
+                "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
+            ])
+            .output()
+            .map_err(|error| format!("docker unavailable: {error}"))?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "docker daemon not running".to_string()
+            } else {
+                err
+            });
+        }
+        let mut rows = Vec::new();
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() >= 4 {
+                rows.push((
+                    parts[0].to_string(),
+                    parts[1].to_string(),
+                    parts[2].to_string(),
+                    parts[3].to_string(),
+                ));
+            }
+        }
+        Ok(rows)
+    }
+
+    pub(crate) fn docker_container_logs(id: &str) -> String {
+        match Command::new("docker")
+            .args(["logs", "--tail", "80", id])
+            .output()
+        {
+            Ok(out) => {
+                let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                if !stderr.trim().is_empty() {
+                    if !combined.is_empty() {
+                        combined.push('\n');
+                    }
+                    combined.push_str(&stderr);
+                }
+                combined
+            }
+            Err(error) => format!("failed to read logs: {error}"),
         }
     }
 }

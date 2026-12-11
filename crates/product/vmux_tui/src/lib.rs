@@ -30,6 +30,8 @@ pub mod prelude {
 
 #[cfg(feature = "runtime")]
 pub mod start_tui;
+#[cfg(feature = "runtime")]
+pub mod workspace_tui;
 
 #[cfg(feature = "runtime")]
 mod cli;

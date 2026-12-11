@@ -33,6 +33,12 @@ use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{
     SESSIONS_PAGE_URL, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
 };
+use crate::workspace_tui::{
+    CONTAINERS_PAGE_URL, ContainersTuiInitRequest, EDITOR_PAGE_URL, EditorTuiInitRequest,
+    FILE_PAGE_PREFIX, KNOWLEDGE_PAGE_URL, KnowledgeTuiInitRequest, TASKS_PAGE_URL,
+    TasksTuiInitRequest, WORKFLOWS_PAGE_URL, WORKSPACE_PAGE_PERMISSIONS, WorkflowsTuiInitRequest,
+    WorkspacePagesTuiPlugin,
+};
 
 const GIT_PERMISSIONS: &[&str] = &[
     PageReady::PERMISSION,
@@ -117,6 +123,10 @@ impl TuiPageHostRunner {
         Self::run_url(START_PAGE_URL, mouse_enabled, Some(init))
     }
 
+    pub(crate) fn run_open_url(url: &str, mouse_enabled: bool) -> CliResult {
+        Self::run_url(url, mouse_enabled, None)
+    }
+
     pub(crate) fn resolve_workspace_path(invocation: &CliInvocation) -> Result<String, String> {
         Self::resolve_workspace(invocation)
     }
@@ -177,14 +187,14 @@ impl TuiPageHostRunner {
         }
     }
 
-    fn configure_page(
+    pub(crate) fn configure_page(
         &self,
         app: &mut App,
         url: &str,
         start_init: Option<StartInitRequest>,
         with_service: bool,
     ) -> Result<bevy_ecs::prelude::Entity, String> {
-        app.add_plugins((GitTuiPlugin, StartTuiPlugin));
+        app.add_plugins((GitTuiPlugin, StartTuiPlugin, WorkspacePagesTuiPlugin));
 
         let registrations: Vec<TuiPageRegistration> = {
             let world = app.world_mut();
@@ -203,12 +213,27 @@ impl TuiPageHostRunner {
         };
 
         let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
+        let is_editor = url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX);
+        let is_knowledge = url.starts_with(KNOWLEDGE_PAGE_URL);
+        let is_tasks = url.starts_with(TASKS_PAGE_URL);
+        let is_workflows = url.starts_with(WORKFLOWS_PAGE_URL);
+        let is_containers = url.starts_with(CONTAINERS_PAGE_URL);
         if is_start && with_service {
             app.add_plugins(ServiceBridgePlugin::default());
         }
 
         let (title, permissions) = if is_start {
             ("Start", START_PERMISSIONS)
+        } else if is_editor {
+            ("Editor", WORKSPACE_PAGE_PERMISSIONS)
+        } else if is_knowledge {
+            ("Knowledge", WORKSPACE_PAGE_PERMISSIONS)
+        } else if is_tasks {
+            ("Tasks", WORKSPACE_PAGE_PERMISSIONS)
+        } else if is_workflows {
+            ("Workflows", WORKSPACE_PAGE_PERMISSIONS)
+        } else if is_containers {
+            ("Containers", WORKSPACE_PAGE_PERMISSIONS)
         } else {
             ("Git", GIT_PERMISSIONS)
         };
@@ -219,15 +244,65 @@ impl TuiPageHostRunner {
             .spawn((surface, PagePresented, TuiPage::new(registration.component)))
             .id();
 
+        let cwd = env::current_dir()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| ".".to_string());
         if is_start {
             let init = start_init.unwrap_or_else(|| StartInitRequest {
-                workspace: env::current_dir()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| ".".to_string()),
+                workspace: cwd,
                 ..StartInitRequest::default()
             });
             app.world_mut()
                 .write_message(UiReceiveRaw::from_event(page, url, (1, 1, 1), &init));
+        } else if is_editor {
+            let (workspace, file) = if let Some(raw) = url.strip_prefix(FILE_PAGE_PREFIX) {
+                let path = PathBuf::from(raw);
+                if path.is_dir() {
+                    (path.to_string_lossy().into_owned(), None)
+                } else {
+                    let parent = path
+                        .parent()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .unwrap_or(cwd);
+                    (parent, Some(raw.to_string()))
+                }
+            } else {
+                (cwd, None)
+            };
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &EditorTuiInitRequest { workspace, file },
+            ));
+        } else if is_knowledge {
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &KnowledgeTuiInitRequest { root: None },
+            ));
+        } else if is_tasks {
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &TasksTuiInitRequest { workspace: cwd },
+            ));
+        } else if is_workflows {
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &WorkflowsTuiInitRequest { workspace: cwd },
+            ));
+        } else if is_containers {
+            app.world_mut().write_message(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &ContainersTuiInitRequest,
+            ));
         } else if let Some(repo_path) = GitUrl::parse(url) {
             let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
             if let Some(commit) = GitUrl::commit(url) {

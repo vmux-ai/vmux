@@ -1,0 +1,178 @@
+use bevy_app::App;
+use bevy_ecs::prelude::With;
+use vmux_ecs::UiReceiveRaw;
+use vmux_tui_dom::{
+    CellGrid, CellGridOps, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
+    TuiTerminalInput,
+};
+
+use crate::driver::page_host::TuiPageHostRunner;
+use crate::workspace_tui::{
+    CONTAINERS_PAGE_URL, EDITOR_PAGE_URL, EditorTuiInitRequest, KNOWLEDGE_PAGE_URL,
+    KnowledgeTuiInitRequest, TASKS_PAGE_URL, TasksTuiInitRequest, WORKFLOWS_PAGE_URL,
+    WorkflowsTuiInitRequest,
+};
+
+fn rendered_text(app: &mut App) -> String {
+    let world = app.world_mut();
+    CellGridOps(
+        world
+            .query_filtered::<&CellGrid, With<TuiSession>>()
+            .single(world)
+            .expect("tui session grid"),
+    )
+    .plain_text()
+}
+
+fn send_key(app: &mut App, code: TuiKeyCode, ctrl: bool) {
+    app.world_mut()
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+            code,
+            TuiKeyModifiers {
+                ctrl,
+                ..TuiKeyModifiers::default()
+            },
+        )));
+    for _ in 0..4 {
+        app.update();
+    }
+}
+
+#[test]
+fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let file_path = dir.path().join("main.rs");
+    std::fs::write(&file_path, "fn main() {}\n").unwrap();
+
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(100, 28));
+    let page = TuiPageHostRunner
+        .configure_page(&mut app, EDITOR_PAGE_URL, None, false)
+        .expect("editor page");
+    app.world_mut().write_message(UiReceiveRaw::from_event(
+        page,
+        EDITOR_PAGE_URL,
+        (1, 1, 1),
+        &EditorTuiInitRequest {
+            workspace: dir.path().to_string_lossy().into_owned(),
+            file: Some("main.rs".to_string()),
+        },
+    ));
+    for _ in 0..4 {
+        app.update();
+    }
+    let text = rendered_text(&mut app);
+    assert!(text.contains("NORMAL"), "{text}");
+    assert!(text.contains("fn main() {}"), "{text}");
+
+    send_key(&mut app, TuiKeyCode::Char('o'), false);
+    assert!(rendered_text(&mut app).contains("INSERT"));
+    for ch in "let x = 1;".chars() {
+        send_key(&mut app, TuiKeyCode::Char(ch), false);
+    }
+    send_key(&mut app, TuiKeyCode::Esc, false);
+    send_key(&mut app, TuiKeyCode::Char('s'), true);
+
+    let saved = std::fs::read_to_string(&file_path).unwrap();
+    assert!(saved.contains("let x = 1;"), "saved={saved}");
+}
+
+#[test]
+fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes_dir = dir.path().join("knowledge");
+    std::fs::create_dir_all(&notes_dir).unwrap();
+    std::fs::write(
+        notes_dir.join("plan.md"),
+        "# Release Plan\nShip TUI pages.\n",
+    )
+    .unwrap();
+
+    let tasks_dir = dir.path().join(".vmux/tasks");
+    std::fs::create_dir_all(&tasks_dir).unwrap();
+    std::fs::write(
+        tasks_dir.join("vmx-804.md"),
+        "---\nid: VMX-804\ntitle: Expand TUI parity\nstatus: backlog\npriority: high\n---\n\nAdd TUI pages.\n",
+    )
+    .unwrap();
+
+    let wf_dir = dir.path().join(".github/workflows");
+    std::fs::create_dir_all(&wf_dir).unwrap();
+    std::fs::write(
+        wf_dir.join("ci.yml"),
+        "name: CI\njobs:\n  test:\n    runs-on: ubuntu-latest\n",
+    )
+    .unwrap();
+
+    let mut k_app = App::new();
+    k_app.add_plugins(TuiPlugin::headless(100, 28));
+    let k_page = TuiPageHostRunner
+        .configure_page(&mut k_app, KNOWLEDGE_PAGE_URL, None, false)
+        .expect("knowledge");
+    k_app.world_mut().write_message(UiReceiveRaw::from_event(
+        k_page,
+        KNOWLEDGE_PAGE_URL,
+        (1, 1, 1),
+        &KnowledgeTuiInitRequest {
+            root: Some(notes_dir.to_string_lossy().into_owned()),
+        },
+    ));
+    for _ in 0..4 {
+        k_app.update();
+    }
+    let k_text = rendered_text(&mut k_app);
+    assert!(k_text.contains("plan.md"), "{k_text}");
+    assert!(k_text.contains("Ship TUI pages."), "{k_text}");
+
+    let mut t_app = App::new();
+    t_app.add_plugins(TuiPlugin::headless(100, 28));
+    let t_page = TuiPageHostRunner
+        .configure_page(&mut t_app, TASKS_PAGE_URL, None, false)
+        .expect("tasks");
+    t_app.world_mut().write_message(UiReceiveRaw::from_event(
+        t_page,
+        TASKS_PAGE_URL,
+        (1, 1, 1),
+        &TasksTuiInitRequest {
+            workspace: dir.path().to_string_lossy().into_owned(),
+        },
+    ));
+    for _ in 0..4 {
+        t_app.update();
+    }
+    assert!(rendered_text(&mut t_app).contains("VMX-804"));
+    send_key(&mut t_app, TuiKeyCode::Char('s'), false);
+    let updated_task = std::fs::read_to_string(tasks_dir.join("vmx-804.md")).unwrap();
+    assert!(
+        updated_task.contains("status: in_progress"),
+        "{updated_task}"
+    );
+
+    let mut w_app = App::new();
+    w_app.add_plugins(TuiPlugin::headless(100, 28));
+    let w_page = TuiPageHostRunner
+        .configure_page(&mut w_app, WORKFLOWS_PAGE_URL, None, false)
+        .expect("workflows");
+    w_app.world_mut().write_message(UiReceiveRaw::from_event(
+        w_page,
+        WORKFLOWS_PAGE_URL,
+        (1, 1, 1),
+        &WorkflowsTuiInitRequest {
+            workspace: dir.path().to_string_lossy().into_owned(),
+        },
+    ));
+    for _ in 0..4 {
+        w_app.update();
+    }
+    assert!(rendered_text(&mut w_app).contains("CI"));
+
+    let mut c_app = App::new();
+    c_app.add_plugins(TuiPlugin::headless(100, 28));
+    TuiPageHostRunner
+        .configure_page(&mut c_app, CONTAINERS_PAGE_URL, None, false)
+        .expect("containers");
+    for _ in 0..4 {
+        c_app.update();
+    }
+    assert!(rendered_text(&mut c_app).contains("vmux containers"));
+}
