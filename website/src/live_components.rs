@@ -5,11 +5,11 @@ use vmux_ui::components::breadcrumb::{
 };
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 
-mod gallery;
-mod workspace;
-
 use self::gallery::{ThemesPreview, UiGalleryPreview};
 use self::workspace::{BookmarksPreview, CommandBarPreview};
+
+mod gallery;
+mod workspace;
 
 fn space_options() -> Vec<BreadcrumbOption> {
     vec![
