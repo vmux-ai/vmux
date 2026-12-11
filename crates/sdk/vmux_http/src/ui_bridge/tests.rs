@@ -318,3 +318,94 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     assert_eq!(empty["cursor"], 1);
     assert_eq!(empty["frames"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() {
+    let mut app = App::new();
+    app.add_plugins((
+        UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
+        UiHttpBridgePlugin,
+    ))
+    .insert_resource(Clock::fake(1_000));
+    let page = app
+        .world_mut()
+        .spawn(
+            UiSurface::new(
+                "http://127.0.0.1:3030/",
+                "Hardening Test",
+                &[BridgeTestState::PERMISSION, PageReady::PERMISSION],
+            )
+            .json(),
+        )
+        .id();
+    let bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+    let token = bridge.token.clone();
+    let bridge_entity = app
+        .world_mut()
+        .spawn((bridge, UiHttpOutbox::default()))
+        .id();
+
+    for bad_host in ["[::1].evil.com", "localhost:80@evil.com", "127.0.0.1:99999"] {
+        let mut headers = authed_headers(&token, None);
+        headers.insert(http::header::HOST, HeaderValue::from_str(bad_host).unwrap());
+        let resp = send_http(
+            &mut app,
+            Method::GET,
+            "/__vmux/ui/poll?since=0",
+            headers,
+            Vec::new(),
+        );
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "host={bad_host}");
+    }
+
+    let mut parked = Vec::new();
+    for _ in 0..16 {
+        parked.push(spawn_http(
+            &mut app,
+            Method::GET,
+            "/__vmux/ui/poll?since=0&wait_ms=5000",
+            authed_headers(&token, None),
+            Vec::new(),
+        ));
+    }
+    app.update();
+    for rx in &mut parked {
+        assert!(rx.try_recv().is_err());
+    }
+    let overflow = send_http(
+        &mut app,
+        Method::GET,
+        "/__vmux/ui/poll?since=0&wait_ms=5000",
+        authed_headers(&token, None),
+        Vec::new(),
+    );
+    assert_eq!(overflow.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    app.world_mut().run_schedule(vmux_ecs::Shutdown);
+    for mut rx in parked {
+        let resp = rx.try_recv().expect("shutdown must drain parked long-poll");
+        assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    let mut bridge_mut = app
+        .world_mut()
+        .get_mut::<super::UiHttpBridge>(bridge_entity)
+        .unwrap();
+    bridge_mut.allow_remote = true;
+    bridge_mut
+        .allowed_origins
+        .push("https://trusted.example".into());
+    let mut evil_headers = authed_headers(&token, Some("https://attacker.example:3030"));
+    evil_headers.insert(
+        http::header::HOST,
+        HeaderValue::from_static("attacker.example:3030"),
+    );
+    let cors_denied = send_http(
+        &mut app,
+        Method::OPTIONS,
+        "/__vmux/ui/poll",
+        evil_headers,
+        Vec::new(),
+    );
+    assert_eq!(cors_denied.status(), StatusCode::FORBIDDEN);
+}

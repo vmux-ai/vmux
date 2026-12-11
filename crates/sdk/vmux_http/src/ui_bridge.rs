@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -10,7 +11,8 @@ use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
-    UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiReceiveRaw,
+    Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiReceiveRaw,
 };
 
 use crate::{
@@ -26,6 +28,8 @@ mod ops;
 mod poll;
 #[cfg(test)]
 mod tests;
+
+const MAX_PENDING_POLLS_PER_BRIDGE: usize = 16;
 
 struct PollTimeout;
 
@@ -57,7 +61,8 @@ impl Plugin for UiHttpBridgePlugin {
                         .before(vmux_ecs::UiIpcSet::Dispatch),
                     flush_pending_polls.after(HttpServerSet::Serve),
                 ),
-            );
+            )
+            .add_systems(Shutdown, drain_pending_polls.in_set(ShutdownSet::Drain));
     }
 }
 
@@ -189,7 +194,10 @@ fn capture_emit(
         }
         delivered = true;
         for (poll_entity, poll) in &polls {
-            if poll.bridge == bridge_entity && PollPayload(&outbox).has_pending(poll.since) {
+            if poll.bridge == bridge_entity
+                && responder.is_pending(poll_entity)
+                && PollPayload(&outbox).has_pending(poll.since)
+            {
                 responder.reply_poll_since(
                     poll_entity,
                     poll.origin.as_deref(),
@@ -221,6 +229,7 @@ type PendingBridgeRequests<'w, 's> = Query<
 #[allow(clippy::too_many_arguments)]
 fn serve(
     requests: PendingBridgeRequests,
+    pending_polls: Query<&PendingUiPoll>,
     bridges: Query<(Entity, &UiHttpBridge, &UiHttpOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
     clock: Res<Clock>,
@@ -228,6 +237,10 @@ fn serve(
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {
+    let mut active_polls: HashMap<Entity, usize> = HashMap::new();
+    for poll in &pending_polls {
+        *active_polls.entry(poll.bridge).or_default() += 1;
+    }
     for (entity, parent, request) in &requests {
         let path = request.uri.path();
         if !path.starts_with("/__vmux/ui/") || !responder.is_pending(entity) {
@@ -306,14 +319,27 @@ fn serve(
                 let since = PollPayload::parse_since(&request.uri);
                 let wait_ms = PollPayload::parse_wait_ms(&request.uri);
                 if wait_ms > 0 && !PollPayload(outbox).has_pending(since) {
-                    commands.entity(entity).insert((
-                        PendingUiPoll {
-                            bridge: bridge_entity,
-                            since,
-                            origin,
-                        },
-                        Deadline::<PollTimeout>::after(&clock, Duration::from_millis(wait_ms)),
-                    ));
+                    let count = active_polls.entry(bridge_entity).or_default();
+                    if *count >= MAX_PENDING_POLLS_PER_BRIDGE {
+                        responder.reply(
+                            entity,
+                            origin.as_deref(),
+                            HttpResponse::text(
+                                StatusCode::TOO_MANY_REQUESTS,
+                                "too many pending polls",
+                            ),
+                        );
+                    } else {
+                        *count += 1;
+                        commands.entity(entity).insert((
+                            PendingUiPoll {
+                                bridge: bridge_entity,
+                                since,
+                                origin,
+                            },
+                            Deadline::<PollTimeout>::after(&clock, Duration::from_millis(wait_ms)),
+                        ));
+                    }
                 } else {
                     responder.reply_poll_since(entity, origin.as_deref(), since, outbox);
                 }
@@ -332,6 +358,12 @@ fn flush_pending_polls(
     mut commands: Commands,
 ) {
     for (entity, poll) in &polls {
+        if !responder.is_pending(entity) {
+            commands
+                .entity(entity)
+                .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
+            continue;
+        }
         let Ok(outbox) = bridges.get(poll.bridge) else {
             responder.reply(entity, poll.origin.as_deref(), HttpResponse::not_found());
             commands
@@ -345,6 +377,30 @@ fn flush_pending_polls(
                 .entity(entity)
                 .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
         }
+    }
+}
+
+fn drain_pending_polls(
+    polls: Query<(Entity, &PendingUiPoll)>,
+    bridges: Query<&UiHttpOutbox, With<UiHttpBridge>>,
+    mut responder: BridgeResponder,
+    mut commands: Commands,
+) {
+    for (entity, poll) in &polls {
+        if responder.is_pending(entity) {
+            if let Ok(outbox) = bridges.get(poll.bridge) {
+                responder.reply_poll_since(entity, poll.origin.as_deref(), poll.since, outbox);
+            } else {
+                responder.reply(
+                    entity,
+                    poll.origin.as_deref(),
+                    HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "shutting down"),
+                );
+            }
+        }
+        commands
+            .entity(entity)
+            .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
     }
 }
 

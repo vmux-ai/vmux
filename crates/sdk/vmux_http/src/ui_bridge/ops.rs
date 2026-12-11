@@ -15,6 +15,37 @@ pub struct UiHttpBridge {
     pub max_event_bytes: usize,
 }
 
+struct LoopbackHost<'a>(&'a str);
+
+impl LoopbackHost<'_> {
+    fn is_valid(self) -> bool {
+        let host_header = self.0.trim();
+        let (host, port) = if let Some(rest) = host_header.strip_prefix('[') {
+            let Some((ipv6, trailing)) = rest.split_once(']') else {
+                return false;
+            };
+            let port = match trailing {
+                "" => None,
+                after => match after.strip_prefix(':') {
+                    Some(p) => Some(p),
+                    None => return false,
+                },
+            };
+            (ipv6, port)
+        } else if let Some((h, p)) = host_header.split_once(':') {
+            (h, Some(p))
+        } else {
+            (host_header, None)
+        };
+        if let Some(port) = port
+            && (port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return false;
+        }
+        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct UiHttpBridgeOps<'a>(pub &'a UiHttpBridge);
 
@@ -69,15 +100,7 @@ impl UiHttpBridgeOps<'_> {
         else {
             return request.remote_addr.is_none();
         };
-        let host = if let Some(rest) = host_header.strip_prefix('[') {
-            rest.split_once(']').map(|(ipv6, _)| ipv6).unwrap_or("")
-        } else {
-            host_header
-                .split_once(':')
-                .map(|(n, _)| n)
-                .unwrap_or(host_header)
-        };
-        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+        LoopbackHost(host_header).is_valid()
     }
 
     #[allow(clippy::result_unit_err)]
@@ -98,15 +121,22 @@ impl UiHttpBridgeOps<'_> {
         {
             return Ok(Some(origin.to_string()));
         }
-        let host = request
-            .headers
-            .get(http::header::HOST)
-            .and_then(|v| v.to_str().ok())
-            .map(str::trim);
-        if host.is_some_and(|h| {
-            origin.eq_ignore_ascii_case(&format!("http://{h}"))
-                || origin.eq_ignore_ascii_case(&format!("https://{h}"))
-        }) {
+        if !self.0.allow_remote {
+            let host = request
+                .headers
+                .get(http::header::HOST)
+                .and_then(|v| v.to_str().ok())
+                .map(str::trim);
+            if host.is_some_and(|h| {
+                origin.eq_ignore_ascii_case(&format!("http://{h}"))
+                    || origin.eq_ignore_ascii_case(&format!("https://{h}"))
+            }) {
+                return Ok(Some(origin.to_string()));
+            }
+        } else if let Ok(page_uri) = self.0.page_url.parse::<http::Uri>()
+            && let (Some(scheme), Some(authority)) = (page_uri.scheme_str(), page_uri.authority())
+            && origin.eq_ignore_ascii_case(&format!("{scheme}://{authority}"))
+        {
             return Ok(Some(origin.to_string()));
         }
         Err(())
