@@ -118,6 +118,10 @@ impl WindowHostConfig {
         self
     }
 
+    pub fn page_of<P: vmux_page::StaticPage>(self) -> Self {
+        self.page(P::PAGE)
+    }
+
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
         self.appearance = appearance;
         self

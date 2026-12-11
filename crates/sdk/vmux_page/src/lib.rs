@@ -8,7 +8,7 @@ pub use host::{
 #[cfg(feature = "hot-reload")]
 pub use host_hot_reload::{HotReloadPlugin, HotReloadStylesheet, StylesheetReloaded};
 pub use instance::{Instance, PageScope};
-pub use page::Page;
+pub use page::{Page, StaticPage};
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
     PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationOps,
