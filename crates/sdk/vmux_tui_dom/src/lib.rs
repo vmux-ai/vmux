@@ -30,6 +30,8 @@ pub use style::{
 #[cfg(feature = "dom")]
 pub use surface::{TuiDomStore, TuiPage, TuiPageMatcher, TuiPageRegistration, TuiSurfacePlugin};
 #[cfg(feature = "dom")]
+pub use svg::CellGridSvg;
+#[cfg(feature = "dom")]
 pub use terminal_plugin::{
     TuiAnimationActive, TuiConfig, TuiExitSet, TuiInputSet, TuiSession, TuiTerminalPlugin,
     TuiViewport,
@@ -60,6 +62,8 @@ pub mod runner;
 pub mod style;
 #[cfg(feature = "dom")]
 pub mod surface;
+#[cfg(feature = "dom")]
+pub mod svg;
 #[cfg(feature = "dom")]
 pub mod terminal_plugin;
 #[cfg(feature = "theme")]

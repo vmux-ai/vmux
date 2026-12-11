@@ -54,6 +54,12 @@ service = [
     "vmux_sdk/http-server",
     "vmux_sdk/runner",
 ]
+tui-dom = [
+    "dep:dioxus",
+    "dep:vmux_sdk",
+    "vmux_sdk/tui",
+    "vmux_tui_dom/dom",
+]
 feature-project = [
     "window",
     "vmux_app/project-filesystem",
@@ -142,6 +148,7 @@ vmux_app = { path = "../crates/product/vmux_app", features = ["contracts", "mani
 vmux_ecs = { path = "../crates/sdk/vmux_ecs", features = ["store", "watch"] }
 vmux_sdk = { path = "../crates/sdk/vmux_sdk", optional = true }
 vmux_tui = { package = "vmux_tui_app", path = "../crates/product/vmux_tui", features = ["framework"] }
+vmux_tui_dom = { path = "../crates/sdk/vmux_tui_dom", default-features = false, features = ["theme"], optional = true }
 
 [[example]]
 name = "desktop_counter"
@@ -171,6 +178,21 @@ required-features = ["js-sdk"]
 [[example]]
 name = "tui"
 path = "apps/tui.rs"
+
+[[example]]
+name = "tui_workspace"
+path = "apps/tui/workspace.rs"
+required-features = ["tui-dom"]
+
+[[example]]
+name = "tui_approval_modal"
+path = "apps/tui/approval_modal.rs"
+required-features = ["tui-dom"]
+
+[[example]]
+name = "tui_diff_table"
+path = "apps/tui/diff_table.rs"
+required-features = ["tui-dom"]
 
 [[example]]
 name = "web"

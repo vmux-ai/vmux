@@ -11107,6 +11107,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_sdk",
  "vmux_tui_app",
+ "vmux_tui_dom",
 ]
 
 [[package]]
