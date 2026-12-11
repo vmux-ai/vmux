@@ -291,12 +291,13 @@ fn resize(
         &mut ProcessSelection,
         &mut ProcessCopyMode,
         &mut ProcessViewport,
+        &ProcessUpdates,
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id);
+            .find(|(id, _, _, _, _, _, _, _)| **id == request.process_id);
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
@@ -307,6 +308,7 @@ fn resize(
                 mut selection,
                 mut copy_mode,
                 mut viewport,
+                updates,
             )) => {
                 let (cols, rows) = (request.cols.clamp(1, 1000), request.rows.clamp(1, 500));
                 size.cols = cols;
@@ -316,6 +318,12 @@ fn resize(
                 ViewportControl(&mut viewport).invalidate_on_resize();
                 CopyModeLifecycle(&mut copy_mode).clamp_on_resize(cols, rows);
                 SelectionControl(&mut selection).clamp_on_resize(cols, rows);
+                ViewportControl(&mut viewport).sync(
+                    emulator.0.get(),
+                    &mut selection,
+                    &copy_mode,
+                    &updates.0,
+                );
                 Ok(())
             }
         };

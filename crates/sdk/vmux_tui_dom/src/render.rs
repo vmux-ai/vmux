@@ -205,6 +205,9 @@ fn reconcile(
             continue;
         };
         let rendered = TuiDomMut(dom).render(&waker);
+        if dom.host().has_outbound() {
+            waker.wake_by_ref();
+        }
         has_animation |= dom.tree().has_animation();
         if !rendered && !dom.tree().is_dirty() {
             continue;

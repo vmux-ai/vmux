@@ -1,9 +1,16 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::theme::preferences::{SharedSettings, StoredPreferences};
 use crate::theme::{BarPosition, ThemePreset};
+
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+const MAX_SHARED_SETTINGS_BYTES: u64 = 256 * 1024;
+static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub struct ThemeStore;
 
@@ -26,7 +33,7 @@ impl ThemeStore {
 
     pub fn load_shared_settings() -> Option<ThemePreset> {
         let path = Self::shared_settings_path()?;
-        let bytes = fs::read(&path).ok()?;
+        let bytes = Self::read_regular_bounded(&path, MAX_SHARED_SETTINGS_BYTES).ok()?;
         let source = std::str::from_utf8(&bytes).ok()?;
         SharedSettings::new(source).parse()
     }
@@ -48,7 +55,7 @@ impl ThemeStore {
     }
 
     pub fn save(preset: ThemePreset) -> io::Result<()> {
-        let stored = Self::read_stored();
+        let stored = Self::read_stored_checked()?;
         let bar_position = stored
             .as_ref()
             .map(|prefs| prefs.bar_position)
@@ -62,7 +69,7 @@ impl ThemeStore {
     }
 
     pub fn save_bar_position(bar_position: BarPosition) -> io::Result<()> {
-        let stored = Self::read_stored();
+        let stored = Self::read_stored_checked()?;
         let theme = stored
             .as_ref()
             .map(|prefs| prefs.theme.clone())
@@ -76,7 +83,7 @@ impl ThemeStore {
     }
 
     pub fn save_sidebar_width(width: u16) -> io::Result<()> {
-        let stored = Self::read_stored();
+        let stored = Self::read_stored_checked()?;
         let theme = stored
             .as_ref()
             .map(|prefs| prefs.theme.clone())
@@ -93,9 +100,54 @@ impl ThemeStore {
     }
 
     fn read_stored() -> Option<StoredPreferences> {
-        let path = Self::path()?;
-        let bytes = fs::read(&path).ok()?;
-        serde_json::from_slice::<StoredPreferences>(&bytes).ok()
+        Self::read_stored_checked().ok().flatten()
+    }
+
+    fn read_stored_checked() -> io::Result<Option<StoredPreferences>> {
+        let Some(path) = Self::path() else {
+            return Ok(None);
+        };
+        let bytes = match Self::read_regular_bounded(&path, MAX_CONFIG_BYTES) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let prefs = serde_json::from_slice::<StoredPreferences>(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        Ok(Some(prefs))
+    }
+
+    fn read_regular_bounded(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TUI config path must be a regular file",
+            ));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options.open(path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TUI config path must be a regular file",
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "TUI config file exceeds size limit",
+            ));
+        }
+        Ok(bytes)
     }
 
     fn write_stored(prefs: &StoredPreferences) -> io::Result<()> {
@@ -118,12 +170,23 @@ impl ThemeStore {
         if fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink()) {
             return Err(io::Error::other("TUI config file must not be a symlink"));
         }
-        let temp = path.with_extension(format!("{}.json.tmp", std::process::id()));
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
-        if let Err(error) = file.write_all(payload) {
+        let mut attempt = 0u32;
+        let (temp, mut file) = loop {
+            let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+            let temp = path.with_extension(format!("{}.{seq}.json.tmp", std::process::id()));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+            {
+                Ok(file) => break (temp, file),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && attempt < 16 => {
+                    attempt += 1;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        if let Err(error) = file.write_all(payload).and_then(|()| file.sync_all()) {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }

@@ -368,6 +368,11 @@ impl<'a> TuiDomMut<'a> {
 
     fn arm_waker(self, waker: &Waker) {
         let mut context = Context::from_waker(waker);
-        let _ = std::pin::pin!(self.0.dom.wait_for_work()).poll(&mut context);
+        if std::pin::pin!(self.0.dom.wait_for_work())
+            .poll(&mut context)
+            .is_ready()
+        {
+            waker.wake_by_ref();
+        }
     }
 }

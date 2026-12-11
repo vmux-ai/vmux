@@ -70,6 +70,10 @@ impl TuiPageHost {
         std::mem::take(&mut self.state.borrow_mut().outbound)
     }
 
+    pub fn has_outbound(&self) -> bool {
+        !self.state.borrow().outbound.is_empty()
+    }
+
     pub fn drain_effects(&self) -> Vec<TuiEffect> {
         std::mem::take(&mut self.state.borrow_mut().effects)
     }
