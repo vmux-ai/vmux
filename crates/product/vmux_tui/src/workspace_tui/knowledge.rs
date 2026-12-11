@@ -88,6 +88,9 @@ fn on_key(
         exit.write(AppExit::Success);
         return;
     }
+    if req.ctrl {
+        return;
+    }
     if state.data.filtering {
         match req.key.as_str() {
             "Escape" | "Enter" => state.data.filtering = false,
@@ -117,6 +120,8 @@ fn on_key(
             "/" => {
                 state.data.filtering = true;
                 state.data.filter.clear();
+                state.data.selected = 0;
+                KnowledgeLoader(&mut state.data).read_selected();
             }
             "r" => KnowledgeLoader(&mut state.data).reload(),
             _ => {}
@@ -144,7 +149,8 @@ impl KnowledgeLoader<'_> {
     fn reload(&mut self) {
         let root = PathBuf::from(&self.0.root);
         self.0.notes = TuiFs::list_workspace_files(&root, Some("md"));
-        self.0.selected = self.0.selected.min(self.0.notes.len().saturating_sub(1));
+        let filtered_len = self.filtered_notes().len();
+        self.0.selected = self.0.selected.min(filtered_len.saturating_sub(1));
         self.read_selected();
     }
 

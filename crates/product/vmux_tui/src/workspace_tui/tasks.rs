@@ -135,6 +135,7 @@ impl TaskStore<'_> {
         let Some(task) = self.0.tasks.get_mut(self.0.selected) else {
             return;
         };
+        let previous = task.status.clone();
         task.status = match task.status.as_str() {
             "backlog" => "in_progress",
             "in_progress" => "in_review",
@@ -143,13 +144,18 @@ impl TaskStore<'_> {
         }
         .to_string();
         let updated = task.clone();
-        self.persist(&updated);
+        if !self.persist(&updated, "status", &updated.status)
+            && let Some(task) = self.0.tasks.get_mut(self.0.selected)
+        {
+            task.status = previous;
+        }
     }
 
     fn cycle_priority(&mut self) {
         let Some(task) = self.0.tasks.get_mut(self.0.selected) else {
             return;
         };
+        let previous = task.priority.clone();
         task.priority = match task.priority.as_str() {
             "low" => "medium",
             "medium" => "high",
@@ -158,25 +164,85 @@ impl TaskStore<'_> {
         }
         .to_string();
         let updated = task.clone();
-        self.persist(&updated);
+        if !self.persist(&updated, "priority", &updated.priority)
+            && let Some(task) = self.0.tasks.get_mut(self.0.selected)
+        {
+            task.priority = previous;
+        }
     }
 
-    fn persist(&mut self, task: &TuiTaskRow) {
-        let mut out = format!(
-            "---\nid: {}\ntitle: {}\nstatus: {}\npriority: {}\n",
-            task.id, task.title, task.status, task.priority
-        );
-        if !task.branch.is_empty() {
-            out.push_str(&format!("branch: {}\n", task.branch));
-        }
-        out.push_str("---\n\n");
-        out.push_str(task.body.trim());
-        out.push('\n');
+    fn persist(&mut self, task: &TuiTaskRow, field: &str, value: &str) -> bool {
         let path = self.tasks_dir().join(&task.filename);
+        let out = TuiFs::read_text_file(&path)
+            .ok()
+            .and_then(|raw| FrontmatterPatch(&raw).set(field, value))
+            .unwrap_or_else(|| {
+                let mut fallback = format!(
+                    "---\nid: {}\ntitle: {}\nstatus: {}\npriority: {}\n",
+                    task.id, task.title, task.status, task.priority
+                );
+                if !task.branch.is_empty() {
+                    fallback.push_str(&format!("branch: {}\n", task.branch));
+                }
+                fallback.push_str("---\n\n");
+                fallback.push_str(task.body.trim());
+                fallback.push('\n');
+                fallback
+            });
         match TuiFs::write_text_file(&path, &out) {
-            Ok(()) => self.0.status_message = format!("updated {} -> {}", task.id, task.status),
-            Err(error) => self.0.status_message = error,
+            Ok(()) => {
+                self.0.status_message = format!("updated {} {field} -> {value}", task.id);
+                true
+            }
+            Err(error) => {
+                self.0.status_message = error;
+                false
+            }
         }
+    }
+}
+
+struct FrontmatterPatch<'a>(&'a str);
+
+impl FrontmatterPatch<'_> {
+    fn set(self, field: &str, value: &str) -> Option<String> {
+        let rest = self
+            .0
+            .strip_prefix("---\r\n")
+            .or_else(|| self.0.strip_prefix("---\n"))?;
+        let mut lines = Vec::new();
+        let mut replaced = false;
+        let mut remainder = None;
+        let mut offset = 0;
+        for line in rest.split_inclusive('\n') {
+            let trimmed = line.trim_end_matches(['\r', '\n']);
+            if trimmed == "---" {
+                if !replaced {
+                    lines.push(format!("{field}: {value}\n"));
+                }
+                lines.push(line.to_string());
+                remainder = rest.get(offset + line.len()..);
+                break;
+            }
+            if let Some((key, _)) = trimmed.split_once(':')
+                && key.trim() == field
+            {
+                let ending = if line.ends_with("\r\n") { "\r\n" } else { "\n" };
+                lines.push(format!("{field}: {value}{ending}"));
+                replaced = true;
+            } else {
+                lines.push(line.to_string());
+            }
+            offset += line.len();
+        }
+        let body = remainder?;
+        let mut out = String::with_capacity(self.0.len() + 16);
+        out.push_str("---\n");
+        for line in lines {
+            out.push_str(&line);
+        }
+        out.push_str(body);
+        Some(out)
     }
 }
 
