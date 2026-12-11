@@ -12,6 +12,9 @@
                 (id: "view", long: Some("view"), value_name: Some("VIEW"), values: ["changes", "branch-changes", "branches", "commits", "stashes"], help: Some("Initial Git panel view")),
                 (id: "commit", long: Some("commit"), value_name: Some("SHA"), help: Some("Select a specific commit")),
             ]),
+            (id: "dx.tui.edit", name: "edit", about: Some("Open the Code Editor TUI (Normal/Insert/Search modes + file tree)"), arguments: [
+                (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("File or directory path (defaults to current directory)")),
+            ]),
             (id: "dx.tui.start", name: "start", about: Some("Open the full-screen ACP Session TUI in the terminal"), arguments: [
                 (id: "path", index: Some(1), value_name: Some("PATH"), help: Some("Workspace directory path (defaults to current directory)")),
                 (id: "agent", long: Some("agent"), short: Some('a'), value_name: Some("AGENT"), help: Some("ACP agent id (e.g. claude, codex, gemini)")),

@@ -12248,6 +12248,7 @@ dependencies = [
  "vmux_history",
  "vmux_input",
  "vmux_layout",
+ "vmux_path",
  "vmux_process",
  "vmux_profile",
  "vmux_project",
