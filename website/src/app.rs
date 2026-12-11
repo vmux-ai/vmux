@@ -650,6 +650,10 @@ mod tests {
             assert!(html.contains(">UI<"), "{path} missing UI nav");
             assert!(html.contains("GitHub"), "{path} missing GitHub nav");
             assert!(
+                html.contains("data-mobile-nav-toggle"),
+                "{path} missing mobile top-nav menu toggle"
+            );
+            assert!(
                 !html.contains("href=\"/docs"),
                 "{path} still links to internal /docs"
             );
@@ -911,6 +915,10 @@ mod tests {
             ("/ui", "data-ui-section", 20usize),
         ] {
             let html = render_route(path);
+            assert!(
+                html.contains("data-mobile-section-nav"),
+                "{path} missing mobile/tablet collapsible section navigation"
+            );
             let aside_start = html
                 .find("<aside")
                 .unwrap_or_else(|| panic!("{path} missing <aside>"));
