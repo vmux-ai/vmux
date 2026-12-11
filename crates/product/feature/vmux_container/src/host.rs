@@ -24,6 +24,7 @@ use self::lifecycle::EngineLifecyclePlugin;
 
 mod completion;
 mod explorer;
+mod explorer_query;
 mod input;
 mod lifecycle;
 #[cfg(test)]

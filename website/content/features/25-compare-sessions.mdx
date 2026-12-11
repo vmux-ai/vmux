@@ -4,13 +4,17 @@ slug: compare-sessions
 icon: agents
 group: agents
 subgroup: features-sub-agents-providers
-title: Multi-Agent Compare
-lead: Broadcast a single prompt to 2–4 ACP providers simultaneously in side-by-side split panes with /compare-sessions to compare architecture, edits, and answers live.
-command: /compare-sessions Compare approaches across Claude Code and Codex
+title: Second Opinion (Multi-Agent)
+lead: Ask two coding agents the same question in parallel—like reviewing a tricky PR diff for edge-case bugs or weighing two database designs—and compare their answers side by side before you decide.
+command: /compare-sessions Review src/router.rs for retry storms or race conditions
 ---
 
-<Step title="Broadcast to 2–4 providers" shortcut="/compare-sessions" screenshot="/screenshots/feature-workflows.png" alt="Built-in /compare-sessions workflow card in vmux://workflows/ broadcasting one prompt across multiple ACP providers">
-Send one prompt to 2–4 ACP providers in side-by-side panes to compare architecture, edits, and answers live.
+<Step title="Claude Code review" shortcut="/compare-sessions" screenshot="/screenshots/feature-compare-sessions.png" alt="Claude Code reviewing backoff_ms for retry storms, hidden 64x cap, and attempt 0/1 off-by-one edge cases">
+Catch blind spots on high-stakes PR reviews or architecture calls by sending one prompt to two agents and comparing what each spots.
+</Step>
+
+<Step title="Mistral Vibe review" screenshot="/screenshots/feature-compare-sessions-vibe.png" alt="Mistral Vibe reviewing the exact same backoff_ms function for jitter, effective cap, and max < base edge cases">
+Compare a second provider's independent review of the exact same code—catching additional edge cases like `max < base` before you merge.
 </Step>
 
 <RelatedLink label="Any ACP Agent" icon="agents" href="/features#agents" />

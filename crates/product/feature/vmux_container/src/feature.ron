@@ -46,6 +46,7 @@
     ), (
         name: "http",
         url: "vmux://http/",
+        owns_subtree: true,
         title: "HTTP Explorer",
         title_message_id: "explorer-http-title",
         icon: "Globe",
@@ -58,6 +59,7 @@
     ), (
         name: "sql",
         url: "vmux://sql/",
+        owns_subtree: true,
         title: "SQL Explorer",
         title_message_id: "explorer-sql-title",
         icon: "Search",
