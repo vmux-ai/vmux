@@ -193,27 +193,27 @@ fn navigate(
                     )));
                     continue;
                 }
+            } else if let Some(claim) = browse.claim_browser_pane(*anchor) {
+                profile = vmux_layout::active_pane::ProfileIdOps(&claim.activation.profile)
+                    .agent_id()
+                    .map(str::to_string);
+                pane = Some(claim.pane.to_bits().to_string());
+                new_stack = true;
+                activate.write(claim.activation);
+            } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
+                open_beside.write(OpenBesideRequest {
+                    pane: agent_pane,
+                    direction: None,
+                    url: request.payload.url.clone(),
+                    request_id: request.reply.request_id.0,
+                    focus: false,
+                });
+                continue;
             } else {
-                profile = Some(format!("{anchor:?}"));
-                if let Some(claim) = browse.claim_browser_pane(*anchor) {
-                    pane = Some(claim.pane.to_bits().to_string());
-                    new_stack = true;
-                    activate.write(claim.activation);
-                } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
-                    open_beside.write(OpenBesideRequest {
-                        pane: agent_pane,
-                        direction: None,
-                        url: request.payload.url.clone(),
-                        request_id: request.reply.request_id.0,
-                        focus: false,
-                    });
-                    continue;
-                } else {
-                    responses.write(request.reply.response(AgentCommandResult::Error(
-                        "browser_navigate: agent has no resolvable pane".to_string(),
-                    )));
-                    continue;
-                }
+                responses.write(request.reply.response(AgentCommandResult::Error(
+                    "browser_navigate: agent has no resolvable pane".to_string(),
+                )));
+                continue;
             }
         }
         navigate.write(BrowserNavigateRequest {

@@ -264,9 +264,10 @@ fn uninstall(requests: Query<Entity, Added<ServiceUninstallRequest>>, mut comman
         #[cfg(target_os = "macos")]
         let result = {
             let agent = LaunchAgent::current();
-            agent.uninstall().map(|_| {
-                println!("uninstalled: {}", agent.plist_path().display());
-                0
+            agent.uninstall().and_then(|_| {
+                let plist = agent.plist_path()?;
+                println!("uninstalled: {}", plist.display());
+                Ok(0)
             })
         };
         #[cfg(not(target_os = "macos"))]

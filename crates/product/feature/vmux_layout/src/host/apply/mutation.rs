@@ -99,11 +99,7 @@ impl Topology<'_, '_> {
                     ordered.push(target);
                 }
                 if let Some(branch) = branch {
-                    for &sibling in &ordered {
-                        if sibling != branch {
-                            hidden.push(sibling);
-                        }
-                    }
+                    hidden.extend(ordered.iter().copied().filter(|&sibling| sibling != branch));
                 }
                 self.children(entity, &ordered);
                 (entity, zoomed, hidden)
@@ -122,10 +118,10 @@ impl Topology<'_, '_> {
                 };
                 self.commands.entity(entity).insert(ChildOf(parent));
                 self.host_window(entity, root, window);
-                let mut ordered = Vec::new();
-                for stack in stacks {
-                    ordered.push(self.stack(stack, entity));
-                }
+                let ordered: Vec<Entity> = stacks
+                    .iter()
+                    .map(|stack| self.stack(stack, entity))
+                    .collect();
                 self.children(entity, &ordered);
                 (entity, is_zoomed.then_some(entity), Vec::new())
             }
@@ -222,19 +218,20 @@ impl Topology<'_, '_> {
     pub(super) fn zoom(&mut self, tab: Entity, leaf: Option<Entity>, hidden: Vec<Entity>) {
         self.commands
             .entity(tab)
-            .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>, Zoomed)>();
+            .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
+        self.commands.entity(tab).remove::<Zoomed>();
         if let Some(leaf) = leaf {
             self.commands.entity(tab).insert(Zoomed { leaf, hidden });
         }
     }
 
     pub(super) fn focus(&mut self, focus: &proto::Focus) {
-        let id = focus
+        if let Some(id) = focus
             .stack
             .as_deref()
             .or(focus.pane.as_deref())
-            .or(focus.tab.as_deref());
-        if let Some(id) = id {
+            .or(focus.tab.as_deref())
+        {
             let entity = NodeIdParser(id).parse().unwrap().1;
             self.commands.trigger(vmux_ecs::ActivateRequest { entity });
         }

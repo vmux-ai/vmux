@@ -291,7 +291,10 @@ fn sync_window_visibility(
 }
 
 fn keep_surface_background(
-    windows: Query<(Entity, &vmux_ecs::WindowFullscreen), With<Window>>,
+    windows: Query<
+        (Entity, &vmux_ecs::WindowFullscreen),
+        (With<Window>, Without<vmux_ecs::TuiWindow>),
+    >,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
 ) {
     let background = GlassStateView::fullscreen_background(appearance.0);

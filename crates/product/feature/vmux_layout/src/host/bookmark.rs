@@ -120,14 +120,22 @@ impl BookmarkEntities<'_, '_> {
         self.parents.get(entity).ok().map(Relationship::get)
     }
 
-    pub(super) fn can_parent(&self, folder: Entity, parent: Entity) -> bool {
+    pub(super) fn can_parent(
+        &self,
+        folder: Entity,
+        parent: Entity,
+        pending: &std::collections::HashMap<Entity, Option<Entity>>,
+    ) -> bool {
         let mut current = Some(parent);
         let mut seen = HashSet::new();
         while let Some(entity) = current {
             if entity == folder || !seen.insert(entity) {
                 return false;
             }
-            current = self.parent(entity);
+            current = pending
+                .get(&entity)
+                .copied()
+                .unwrap_or_else(|| self.parent(entity));
         }
         true
     }

@@ -71,6 +71,7 @@ fn reparent(
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
+    let mut pending_parents = std::collections::HashMap::<Entity, Option<Entity>>::new();
     for request in reader.read() {
         let Some(folder_entity) = entities.find(&request.uuid) else {
             continue;
@@ -83,13 +84,15 @@ fn reparent(
                 continue;
             };
             if folders.get(parent_entity).is_ok()
-                && entities.can_parent(folder_entity, parent_entity)
+                && entities.can_parent(folder_entity, parent_entity, &pending_parents)
             {
+                pending_parents.insert(folder_entity, Some(parent_entity));
                 commands
                     .entity(folder_entity)
                     .insert(ChildOf(parent_entity));
             }
         } else {
+            pending_parents.insert(folder_entity, None);
             commands.entity(folder_entity).remove::<ChildOf>();
         }
     }
@@ -103,23 +106,35 @@ fn remove(
     mut commands: Commands,
 ) {
     let mut removed = EntityHashSet::new();
+    let mut to_remove = Vec::new();
     for request in reader.read() {
         if let Some(folder_entity) = entities.find(&request.uuid)
             && folders.get(folder_entity).is_ok()
             && removed.insert(folder_entity)
         {
-            let parent = entities.parent(folder_entity);
-            if let Ok(folder_children) = children.get(folder_entity) {
-                for child in folder_children.iter() {
-                    if let Some(parent) = parent {
-                        commands.entity(child).insert(ChildOf(parent));
-                    } else {
-                        commands.entity(child).remove::<ChildOf>();
-                    }
+            to_remove.push(folder_entity);
+        }
+    }
+    for folder_entity in to_remove {
+        let mut parent = entities.parent(folder_entity);
+        while let Some(ancestor) = parent
+            && removed.contains(&ancestor)
+        {
+            parent = entities.parent(ancestor);
+        }
+        if let Ok(folder_children) = children.get(folder_entity) {
+            for child in folder_children.iter() {
+                if removed.contains(&child) {
+                    continue;
+                }
+                if let Some(parent) = parent {
+                    commands.entity(child).insert(ChildOf(parent));
+                } else {
+                    commands.entity(child).remove::<ChildOf>();
                 }
             }
-            commands.entity(folder_entity).remove::<ChildOf>().despawn();
         }
+        commands.entity(folder_entity).remove::<ChildOf>().despawn();
     }
 }
 
