@@ -18,6 +18,9 @@ impl VimInput<'_> {
             ">" => Some(self.visual_op(Operator::Indent)),
             "<" => Some(self.visual_op(Operator::Outdent)),
             "c" | "s" => Some({
+                if self.mode == EditMode::VisualBlock {
+                    self.parser.block_insert = Some(false);
+                }
                 self.enter_insert();
                 vec![self.op(Operator::Change, Target::Selection)]
             }),

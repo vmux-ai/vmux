@@ -60,8 +60,13 @@ impl VimInput<'_> {
     }
 
     pub(super) fn record_and_dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        let stops_recording =
-            self.parser.macro_record.is_some() && k.key == "q" && self.mode == EditMode::Normal;
+        let stops_recording = self.parser.macro_record.is_some()
+            && k.key == "q"
+            && !k.mods.ctrl
+            && !k.mods.alt
+            && !k.mods.meta
+            && self.mode == EditMode::Normal
+            && self.is_command_start();
         if let Some((_, body)) = self.parser.macro_record.as_mut()
             && !stops_recording
         {

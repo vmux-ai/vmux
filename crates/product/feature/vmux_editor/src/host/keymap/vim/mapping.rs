@@ -69,6 +69,9 @@ impl VimInput<'_> {
                 if let Some(k) = &input.key {
                     out.extend(self.dispatch(k));
                 } else if let Some(t) = &input.text {
+                    if self.parser.block_insert.is_some() {
+                        self.parser.block_text.push_str(t);
+                    }
                     if self.mode == EditMode::Replace {
                         out.push(EditCommand::OvertypeText(t.clone()));
                     } else {
