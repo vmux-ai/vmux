@@ -132,6 +132,8 @@ pub mod ts_codegen;
 #[cfg(feature = "development")]
 mod ts_codegen_rust;
 #[cfg(feature = "development")]
+mod ts_codegen_types;
+#[cfg(feature = "development")]
 mod tui;
 #[cfg(feature = "development")]
 mod tui_render;

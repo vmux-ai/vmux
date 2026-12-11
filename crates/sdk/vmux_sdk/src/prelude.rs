@@ -69,6 +69,8 @@ pub use vmux_job::{
 pub use vmux_lsp::LspPlugin;
 #[cfg(feature = "menu")]
 pub use vmux_macro::sdk_menu as menu;
+#[cfg(feature = "page")]
+pub use vmux_macro::sdk_page as page;
 #[cfg(feature = "store")]
 pub use vmux_macro::sdk_store as store;
 #[cfg(feature = "ecs")]
@@ -94,7 +96,7 @@ pub use vmux_page::{
     PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "page")]
-pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
+pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, StaticPage};
 #[cfg(feature = "query")]
 pub use vmux_query::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,

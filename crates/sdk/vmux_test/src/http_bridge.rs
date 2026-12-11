@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::Entity;
+use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
     HeaderMap, HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, Method,
@@ -8,6 +8,7 @@ use vmux_http::{
 use crate::TestApp;
 
 pub struct TestHttpBridge {
+    pub bridge: Entity,
     pub page: Entity,
     pub token: String,
 }
@@ -23,24 +24,47 @@ impl TestHttpApp<'_> {
         if !self.0.app.is_plugin_added::<UiHttpBridgePlugin>() {
             self.0.app.add_plugins(UiHttpBridgePlugin);
         }
-        let page = self
-            .0
-            .app
-            .world_mut()
+        let world = self.0.app.world_mut();
+        let page = world
             .spawn(UiSurface::new(url, "Test HTTP Bridge", permissions).json())
             .id();
-        let bridge = UiHttpBridgeOps::new(page, url);
-        let token = bridge.token.clone();
-        self.0
-            .app
-            .world_mut()
-            .spawn((bridge, UiHttpOutbox::default()));
+        let bridge_component = UiHttpBridgeOps::new(page, url);
+        let token = bridge_component.token.clone();
+        let bridge = world
+            .spawn((bridge_component, UiHttpOutbox::default()))
+            .id();
         self.0.app.update();
-        TestHttpBridge { page, token }
+        TestHttpBridge {
+            bridge,
+            page,
+            token,
+        }
     }
 
     pub fn send(
         &mut self,
+        method: Method,
+        uri: &str,
+        token: Option<&str>,
+        body: Vec<u8>,
+    ) -> HttpResponse {
+        self.send_inner(None, method, uri, token, body)
+    }
+
+    pub fn send_to(
+        &mut self,
+        bridge: &TestHttpBridge,
+        method: Method,
+        uri: &str,
+        token: Option<&str>,
+        body: Vec<u8>,
+    ) -> HttpResponse {
+        self.send_inner(Some(bridge.bridge), method, uri, token, body)
+    }
+
+    fn send_inner(
+        &mut self,
+        bridge: Option<Entity>,
         method: Method,
         uri: &str,
         token: Option<&str>,
@@ -52,33 +76,28 @@ impl TestHttpApp<'_> {
             HeaderValue::from_static("127.0.0.1:3030"),
         );
         if let Some(token) = token {
-            headers.insert(
-                HeaderName::from_static("x-vmux-token"),
-                HeaderValue::from_str(token).expect("valid token header"),
-            );
+            let value = HeaderValue::from_str(token).expect("valid token header");
+            headers.insert(HeaderName::from_static("x-vmux-token"), value);
         }
         let (responder, mut rx) = HttpReply::channel();
-        self.0.app.world_mut().spawn((
-            HttpRequest {
-                method,
-                uri: uri.parse().expect("valid uri"),
-                headers,
-                body,
-                remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
-            },
-            responder,
-        ));
+        let request = HttpRequest {
+            method,
+            uri: uri.parse().expect("valid uri"),
+            headers,
+            body,
+            remote_addr: Some("127.0.0.1:42424".parse().unwrap()),
+        };
+        let mut entity = self.0.app.world_mut().spawn((request, responder));
+        if let Some(parent) = bridge {
+            entity.insert(ChildOf(parent));
+        }
         self.0.app.update();
         rx.try_recv().expect("bridge must answer request")
     }
 
     pub fn poll_json(&mut self, bridge: &TestHttpBridge, since: u64) -> serde_json::Value {
-        let response = self.send(
-            Method::GET,
-            &format!("/__vmux/ui/poll?since={since}"),
-            Some(&bridge.token),
-            Vec::new(),
-        );
+        let uri = format!("/__vmux/ui/poll?since={since}");
+        let response = self.send_to(bridge, Method::GET, &uri, Some(&bridge.token), Vec::new());
         serde_json::from_slice(response.body()).expect("valid poll json")
     }
 
@@ -90,7 +109,13 @@ impl TestHttpApp<'_> {
     ) -> HttpResponse {
         let body = serde_json::to_vec(&serde_json::json!({ "id": id, "payload": payload }))
             .expect("encode event json");
-        self.send(Method::POST, "/__vmux/ui/event", Some(&bridge.token), body)
+        self.send_to(
+            bridge,
+            Method::POST,
+            "/__vmux/ui/event",
+            Some(&bridge.token),
+            body,
+        )
     }
 }
 

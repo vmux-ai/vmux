@@ -4,12 +4,19 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Ident, ItemFn, LitStr, Path, Token, bracketed};
 
-pub(crate) fn expand(args: TokenStream, func: ItemFn) -> syn::Result<TokenStream> {
+pub(crate) fn expand(
+    args: TokenStream,
+    func: ItemFn,
+    page_crate: &str,
+    api_crate: &str,
+) -> syn::Result<TokenStream> {
     let args = syn::parse2::<FnPageArgs>(args)?;
+    let page_path = syn::parse_str::<Path>(page_crate)?;
+    let api_path = syn::parse_str::<Path>(api_crate)?;
     let ident = &func.sig.ident;
     let vis = &func.vis;
     let url = &args.url;
-    let mut page_expr = quote!(::vmux_page::Page::pane(#url, #ident));
+    let mut page_expr = quote!(#page_path::Page::pane(#url, #ident));
     if let Some(title) = &args.title {
         page_expr = quote!(#page_expr.titled(#title));
     }
@@ -21,10 +28,10 @@ pub(crate) fn expand(args: TokenStream, func: ItemFn) -> syn::Result<TokenStream
     }
     let mut perms: Vec<TokenStream> = Vec::new();
     for state in &args.states {
-        perms.push(quote!(<#state as ::vmux_api::BinEvent>::PERMISSION));
+        perms.push(quote!(<#state as #api_path::BinEvent>::PERMISSION));
     }
     for event in &args.events {
-        perms.push(quote!(<#event as ::vmux_api::BinEvent>::PERMISSION));
+        perms.push(quote!(<#event as #api_path::BinEvent>::PERMISSION));
     }
     for perm in &args.permissions {
         perms.push(quote!(#perm));
@@ -33,14 +40,14 @@ pub(crate) fn expand(args: TokenStream, func: ItemFn) -> syn::Result<TokenStream
         page_expr = quote!(#page_expr.with_permissions(&[#(#perms),*]));
     }
     Ok(quote! {
-        #[::dioxus::prelude::component]
+        #[allow(non_snake_case)]
         #func
 
         #[allow(non_camel_case_types)]
         #vis enum #ident {}
 
-        impl ::vmux_page::StaticPage for #ident {
-            const PAGE: &'static ::vmux_page::Page = &#page_expr;
+        impl #page_path::StaticPage for #ident {
+            const PAGE: &'static #page_path::Page = &#page_expr;
         }
     })
 }
@@ -141,8 +148,11 @@ mod tests {
             events = [AddTodo],
             subtree
         );
-        let expanded = expand(args, func).unwrap().to_string();
-        assert!(expanded.contains("component"));
+        let expanded = expand(args, func, "::vmux_page", "::vmux_api")
+            .unwrap()
+            .to_string();
+        assert!(expanded.contains("allow (non_snake_case)"));
+        assert!(!expanded.contains(":: dioxus :: prelude :: component"));
         assert!(expanded.contains("pub enum TodoPageView"));
         assert!(expanded.contains("StaticPage for TodoPageView"));
         assert!(expanded.contains("Page :: pane (\"app://todo/\" , TodoPageView)"));

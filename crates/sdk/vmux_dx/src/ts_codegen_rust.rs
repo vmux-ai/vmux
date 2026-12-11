@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use crate::Result;
 use crate::driver::fs::DxFsIo;
 use crate::ts_codegen::{TsContractKind, TsContractSpec};
+use crate::ts_codegen_types::{RustEnumParser, RustTypeMapper};
 
 type ParsedStruct = (String, usize, Vec<(String, String)>);
 
@@ -13,6 +14,9 @@ pub(crate) struct RustContractScanner<'a>(pub(crate) &'a Path);
 
 impl RustContractScanner<'_> {
     pub(crate) fn scan(&self) -> Result<Vec<TsContractSpec>> {
+        if !self.0.exists() {
+            return Err(format!("Rust contract path does not exist: {}", self.0.display()).into());
+        }
         let mut files = Vec::new();
         if self.0.is_file() {
             files.push(self.0.to_path_buf());
@@ -64,14 +68,26 @@ impl RustContractScanner<'_> {
 struct RustAttrScanner<'a>(&'a [&'a str]);
 
 impl RustAttrScanner<'_> {
+    fn has_attr_name(trimmed: &str, prefix: &str) -> bool {
+        trimmed.strip_prefix(prefix).is_some_and(|rest| {
+            rest.is_empty() || matches!(rest.as_bytes().first(), Some(b'(' | b']' | b' ' | b'\t'))
+        })
+    }
+
     fn detect_kind(trimmed: &str) -> Option<TsContractKind> {
-        if trimmed.starts_with("#[vmux_api::ui_state") || trimmed.starts_with("#[ui_state") {
+        if Self::has_attr_name(trimmed, "#[vmux_api::ui_state")
+            || Self::has_attr_name(trimmed, "#[ui_state")
+        {
             return Some(TsContractKind::UiState);
         }
-        if trimmed.starts_with("#[vmux_api::ui_event") || trimmed.starts_with("#[ui_event") {
+        if Self::has_attr_name(trimmed, "#[vmux_api::ui_event")
+            || Self::has_attr_name(trimmed, "#[ui_event")
+        {
             return Some(TsContractKind::UiEvent);
         }
-        if trimmed.starts_with("#[vmux_api::contract") || trimmed.starts_with("#[contract") {
+        if Self::has_attr_name(trimmed, "#[vmux_api::contract")
+            || Self::has_attr_name(trimmed, "#[contract")
+        {
             return Some(TsContractKind::Contract);
         }
         None
@@ -191,7 +207,7 @@ impl RustSourceScanner<'_> {
     }
 }
 
-struct RustFieldParser<'a>(&'a str);
+pub(crate) struct RustFieldParser<'a>(pub(crate) &'a str);
 
 impl RustFieldParser<'_> {
     fn parse_entry(&self) -> Option<(String, String)> {
@@ -212,7 +228,7 @@ impl RustFieldParser<'_> {
         .then(|| (fname.to_string(), ftype.to_string()))
     }
 
-    fn parse_inline(&self) -> Vec<(String, String)> {
+    pub(crate) fn parse_inline(&self) -> Vec<(String, String)> {
         let (mut fields, mut start, mut angle, mut paren) = (Vec::new(), 0usize, 0i32, 0i32);
         for (idx, ch) in self.0.char_indices() {
             match ch {
@@ -311,212 +327,5 @@ impl RustStructParser<'_> {
             schema,
             initial: (kind == TsContractKind::UiState).then_some(Value::Object(initial)),
         }
-    }
-}
-
-struct RustEnumParser<'a>(&'a [&'a str]);
-
-impl RustEnumParser<'_> {
-    fn parse_enum(
-        &self,
-        start: usize,
-        kind: TsContractKind,
-        version: u16,
-        known_types: &BTreeSet<String>,
-    ) -> Option<(TsContractSpec, usize)> {
-        let header = self.0.get(start)?.trim();
-        let after_enum = header.split_once("enum ")?.1;
-        let name: String = after_enum
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-            .collect();
-        if name.is_empty() {
-            return None;
-        }
-        let mut branches = Vec::new();
-        let mut idx = start;
-        let mut depth = 0i32;
-        while idx < self.0.len() {
-            let line = self.0[idx].trim();
-            let prev_depth = depth;
-            for ch in line.chars() {
-                if ch == '{' {
-                    depth += 1;
-                } else if ch == '}' {
-                    depth -= 1;
-                }
-            }
-            if idx > start && prev_depth == 1 && !line.starts_with("#[") && !line.is_empty() {
-                let variant = line.trim_end_matches(',').trim();
-                if let Some(branch) = RustVariantParser(variant, known_types).parse() {
-                    branches.push(branch);
-                }
-            }
-            if depth == 0 && (idx > start || line.contains('}')) {
-                let schema = if branches.iter().all(|b| b.get("const").is_some()) {
-                    let vals: Vec<Value> = branches
-                        .iter()
-                        .filter_map(|b| b.get("const").cloned())
-                        .collect();
-                    serde_json::json!({ "enum": vals })
-                } else {
-                    serde_json::json!({ "oneOf": branches })
-                };
-                let wire_id = RustTypeMapper(&name, known_types).wire_id(version);
-                return Some((
-                    TsContractSpec {
-                        name,
-                        id: wire_id,
-                        kind,
-                        schema,
-                        initial: None,
-                    },
-                    idx,
-                ));
-            }
-            idx += 1;
-        }
-        None
-    }
-}
-
-struct RustVariantParser<'a>(&'a str, &'a BTreeSet<String>);
-
-impl RustVariantParser<'_> {
-    fn parse(&self) -> Option<Value> {
-        let variant = self.0;
-        let known_types = self.1;
-        if variant == "}" || variant.is_empty() {
-            return None;
-        }
-        if let Some((vname, rest)) = variant.split_once('(') {
-            let vname = vname.trim();
-            let inner = rest.trim_end_matches(')').trim();
-            let (inner_schema, _, _) = RustTypeMapper(inner, known_types).to_schema();
-            return Some(serde_json::json!({
-                "type": "object",
-                "required": [vname],
-                "properties": { vname: inner_schema },
-            }));
-        }
-        if let Some((vname, rest)) = variant.split_once('{') {
-            let vname = vname.trim();
-            let body = rest.trim_end_matches('}').trim();
-            let mut props = Map::new();
-            let mut req = Vec::new();
-            for pair in body.split(',') {
-                if let Some((f, t)) = pair.split_once(':') {
-                    let fname = f.trim();
-                    let (fschema, is_opt, _) = RustTypeMapper(t.trim(), known_types).to_schema();
-                    props.insert(fname.to_string(), fschema);
-                    if !is_opt {
-                        req.push(Value::String(fname.to_string()));
-                    }
-                }
-            }
-            return Some(serde_json::json!({
-                "type": "object",
-                "required": [vname],
-                "properties": {
-                    vname: { "type": "object", "required": req, "properties": props }
-                },
-            }));
-        }
-        let ident: String = variant
-            .chars()
-            .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
-            .collect();
-        (!ident.is_empty()).then(|| serde_json::json!({ "const": ident }))
-    }
-}
-
-struct RustTypeMapper<'a>(&'a str, &'a BTreeSet<String>);
-
-impl RustTypeMapper<'_> {
-    fn to_schema(&self) -> (Value, bool, Value) {
-        let ty = self.0.trim();
-        if let Some(inner) = ty.strip_prefix("Option<").and_then(|s| s.strip_suffix('>')) {
-            let (inner_schema, _, _) = RustTypeMapper(inner, self.1).to_schema();
-            return (
-                serde_json::json!({ "anyOf": [inner_schema, { "type": "null" }] }),
-                true,
-                Value::Null,
-            );
-        }
-        if let Some(inner) = ty.strip_prefix("Vec<").and_then(|s| s.strip_suffix('>')) {
-            let (inner_schema, _, _) = RustTypeMapper(inner, self.1).to_schema();
-            return (
-                serde_json::json!({ "type": "array", "items": inner_schema }),
-                false,
-                serde_json::json!([]),
-            );
-        }
-        match ty {
-            "String" | "&str" => (
-                serde_json::json!({ "type": "string" }),
-                false,
-                Value::String(String::new()),
-            ),
-            "bool" => (
-                serde_json::json!({ "type": "boolean" }),
-                false,
-                Value::Bool(false),
-            ),
-            "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" => (
-                serde_json::json!({ "type": "integer" }),
-                false,
-                serde_json::json!(0),
-            ),
-            "f32" | "f64" => (
-                serde_json::json!({ "type": "number" }),
-                false,
-                serde_json::json!(0),
-            ),
-            other if self.1.contains(other) => (
-                serde_json::json!({ "$ref": other }),
-                false,
-                serde_json::json!({}),
-            ),
-            _ => (
-                serde_json::json!({ "type": "object" }),
-                false,
-                serde_json::json!({}),
-            ),
-        }
-    }
-
-    fn wire_id(&self, version: u16) -> String {
-        let snake = self.to_snake_case();
-        let stem = snake
-            .strip_suffix("_request")
-            .or_else(|| snake.strip_suffix("_event"))
-            .unwrap_or(&snake);
-        format!("{stem}@{version}")
-    }
-
-    fn to_snake_case(&self) -> String {
-        let chars: Vec<char> = self.0.chars().collect();
-        let mut out = String::new();
-        for (idx, &ch) in chars.iter().enumerate() {
-            if ch.is_ascii_uppercase() {
-                let prev = idx.checked_sub(1).and_then(|i| chars.get(i)).copied();
-                let next = chars.get(idx + 1).copied();
-                let boundary = match prev {
-                    None | Some('_') => false,
-                    Some(p) if p.is_ascii_lowercase() || p.is_ascii_digit() => true,
-                    Some(p) if p.is_ascii_uppercase() => {
-                        next.is_some_and(|n| n.is_ascii_lowercase())
-                    }
-                    _ => false,
-                };
-                if boundary {
-                    out.push('_');
-                }
-                out.push(ch.to_ascii_lowercase());
-            } else {
-                out.push(ch);
-            }
-        }
-        out
     }
 }

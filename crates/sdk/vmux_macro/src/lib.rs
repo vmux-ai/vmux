@@ -329,7 +329,31 @@ pub fn page(args: TokenStream, input: TokenStream) -> TokenStream {
             let derive_input = DeriveInput::from(item_struct);
             page::expand(args.into(), derive_input)
         }
-        syn::Item::Fn(item_fn) => page_fn::expand(args.into(), item_fn),
+        syn::Item::Fn(item_fn) => {
+            page_fn::expand(args.into(), item_fn, "::vmux_page", "::vmux_api")
+        }
+        other => Err(syn::Error::new_spanned(
+            other,
+            "page requires a unit struct or component function",
+        )),
+    };
+    match expanded {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn sdk_page(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as syn::Item);
+    let expanded = match item {
+        syn::Item::Struct(item_struct) => {
+            let derive_input = DeriveInput::from(item_struct);
+            page::expand(args.into(), derive_input)
+        }
+        syn::Item::Fn(item_fn) => {
+            page_fn::expand(args.into(), item_fn, "::vmux_sdk::page", "::vmux_sdk::api")
+        }
         other => Err(syn::Error::new_spanned(
             other,
             "page requires a unit struct or component function",

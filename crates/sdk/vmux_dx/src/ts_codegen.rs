@@ -201,7 +201,7 @@ impl TsCodegenRun<'_> {
             },
             TsContractSpec {
                 name: "IncrementEvent".into(),
-                id: "increment_event@1".into(),
+                id: "increment@1".into(),
                 kind: TsContractKind::UiEvent,
                 schema: serde_json::json!({
                     "type": "object",
@@ -228,21 +228,32 @@ impl TsCodegenWatcher<'_> {
         } else {
             self.0.root.join(full)
         };
-        let mut last = String::new();
+        let mut last = DxFsIo::read_to_string(&target).unwrap_or_default();
+        let mut last_error = String::new();
         loop {
-            if let Ok(contracts) = self.0.load_contracts() {
-                let rendered = TsCodegen(&contracts).render_module();
-                if rendered != last {
-                    if let Some(parent) = target.parent() {
-                        DxFsIo::create_dir_all(parent)?;
+            match self.0.load_contracts() {
+                Ok(contracts) => {
+                    last_error.clear();
+                    let rendered = TsCodegen(&contracts).render_module();
+                    if rendered != last {
+                        if let Some(parent) = target.parent() {
+                            DxFsIo::create_dir_all(parent)?;
+                        }
+                        DxFsIo::write(&target, &rendered)?;
+                        println!(
+                            "Regenerated {} TypeScript contract(s) to {}",
+                            contracts.len(),
+                            target.display()
+                        );
+                        last = rendered;
                     }
-                    DxFsIo::write(&target, &rendered)?;
-                    println!(
-                        "Regenerated {} TypeScript contract(s) to {}",
-                        contracts.len(),
-                        target.display()
-                    );
-                    last = rendered;
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    if message != last_error {
+                        eprintln!("vmux dx codegen --watch error: {message}");
+                        last_error = message;
+                    }
                 }
             }
             std::thread::sleep(Duration::from_millis(300));
