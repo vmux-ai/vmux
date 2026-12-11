@@ -106,7 +106,6 @@ const PRODUCTS: &[ProductSpec] = &[
         links: &[
             ("/features#remote", "iOS Companion"),
             ("/features#approvals", "Explicit Tool Approvals"),
-            ("/features#simulator", "iOS Simulator"),
         ],
         primary_download: false,
     },
@@ -124,7 +123,6 @@ const PRODUCTS: &[ProductSpec] = &[
         links: &[
             ("/sdk#host", "Portable Host"),
             ("/sdk#quickstart", "Quickstart"),
-            ("/features#linux-vm", "Built-in Linux VM"),
         ],
         primary_download: false,
     },

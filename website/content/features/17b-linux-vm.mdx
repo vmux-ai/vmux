@@ -28,8 +28,6 @@ Inspect running services with `docker ps` and probe the forwarded service with `
 Wildcard guest bindings (`-p 8080:80`) forward automatically to macOS `localhost` for immediate inspection in Vmux Chromium or HTTP Explorer.
 </Step>
 
-<RelatedLink label="Run local containers" icon="containers" href="/use-cases#containers" />
-<RelatedLink label="HTTP Explorer" icon="tools" href="/features#http-explorer" />
 
 <ClientVariant client="cli" command="vmux container start && vmux container status" alt="Boot and inspect the built-in Linux VM and Docker runtime from the CLI">
 $ vmux container start
@@ -39,3 +37,5 @@ docker --host unix://~/.vmux/container/docker.sock compose up
 $ vmux container status
 running=true docker_ready=true socket=~/.vmux/container/docker.sock log=~/.vmux/container/vm.log
 </ClientVariant>
+
+<RelatedLink label="Run local containers" icon="containers" href="/use-cases#containers" />
