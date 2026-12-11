@@ -23,12 +23,14 @@ pub use manifest::{
     PageManifestPlugin, PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse,
     PageSplitAxis, PageSplitPreference, PrewarmPage, PrewarmPageOps, StartupPage, StartupPageUrl,
 };
+pub use route::{PageRoute, PageRoutePlugin};
 
 use crate::KeyboardOwner;
 use crate::driver::page::PageAssets;
 
 mod history;
 mod manifest;
+mod route;
 #[cfg(test)]
 mod tests;
 
