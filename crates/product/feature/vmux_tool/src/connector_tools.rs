@@ -1,7 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
-
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
@@ -12,7 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{JobWake, ProcessAnchor, ProcessId};
+use vmux_ecs::{JobWake, ProcessAnchor, ProcessId, TaskPoll};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::driver::connector_remote::ConnectorRemote;
@@ -255,10 +251,9 @@ fn finish(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         replies.write(ServiceRequest(ClientMessage::AgentQueryResult(

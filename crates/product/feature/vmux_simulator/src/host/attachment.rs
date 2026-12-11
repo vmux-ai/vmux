@@ -11,15 +11,13 @@ use bevy::tasks::{IoTaskPool, Task};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
 use std::collections::VecDeque;
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::process::Output;
-use std::task::{Context, Poll, Waker};
+use std::task::Waker;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, Operation, OperationCompleted, OperationPlugin, OperationRetained,
-    OperationState, OperationTarget, PageMetadata, UiState,
+    OperationState, OperationTarget, PageMetadata, TaskPoll, UiState,
 };
 
 mod provision;
@@ -410,10 +408,9 @@ fn poll<T: Component>(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task, state) in &mut tasks {
-        let Poll::Ready(output) = Future::poll(Pin::new(&mut task.0), &mut context) else {
+        let Some(output) = poll.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<(NativeTask<T>, Busy)>();

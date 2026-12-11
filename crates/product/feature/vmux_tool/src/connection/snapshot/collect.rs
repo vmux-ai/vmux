@@ -1,10 +1,6 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
-
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained};
+use vmux_ecs::{EntityTarget, JobWake, Operation, OperationRetained, TaskPoll};
 
 use super::super::{McpCatalogServer, auth};
 use super::{
@@ -111,16 +107,12 @@ fn schedule(
 
 fn poll_lease(
     mut tasks: Query<(Entity, &mut CredentialLeaseTask)>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake
-        .as_deref()
-        .map(|wake| &wake.0)
-        .unwrap_or(std::task::Waker::noop());
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Pin::new(&mut task.0).poll(&mut context) else {
+        let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<CredentialLeaseTask>();
@@ -184,13 +176,9 @@ fn poll_credentials(
                 result
             })));
     }
-    let waker = wake
-        .as_deref()
-        .map(|wake| &wake.0)
-        .unwrap_or(std::task::Waker::noop());
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Pin::new(&mut task.0).poll(&mut context) else {
+        let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
         commands

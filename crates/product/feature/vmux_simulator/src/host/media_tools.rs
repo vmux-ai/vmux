@@ -1,15 +1,12 @@
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
 use std::io::Cursor;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 use image::{ImageFormat, Rgba, RgbaImage};
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, TaskPoll};
 
 use super::media::{MediaPathGenerator, SimulatorRecordingState};
 use super::{
@@ -446,10 +443,9 @@ fn poll_tasks(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut pending) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
+        let Some(result) = poll.poll(&mut pending.task) else {
             continue;
         };
         responses.write(SimulatorControlResponse {
