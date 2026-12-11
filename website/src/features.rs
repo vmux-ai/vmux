@@ -7,6 +7,7 @@ use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{seek_video, use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
+use crate::layout_guide::LayoutLayerGuide;
 use crate::lightbox::ExpandableImage;
 use crate::live_components::{LiveFeatureComponent, MultiWindowStage};
 use crate::mdx::render::{InlineText, MdxBlocks};
@@ -162,7 +163,7 @@ fn step_shortcut(slug: &str, idx: usize) -> &'static str {
         ("layout", 0) => "⌘⇧N",
         ("layout", 1) => "Ctrl+B s",
         ("layout", 2) => "⌘T",
-        ("layout", 3) => "⌘D · Ctrl+B %",
+        ("layout", 3) => "Ctrl+B % · \"",
         ("layout", 4) => "⌘N · ⌘⇧J/K",
         ("layout-chrome", 0) => "⌘L",
         ("layout-chrome", 1) => "⌘B",
@@ -464,6 +465,9 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 {
                     p { class: "max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",
                         InlineText { text: t_or(&format!("feat-{}-s{}-detail", item.slug, current + 1), &step.detail) }
+                    }
+                    if item.slug == "layout" {
+                        LayoutLayerGuide { active_step: current }
                     }
                 }
             }

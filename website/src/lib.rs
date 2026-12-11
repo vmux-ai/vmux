@@ -12,6 +12,7 @@ pub mod hooks;
 pub mod i18n;
 pub mod icons;
 pub mod landing;
+pub mod layout_guide;
 pub mod legal;
 pub mod lightbox;
 pub mod live_components;
