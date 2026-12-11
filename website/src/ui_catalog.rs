@@ -364,7 +364,6 @@ pub fn UiCatalog() -> Element {
                                 href: "{localize_href(\"/sdk#design-system\")}",
                                 "{t(\"nav-framework\")} →"
                             }
-                            TryInVmuxButton { url: "vmux://ui/".to_string() }
                         }
                     }
                 }

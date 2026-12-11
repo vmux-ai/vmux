@@ -154,7 +154,7 @@ pub fn Framework() -> Element {
                             a {
                                 class: "vmux-primary-action action-spring inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]",
                                 href: "#quickstart",
-                                "{t(\"dx-quickstart\")} →"
+                                "{t(\"fw-nav-quickstart\")} →"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
