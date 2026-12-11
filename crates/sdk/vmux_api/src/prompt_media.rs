@@ -77,20 +77,6 @@ impl ChatAttachments {
 
 pub struct PromptMediaPaths;
 
-fn file_url_to_path(raw: &str) -> Option<String> {
-    let url = url::Url::parse(raw).ok()?;
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        url.to_file_path()
-            .ok()
-            .map(|path| path.to_string_lossy().into_owned())
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        Some(url.path().to_string())
-    }
-}
-
 impl PromptMediaPaths {
     pub fn videos(text: &str) -> Vec<String> {
         let mut paths = Vec::new();
@@ -98,39 +84,42 @@ impl PromptMediaPaths {
         while let Some((start, character)) = chars.next() {
             let before = text.get(..start).unwrap_or("");
             let boundary = start == 0 || before.ends_with([' ', '\n', '\t', '"', '\'', '`', '(']);
-            let starts_path = matches!(character, '/' | '~')
-                || text.get(start..).is_some_and(|s| s.starts_with("file://"));
-            if !boundary || !starts_path {
+            if !boundary
+                || !(matches!(character, '/' | '~') || text[start..].starts_with("file://"))
+            {
                 continue;
             }
-            let quoted = before
-                .chars()
-                .next_back()
-                .filter(|c| matches!(c, '"' | '\'' | '`'));
+            let quoted = before.chars().next_back().filter(|c| "\"'`".contains(*c));
             let mut token = String::from(character);
             while let Some(&(_, next)) = chars.peek() {
                 if quoted == Some(next)
-                    || (quoted.is_none()
-                        && (next.is_whitespace() || matches!(next, '"' | '\'' | '`' | ')')))
+                    || (quoted.is_none() && (next.is_whitespace() || "\"'`)".contains(next)))
                 {
                     break;
                 }
                 chars.next();
-                if next == '\\'
-                    && let Some((_, escaped)) = chars.next()
-                {
-                    token.push(escaped);
-                } else if next != '\\' {
+                if next != '\\' {
                     token.push(next);
+                } else if let Some((_, escaped)) = chars.next() {
+                    token.push(escaped);
                 }
             }
-            let path = if token.starts_with("file://") {
-                let Some(path) = file_url_to_path(&token) else {
+            let path = if !token.starts_with("file://") {
+                token
+            } else {
+                let Ok(url) = url::Url::parse(&token) else {
                     continue;
                 };
-                path
-            } else {
-                token
+                #[cfg(not(target_arch = "wasm32"))]
+                let Ok(p) = url.to_file_path() else { continue };
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    p.to_string_lossy().into_owned()
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    url.path().to_string()
+                }
             };
             if crate::media::MediaKind::from_path(&path) == Some(crate::media::MediaKind::Video)
                 && !paths.contains(&path)
@@ -143,17 +132,16 @@ impl PromptMediaPaths {
 
     pub fn append_videos(text: &str, attachments: &mut Vec<ChatAttachment>) {
         for path in Self::videos(text) {
-            if attachments.iter().any(|attachment| attachment.path == path) {
-                continue;
+            if !attachments.iter().any(|attachment| attachment.path == path) {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+                let mime_type = crate::media::MediaKind::mime(&path).unwrap_or("").into();
+                attachments.push(ChatAttachment {
+                    path,
+                    name,
+                    mime_type,
+                    ..Default::default()
+                });
             }
-            let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-            let mime_type = crate::media::MediaKind::mime(&path).unwrap_or("").into();
-            attachments.push(ChatAttachment {
-                path,
-                name,
-                mime_type,
-                ..Default::default()
-            });
         }
     }
 }
