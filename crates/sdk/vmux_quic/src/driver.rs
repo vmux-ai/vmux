@@ -188,7 +188,7 @@ impl PeerDriver {
         connection.close_reason().is_some()
     }
 
-    async fn write_open_bi(connection: Connection, max_frame_bytes: usize, payload: Bytes) {
+    async fn write_open_bi(self, connection: Connection, max_frame_bytes: usize, payload: Bytes) {
         let Ok((mut send_stream, _recv_stream)) = connection.open_bi().await else {
             return;
         };
@@ -253,7 +253,7 @@ impl PeerDriver {
                 biased;
                 _ = connection.closed() => break,
                 Some(payload) = open_bi_rx.recv() => {
-                    tasks.spawn(Self::write_open_bi(
+                    tasks.spawn(Self.write_open_bi(
                         connection.clone(),
                         max_frame_bytes,
                         payload,
