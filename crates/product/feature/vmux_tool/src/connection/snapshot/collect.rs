@@ -48,7 +48,7 @@ fn lease(
             Without<Refused>,
         ),
     >,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let waker = wake.as_deref().map(|wake| wake.0.clone());
@@ -140,7 +140,7 @@ fn poll_credentials(
     catalog: Query<Ref<McpCatalogServer>>,
     servers: Query<&EntityTarget<McpCatalogServer>>,
     mut tasks: Query<(Entity, &mut CredentialReadTask)>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, request) in &requests {

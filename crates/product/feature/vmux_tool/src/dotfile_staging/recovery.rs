@@ -373,7 +373,7 @@ fn finish(
     packages: Query<&ChildOf, With<Package>>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
 ) {
     for (entity, work, children, failure, refused) in &work {
         if captures.iter().any(|target| {
