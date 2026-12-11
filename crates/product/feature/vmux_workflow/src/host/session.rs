@@ -93,11 +93,16 @@ struct WorkflowSessions<'w, 's> {
 impl WorkflowSessions<'_, '_> {
     fn reload(session: &mut WorkflowSession) {
         session.workflows = WorkflowPlanner(&session.root).discover();
-        let keep = session
-            .selected_workflow
-            .as_ref()
-            .is_some_and(|id| session.workflows.iter().any(|w| &w.id == id));
-        if !keep {
+        let canonical = session.selected_workflow.as_deref().and_then(|id| {
+            session
+                .workflows
+                .iter()
+                .find(|w| w.id.eq_ignore_ascii_case(id))
+                .map(|w| w.id.clone())
+        });
+        if let Some(id) = canonical {
+            session.selected_workflow = Some(id);
+        } else {
             session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
             session.selected_job = None;
         }
@@ -157,6 +162,7 @@ impl WorkflowSessions<'_, '_> {
                 WorkflowIo::new(session.root.clone()).spawn_dag_run(specs, cancel, tx, waker);
             }
             Err(err) => {
+                session.jobs.clear();
                 session.status_error = Some(err);
                 session.active_run_status = WorkflowStatus::Failed;
             }
@@ -271,9 +277,17 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
     for (meta, mut session) in &mut pages {
         if let Some(route) = vmux_api::VmuxRoute::parse(&meta.url)
             && let Some(id) = route.path_segments().next()
-            && session.selected_workflow.as_deref() != Some(id)
         {
-            session.selected_workflow = Some(id.to_owned());
+            let canonical = session
+                .workflows
+                .iter()
+                .find(|w| w.id.eq_ignore_ascii_case(id))
+                .map(|w| w.id.clone())
+                .unwrap_or_else(|| id.to_owned());
+            if session.selected_workflow.as_deref() == Some(canonical.as_str()) {
+                continue;
+            }
+            session.selected_workflow = Some(canonical);
             session.selected_job = None;
             if session.active_run_workflow.is_some()
                 && session.active_run_workflow == session.selected_workflow

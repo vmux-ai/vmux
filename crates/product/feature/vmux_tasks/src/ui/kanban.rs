@@ -114,7 +114,9 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
                     }
                 }
             }
-            div { class: "flex items-center justify-between gap-2 border-t border-border/40 pt-2",
+            div {
+                class: "flex items-center justify-between gap-2 border-t border-border/40 pt-2",
+                onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 button {
                     r#type: "button",
                     class: "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",

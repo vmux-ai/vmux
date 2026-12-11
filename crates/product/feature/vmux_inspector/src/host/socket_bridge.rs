@@ -224,7 +224,7 @@ fn apply_socket_discovery(
             continue;
         };
         if let Ok(updated) = &result.0
-            && updated.keys().ne(catalog.sockets.keys())
+            && *updated != catalog.sockets
         {
             catalog.sockets = updated.clone();
             for mut session in &mut sessions {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, TrySendError};
@@ -90,79 +90,24 @@ impl ProxyTransport {
         Ok(count)
     }
 
-    pub(crate) fn read_sse_endpoint(
-        reader: &mut impl BufRead,
-        base_url: &Url,
-    ) -> Result<Url, String> {
-        let mut event = String::new();
-        let mut data = String::new();
-        let mut line = String::new();
-        loop {
-            if Self::read_bounded_line(reader, &mut line, Self::MAX_EVENT_BYTES)? == 0 {
-                return Err("MCP SSE stream closed before sending endpoint event".to_string());
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if event == "endpoint" && !data.trim().is_empty() {
-                    return base_url
-                        .join(data.trim())
-                        .map_err(|error| format!("invalid SSE endpoint: {error}"));
+    pub(crate) fn open_async_sse_stream(
+        stream_client: &reqwest::Client,
+        url: &str,
+        built: &[(String, String)],
+    ) -> Result<reqwest::Response, String> {
+        Self::blocking_handle().block_on(async {
+            tokio::time::timeout(Duration::from_secs(60), async {
+                let mut get = stream_client
+                    .get(url)
+                    .header(reqwest::header::ACCEPT, "text/event-stream");
+                for (name, value) in built {
+                    get = get.header(name, value);
                 }
-                event.clear();
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("event:") {
-                event = value.trim().to_string();
-            } else if let Some(value) = trimmed.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                let piece = value.trim();
-                if data.len().saturating_add(piece.len()) > Self::MAX_EVENT_BYTES {
-                    return Err("MCP SSE endpoint event exceeds maximum size".to_string());
-                }
-                data.push_str(piece);
-            }
-        }
-    }
-
-    pub(crate) fn pump_sse_messages<W: Write>(reader: &mut impl BufRead, sink: &Arc<Mutex<W>>) {
-        let mut data = String::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            let mut limited = std::io::Read::take(&mut *reader, (Self::MAX_EVENT_BYTES as u64) + 1);
-            let Ok(count) = limited.read_line(&mut line) else {
-                return;
-            };
-            if count == 0 || count > Self::MAX_EVENT_BYTES {
-                return;
-            }
-            let trimmed = line.trim_end_matches(['\r', '\n']);
-            if trimmed.is_empty() {
-                if let Ok(value) = serde_json::from_str::<Value>(data.trim()) {
-                    let Ok(mut out) = sink.lock() else {
-                        return;
-                    };
-                    if Self::write_frame(&mut *out, &value).is_err() {
-                        return;
-                    }
-                }
-                data.clear();
-                continue;
-            }
-            if let Some(value) = trimmed.strip_prefix("data:") {
-                if !data.is_empty() {
-                    data.push('\n');
-                }
-                let piece = value.trim();
-                if data.len().saturating_add(piece.len()) > Self::MAX_EVENT_BYTES {
-                    return;
-                }
-                data.push_str(piece);
-            }
-        }
+                get.send().await.map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+        })
     }
 
     pub(crate) async fn read_sse_endpoint_async(

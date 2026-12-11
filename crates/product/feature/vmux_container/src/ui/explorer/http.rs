@@ -7,6 +7,7 @@ use vmux_ui::components::page::PageShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::ime::use_ime_guard;
 
 use crate::explorer::{
     HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerTabRequest, HttpExplorerUiState,
@@ -69,6 +70,7 @@ impl StatusTone {
 #[component]
 pub fn HttpExplorerView() -> Element {
     use_theme();
+    let ime = use_ime_guard();
     let ui = use_ui_state::<HttpExplorerUiState>().state;
     let state = ui.read().clone();
     let method = if state.initialized {
@@ -156,6 +158,8 @@ pub fn HttpExplorerView() -> Element {
                             value: "{url}",
                             placeholder: translate("explorer-http-url-placeholder"),
                             class: "h-8 min-w-48 flex-1 bg-transparent px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
+                            oncompositionstart: move |_| ime.start(),
+                            oncompositionend: move |_| ime.commit(),
                             oninput: move |event: FormEvent| {
                                 let _ = send(&HttpExplorerDraftRequest {
                                     method: url_method.clone(),
@@ -165,7 +169,13 @@ pub fn HttpExplorerView() -> Element {
                                 });
                             },
                             onkeydown: move |event: KeyboardEvent| {
-                                if event.key() == Key::Enter && !key_url.trim().is_empty() {
+                                if ime.swallows(&event) {
+                                    return;
+                                }
+                                if event.key() == Key::Enter
+                                    && !state.loading
+                                    && !key_url.trim().is_empty()
+                                {
                                     event.prevent_default();
                                     let _ = send(&HttpExplorerSendRequest {
                                         method: key_method.clone(),

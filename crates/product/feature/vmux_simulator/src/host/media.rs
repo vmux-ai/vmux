@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
@@ -23,26 +24,28 @@ pub(super) struct SimulatorMediaPlugin;
 
 impl Plugin for SimulatorMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            SimulatorMediaToolsPlugin,
-            UiIpcEventPlugin::<(
-                SimulatorRecordToggleRequest,
-                SimulatorSaveBaselineRequest,
-                SimulatorVisualDiffRequest,
-                SimulatorToggleLogsRequest,
-                SimulatorLogsFilterRequest,
-                SimulatorLogsRefreshRequest,
-                SimulatorLogsClearRequest,
-            )>::default(),
-        ))
-        .add_observer(on_record_toggle)
-        .add_observer(on_save_baseline)
-        .add_observer(on_visual_diff_ui)
-        .add_observer(on_toggle_logs)
-        .add_observer(on_logs_filter)
-        .add_observer(on_logs_refresh)
-        .add_observer(on_logs_clear)
-        .add_systems(Update, (poll_ui_tasks, poll_logs_ui_tasks));
+        app.init_resource::<PendingRecordStarts>()
+            .add_plugins((
+                SimulatorMediaToolsPlugin,
+                UiIpcEventPlugin::<(
+                    SimulatorRecordToggleRequest,
+                    SimulatorSaveBaselineRequest,
+                    SimulatorVisualDiffRequest,
+                    SimulatorToggleLogsRequest,
+                    SimulatorLogsFilterRequest,
+                    SimulatorLogsRefreshRequest,
+                    SimulatorLogsClearRequest,
+                )>::default(),
+            ))
+            .add_observer(on_recording_state_added)
+            .add_observer(on_record_toggle)
+            .add_observer(on_save_baseline)
+            .add_observer(on_visual_diff_ui)
+            .add_observer(on_toggle_logs)
+            .add_observer(on_logs_filter)
+            .add_observer(on_logs_refresh)
+            .add_observer(on_logs_clear)
+            .add_systems(Update, (poll_ui_tasks, poll_logs_ui_tasks));
     }
 }
 
@@ -116,9 +119,20 @@ impl MediaPathGenerator {
     }
 }
 
+#[derive(Resource, Default)]
+struct PendingRecordStarts(HashSet<Entity>);
+
+fn on_recording_state_added(
+    trigger: On<Add<SimulatorRecordingState>>,
+    mut pending: ResMut<PendingRecordStarts>,
+) {
+    pending.0.remove(&trigger.event_target());
+}
+
 fn on_record_toggle(
     trigger: On<UiEvent<SimulatorRecordToggleRequest>>,
     devices: Query<(&SimulatorDevice, Option<&SimulatorRecordingState>)>,
+    mut pending_starts: ResMut<PendingRecordStarts>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -128,7 +142,10 @@ fn on_record_toggle(
         return;
     };
     if let Some(active) = recording {
-        let child = active.handle.lock().ok().and_then(|mut guard| guard.take());
+        pending_starts.0.remove(&entity);
+        let Some(mut child) = active.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+            return;
+        };
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
@@ -137,18 +154,18 @@ fn on_record_toggle(
             target: entity,
             udid,
             task: IoTaskPool::get().spawn(async move {
-                let result = match child {
-                    Some(mut child) => SimulatorMediaDriver::stop_recording(&mut child)
-                        .and_then(|()| SimulatorMediaDriver::verify_output(&PathBuf::from(&saved)))
-                        .map(|()| saved),
-                    None => Err("simulator recording handle already closed".to_string()),
-                };
+                let result = SimulatorMediaDriver::stop_recording(&mut child)
+                    .and_then(|()| SimulatorMediaDriver::verify_output(&PathBuf::from(&saved)))
+                    .map(|()| saved);
                 if let Some(wake) = wake {
                     wake.wake();
                 }
                 MediaUiOutcome::RecordingStopped(result)
             }),
         });
+        return;
+    }
+    if !pending_starts.0.insert(entity) {
         return;
     }
     let path = MediaPathGenerator::temp_file("recording", "mp4");
@@ -160,6 +177,7 @@ fn on_record_toggle(
             });
         }
         Err(error) => {
+            pending_starts.0.remove(&entity);
             if let Ok(mut state) = diffs.get_mut(entity) {
                 state.diff_ratio_bps = None;
                 state.diff_status = error;

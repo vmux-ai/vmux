@@ -256,9 +256,13 @@ fn open_request(
 
 fn broadcast_changed(
     changed: Query<(), (Changed<LastVisitedAt>, With<Url>)>,
+    mut removed_urls: RemovedComponents<Url>,
+    mut removed_visits: RemovedComponents<Visit>,
     mut pages: Query<&mut HistoryPageState>,
 ) {
-    if changed.iter().next().is_none() {
+    let urls_removed = removed_urls.read().count() > 0;
+    let visits_removed = removed_visits.read().count() > 0;
+    if changed.iter().next().is_none() && !urls_removed && !visits_removed {
         return;
     }
     for mut page in &mut pages {
