@@ -144,22 +144,22 @@ fn activate(
     tabs: Query<(Entity, &TabEntry, Has<Active>)>,
     mut commands: Commands,
 ) {
+    let mut final_target = None;
     for request in requests.read() {
-        let target = tabs
-            .iter()
-            .find(|(_, entry, _)| entry.id == request.id)
-            .map(|(entity, _, _)| entity);
-        let Some(target_entity) = target else {
-            continue;
-        };
-        for (entity, _, is_active) in &tabs {
-            if entity == target_entity {
-                if !is_active {
-                    commands.entity(entity).insert(Active);
-                }
-            } else if is_active {
-                commands.entity(entity).remove::<Active>();
+        if let Some((entity, _, _)) = tabs.iter().find(|(_, entry, _)| entry.id == request.id) {
+            final_target = Some(entity);
+        }
+    }
+    let Some(target_entity) = final_target else {
+        return;
+    };
+    for (entity, _, is_active) in &tabs {
+        if entity == target_entity {
+            if !is_active {
+                commands.entity(entity).try_insert(Active);
             }
+        } else if is_active {
+            commands.entity(entity).try_remove::<Active>();
         }
     }
 }

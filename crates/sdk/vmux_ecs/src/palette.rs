@@ -72,7 +72,7 @@ fn open(mut requests: MessageReader<PaletteOpenRequest>, mut state: ResMut<Palet
 }
 
 fn close(mut requests: MessageReader<PaletteCloseRequest>, mut state: ResMut<PaletteState>) {
-    if requests.read().next().is_none() {
+    if requests.read().count() == 0 {
         return;
     }
     state.open = false;

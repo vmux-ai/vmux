@@ -42,7 +42,10 @@ impl Plugin for PrimitivesPlugin {
         #[cfg(all(host, feature = "headless-host"))]
         app.configure_sets(
             bevy_app::Last,
-            vmux_store::AutoSaveSet::Flush.before(crate::service::ShutdownSet),
+            (
+                crate::ShutdownSet::Request.before(vmux_store::AutoSaveSet::Flush),
+                vmux_store::AutoSaveSet::Flush.before(crate::service::ShutdownSet),
+            ),
         );
     }
 }

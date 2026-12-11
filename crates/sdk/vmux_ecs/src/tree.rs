@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
@@ -51,16 +53,23 @@ fn toggle_expand(
     nodes: Query<(Entity, &TreeNodeKey, Has<TreeExpanded>)>,
     mut commands: Commands,
 ) {
+    let mut changes: HashMap<Entity, (bool, bool)> = HashMap::new();
     for request in requests.read() {
         for (entity, key, is_expanded) in &nodes {
             if key.id != request.id {
                 continue;
             }
-            if is_expanded {
-                commands.entity(entity).remove::<TreeExpanded>();
-            } else {
-                commands.entity(entity).insert(TreeExpanded);
-            }
+            changes
+                .entry(entity)
+                .and_modify(|(_, desired)| *desired = !*desired)
+                .or_insert((is_expanded, !is_expanded));
+        }
+    }
+    for (entity, (was_expanded, desired)) in changes {
+        if desired && !was_expanded {
+            commands.entity(entity).try_insert(TreeExpanded);
+        } else if !desired && was_expanded {
+            commands.entity(entity).try_remove::<TreeExpanded>();
         }
     }
 }
@@ -70,16 +79,23 @@ fn set_expanded(
     nodes: Query<(Entity, &TreeNodeKey, Has<TreeExpanded>)>,
     mut commands: Commands,
 ) {
+    let mut changes: HashMap<Entity, (bool, bool)> = HashMap::new();
     for request in requests.read() {
         for (entity, key, is_expanded) in &nodes {
             if key.id != request.id {
                 continue;
             }
-            if request.expanded && !is_expanded {
-                commands.entity(entity).insert(TreeExpanded);
-            } else if !request.expanded && is_expanded {
-                commands.entity(entity).remove::<TreeExpanded>();
-            }
+            changes
+                .entry(entity)
+                .and_modify(|(_, desired)| *desired = request.expanded)
+                .or_insert((is_expanded, request.expanded));
+        }
+    }
+    for (entity, (was_expanded, desired)) in changes {
+        if desired && !was_expanded {
+            commands.entity(entity).try_insert(TreeExpanded);
+        } else if !desired && was_expanded {
+            commands.entity(entity).try_remove::<TreeExpanded>();
         }
     }
 }
@@ -89,10 +105,10 @@ fn collapse_all(
     expanded: Query<Entity, (With<TreeNodeKey>, With<TreeExpanded>)>,
     mut commands: Commands,
 ) {
-    if requests.read().next().is_none() {
+    if requests.read().count() == 0 {
         return;
     }
     for entity in &expanded {
-        commands.entity(entity).remove::<TreeExpanded>();
+        commands.entity(entity).try_remove::<TreeExpanded>();
     }
 }
