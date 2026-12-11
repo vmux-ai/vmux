@@ -143,13 +143,43 @@ fn start_and_tui_start_subcommands_validate_help_and_non_tty_refusal() {
         .args(["start", "--agent", "claude"])
         .output()
         .unwrap();
-    assert!(!non_tty_start.status.success());
-    let start_stderr = String::from_utf8_lossy(&non_tty_start.stderr);
     assert!(
-        start_stderr.contains("requires an interactive terminal (TTY)"),
-        "unexpected stderr: {start_stderr}"
+        non_tty_start.status.success(),
+        "unexpected stderr: {}",
+        String::from_utf8_lossy(&non_tty_start.stderr)
+    );
+    let start_stdout = String::from_utf8_lossy(&non_tty_start.stdout);
+    assert!(
+        start_stdout.contains("workspace:") && start_stdout.contains("agent: claude"),
+        "unexpected stdout: {start_stdout}"
     );
     assert!(!non_tty_start.stdout.contains(&0x1b));
+
+    let non_tty_tui_start = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["tui", "start", "--agent", "claude"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_tui_start.status.success());
+    let tui_start_stderr = String::from_utf8_lossy(&non_tty_tui_start.stderr);
+    assert!(
+        tui_start_stderr.contains("requires a terminal (TTY)"),
+        "unexpected stderr: {tui_start_stderr}"
+    );
+    assert!(!non_tty_tui_start.stdout.contains(&0x1b));
+
+    let non_tty_interactive_start = Command::cargo_bin("vmux")
+        .unwrap()
+        .args(["start", "--interactive", "--agent", "claude"])
+        .output()
+        .unwrap();
+    assert!(!non_tty_interactive_start.status.success());
+    let interactive_stderr = String::from_utf8_lossy(&non_tty_interactive_start.stderr);
+    assert!(
+        interactive_stderr.contains("requires an interactive terminal (TTY)"),
+        "unexpected stderr: {interactive_stderr}"
+    );
+    assert!(!non_tty_interactive_start.stdout.contains(&0x1b));
 
     let non_tty_open_start = Command::cargo_bin("vmux")
         .unwrap()
