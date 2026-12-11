@@ -90,8 +90,8 @@ features-subtitle = 레이아웃, 브라우저, 노트, 에이전트, 개발 도
 features-group-workspace = 워크스페이스
 features-group-agents = 에이전트
 features-group-tools = 도구
-nav-framework = Framework
-fw-kicker = Framework
+nav-framework = SDK
+fw-kicker = VMUX SDK
 fw-title = 크로스 플랫폼 Rust를 간편하게.
 fw-subtitle = 하나의 Bevy ECS + Dioxus 코어로 데스크톱, 웹, TUI, 모바일, 서비스를 개발하세요. MIT / Apache-2.0.
 

@@ -90,8 +90,8 @@ features-subtitle = 版面配置、瀏覽器、筆記、代理與開發工具—
 features-group-workspace = 工作區
 features-group-agents = 代理
 features-group-tools = 工具
-nav-framework = Framework
-fw-kicker = Framework
+nav-framework = SDK
+fw-kicker = VMUX SDK
 fw-title = 讓跨平台 Rust 開發更簡單。
 fw-subtitle = 一套 Bevy ECS + Dioxus 核心涵蓋桌面、Web、TUI、行動端與服務。MIT / Apache-2.0。
 

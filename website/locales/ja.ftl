@@ -90,8 +90,8 @@ features-subtitle = 自由な画面レイアウト、Chromium ブラウザ、ノ
 features-group-workspace = ワークスペース
 features-group-agents = エージェント
 features-group-tools = ツール
-nav-framework = フレームワーク
-fw-kicker = フレームワーク
+nav-framework = SDK
+fw-kicker = VMUX SDK
 fw-title = Rust 1つで、あらゆる環境へ。
 fw-subtitle = デスクトップ・Web・TUI・モバイル・サービスを、ひとつの Bevy ECS + Dioxus コアで。MIT / Apache-2.0。
 

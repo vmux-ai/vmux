@@ -13,7 +13,7 @@ const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
 const FEATURES_DESCRIPTION: &str = "Window-Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
-const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
+const FRAMEWORK_TITLE: &str = "Vmux SDK — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
 const UI_TITLE: &str = "Vmux UI — Dioxus Component Library & Design System";
 const UI_DESCRIPTION: &str = "Explore vmux_ui setup, Tailwind CSS v4 semantic tokens, 6 live theme presets, interactive Dioxus components, and 56+ built-in icons.";
@@ -53,6 +53,8 @@ pub enum Route {
     FeaturesPage {},
     #[route("/dx")]
     DxPage {},
+    #[route("/sdk")]
+    SdkPage {},
     #[route("/framework")]
     FrameworkPage {},
     #[route("/ui")]
@@ -71,6 +73,8 @@ pub enum Route {
     LocaleFeaturesPage { lang: String },
     #[route("/:lang/dx")]
     LocaleDxPage { lang: String },
+    #[route("/:lang/sdk")]
+    LocaleSdkPage { lang: String },
     #[route("/:lang/framework")]
     LocaleFrameworkPage { lang: String },
     #[route("/:lang/ui")]
@@ -120,10 +124,10 @@ impl Route {
 
     pub fn framework(locale: Locale) -> Self {
         match locale.url_prefix() {
-            Some(prefix) => Self::LocaleFrameworkPage {
+            Some(prefix) => Self::LocaleSdkPage {
                 lang: prefix.to_string(),
             },
-            None => Self::FrameworkPage {},
+            None => Self::SdkPage {},
         }
     }
 
@@ -161,9 +165,11 @@ impl Route {
             Self::ProductsPage {} | Self::LocaleProductsPage { .. } => "/products",
             Self::FeaturesPage {} | Self::LocaleFeaturesPage { .. } => "/features",
             Self::DxPage {}
+            | Self::SdkPage {}
             | Self::FrameworkPage {}
             | Self::LocaleDxPage { .. }
-            | Self::LocaleFrameworkPage { .. } => "/framework",
+            | Self::LocaleSdkPage { .. }
+            | Self::LocaleFrameworkPage { .. } => "/sdk",
             Self::UiPage {} | Self::LocaleUiPage { .. } => "/ui",
             Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy",
             Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support",
@@ -175,7 +181,7 @@ impl Route {
             "/use-cases" => Self::use_cases(target),
             "/products" => Self::products(target),
             "/features" => Self::features(target),
-            "/framework" => Self::framework(target),
+            "/sdk" | "/framework" => Self::framework(target),
             "/ui" => Self::ui(target),
             "/privacy" => Self::privacy(target),
             "/support" => Self::support(target),
@@ -207,8 +213,10 @@ impl Route {
     pub fn is_framework(&self) -> bool {
         matches!(
             self,
-            Self::FrameworkPage {}
+            Self::SdkPage {}
+                | Self::FrameworkPage {}
                 | Self::DxPage {}
+                | Self::LocaleSdkPage { .. }
                 | Self::LocaleFrameworkPage { .. }
                 | Self::LocaleDxPage { .. }
         )
@@ -227,6 +235,7 @@ pub fn all_static_paths() -> Vec<String> {
         "/products".to_string(),
         "/features".to_string(),
         "/dx".to_string(),
+        "/sdk".to_string(),
         "/framework".to_string(),
         "/ui".to_string(),
         "/privacy".to_string(),
@@ -238,6 +247,7 @@ pub fn all_static_paths() -> Vec<String> {
             routes.push(format!("/{prefix}/use-cases"));
             routes.push(format!("/{prefix}/products"));
             routes.push(format!("/{prefix}/features"));
+            routes.push(format!("/{prefix}/sdk"));
             routes.push(format!("/{prefix}/framework"));
             routes.push(format!("/{prefix}/ui"));
             routes.push(format!("/{prefix}/privacy"));
@@ -475,6 +485,18 @@ fn FrameworkView(locale: Locale) -> Element {
 }
 
 #[component]
+fn SdkPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { FrameworkView { locale } }
+}
+
+#[component]
+fn LocaleSdkPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { FrameworkView { locale } }
+}
+
+#[component]
 fn FrameworkPage() -> Element {
     let locale = resolve_locale(None);
     rsx! { FrameworkView { locale } }
@@ -620,11 +642,12 @@ mod tests {
 
     #[test]
     fn routes_render_streamlined_nav_visuals_and_zero_internal_doc_links() {
-        for path in ["/", "/use-cases", "/features", "/framework", "/support"] {
+        for path in ["/", "/use-cases", "/features", "/sdk", "/ui", "/support"] {
             let html = render_route(path);
             assert!(html.contains("Use cases"), "{path} missing Use cases nav");
             assert!(html.contains("Features"), "{path} missing Features nav");
-            assert!(html.contains("Framework"), "{path} missing Framework nav");
+            assert!(html.contains(">SDK<"), "{path} missing SDK nav");
+            assert!(html.contains(">UI<"), "{path} missing UI nav");
             assert!(html.contains("GitHub"), "{path} missing GitHub nav");
             assert!(
                 !html.contains("href=\"/docs"),
@@ -667,7 +690,7 @@ mod tests {
             ja.lookup("hero-title"),
             "ブラウザ + エージェント + ツール。"
         );
-        assert_eq!(ja.lookup("nav-framework"), "フレームワーク");
+        assert_eq!(ja.lookup("nav-framework"), "SDK");
 
         let features_html = render_route("/features");
         assert!(features_html.contains("cursor-zoom-in"));
@@ -809,11 +832,8 @@ mod tests {
         );
         assert!(
             framework_html.contains("data-framework=\"design-system\"")
-                && framework_html.contains("vmux.toml")
-                && framework_html.contains("button.stories.ron")
-                && framework_html.contains("vmux-theme-scope")
-                && framework_html.contains("role=\"switch\""),
-            "/framework must render Design System & UI section with Tailwind, stories.ron, and live vmux_ui previews"
+                && framework_html.contains("/ui#quickstart"),
+            "/sdk must render concise UI & Theming section linking to /ui#quickstart"
         );
         let examples_start = framework_html
             .find("id=\"examples\"")
@@ -847,21 +867,23 @@ mod tests {
         assert!(ja_products.contains("Vmux CLI"));
 
         let ja_ui = render_route("/ja/ui");
-        assert!(ja_ui.contains("data-ui-section=\"setup\""));
+        assert!(ja_ui.contains("data-ui-section=\"quickstart\""));
         assert!(ja_ui.contains("data-vmux-command-palette"));
         assert!(ja_ui.contains("data-vmux-kanban-board"));
 
         let paths = all_static_paths();
         assert!(paths.contains(&"/products".to_string()));
+        assert!(paths.contains(&"/sdk".to_string()));
         assert!(paths.contains(&"/framework".to_string()));
         assert!(paths.contains(&"/ui".to_string()));
         assert!(paths.contains(&"/ja".to_string()));
         assert!(paths.contains(&"/ja/products".to_string()));
+        assert!(paths.contains(&"/ja/sdk".to_string()));
         assert!(paths.contains(&"/ja/framework".to_string()));
         assert!(paths.contains(&"/ja/ui".to_string()));
         assert!(paths.contains(&"/zh-hans/features".to_string()));
         assert!(paths.contains(&"/pt-br/use-cases".to_string()));
-        assert_eq!(paths.len(), 10 + 14 * 8);
+        assert_eq!(paths.len(), 11 + 14 * 9);
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
@@ -883,9 +905,9 @@ mod tests {
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
             ("/products", "data-product", 4usize),
-            ("/features", "data-feature", 27usize),
+            ("/features", "data-feature", 31usize),
             ("/use-cases", "data-use-case", 9usize),
-            ("/framework", "data-framework", 15usize),
+            ("/sdk", "data-framework", 12usize),
             ("/ui", "data-ui-section", 20usize),
         ] {
             let html = render_route(path);

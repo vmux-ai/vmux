@@ -90,8 +90,8 @@ features-subtitle = Diseño, navegador, notas, agentes y herramientas—ve cómo
 features-group-workspace = Espacio de trabajo
 features-group-agents = Agentes
 features-group-tools = Herramientas
-nav-framework = Framework
-fw-kicker = Framework
+nav-framework = SDK
+fw-kicker = VMUX SDK
 fw-title = Rust multiplataforma, simplificado.
 fw-subtitle = Un núcleo Bevy ECS + Dioxus para escritorio, web, TUI, móvil y servicios. MIT / Apache-2.0.
 

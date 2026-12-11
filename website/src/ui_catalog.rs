@@ -88,13 +88,13 @@ fn sidebar_groups() -> Vec<SidebarGroup> {
     };
     vec![
         SidebarGroup {
-            label: Some("Getting Started".to_string()),
+            label: Some("Quickstart".to_string()),
             subgroups: vec![SidebarSubgroup {
                 label: None,
                 icon_slug: None,
                 rail: false,
                 items: vec![
-                    item("setup", "Setup & Tailwind"),
+                    item("quickstart", "Quickstart"),
                     item("theming", "Theming & Tokens"),
                     item("stories", "Stories & Gallery"),
                 ],
@@ -195,9 +195,9 @@ fn GettingStartedSections() -> Element {
     ];
 
     rsx! {
-        section { id: "setup", "data-ui-section": "setup", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Getting Started" }
-            h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Setup & Tailwind v4" }
+        section { id: "quickstart", "data-ui-section": "quickstart", class: "scroll-mt-24 py-12",
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
+            h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Quickstart · Tailwind v4" }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                 "Add `vmux_ui` to your crate, configure `[[assets.tailwind]]` in `vmux.toml`, and import the semantic theme stylesheet alongside Tailwind CSS v4."
             }
@@ -224,7 +224,7 @@ fn GettingStartedSections() -> Element {
         }
 
         section { id: "theming", "data-ui-section": "theming", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Getting Started" }
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
             h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Theming & Semantic Tokens" }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                 "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads semantic `oklch` CSS variables across Light, Dark, and 6 curated presets."
@@ -255,7 +255,7 @@ fn GettingStartedSections() -> Element {
         section { id: "stories", "data-ui-section": "stories", class: "scroll-mt-24 py-12",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Getting Started" }
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
                     h2 { class: "mt-1 text-2xl font-semibold tracking-[-0.02em] text-text", "Stories & Built-in Gallery" }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
                         "Co-locate a `*.stories.ron` file beside any component to register interactive controls and preset states inside `vmux://ui/`."
@@ -277,7 +277,7 @@ fn GettingStartedSections() -> Element {
 
 #[component]
 pub fn UiCatalog() -> Element {
-    let mut active_slug = use_signal(|| "setup".to_string());
+    let mut active_slug = use_signal(|| "quickstart".to_string());
     use_section_spy("[data-ui-section]", active_slug);
 
     rsx! {
@@ -298,8 +298,8 @@ pub fn UiCatalog() -> Element {
                         div { class: "mt-7 flex flex-wrap items-center gap-3",
                             a {
                                 class: "vmux-primary-action action-spring inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]",
-                                href: "#setup",
-                                "Setup & Tailwind →"
+                                href: "#quickstart",
+                                "Quickstart →"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
@@ -308,7 +308,7 @@ pub fn UiCatalog() -> Element {
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                href: "{localize_href(\"/framework#design-system\")}",
+                                href: "{localize_href(\"/sdk#design-system\")}",
                                 "{t(\"nav-framework\")} →"
                             }
                             TryInVmuxButton { url: "vmux://ui/".to_string() }
