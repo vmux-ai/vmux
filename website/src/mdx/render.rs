@@ -104,13 +104,16 @@ pub fn InlineText(text: String) -> Element {
                 InlineSegment::Strong(s) => rsx! {
                     strong { class: "font-semibold text-text", "{s}" }
                 },
-                InlineSegment::Link { label, href } => rsx! {
-                    a {
-                        class: "font-medium text-link underline decoration-link/40 underline-offset-2 hover:text-link-hover",
-                        href: "{href}",
-                        "{label}"
+                InlineSegment::Link { label, href } => {
+                    let localized = crate::i18n::localize_href(&href);
+                    rsx! {
+                        a {
+                            class: "font-medium text-link underline decoration-link/40 underline-offset-2 hover:text-link-hover",
+                            href: "{localized}",
+                            "{label}"
+                        }
                     }
-                },
+                }
             }
         }
     }
