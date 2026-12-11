@@ -3,7 +3,7 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
-use crate::{features, framework, landing, legal, products, use_cases};
+use crate::{features, framework, landing, legal, products, ui_catalog, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Tools in one open-source Rust workspace: a Chromium browser, any ACP agent, and real tools built around your work—starting with programming and expanding to everyday and creative tasks.";
@@ -15,6 +15,8 @@ const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
 const FEATURES_DESCRIPTION: &str = "Window-Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
 const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
 const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
+const UI_TITLE: &str = "Vmux UI — Dioxus Component Library & Design System";
+const UI_DESCRIPTION: &str = "Explore vmux_ui setup, Tailwind CSS v4 semantic tokens, 6 live theme presets, interactive Dioxus components, and 56+ built-in icons.";
 const OG_IMAGE: &str = "https://vmux.ai/og.png";
 
 #[component]
@@ -53,6 +55,8 @@ pub enum Route {
     DxPage {},
     #[route("/framework")]
     FrameworkPage {},
+    #[route("/ui")]
+    UiPage {},
     #[route("/privacy")]
     PrivacyPage {},
     #[route("/support")]
@@ -69,6 +73,8 @@ pub enum Route {
     LocaleDxPage { lang: String },
     #[route("/:lang/framework")]
     LocaleFrameworkPage { lang: String },
+    #[route("/:lang/ui")]
+    LocaleUiPage { lang: String },
     #[route("/:lang/privacy")]
     LocalePrivacyPage { lang: String },
     #[route("/:lang/support")]
@@ -121,6 +127,15 @@ impl Route {
         }
     }
 
+    pub fn ui(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleUiPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::UiPage {},
+        }
+    }
+
     pub fn privacy(locale: Locale) -> Self {
         match locale.url_prefix() {
             Some(prefix) => Self::LocalePrivacyPage {
@@ -149,6 +164,7 @@ impl Route {
             | Self::FrameworkPage {}
             | Self::LocaleDxPage { .. }
             | Self::LocaleFrameworkPage { .. } => "/framework",
+            Self::UiPage {} | Self::LocaleUiPage { .. } => "/ui",
             Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy",
             Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support",
         }
@@ -160,6 +176,7 @@ impl Route {
             "/products" => Self::products(target),
             "/features" => Self::features(target),
             "/framework" => Self::framework(target),
+            "/ui" => Self::ui(target),
             "/privacy" => Self::privacy(target),
             "/support" => Self::support(target),
             _ => Self::home(target),
@@ -196,6 +213,10 @@ impl Route {
                 | Self::LocaleDxPage { .. }
         )
     }
+
+    pub fn is_ui(&self) -> bool {
+        matches!(self, Self::UiPage {} | Self::LocaleUiPage { .. })
+    }
 }
 
 pub fn all_static_paths() -> Vec<String> {
@@ -207,6 +228,7 @@ pub fn all_static_paths() -> Vec<String> {
         "/features".to_string(),
         "/dx".to_string(),
         "/framework".to_string(),
+        "/ui".to_string(),
         "/privacy".to_string(),
         "/support".to_string(),
     ];
@@ -217,6 +239,7 @@ pub fn all_static_paths() -> Vec<String> {
             routes.push(format!("/{prefix}/products"));
             routes.push(format!("/{prefix}/features"));
             routes.push(format!("/{prefix}/framework"));
+            routes.push(format!("/{prefix}/ui"));
             routes.push(format!("/{prefix}/privacy"));
             routes.push(format!("/{prefix}/support"));
         }
@@ -471,6 +494,42 @@ fn DxPage() -> Element {
 #[component]
 fn LocaleDxPage(lang: String) -> Element {
     rsx! { LocaleFrameworkPage { lang } }
+}
+
+#[component]
+fn UiView(locale: Locale) -> Element {
+    let title = if locale == Locale::EnUs {
+        UI_TITLE.to_string()
+    } else {
+        format!("Vmux UI — {}", locale.lookup("ui-title"))
+    };
+    let description = if locale == Locale::EnUs {
+        UI_DESCRIPTION.to_string()
+    } else {
+        locale.lookup("ui-subtitle").to_string()
+    };
+    rsx! {
+        Metadata {
+            title,
+            description,
+            keywords: "vmux_ui, dioxus components, tailwind v4, design system, oklch themes, rust ui library".to_string(),
+            base_path: "/ui",
+            locale,
+        }
+        ui_catalog::UiCatalog {}
+    }
+}
+
+#[component]
+fn UiPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { UiView { locale } }
+}
+
+#[component]
+fn LocaleUiPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { UiView { locale } }
 }
 
 #[component]
@@ -787,15 +846,22 @@ mod tests {
         assert!(ja_products.contains("Vmux Mobile"));
         assert!(ja_products.contains("Vmux CLI"));
 
+        let ja_ui = render_route("/ja/ui");
+        assert!(ja_ui.contains("data-ui-section=\"setup\""));
+        assert!(ja_ui.contains("data-vmux-command-palette"));
+        assert!(ja_ui.contains("data-vmux-kanban-board"));
+
         let paths = all_static_paths();
         assert!(paths.contains(&"/products".to_string()));
         assert!(paths.contains(&"/framework".to_string()));
+        assert!(paths.contains(&"/ui".to_string()));
         assert!(paths.contains(&"/ja".to_string()));
         assert!(paths.contains(&"/ja/products".to_string()));
         assert!(paths.contains(&"/ja/framework".to_string()));
+        assert!(paths.contains(&"/ja/ui".to_string()));
         assert!(paths.contains(&"/zh-hans/features".to_string()));
         assert!(paths.contains(&"/pt-br/use-cases".to_string()));
-        assert_eq!(paths.len(), 9 + 14 * 7);
+        assert_eq!(paths.len(), 10 + 14 * 8);
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {
@@ -819,7 +885,8 @@ mod tests {
             ("/products", "data-product", 4usize),
             ("/features", "data-feature", 27usize),
             ("/use-cases", "data-use-case", 9usize),
-            ("/framework", "data-framework", 11usize),
+            ("/framework", "data-framework", 15usize),
+            ("/ui", "data-ui-section", 20usize),
         ] {
             let html = render_route(path);
             let aside_start = html

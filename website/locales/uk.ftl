@@ -948,3 +948,14 @@ prod-cli-alt = Інспектор ECS Vmux зі середовищами Desktop
 
 fw-nav-design-system = Дизайн-система та UI
 fw-design-system-body = Оформлюйте застосунки за допомогою Tailwind CSS v4, семантичних токенів `oklch`, спільних компонентів Dioxus `vmux_ui` та інтерактивної галереї `vmux://ui/`.
+
+nav-ui = UI
+ui-kicker = VMUX_UI · ДИЗАЙН-СИСТЕМА
+ui-title = Бібліотека UI-компонентів
+ui-subtitle = Налаштування, семантичні токени Tailwind CSS v4, 6 живих тем та інтерактивні компоненти Dioxus для Desktop, Web і Mobile.
+fw-nav-tailwind-tokens = Tailwind і токени
+fw-tailwind-tokens-body = Додайте `[[assets.tailwind]]` у `vmux.toml` та імпортуйте `vmux_ui/assets/theme.css` для семантичних токенів `oklch`.
+fw-nav-theming = Теми та пресети
+fw-theming-body = Перемикайтеся між світлою, темною темою та 6 пресетами через `use_theme()` без зашитих кольорів.
+fw-nav-ui-library = Компоненти та галерея
+fw-ui-library-body = Компонуйте типізовані компоненти `vmux_ui` і реєструйте `*.stories.ron` для вбудованої галереї `vmux://ui/`.

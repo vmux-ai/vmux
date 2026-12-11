@@ -948,3 +948,14 @@ prod-cli-alt = Desktop과 백그라운드 Service 런타임을 표시하는 Vmux
 
 fw-nav-design-system = 디자인 시스템 & UI
 fw-design-system-body = Tailwind CSS v4, 시맨틱 `oklch` 테마 토큰, 공유 `vmux_ui` Dioxus 컴포넌트, 인터랙티브 `vmux://ui/` 컴포넌트 갤러리로 UI를 구성하세요.
+
+nav-ui = UI
+ui-kicker = VMUX_UI · 디자인 시스템
+ui-title = UI 컴포넌트 라이브러리
+ui-subtitle = 설정, Tailwind CSS v4 시맨틱 토큰, 6개 라이브 테마 프리셋, 인터랙티브 Dioxus 컴포넌트를 한곳에서 확인하세요.
+fw-nav-tailwind-tokens = Tailwind & 토큰
+fw-tailwind-tokens-body = `vmux.toml`에 `[[assets.tailwind]]`를 선언하고 `vmux_ui/assets/theme.css`를 가져와 시맨틱 `oklch` 토큰을 사용합니다.
+fw-nav-theming = 테마 & 프리셋
+fw-theming-body = `use_theme()`로 라이트·다크 및 6개 프리셋을 자동 전환하며 색상 하드코딩을 없앱니다.
+fw-nav-ui-library = 컴포넌트 & 갤러리
+fw-ui-library-body = 타입 안전 `vmux_ui` 컴포넌트를 조합하고 `*.stories.ron`으로 내장 `vmux://ui/` 갤러리에 등록하세요.

@@ -948,3 +948,14 @@ prod-cli-alt = فاحص Vmux ECS يعرض بيئتي Desktop وService في ال
 
 fw-nav-design-system = نظام التصميم وواجهة المستخدم
 fw-design-system-body = صمّم التطبيقات باستخدام Tailwind CSS v4 ورموز السمة الدلالية `oklch` ومكوّنات `vmux_ui` المشتركة في Dioxus ومعرض المكوّنات التفاعلي `vmux://ui/`.
+
+nav-ui = UI
+ui-kicker = VMUX_UI · نظام التصميم
+ui-title = مكتبة مكوّنات واجهة المستخدم
+ui-subtitle = الإعداد، رموز Tailwind CSS v4 الدلالية، 6 سمات حية، ومكوّنات Dioxus تفاعلية لسطح المكتب والويب والهاتف.
+fw-nav-tailwind-tokens = Tailwind والرموز
+fw-tailwind-tokens-body = أضف `[[assets.tailwind]]` في `vmux.toml` واستورد `vmux_ui/assets/theme.css` لاستخدام رموز `oklch` الدلالية.
+fw-nav-theming = السمات والإعدادات المسبقة
+fw-theming-body = بدّل بسلاسة بين الوضع الفاتح والداكن و6 سمات باستخدام `use_theme()` دون ألوان ثابتة.
+fw-nav-ui-library = المكوّنات والمعرض
+fw-ui-library-body = ركّب مكوّنات `vmux_ui` المكتوبة في Dioxus وسجّل ملفات `*.stories.ron` لمعرض `vmux://ui/` المدمج.
