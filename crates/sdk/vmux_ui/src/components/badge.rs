@@ -103,7 +103,7 @@ pub fn Badge(
 ) -> Element {
     let base = if let Some(tone) = tone {
         cn([
-            "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium",
+            "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium tracking-[-0.005em] transition-colors duration-150",
             size.class(),
             tone.style(variant),
         ])
@@ -115,7 +115,12 @@ pub fn Badge(
     rsx! {
         span { ..merged,
             if dot {
-                span { class: cn(["size-1.5 shrink-0 rounded-full", dot_tone, if pulse { "animate-pulse" } else { "" }]) }
+                span { class: "relative inline-flex size-1.5 shrink-0 items-center justify-center",
+                    if pulse {
+                        span { class: cn(["absolute inline-flex size-full animate-ping rounded-full opacity-60 motion-reduce:animate-none", dot_tone]) }
+                    }
+                    span { class: cn(["relative inline-flex size-1.5 rounded-full", dot_tone]) }
+                }
             }
             {children}
         }
@@ -141,7 +146,7 @@ mod tests {
         dom.render_immediate_to_vec();
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains("Online"), "{html}");
-        assert!(html.contains("animate-pulse"), "{html}");
+        assert!(html.contains("animate-ping"), "{html}");
         assert!(html.contains("bg-success"), "{html}");
     }
 }

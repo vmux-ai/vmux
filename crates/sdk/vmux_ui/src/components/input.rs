@@ -49,7 +49,7 @@ pub fn Input(
     #[props(default = rsx! {})] children: Element,
 ) -> Element {
     let base = cn([
-        "relative box-border flex w-full cursor-text items-center rounded-md border border-control-border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,box-shadow] placeholder:text-muted-foreground/75 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-2 focus:ring-ring/25 aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20 disabled:cursor-not-allowed disabled:opacity-50",
+        "relative box-border flex w-full cursor-text items-center rounded-md border border-control-border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/65 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-[3px] focus:ring-ring/20 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/15 disabled:cursor-not-allowed disabled:opacity-45",
         size.class(),
     ]);
     let merged = Attributes::new().class(base).merge(attributes);
@@ -96,12 +96,12 @@ pub fn InputGroup(
         InputSize::Md => "h-8 text-ui",
     };
     let border = if invalid {
-        "border-destructive ring-2 ring-destructive/20"
+        "border-destructive ring-[3px] ring-destructive/15"
     } else {
-        "border-control-border hover:border-control-border-hover focus-within:border-control-border-focus focus-within:ring-2 focus-within:ring-ring/25"
+        "border-control-border hover:border-control-border-hover focus-within:border-control-border-focus focus-within:ring-[3px] focus-within:ring-ring/20"
     };
     let disabled_class = if disabled {
-        "cursor-not-allowed opacity-50"
+        "cursor-not-allowed opacity-45"
     } else {
         ""
     };
@@ -110,7 +110,7 @@ pub fn InputGroup(
             "data-slot": "input-group",
             aria_invalid: invalid.then_some("true"),
             class: cn([
-                "flex w-full min-w-0 items-center overflow-hidden rounded-md border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,box-shadow] hover:bg-control-bg-hover focus-within:bg-control-bg-focus",
+                "flex w-full min-w-0 items-center overflow-hidden rounded-md border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-control-bg-hover focus-within:bg-control-bg-focus",
                 height,
                 border,
                 disabled_class,

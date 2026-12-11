@@ -16,7 +16,7 @@
   --muted-foreground: oklch(0.41 var(--surface-chroma) var(--surface-hue));
   --accent: oklch(0.905 var(--surface-chroma) var(--surface-hue));
   --accent-foreground: oklch(0.2 var(--surface-chroma) var(--surface-hue));
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.545 0.195 25);
   --destructive-foreground: oklch(0.985 0 0);
   /* Paired with the background of its own scheme, not carried across from the other one. */
   --success: oklch(0.52 0.13 156);
@@ -111,8 +111,8 @@
   --muted-foreground: oklch(0.69 var(--surface-chroma) var(--surface-hue));
   --accent: oklch(0.265 var(--surface-chroma) var(--surface-hue));
   --accent-foreground: oklch(0.95 var(--surface-chroma) var(--surface-hue));
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.68 0.185 22);
+  --destructive-foreground: oklch(0.985 0 0);
   --success: oklch(0.76 0.15 158);
   --success-foreground: oklch(0.205 0 0);
   --warning: oklch(0.79 0.145 78);
@@ -389,13 +389,18 @@
 }
 
 @keyframes dx-fade-zoom-in {
-  0% { opacity: 0; transform: scale(0.95) translateY(-2px); }
+  0% { opacity: 0; transform: scale(0.96) translateY(4px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 @keyframes dx-fade-zoom-out {
   0% { opacity: 1; transform: scale(1) translateY(0); }
-  100% { opacity: 0; transform: scale(0.95) translateY(-2px); }
+  100% { opacity: 0; transform: scale(0.96) translateY(4px); }
+}
+
+@keyframes vmux-skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 @keyframes dx-fade-in {
@@ -513,6 +518,18 @@
   display: none;
 }
 
+.vmux-skeleton {
+  background-color: var(--muted);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--foreground) 6%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: vmux-skeleton-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 .vmux-primary-fill {
   background: var(--foreground);
   color: var(--background);
@@ -522,16 +539,20 @@
   position: relative;
   background: var(--foreground);
   color: var(--background);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.12);
-  transition: opacity 120ms ease, transform 120ms ease;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vmux-primary-action:hover {
-  opacity: 0.88;
+  opacity: 0.9;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.16);
 }
 
 .vmux-primary-action:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .vmux-primary-action[role="option"] {
@@ -544,8 +565,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .vmux-skeleton {
+    animation: none;
+    background-image: none;
+  }
+
+  .vmux-primary-action,
   .vmux-primary-action[role="option"] {
     transition: none;
+  }
+
+  .vmux-primary-action:active {
+    transform: none;
   }
 }
 

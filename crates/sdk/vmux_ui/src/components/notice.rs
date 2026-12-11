@@ -20,11 +20,12 @@ pub fn Notice(
     let surface = if attached {
         "flex items-center gap-3 px-3 py-2 text-sm [&_button]:text-inherit"
     } else {
-        "flex items-start gap-3 rounded-xl bg-card px-4 py-3 text-sm"
+        "flex items-start gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors duration-150"
     };
+    let tone_surface = if attached { "" } else { kind.surface() };
     rsx! {
         div {
-            class: "{surface} {position}",
+            class: "{surface} {tone_surface} {position}",
             role: if kind == NoticeKind::Error { "alert" } else { "status" },
             "data-slot": if attached { "composer-notice" } else { "notice" },
             if !attached {
@@ -59,6 +60,14 @@ pub enum NoticeKind {
 }
 
 impl NoticeKind {
+    fn surface(self) -> &'static str {
+        match self {
+            Self::Info => "border-info/20 bg-info/[0.05]",
+            Self::Warning => "border-warning/25 bg-warning/[0.06]",
+            Self::Error => "border-destructive/20 bg-destructive/[0.05]",
+        }
+    }
+
     fn color(self) -> &'static str {
         match self {
             Self::Info => "text-info",

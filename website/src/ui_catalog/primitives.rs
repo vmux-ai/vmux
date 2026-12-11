@@ -3,13 +3,13 @@ use vmux_ui::components::avatar::Avatar;
 use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone, BadgeVariant};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize};
 use vmux_ui::components::card::{Card, SectionCard};
-use vmux_ui::components::checkbox::Checkbox;
+use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::input::{Input, InputSize};
 use vmux_ui::components::kbd::{Kbd, KeySequence};
 use vmux_ui::components::progress::TaskSteps;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::components::switch::Switch;
+use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::textarea::Textarea;
 use vmux_ui::icon::LineIcon;
 
@@ -112,6 +112,9 @@ pub(super) fn PrimitivesFormsSections() -> Element {
         use_signal(|| "Ship pure-data ECS plugins across Desktop, Web, and Mobile.".to_string());
     let mut auto_save = use_signal(|| true);
     let mut verified = use_signal(|| true);
+    let mut neutral_check = use_signal(|| false);
+    let mut switch_size = use_signal(|| SwitchSize::Md);
+    let mut controls_disabled = use_signal(|| false);
     let mut segment = use_signal(|| "desktop".to_string());
 
     rsx! {
@@ -338,23 +341,60 @@ pub(super) fn PrimitivesFormsSections() -> Element {
             slug: "switch",
             category: "Forms",
             title: "Switch & Checkbox",
-            description: "Accessible toggle switches and checkboxes styled with the active theme's primary gradient.",
+            description: "Accessible toggle switches and checkboxes with smooth spring-eased thumb and checkmark transitions.",
             code: CODE_SWITCH,
             preview: rsx! {
-                div { class: "flex flex-wrap items-center gap-8 rounded-2xl border border-border bg-surface/60 px-6 py-8",
-                    label { class: "inline-flex items-center gap-2.5 text-sm text-text",
-                        Switch {
-                            checked: Some(auto_save()),
-                            on_checked_change: move |v| auto_save.set(v),
+                div { class: "rounded-2xl border border-border bg-surface/60",
+                    div { class: "flex flex-wrap items-center gap-8 px-6 py-8",
+                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
+                            Switch {
+                                checked: Some(auto_save()),
+                                size: switch_size(),
+                                disabled: controls_disabled(),
+                                on_checked_change: move |v| auto_save.set(v),
+                            }
+                            span { if auto_save() { "Auto-save enabled" } else { "Auto-save paused" } }
                         }
-                        span { if auto_save() { "Auto-save enabled" } else { "Auto-save paused" } }
+                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
+                            Checkbox {
+                                checked: verified(),
+                                disabled: controls_disabled(),
+                                on_checked_change: move |v| verified.set(v),
+                            }
+                            span { if verified() { "Require explicit approvals" } else { "Approvals unchecked" } }
+                        }
+                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
+                            Checkbox {
+                                checked: neutral_check(),
+                                tone: CheckboxTone::Neutral,
+                                disabled: controls_disabled(),
+                                on_checked_change: move |v| neutral_check.set(v),
+                            }
+                            span { if neutral_check() { "Notify on completion" } else { "Silent background run" } }
+                        }
                     }
-                    label { class: "inline-flex items-center gap-2.5 text-sm text-text",
-                        Checkbox {
-                            checked: verified(),
-                            on_checked_change: move |v| verified.set(v),
+                    div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
+                        div { class: "flex items-center gap-1.5",
+                            span { class: "font-mono text-[11px] text-text-faint", "switch size" }
+                            for (label, val) in [("sm", SwitchSize::Sm), ("md", SwitchSize::Md)] {
+                                Button {
+                                    key: "{label}",
+                                    variant: if switch_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| switch_size.set(val),
+                                    "{label}"
+                                }
+                            }
                         }
-                        span { if verified() { "Require explicit approvals" } else { "Approvals unchecked" } }
+                        div { class: "flex items-center gap-1.5",
+                            span { class: "font-mono text-[11px] text-text-faint", "disabled" }
+                            Button {
+                                variant: if controls_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                onclick: move |_| controls_disabled.set(!controls_disabled()),
+                                if controls_disabled() { "true" } else { "false" }
+                            }
+                        }
                     }
                 }
             },

@@ -96,7 +96,7 @@ pub fn Pagination(
                 r#type: "button",
                 disabled: prev_disabled,
                 aria_label: translate("pagination-prev"),
-                class: "inline-flex h-8 cursor-pointer items-center justify-center rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+                class: "inline-flex h-8 cursor-pointer select-none items-center justify-center rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40",
                 onclick: move |_| {
                     if !prev_disabled {
                         on_page_change.call(current.saturating_sub(1));
@@ -120,9 +120,9 @@ pub fn Pagination(
                                 aria_label: page_label,
                                 aria_current: if is_active { "page" } else { "false" },
                                 class: if is_active {
-                                    "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md bg-card px-2 text-ui-xs font-semibold text-foreground ring-1 ring-border/70 disabled:pointer-events-none disabled:opacity-50"
+                                    "inline-flex h-8 min-w-8 cursor-pointer select-none items-center justify-center rounded-md bg-primary px-2 text-ui-xs font-semibold text-primary-foreground shadow-xs transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50"
                                 } else {
-                                    "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-2 text-ui-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+                                    "inline-flex h-8 min-w-8 cursor-pointer select-none items-center justify-center rounded-md px-2 text-ui-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40"
                                 },
                                 onclick: move |_| {
                                     if !disabled && page != current {
@@ -147,7 +147,7 @@ pub fn Pagination(
                 r#type: "button",
                 disabled: next_disabled,
                 aria_label: translate("pagination-next"),
-                class: "inline-flex h-8 cursor-pointer items-center justify-center rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+                class: "inline-flex h-8 cursor-pointer select-none items-center justify-center rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 ease-out hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40",
                 onclick: move |_| {
                     if !next_disabled {
                         on_page_change.call(current.saturating_add(1));

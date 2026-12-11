@@ -12,22 +12,22 @@ pub enum SwitchSize {
 impl SwitchSize {
     fn track(self) -> &'static str {
         match self {
-            Self::Sm => "h-5 w-9",
-            Self::Md => "h-6 w-10",
+            Self::Sm => "h-5 w-9 p-0.5",
+            Self::Md => "h-6 w-11 p-0.5",
         }
     }
 
     fn thumb(self) -> &'static str {
         match self {
             Self::Sm => "size-4 group-data-[state=checked]:translate-x-4",
-            Self::Md => "size-5 group-data-[state=checked]:translate-x-4",
+            Self::Md => "size-5 group-data-[state=checked]:translate-x-5",
         }
     }
 }
 
-const SWITCH: &str = "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full border border-control-border bg-foreground/[0.14] transition-colors hover:bg-foreground/[0.20] data-[state=checked]:border-transparent data-[state=checked]:bg-[image:var(--primary-gradient)] data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const SWITCH: &str = "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-foreground/[0.15] ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-foreground/[0.22] data-[state=checked]:bg-primary data-[state=checked]:ring-transparent data-[state=checked]:hover:bg-primary/90 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const SWITCH_THUMB: &str = "pointer-events-none block translate-x-0.5 rounded-full bg-background shadow-sm transition-transform will-change-transform group-data-[state=checked]:bg-primary-foreground";
+const SWITCH_THUMB: &str = "pointer-events-none block translate-x-0 rounded-full bg-card shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-[transform,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-active:scale-95 group-data-[state=checked]:bg-primary-foreground motion-reduce:transition-none motion-reduce:group-active:scale-100";
 
 #[derive(Props, Clone, PartialEq)]
 pub struct SwitchProps {
@@ -48,8 +48,8 @@ pub struct SwitchProps {
     pub on_checked_change: Callback<bool>,
     #[props(default, extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    #[props(default = rsx! {})]
-    pub children: Element,
+    #[props(default)]
+    pub children: Option<Element>,
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -79,10 +79,6 @@ pub fn Switch(props: SwitchProps) -> Element {
     let merged = Attributes::new()
         .class(cn([SWITCH, props.size.track()]))
         .merge(props.attributes);
-    let has_custom_children = props
-        .children
-        .as_ref()
-        .is_ok_and(|node| !node.template.roots.is_empty());
     rsx! {
         button {
             r#type: "button",
@@ -99,8 +95,8 @@ pub fn Switch(props: SwitchProps) -> Element {
                 }
             },
             ..merged,
-            if has_custom_children {
-                {props.children}
+            if let Some(children) = props.children {
+                {children}
             } else {
                 SwitchThumb { size: props.size }
             }
@@ -126,6 +122,45 @@ pub fn SwitchThumb(props: SwitchThumbProps) -> Element {
         .class(cn([SWITCH_THUMB, props.size.thumb()]))
         .merge(props.attributes);
     rsx! {
-        span { ..merged, {props.children} }
+        span { "data-slot": "switch-thumb", ..merged, {props.children} }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[component]
+    fn DefaultSwitchProbe() -> Element {
+        rsx! {
+            Switch { checked: Some(true) }
+        }
+    }
+
+    #[component]
+    fn CustomThumbSwitchProbe() -> Element {
+        rsx! {
+            Switch { checked: Some(false),
+                SwitchThumb { "data-custom": "yes" }
+            }
+        }
+    }
+
+    #[test]
+    fn switch_renders_default_thumb_when_children_are_omitted() {
+        let mut dom = VirtualDom::new(DefaultSwitchProbe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("role=\"switch\""), "html: {html}");
+        assert!(html.contains("data-slot=\"switch-thumb\""), "html: {html}");
+    }
+
+    #[test]
+    fn switch_preserves_explicit_custom_thumb_children() {
+        let mut dom = VirtualDom::new(CustomThumbSwitchProbe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-custom=\"yes\""), "html: {html}");
     }
 }

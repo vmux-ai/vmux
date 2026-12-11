@@ -69,15 +69,15 @@ pub(super) fn ShowcaseSection(
                 }
                 div {
                     role: "tablist",
-                    class: "inline-flex items-center gap-1 rounded-lg border border-border bg-surface/70 p-0.5 text-xs",
+                    class: "inline-flex items-center gap-0.5 rounded-lg border border-border/80 bg-surface/70 p-0.5 text-xs",
                     button {
                         r#type: "button",
                         role: "tab",
                         aria_selected: if tab() == "preview" { "true" } else { "false" },
                         class: if tab() == "preview" {
-                            "rounded-md bg-bg px-3 py-1 font-medium text-text shadow-xs"
+                            "rounded-md bg-bg px-3 py-1 font-medium text-text shadow-xs ring-1 ring-border/60 transition-[background-color,color,box-shadow] duration-150 ease-out"
                         } else {
-                            "rounded-md px-3 py-1 font-medium text-text-muted hover:text-text"
+                            "rounded-md px-3 py-1 font-medium text-text-muted transition-colors duration-150 ease-out hover:text-text"
                         },
                         onclick: move |_| tab.set("preview"),
                         "Preview"
@@ -87,9 +87,9 @@ pub(super) fn ShowcaseSection(
                         role: "tab",
                         aria_selected: if tab() == "code" { "true" } else { "false" },
                         class: if tab() == "code" {
-                            "rounded-md bg-bg px-3 py-1 font-medium text-text shadow-xs"
+                            "rounded-md bg-bg px-3 py-1 font-medium text-text shadow-xs ring-1 ring-border/60 transition-[background-color,color,box-shadow] duration-150 ease-out"
                         } else {
-                            "rounded-md px-3 py-1 font-medium text-text-muted hover:text-text"
+                            "rounded-md px-3 py-1 font-medium text-text-muted transition-colors duration-150 ease-out hover:text-text"
                         },
                         onclick: move |_| tab.set("code"),
                         "Code"
