@@ -331,11 +331,18 @@ pub struct SafeStorageName;
 
 impl SafeStorageName {
     pub fn of(value: &str) -> String {
-        let mut encoded = String::with_capacity(value.len() * 2);
-        for byte in value.as_bytes() {
-            write!(&mut encoded, "{byte:02x}").unwrap();
-        }
-        encoded
+        let digest = (value.len() > 100)
+            .then(|| ring::digest::digest(&ring::digest::SHA256, value.as_bytes()));
+        let (prefix, bytes): (&str, &[u8]) = match &digest {
+            Some(d) => ("h_", d.as_ref()),
+            None => ("", value.as_bytes()),
+        };
+        let mut out = String::with_capacity(prefix.len() + bytes.len() * 2);
+        out.push_str(prefix);
+        bytes.iter().for_each(|b| {
+            let _ = write!(&mut out, "{b:02x}");
+        });
+        out
     }
 }
 
@@ -353,5 +360,12 @@ mod tests {
             SafeStorageName::of("linear"),
             SafeStorageName::of("linear.")
         );
+        let long_a = format!("https://staging.example.com/{}/a", "segment-".repeat(25));
+        let long_b = format!("https://staging.example.com/{}/b", "segment-".repeat(25));
+        let name_a = SafeStorageName::of(&long_a);
+        let name_b = SafeStorageName::of(&long_b);
+        assert_eq!(name_a.len(), 66);
+        assert_eq!(name_b.len(), 66);
+        assert_ne!(name_a, name_b);
     }
 }

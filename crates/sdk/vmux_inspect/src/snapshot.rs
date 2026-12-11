@@ -420,15 +420,15 @@ impl SnapshotCommit<'_> {
     ) -> Result<SnapshotSummary, String> {
         if data.byte_size as usize > MAX_TOTAL_BYTES {
             return Err(format!(
-                "snapshot size {} exceeds {} byte limit",
-                data.byte_size, MAX_TOTAL_BYTES
+                "snapshot size {} exceeds {MAX_TOTAL_BYTES} byte limit",
+                data.byte_size
             ));
         }
         self.evict_to_fit(data.byte_size as usize)?;
         let created_at = CreatedAt::now();
         let final_label = label
-            .map(|text| text.trim().to_string())
-            .filter(|text| !text.is_empty())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
             .unwrap_or_else(|| id.clone());
         let record = SnapshotRecord {
             id,
@@ -451,28 +451,33 @@ impl SnapshotCommit<'_> {
         Ok(summary)
     }
 
-    fn evict_to_fit(&mut self, incoming_bytes: usize) -> Result<(), String> {
-        loop {
-            let mut entries: Vec<(Entity, bool, usize, i64)> = self
-                .0
-                .query::<(Entity, &SnapshotRecord, &CreatedAt)>()
-                .iter(self.0)
-                .map(|(e, r, c)| (e, r.pinned, r.byte_size as usize, c.0))
-                .collect();
-            let total_bytes: usize = entries.iter().map(|entry| entry.2).sum();
-            if entries.len() < MAX_SNAPSHOTS
-                && total_bytes.saturating_add(incoming_bytes) <= MAX_TOTAL_BYTES
-            {
-                return Ok(());
-            }
-            entries.sort_by_key(|entry| entry.3);
-            let Some(entity) = entries.into_iter().find(|e| !e.1).map(|e| e.0) else {
-                return Err(
-                    "snapshot limit reached and all retained snapshots are pinned".to_string(),
-                );
-            };
-            self.0.despawn(entity);
+    fn evict_to_fit(&mut self, incoming: usize) -> Result<(), String> {
+        let mut entries: Vec<_> = self
+            .0
+            .query::<(Entity, &SnapshotRecord, &CreatedAt)>()
+            .iter(self.0)
+            .map(|(e, r, c)| (e, r.pinned, r.byte_size as usize, c.0))
+            .collect();
+        let (pinned_count, pinned_bytes) = entries.iter().fold((0usize, 0usize), |(c, b), e| {
+            if e.1 { (c + 1, b + e.2) } else { (c, b) }
+        });
+        if pinned_count >= MAX_SNAPSHOTS || pinned_bytes.saturating_add(incoming) > MAX_TOTAL_BYTES
+        {
+            return Err("snapshot limit reached and all retained snapshots are pinned".into());
         }
+        let (mut count, mut bytes) = (entries.len(), entries.iter().map(|e| e.2).sum::<usize>());
+        entries.sort_by_key(|e| e.3);
+        for (entity, pinned, size, _) in entries {
+            if count < MAX_SNAPSHOTS && bytes.saturating_add(incoming) <= MAX_TOTAL_BYTES {
+                break;
+            }
+            if !pinned {
+                self.0.despawn(entity);
+                count -= 1;
+                bytes = bytes.saturating_sub(size);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -484,9 +489,9 @@ impl SnapshotStore<'_> {
             .0
             .query::<(&SnapshotRecord, &CreatedAt)>()
             .iter(self.0)
-            .map(|(record, created_at)| SnapshotRecordView(record).summary(*created_at))
+            .map(|(r, c)| SnapshotRecordView(r).summary(*c))
             .collect();
-        rows.sort_by_key(|right| std::cmp::Reverse(right.created_at_ms));
+        rows.sort_by_key(|r| std::cmp::Reverse(r.created_at_ms));
         rows
     }
 
@@ -494,8 +499,8 @@ impl SnapshotStore<'_> {
         self.0
             .query::<(&SnapshotRecord, &CapturedSnapshot)>()
             .iter(self.0)
-            .find(|(record, _)| record.id == id)
-            .map(|(_, captured)| Arc::clone(&captured.payload))
+            .find(|(r, _)| r.id == id)
+            .map(|(_, c)| Arc::clone(&c.payload))
     }
 
     fn delete(&mut self, id: &str) -> bool {
@@ -503,22 +508,18 @@ impl SnapshotStore<'_> {
             .0
             .query::<(Entity, &SnapshotRecord)>()
             .iter(self.0)
-            .find_map(|(entity, record)| (record.id == id).then_some(entity));
-        if let Some(entity) = found {
-            self.0.despawn(entity);
-            return true;
-        }
-        false
+            .find_map(|(e, r)| (r.id == id).then_some(e));
+        found.is_some_and(|e| {
+            self.0.despawn(e);
+            true
+        })
     }
 
     fn pin(&mut self, id: &str, pinned: bool) -> Result<bool, String> {
         let mut query = self.0.query::<(Entity, &SnapshotRecord)>();
-        let mut pinned_count = 0usize;
-        let mut target = None;
+        let (mut pinned_count, mut target) = (0usize, None);
         for (entity, record) in query.iter(self.0) {
-            if record.pinned {
-                pinned_count += 1;
-            }
+            pinned_count += usize::from(record.pinned);
             if record.id == id {
                 target = Some((entity, record.pinned));
             }
