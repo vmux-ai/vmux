@@ -74,7 +74,7 @@ pub fn Features() -> Element {
         .flat_map(|group| group.subgroups.iter())
         .flat_map(|subgroup| subgroup.items.iter().copied())
         .collect();
-    let mut active_slug = use_signal(|| "desktop".to_string());
+    let mut active_slug = use_signal(|| "clients".to_string());
     use_section_spy("[data-feature]", active_slug);
     let current_slug = active_slug();
 

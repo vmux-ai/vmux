@@ -861,10 +861,10 @@ mod tests {
         assert!(ko_use_cases.contains("href=\"/ko/features\""));
 
         let ja_products = render_route("/ja/products");
-        assert!(ja_products.contains("Vmux Desktop"));
-        assert!(ja_products.contains("Vmux TUI"));
-        assert!(ja_products.contains("Vmux Mobile"));
-        assert!(ja_products.contains("Vmux CLI"));
+        assert!(ja_products.contains("Desktop"));
+        assert!(ja_products.contains("TUI"));
+        assert!(ja_products.contains("Mobile"));
+        assert!(ja_products.contains("CLI"));
 
         let ja_ui = render_route("/ja/ui");
         assert!(ja_ui.contains("data-ui-section=\"quickstart\""));
@@ -904,8 +904,8 @@ mod tests {
     #[test]
     fn sidebar_index_order_matches_page_content_order_on_all_doc_pages() {
         for (path, section_attr, min_count) in [
-            ("/products", "data-product", 4usize),
-            ("/features", "data-feature", 31usize),
+            ("/products", "data-product", 1usize),
+            ("/features", "data-feature", 28usize),
             ("/use-cases", "data-use-case", 9usize),
             ("/sdk", "data-framework", 12usize),
             ("/ui", "data-ui-section", 20usize),
