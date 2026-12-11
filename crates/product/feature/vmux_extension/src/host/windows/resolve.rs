@@ -98,7 +98,9 @@ impl VirtualWindows<'_, '_> {
         id: i32,
         model: &ExtensionModel,
     ) -> Result<i32, ExtensionApiError> {
-        if self.contains_id(id, model) {
+        if self.windows.iter().any(|(_, wid, ..)| wid.0 == id)
+            || model.windows.iter().any(|window| window.id == id)
+        {
             return Ok(id);
         }
         if id >= ExtensionWindowSequence::FIRST_ID && id < self.sequence.0 {
