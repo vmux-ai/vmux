@@ -443,7 +443,14 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
         if frame.is_main() == 0 {
             return;
         }
-        let token = context.and_then(|context| BinDocumentIdentity::current_token(context));
+        let token = context.and_then(|context| {
+            if context.enter() == 0 {
+                return None;
+            }
+            let token = BinDocumentIdentity::current_token(context);
+            context.exit();
+            token
+        });
         if let Ok(mut registry) = RENDER_BROWSERS.lock() {
             if let Some(token) = token {
                 registry.release_context(browser.identifier(), &token);
@@ -479,6 +486,16 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
             }
             return 1;
         }
+        if name.as_deref() == Some(PROCESS_MESSAGE_BIN_IPC_EPOCH) {
+            if let (Some(browser), Some(message)) = (_browser, message)
+                && let Some(arguments) = message.argument_list()
+                && let Ok(epoch) = arguments.string(0).into_string().parse::<u64>()
+                && let Ok(mut registry) = RENDER_BROWSERS.lock()
+            {
+                registry.set_ipc_epoch(browser.identifier(), epoch);
+            }
+            return 1;
+        }
         if let Some(browser) = _browser
             && let Some(message) = message
             && let Some(frame) = frame
@@ -494,14 +511,6 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
                 PROCESS_MESSAGE_BIN_HOST_EMIT => {
                     if let Some(ctx) = frame.v8_context() {
                         handle_bin_listen_message(message, browser_id, ctx);
-                    }
-                }
-                PROCESS_MESSAGE_BIN_IPC_EPOCH => {
-                    if let Some(arguments) = message.argument_list()
-                        && let Ok(epoch) = arguments.string(0).into_string().parse::<u64>()
-                        && let Ok(mut registry) = RENDER_BROWSERS.lock()
-                    {
-                        registry.set_ipc_epoch(browser_id, epoch);
                     }
                 }
                 _ => {}
@@ -598,7 +607,7 @@ fn handle_listen_message(message: &ProcessMessage, browser_id: c_int, mut ctx: V
     let Some(argument_list) = message.argument_list() else {
         return;
     };
-    let Some(token) = authorized_host_message(&argument_list, &ctx) else {
+    let Some((token, epoch)) = parse_host_message_auth(&argument_list) else {
         return;
     };
     let id = argument_list.string(0).into_string();
@@ -614,6 +623,9 @@ fn handle_listen_message(message: &ProcessMessage, browser_id: c_int, mut ctx: V
         let Ok(registry) = RENDER_BROWSERS.lock() else {
             return;
         };
+        if registry.ipc_epoch(browser_id) != Some(epoch) {
+            return;
+        }
         registry.listeners(browser_id, &token, &id)
     };
     let Some(callbacks) = callbacks else {
@@ -621,17 +633,19 @@ fn handle_listen_message(message: &ProcessMessage, browser_id: c_int, mut ctx: V
     };
 
     if ctx.enter().is_positive() {
-        for callback in callbacks {
-            let mut obj = v8_value_create_object(
-                Some(&mut V8DefaultAccessorBuilder::build()),
-                Some(&mut V8DefaultInterceptorBuilder::build()),
-            );
-            if let Some(arg) = json_to_v8(value.clone()) {
-                let _ = callback.execute_function_with_context(
-                    Some(&mut ctx),
-                    obj.as_mut(),
-                    Some(&[Some(arg)]),
+        if BinDocumentIdentity::current_token(&ctx).as_deref() == Some(token.as_str()) {
+            for callback in callbacks {
+                let mut obj = v8_value_create_object(
+                    Some(&mut V8DefaultAccessorBuilder::build()),
+                    Some(&mut V8DefaultInterceptorBuilder::build()),
                 );
+                if let Some(arg) = json_to_v8(value.clone()) {
+                    let _ = callback.execute_function_with_context(
+                        Some(&mut ctx),
+                        obj.as_mut(),
+                        Some(&[Some(arg)]),
+                    );
+                }
             }
         }
         ctx.exit();
@@ -642,7 +656,7 @@ fn handle_bin_listen_message(message: &ProcessMessage, browser_id: c_int, mut ct
     let Some(argument_list) = message.argument_list() else {
         return;
     };
-    let Some(token) = authorized_host_message(&argument_list, &ctx) else {
+    let Some((token, epoch)) = parse_host_message_auth(&argument_list) else {
         return;
     };
     let id = argument_list.string(0).into_string();
@@ -663,6 +677,9 @@ fn handle_bin_listen_message(message: &ProcessMessage, browser_id: c_int, mut ct
         let Ok(registry) = RENDER_BROWSERS.lock() else {
             return;
         };
+        if registry.ipc_epoch(browser_id) != Some(epoch) {
+            return;
+        }
         registry.listeners(browser_id, &token, &id)
     };
     let Some(callbacks) = callbacks else {
@@ -670,29 +687,29 @@ fn handle_bin_listen_message(message: &ProcessMessage, browser_id: c_int, mut ct
     };
 
     if ctx.enter().is_positive() {
-        for callback in callbacks {
-            let array_buffer = v8_value_create_array_buffer_with_copy(buffer.as_mut_ptr(), len);
-            let mut this = v8_value_create_object(
-                Some(&mut V8DefaultAccessorBuilder::build()),
-                Some(&mut V8DefaultInterceptorBuilder::build()),
-            );
-            let _ = callback.execute_function_with_context(
-                Some(&mut ctx),
-                this.as_mut(),
-                Some(&[array_buffer]),
-            );
+        if BinDocumentIdentity::current_token(&ctx).as_deref() == Some(token.as_str()) {
+            for callback in callbacks {
+                let array_buffer = v8_value_create_array_buffer_with_copy(buffer.as_mut_ptr(), len);
+                let mut this = v8_value_create_object(
+                    Some(&mut V8DefaultAccessorBuilder::build()),
+                    Some(&mut V8DefaultInterceptorBuilder::build()),
+                );
+                let _ = callback.execute_function_with_context(
+                    Some(&mut ctx),
+                    this.as_mut(),
+                    Some(&[array_buffer]),
+                );
+            }
         }
         ctx.exit();
     }
 }
 
-fn authorized_host_message(arguments: &cef::ListValue, context: &V8Context) -> Option<String> {
+fn parse_host_message_auth(arguments: &cef::ListValue) -> Option<(String, u64)> {
     let token = arguments.string(2).into_string();
-    if BinDocumentIdentity::current_token(context).as_deref() != Some(token.as_str()) {
-        return None;
-    }
+    BinDocumentIdentity::from_token(&token)?;
     let epoch = arguments.string(3).into_string().parse::<u64>().ok()?;
-    (current_bin_ipc_epoch(context) == Some(epoch)).then_some(token)
+    Some((token, epoch))
 }
 
 fn bind_cef_api(context: &V8Context) {
