@@ -61,17 +61,31 @@ App::new()
 const JS_QS_UI: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
 
-const TodoUiState = defineUiState({ id: "todo_ui_state@1", initial: { items: [], remaining: 0 } });
+const TodoUiState = defineUiState({
+  id: "todo_ui_state@1",
+  initial: { items: [], remaining: 0 },
+});
 const AddTodo = defineUiEvent({ id: "add_todo@1" });
 const client = createVmuxClient();
 
 function TodoCounter() {
   const state = useUiState(TodoUiState);
   const addTodo = useSendUiEvent(AddTodo);
-  return <button onClick={() => addTodo({ title: "Ship v1" })}>Remaining: {state.remaining}</button>;
+
+  return (
+    <button onClick={() => addTodo({ title: "Ship v1" })}>
+      Remaining: {state.remaining}
+    </button>
+  );
 }
 
-export const App = () => <VmuxProvider client={client}><TodoCounter /></VmuxProvider>;"#;
+export function App() {
+  return (
+    <VmuxProvider client={client}>
+      <TodoCounter />
+    </VmuxProvider>
+  );
+}"#;
 
 const HOST_UI_DIOXUS: &str = r#"#[component]
 fn TodoPageView() -> Element {
@@ -95,7 +109,12 @@ fn TodoPageView() -> Element {
 const HOST_UI_REACT: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
 
-const TodoUiState = defineUiState<{ items: { id: number; title: string; done: boolean }[]; remaining: number }>({
+type TodoState = {
+  items: { id: number; title: string; done: boolean }[];
+  remaining: number;
+};
+
+const TodoUiState = defineUiState<TodoState>({
   id: "todo_ui_state@1",
   initial: { items: [], remaining: 0 },
 });
@@ -105,10 +124,17 @@ const client = createVmuxClient({ baseUrl: "http://127.0.0.1:3030" });
 export function TodoPage() {
   const state = useUiState(TodoUiState);
   const addTodo = useSendUiEvent(AddTodo);
+
   return (
     <VmuxProvider client={client}>
-      <ul>{state.items.map((row) => <li key={row.id}>{row.title}</li>)}</ul>
-      <button onClick={() => addTodo({ title: "Ship v1" })}>Add task</button>
+      <ul>
+        {state.items.map((row) => (
+          <li key={row.id}>{row.title}</li>
+        ))}
+      </ul>
+      <button onClick={() => addTodo({ title: "Ship v1" })}>
+        Add task
+      </button>
     </VmuxProvider>
   );
 }"#;

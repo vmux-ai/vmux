@@ -4,7 +4,7 @@ use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
 
-static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -14,9 +14,8 @@ fn escape_html(s: &str) -> String {
 
 fn resolve_syntax_token(token: &str) -> &str {
     match token.to_ascii_lowercase().as_str() {
-        "ts" | "tsx" | "typescript" | "jsx" | "mjs" | "cjs" | "javascript" => "js",
         "ron" => "rs",
-        "toml" => "yaml",
+        "mjs" | "cjs" => "js",
         _ => token,
     }
 }
