@@ -56,7 +56,7 @@ impl GitRuntimeOps<'_> {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.0.interactive.spawn(wake, run)
+        self.0.interactive.try_spawn(wake, run).ok()
     }
 
     pub fn spawn_operation<T: Send + 'static>(
@@ -64,7 +64,7 @@ impl GitRuntimeOps<'_> {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.0.operations.spawn(wake, run)
+        self.0.operations.try_spawn(wake, run).ok()
     }
 
     pub fn spawn_background<T: Send + 'static>(
@@ -72,7 +72,7 @@ impl GitRuntimeOps<'_> {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<GitTask<T>> {
-        self.0.background.spawn(wake, run)
+        self.0.background.try_spawn(wake, run).ok()
     }
 }
 
