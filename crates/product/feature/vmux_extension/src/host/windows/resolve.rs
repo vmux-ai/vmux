@@ -7,21 +7,14 @@ use super::{
 
 impl VirtualWindows<'_, '_> {
     pub(super) fn focused_host_id(model: &ExtensionModel) -> Option<i32> {
-        model
-            .windows
-            .iter()
-            .find(|window| window.focused)
-            .map(|window| window.id)
+        model.windows.iter().find(|w| w.focused).map(|w| w.id)
     }
 
     pub(super) fn focus_fallback(host_window_id: Option<i32>, model: &ExtensionModel) -> i32 {
-        if let Some(id) = host_window_id
-            && model.windows.iter().any(|window| window.id == id)
-        {
-            return id;
-        }
-        Self::focused_host_id(model)
-            .or_else(|| model.windows.first().map(|window| window.id))
+        host_window_id
+            .filter(|id| model.windows.iter().any(|w| w.id == *id))
+            .or_else(|| Self::focused_host_id(model))
+            .or_else(|| model.windows.first().map(|w| w.id))
             .unwrap_or(WINDOW_ID_NONE)
     }
 
@@ -98,7 +91,9 @@ impl VirtualWindows<'_, '_> {
         id: i32,
         model: &ExtensionModel,
     ) -> Result<i32, ExtensionApiError> {
-        if self.contains_id(id, model) {
+        if self.windows.iter().any(|(_, wid, ..)| wid.0 == id)
+            || model.windows.iter().any(|window| window.id == id)
+        {
             return Ok(id);
         }
         if id >= ExtensionWindowSequence::FIRST_ID && id < self.sequence.0 {
