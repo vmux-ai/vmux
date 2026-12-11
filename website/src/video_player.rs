@@ -178,7 +178,7 @@ pub fn ChapterVideoPlayer(
                         aria_label: "{entry.alt}",
                         onclick: move |_| toggle_play(&video_id),
                     }
-                    div { class: "pointer-events-none absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-border bg-bg/80 px-1.5 py-1 font-mono text-[11px] text-text-muted opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100",
+                    div { class: "pointer-events-none absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-full border border-border bg-bg/80 px-1.5 py-1 font-mono text-[11px] text-text-muted opacity-0 backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100",
                         button {
                             r#type: "button",
                             aria_label: if playing() { t("ui-pause") } else { t("ui-play") },
