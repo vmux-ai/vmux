@@ -37,6 +37,8 @@ pub(super) fn DiffSectionBody(
         .clone()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| path.read().clone());
+    let active_repo = repo_root.read();
+    let normalized_repo = active_repo.trim_end_matches('/');
     let ann_state = use_ui_state::<AnnotationUiState>().state;
     let file_annotations: Vec<AnnotationItem> = ann_state
         .read()
@@ -46,11 +48,14 @@ pub(super) fn DiffSectionBody(
         .filter(|item| {
             matches!(
                 &item.anchor,
-                AnnotationAnchor::DiffLine { file_path, .. }
-                    if !effective_file.is_empty()
-                        && (file_path == &effective_file
-                            || effective_file.ends_with(file_path.as_str())
-                            || file_path.ends_with(effective_file.as_str()))
+                AnnotationAnchor::DiffLine {
+                    repo_root: ann_repo,
+                    file_path,
+                    ..
+                } if (normalized_repo.is_empty()
+                        || ann_repo.is_empty()
+                        || ann_repo.trim_end_matches('/') == normalized_repo)
+                    && DiffAnnotationPath(file_path).matches(&effective_file)
             )
         })
         .cloned()
@@ -320,4 +325,39 @@ pub(super) struct VisibleDiffSection {
     pub(super) rows: Vec<GitDiffRow>,
     pub(super) top_spacer: f64,
     pub(super) bottom_spacer: f64,
+}
+
+struct DiffAnnotationPath<'a>(&'a str);
+
+impl DiffAnnotationPath<'_> {
+    fn matches(self, diff_path: &str) -> bool {
+        let ann = self.0.trim_start_matches("./").trim_end_matches('/');
+        let diff = diff_path.trim_start_matches("./").trim_end_matches('/');
+        if ann.is_empty() || diff.is_empty() {
+            return false;
+        }
+        ann == diff
+            || diff
+                .strip_suffix(ann)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+            || ann
+                .strip_suffix(diff)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DiffAnnotationPath;
+
+    #[test]
+    fn diff_file_path_matching_requires_non_empty_and_segment_boundaries() {
+        assert!(!DiffAnnotationPath("").matches("src/main.rs"));
+        assert!(!DiffAnnotationPath("src/main.rs").matches(""));
+        assert!(DiffAnnotationPath("src/router.rs").matches("src/router.rs"));
+        assert!(DiffAnnotationPath("src/router.rs").matches("/repo/src/router.rs"));
+        assert!(DiffAnnotationPath("/repo/src/router.rs").matches("src/router.rs"));
+        assert!(!DiffAnnotationPath("router.rs").matches("src/api_router.rs"));
+        assert!(!DiffAnnotationPath("src/api_router.rs").matches("router.rs"));
+    }
 }

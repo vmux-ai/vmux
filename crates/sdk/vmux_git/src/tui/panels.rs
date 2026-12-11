@@ -39,16 +39,18 @@ pub(super) fn ChangesPanel() -> Element {
     }
 
     let total = files.len();
+    let offset = scroll().min(total.saturating_sub(1));
     rsx! {
         VirtualList {
             total,
             viewport_rows: 24,
-            scroll_offset: scroll(),
+            scroll_offset: offset,
             on_wheel: move |wheel: ScrollWheelEvent| {
+                let current = (*scroll.peek()).min(total.saturating_sub(1));
                 if wheel.delta_y > 0 {
-                    scroll.set((scroll() + 2).min(total.saturating_sub(1)));
+                    scroll.set((current + 2).min(total.saturating_sub(1)));
                 } else {
-                    scroll.set(scroll().saturating_sub(2));
+                    scroll.set(current.saturating_sub(2));
                 }
             },
             render_item: Callback::new(move |idx: usize| {
@@ -136,8 +138,14 @@ pub(super) fn BranchesPanel() -> Element {
     };
     let has_more = snap.catalog(active_collection.into()).has_more;
     let catalog: GitCatalog = active_collection.into();
-    let mut scroll = use_signal(|| 0usize);
+    let mut scroll = use_signal(|| (GitBranchCollection::Local, 0usize));
     let total = items.len();
+    let (saved_col, saved_offset) = scroll();
+    let offset = if saved_col == active_collection {
+        saved_offset.min(total.saturating_sub(1))
+    } else {
+        0
+    };
 
     rsx! {
         View {
@@ -155,16 +163,22 @@ pub(super) fn BranchesPanel() -> Element {
             VirtualList {
                 total,
                 viewport_rows: 12,
-                scroll_offset: scroll(),
+                scroll_offset: offset,
                 on_wheel: move |wheel: ScrollWheelEvent| {
+                    let (saved_col, saved_offset) = *scroll.peek();
+                    let current = if saved_col == active_collection {
+                        saved_offset.min(total.saturating_sub(1))
+                    } else {
+                        0
+                    };
                     if wheel.delta_y > 0 {
-                        let next = (scroll() + 2).min(total.saturating_sub(1));
-                        scroll.set(next);
+                        let next = (current + 2).min(total.saturating_sub(1));
+                        scroll.set((active_collection, next));
                         if has_more && next + 4 >= total {
                             let _ = send(&GitCatalogNextRequest { catalog });
                         }
                     } else {
-                        scroll.set(scroll().saturating_sub(2));
+                        scroll.set((active_collection, current.saturating_sub(2)));
                     }
                 },
                 render_item: Callback::new(move |idx: usize| {
@@ -283,15 +297,17 @@ pub(super) fn CommitsPanel() -> Element {
     let has_more = snap.commits.has_more;
     let mut scroll = use_signal(|| 0usize);
     let total = commits.len();
+    let offset = scroll().min(total.saturating_sub(1));
 
     rsx! {
         VirtualList {
             total,
             viewport_rows: 24,
-            scroll_offset: scroll(),
+            scroll_offset: offset,
             on_wheel: move |wheel: ScrollWheelEvent| {
+                let current = (*scroll.peek()).min(total.saturating_sub(1));
                 if wheel.delta_y > 0 {
-                    let next = (scroll() + 2).min(total.saturating_sub(1));
+                    let next = (current + 2).min(total.saturating_sub(1));
                     scroll.set(next);
                     if has_more && next + 6 >= total {
                         let _ = send(&GitCatalogNextRequest {
@@ -299,7 +315,7 @@ pub(super) fn CommitsPanel() -> Element {
                         });
                     }
                 } else {
-                    scroll.set(scroll().saturating_sub(2));
+                    scroll.set(current.saturating_sub(2));
                 }
             },
             render_item: Callback::new(move |idx: usize| {
@@ -349,16 +365,19 @@ pub(super) fn StashPanel() -> Element {
         };
     }
 
+    let offset = scroll().min(total.saturating_sub(1));
+
     rsx! {
         VirtualList {
             total,
             viewport_rows: 24,
-            scroll_offset: scroll(),
+            scroll_offset: offset,
             on_wheel: move |wheel: ScrollWheelEvent| {
+                let current = (*scroll.peek()).min(total.saturating_sub(1));
                 if wheel.delta_y > 0 {
-                    scroll.set((scroll() + 2).min(total.saturating_sub(1)));
+                    scroll.set((current + 2).min(total.saturating_sub(1)));
                 } else {
-                    scroll.set(scroll().saturating_sub(2));
+                    scroll.set(current.saturating_sub(2));
                 }
             },
             render_item: Callback::new(move |idx: usize| {

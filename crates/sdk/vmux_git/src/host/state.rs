@@ -43,6 +43,7 @@ impl Plugin for StatePlugin {
 #[derive(Component, Default)]
 #[require(
     vmux_ecs::UiState<GitUiState>,
+    vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
     GitPageControllerState,
     GitDirectoryNavigation,
     PendingBranchCheckout,

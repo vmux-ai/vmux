@@ -50,6 +50,7 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
     let review = use_ui_state::<GitReviewUiState>().state;
     let state = review.read().clone();
     let annotations_state = use_ui_state::<AnnotationUiState>().state;
+    let normalized_repo = repo_root.trim_end_matches('/');
     let diff_annotations: Vec<(String, u32, String, String)> = annotations_state
         .read()
         .items
@@ -57,11 +58,17 @@ pub(super) fn GitReviewDrawer(repo_root: String, default_path: String) -> Elemen
         .filter(|item| item.status != AnnotationStatus::Resolved)
         .filter_map(|item| match &item.anchor {
             AnnotationAnchor::DiffLine {
+                repo_root: ann_repo,
                 file_path,
                 side,
                 start_line,
                 ..
-            } if !file_path.is_empty() && *start_line > 0 => {
+            } if !file_path.is_empty()
+                && *start_line > 0
+                && (normalized_repo.is_empty()
+                    || ann_repo.is_empty()
+                    || ann_repo.trim_end_matches('/') == normalized_repo) =>
+            {
                 let side_str = match side {
                     AnnotationDiffSide::Left => "LEFT",
                     AnnotationDiffSide::Right => "RIGHT",
