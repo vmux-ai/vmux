@@ -196,12 +196,16 @@ struct MediaOfferDetails {
 
 #[derive(Component)]
 struct PromptSendOp {
+    source: Entity,
     source_epoch: u64,
     session_generation: u64,
 }
 
 #[derive(Component)]
-struct ScopedActionOp;
+struct ScopedActionOp {
+    source: Entity,
+    source_epoch: u64,
+}
 
 #[derive(Component)]
 struct ModelsReadOp {
@@ -212,6 +216,7 @@ struct ModelsReadOp {
 
 #[derive(Component)]
 struct MediaReadOp {
+    source: Entity,
     source_epoch: u64,
     session_generation: u64,
     request_id: u64,

@@ -134,8 +134,17 @@ fn collect_load_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<LoadCredentialsTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -168,8 +177,17 @@ fn collect_persist_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<PersistCredentialsTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -201,8 +219,17 @@ fn collect_remove_credentials(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<RemoveCredentialsTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -235,8 +262,17 @@ fn collect_open_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<OpenConnectionTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -271,8 +307,17 @@ fn collect_close_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        if StreamHandle::poll_task(&mut task.0).is_none() {
-            continue;
+        match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(())) => {}
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<CloseConnectionTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         }
         commands
             .entity(entity)
@@ -306,8 +351,17 @@ fn collect_reset_connection(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        if StreamHandle::poll_task(&mut task.0).is_none() {
-            continue;
+        match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(())) => {}
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<ResetConnectionTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         }
         commands
             .entity(entity)

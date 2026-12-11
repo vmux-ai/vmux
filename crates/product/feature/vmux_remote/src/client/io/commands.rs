@@ -218,8 +218,17 @@ fn submit_send_prompt(
 
 fn collect_send_prompt(mut tasks: Query<(Entity, &mut SendPromptTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<SendPromptTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -249,8 +258,17 @@ fn submit_cancel_chat(
 
 fn collect_cancel_chat(mut tasks: Query<(Entity, &mut CancelChatTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<CancelChatTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -284,8 +302,17 @@ fn submit_approve_call(
 
 fn collect_approve_call(mut tasks: Query<(Entity, &mut ApproveCallTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<ApproveCallTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -319,8 +346,17 @@ fn collect_select_model(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<SelectRemoteModelTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -354,8 +390,17 @@ fn collect_set_effort(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<SetRemoteEffortTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -389,8 +434,17 @@ fn submit_read_models(
 
 fn collect_read_models(mut tasks: Query<(Entity, &mut ReadModelsTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(receipt) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let receipt = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<ReadModelsTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -421,8 +475,17 @@ fn submit_read_media(
 
 fn collect_read_media(mut tasks: Query<(Entity, &mut ReadMediaTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<ReadMediaTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)
@@ -451,8 +514,17 @@ fn submit_read_team(
 
 fn collect_read_team(mut tasks: Query<(Entity, &mut ReadTeamTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) = StreamHandle::poll_task(&mut task.0) else {
-            continue;
+        let result = match StreamHandle::poll_task(&mut task.0) {
+            std::task::Poll::Ready(Some(value)) => value,
+            std::task::Poll::Ready(None) => {
+                commands
+                    .entity(entity)
+                    .remove::<ReadTeamTask>()
+                    .remove::<vmux_ecs::OperationRetained>()
+                    .insert(vmux_ecs::OperationState::Canceled);
+                continue;
+            }
+            std::task::Poll::Pending => continue,
         };
         commands
             .entity(entity)

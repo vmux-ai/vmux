@@ -149,7 +149,7 @@ type SubmitRootQuery<'w, 's> = Query<
 fn admit_submit(
     mut intents: MessageReader<SubmitPromptIntent>,
     mut roots: SubmitRootQuery,
-    sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     attachments_query: Query<&Attachments, With<ChatRuntime>>,
     mut submitted: MessageWriter<Submitted>,
     mut effects: MessageWriter<PublishComposerEffect>,
@@ -162,7 +162,7 @@ fn admit_submit(
     let Some(selected) = selected else {
         return;
     };
-    let Ok((epoch, active_handle)) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -195,6 +195,7 @@ fn admit_submit(
             Operation::bundle("mobile.chat.submit").unwrap().running(),
             OperationRetained,
             PromptSendOp {
+                source,
                 source_epoch: epoch.0,
                 session_generation: generation.0,
             },
@@ -212,7 +213,7 @@ fn admit_submit(
 fn admit_cancel(
     mut intents: MessageReader<CancelChatIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
-    sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     if intents.read().count() == 0 {
@@ -221,7 +222,7 @@ fn admit_cancel(
     let Ok(Some(selected)) = roots.single() else {
         return;
     };
-    let Ok(active_handle) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -230,7 +231,10 @@ fn admit_cancel(
     commands.spawn((
         Operation::bundle("mobile.chat.cancel").unwrap().running(),
         OperationRetained,
-        ScopedActionOp,
+        ScopedActionOp {
+            source,
+            source_epoch: epoch.0,
+        },
         CancelChatJob {
             handle,
             sid: selected.session_id.clone(),
@@ -248,7 +252,7 @@ fn admit_escape(
         ),
         With<MobileRoot>,
     >,
-    sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     chats: Query<&Conversation, With<ChatRuntime>>,
     mut effects: MessageWriter<PublishComposerEffect>,
     mut commands: Commands,
@@ -276,7 +280,7 @@ fn admit_escape(
             },
         ));
     }
-    let Ok(active_handle) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -285,7 +289,10 @@ fn admit_escape(
     commands.spawn((
         Operation::bundle("mobile.chat.cancel").unwrap().running(),
         OperationRetained,
-        ScopedActionOp,
+        ScopedActionOp {
+            source,
+            source_epoch: epoch.0,
+        },
         CancelChatJob {
             handle,
             sid: selected.session_id.clone(),
@@ -296,14 +303,14 @@ fn admit_escape(
 fn admit_approve(
     mut intents: MessageReader<ApproveCallIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
-    sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut reported: MessageWriter<Reported>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
         return;
     };
-    let Ok(active_handle) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -314,7 +321,10 @@ fn admit_approve(
         commands.spawn((
             Operation::bundle("mobile.chat.approve").unwrap().running(),
             OperationRetained,
-            ScopedActionOp,
+            ScopedActionOp {
+                source,
+                source_epoch: epoch.0,
+            },
             ApproveCallJob {
                 handle: handle.clone(),
                 sid: selected.session_id.clone(),
@@ -328,13 +338,13 @@ fn admit_approve(
 fn admit_select_model(
     mut intents: MessageReader<SelectModelIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
-    sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
         return;
     };
-    let Ok(active_handle) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -346,7 +356,10 @@ fn admit_select_model(
                 .unwrap()
                 .running(),
             OperationRetained,
-            ScopedActionOp,
+            ScopedActionOp {
+                source,
+                source_epoch: epoch.0,
+            },
             SelectRemoteModelJob {
                 handle: handle.clone(),
                 sid: selected.session_id.clone(),
@@ -359,13 +372,13 @@ fn admit_select_model(
 fn admit_set_effort(
     mut intents: MessageReader<SetEffortIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
-    sources: Query<&ActiveConnectionHandle, With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
         return;
     };
-    let Ok(active_handle) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -377,7 +390,10 @@ fn admit_set_effort(
                 .unwrap()
                 .running(),
             OperationRetained,
-            ScopedActionOp,
+            ScopedActionOp {
+                source,
+                source_epoch: epoch.0,
+            },
             SetRemoteEffortJob {
                 handle: handle.clone(),
                 sid: selected.session_id.clone(),

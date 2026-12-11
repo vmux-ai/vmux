@@ -19,7 +19,7 @@ use crate::client::catalog::ReconcileSessions;
 use crate::client::credentials::CredentialsPath;
 use crate::client::io::{
     CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt, ReadSessionsJob,
-    ReadSessionsReceipt,
+    ReadSessionsReceipt, UpgradedPairCredentials,
 };
 use crate::driver::remote::ApiError;
 
@@ -164,17 +164,22 @@ type AttemptSourceQuery<'w, 's> = Query<
 >;
 
 fn adopt_attempt_sessions(
-    mut ops: Query<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
+    mut ops: Query<(
+        Entity,
+        &mut ConnectionAttempt,
+        &ReadSessionsReceipt,
+        Option<&UpgradedPairCredentials>,
+    )>,
     mut sources: AttemptSourceQuery,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut ops_cmd: ConnectionOps,
 ) {
-    for (entity, mut attempt, receipt) in &mut ops {
+    for (entity, mut attempt, receipt, upgraded) in &mut ops {
         ops_cmd
             .commands
             .entity(entity)
-            .remove::<ReadSessionsReceipt>();
+            .remove::<(ReadSessionsReceipt, UpgradedPairCredentials)>();
         let candidate = attempt.handle.take();
         let source = match sources.get_mut(attempt.source) {
             Ok(source) if source.0.0 == attempt.epoch => source,
@@ -250,9 +255,37 @@ fn adopt_attempt_sessions(
                     ops_cmd.retire(entity, OperationState::Failed);
                 }
                 ConnectionAttemptOrigin::Pair => {
-                    ops_cmd.schedule_close(handle);
-                    *auth = AuthStage::Unpaired;
-                    notice.0 = error.to_string();
+                    if let Some(upgraded) = upgraded {
+                        if let Some(displaced) = active_handle.0.replace(handle) {
+                            ops_cmd.schedule_close(displaced);
+                        }
+                        ops_cmd.commands.spawn((
+                            Operation::bundle("mobile.credentials.persist")
+                                .unwrap()
+                                .running(),
+                            OperationRetained,
+                            super::CredentialPersistOp {
+                                source: attempt.source,
+                                epoch: attempt.epoch,
+                            },
+                            crate::client::io::PersistCredentialsJob {
+                                path: path.0.clone(),
+                                credentials: upgraded.0.clone(),
+                            },
+                        ));
+                        *auth = AuthStage::Paired;
+                        draft.0.clear();
+                        reachable.0 = false;
+                        notice.0 = error.to_string();
+                        ops_cmd
+                            .commands
+                            .entity(attempt.source)
+                            .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
+                    } else {
+                        ops_cmd.schedule_close(handle);
+                        *auth = AuthStage::Unpaired;
+                        notice.0 = error.to_string();
+                    }
                     ops_cmd.retire(entity, OperationState::Failed);
                 }
             },

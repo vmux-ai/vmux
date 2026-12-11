@@ -47,7 +47,7 @@ fn poll_media(
         ),
         With<MobileRoot>,
     >,
-    sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok((generation, selected, mut media)) = roots.single_mut() else {
@@ -59,7 +59,7 @@ fn poll_media(
     let Some(selected) = selected else {
         return;
     };
-    let Ok((epoch, active_handle)) = sources.single() else {
+    let Ok((source, epoch, active_handle)) = sources.single() else {
         return;
     };
     let Some(handle) = active_handle.0.clone() else {
@@ -70,6 +70,7 @@ fn poll_media(
         Operation::bundle("mobile.chat.media").unwrap().running(),
         OperationRetained,
         MediaReadOp {
+            source,
             source_epoch: epoch.0,
             session_generation: generation.0,
             request_id: media.request_id,
@@ -89,6 +90,7 @@ fn adopt_media(
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     existing_offers: Query<Entity, With<MediaOfferItem>>,
     mut browsed: MessageWriter<Browsed>,
+    mut unauthorized: MessageWriter<SourceUnauthorized>,
     mut commands: Commands,
 ) {
     for (entity, op, receipt) in &ops {
@@ -109,6 +111,12 @@ fn adopt_media(
             && media.request_id == op.request_id
             && media.query == op.query;
         if !matches {
+            if valid_source && matches!(&receipt.0, Err(ApiError::Unauthorized)) {
+                unauthorized.write(SourceUnauthorized {
+                    source: op.source,
+                    epoch: op.source_epoch,
+                });
+            }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
@@ -138,6 +146,13 @@ fn adopt_media(
                     entries: entries.clone(),
                 });
                 commands.entity(entity).insert(OperationState::Succeeded);
+            }
+            Err(ApiError::Unauthorized) => {
+                unauthorized.write(SourceUnauthorized {
+                    source: op.source,
+                    epoch: op.source_epoch,
+                });
+                commands.entity(entity).insert(OperationState::Failed);
             }
             Err(_) => {
                 commands.entity(entity).insert(OperationState::Failed);

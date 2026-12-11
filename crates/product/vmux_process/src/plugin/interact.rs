@@ -370,9 +370,8 @@ fn kill(
         let result = match found {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, mut pty, mut exit)) => {
-                if let Some(code) = pty.0.get().kill() {
-                    exit.code.get_or_insert(code);
-                }
+                let code = pty.0.get().kill().unwrap_or(-1);
+                exit.code.get_or_insert(code);
                 Ok(())
             }
         };

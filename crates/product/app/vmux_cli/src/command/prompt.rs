@@ -1,5 +1,3 @@
-#[cfg(all(unix, feature = "runtime"))]
-use std::io::Read;
 use std::io::{self, BufRead, IsTerminal, Write};
 #[cfg(all(unix, feature = "runtime"))]
 use std::os::unix::io::AsRawFd;
@@ -235,6 +233,23 @@ struct EscapeReader(libc::c_int);
 
 #[cfg(all(unix, feature = "runtime"))]
 impl EscapeReader {
+    fn read_byte(self) -> io::Result<Option<u8>> {
+        let mut byte = 0u8;
+        loop {
+            let rc = unsafe { libc::read(self.0, (&raw mut byte).cast::<libc::c_void>(), 1) };
+            if rc == 1 {
+                return Ok(Some(byte));
+            }
+            if rc == 0 {
+                return Ok(None);
+            }
+            let err = io::Error::last_os_error();
+            if err.kind() != io::ErrorKind::Interrupted {
+                return Err(err);
+            }
+        }
+    }
+
     fn poll_readable(self, timeout_ms: libc::c_int) -> bool {
         let mut pfd = libc::pollfd {
             fd: self.0,
@@ -245,15 +260,12 @@ impl EscapeReader {
         rc > 0 && (pfd.revents & (libc::POLLIN | libc::POLLHUP)) != 0
     }
 
-    fn read_escape(self, reader: &mut impl Read) -> Option<i8> {
+    fn read_escape(self) -> Option<i8> {
         if !self.poll_readable(35) {
             return None;
         }
-        let mut prefix = [0u8; 1];
-        if reader.read(&mut prefix).ok()? == 0 {
-            return None;
-        }
-        if !matches!(prefix[0], b'[' | b'O') {
+        let prefix = self.read_byte().ok()??;
+        if !matches!(prefix, b'[' | b'O') {
             return Some(0);
         }
         let mut seq = Vec::with_capacity(8);
@@ -261,12 +273,11 @@ impl EscapeReader {
             if !self.poll_readable(15) {
                 break;
             }
-            let mut byte = [0u8; 1];
-            if reader.read(&mut byte).ok()? == 0 {
+            let Some(byte) = self.read_byte().ok()? else {
                 break;
-            }
-            seq.push(byte[0]);
-            if (0x40..=0x7e).contains(&byte[0]) {
+            };
+            seq.push(byte);
+            if (0x40..=0x7e).contains(&byte) {
                 break;
             }
         }
@@ -300,13 +311,12 @@ impl<'a> RawSelector<'a> {
         let mut selected = 0usize;
         self.view.header(&mut stderr)?;
         self.view.draw(&mut stderr, selected, false)?;
-        let mut reader = stdin.lock();
-        let mut buf = [0u8; 1];
+        let reader = EscapeReader(fd);
         loop {
-            if reader.read(&mut buf)? == 0 {
+            let Some(byte) = reader.read_byte()? else {
                 return Ok(Err("prompt canceled".into()));
-            }
-            match buf[0] {
+            };
+            match byte {
                 b'\r' | b'\n' => {
                     let chosen = self.view.values[selected].clone();
                     self.view.finish(&mut stderr, Some(&chosen))?;
@@ -325,14 +335,14 @@ impl<'a> RawSelector<'a> {
                     self.view.draw(&mut stderr, selected, true)?;
                 }
                 b'1'..=b'9' => {
-                    let idx = usize::from(buf[0] - b'1');
+                    let idx = usize::from(byte - b'1');
                     if idx < len {
                         let chosen = self.view.values[idx].clone();
                         self.view.finish(&mut stderr, Some(&chosen))?;
                         return Ok(Ok(chosen));
                     }
                 }
-                0x1b => match EscapeReader(fd).read_escape(&mut reader) {
+                0x1b => match reader.read_escape() {
                     None => {
                         self.view.finish(&mut stderr, None)?;
                         return Ok(Err("prompt canceled".into()));

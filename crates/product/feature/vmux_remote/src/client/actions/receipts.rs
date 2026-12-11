@@ -43,6 +43,7 @@ fn adopt_prompt_send(
     roots: Query<&SessionGeneration, With<MobileRoot>>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut reported: MessageWriter<Reported>,
+    mut unauthorized: MessageWriter<SourceUnauthorized>,
     mut commands: Commands,
 ) {
     let current_epoch = sources.single().map(|epoch| epoch.0).ok();
@@ -53,12 +54,26 @@ fn adopt_prompt_send(
             .remove::<SendPromptReceipt>()
             .remove::<PromptSendOp>()
             .remove::<OperationRetained>();
-        let valid = current_epoch == Some(op.source_epoch)
-            && current_generation == Some(op.session_generation);
-        if valid && let Err(ApiError::Message(message)) = &receipt.0 {
-            reported.write(Reported(RemoteEvent::Status {
-                status: RemoteStatus::Errored(message.clone()),
-            }));
+        let valid_source = current_epoch == Some(op.source_epoch);
+        let valid = valid_source && current_generation == Some(op.session_generation);
+        match &receipt.0 {
+            Err(ApiError::Unauthorized) if valid_source => {
+                unauthorized.write(SourceUnauthorized {
+                    source: op.source,
+                    epoch: op.source_epoch,
+                });
+            }
+            Err(ApiError::Message(message)) if valid => {
+                reported.write(Reported(RemoteEvent::Status {
+                    status: RemoteStatus::Errored(message.clone()),
+                }));
+            }
+            Err(ApiError::NotFound) if valid => {
+                reported.write(Reported(RemoteEvent::Status {
+                    status: RemoteStatus::Errored(ApiError::NotFound.to_string()),
+                }));
+            }
+            _ => {}
         }
         let state = if receipt.0.is_ok() {
             OperationState::Succeeded
@@ -70,14 +85,24 @@ fn adopt_prompt_send(
 }
 
 fn adopt_simple(
-    cancels: Query<(Entity, &CancelChatReceipt), With<ScopedActionOp>>,
-    approves: Query<(Entity, &ApproveCallReceipt), With<ScopedActionOp>>,
-    models: Query<(Entity, &SelectRemoteModelReceipt), With<ScopedActionOp>>,
-    efforts: Query<(Entity, &SetRemoteEffortReceipt), With<ScopedActionOp>>,
+    cancels: Query<(Entity, &ScopedActionOp, &CancelChatReceipt)>,
+    approves: Query<(Entity, &ScopedActionOp, &ApproveCallReceipt)>,
+    models: Query<(Entity, &ScopedActionOp, &SelectRemoteModelReceipt)>,
+    efforts: Query<(Entity, &ScopedActionOp, &SetRemoteEffortReceipt)>,
+    sources: Query<&SourceEpoch, With<ConnectionSource>>,
+    mut unauthorized: MessageWriter<SourceUnauthorized>,
     mut commands: Commands,
 ) {
-    for (entity, receipt) in &cancels {
-        if let Err(error) = &receipt.0 {
+    let current_epoch = sources.single().map(|epoch| epoch.0).ok();
+    for (entity, op, receipt) in &cancels {
+        if let Err(ApiError::Unauthorized) = &receipt.0
+            && current_epoch == Some(op.source_epoch)
+        {
+            unauthorized.write(SourceUnauthorized {
+                source: op.source,
+                epoch: op.source_epoch,
+            });
+        } else if let Err(error) = &receipt.0 {
             tracing::warn!("cancelling failed: {error:?}");
         }
         commands
@@ -91,8 +116,15 @@ fn adopt_simple(
                 OperationState::Failed
             });
     }
-    for (entity, receipt) in &approves {
-        if let Err(error) = &receipt.0 {
+    for (entity, op, receipt) in &approves {
+        if let Err(ApiError::Unauthorized) = &receipt.0
+            && current_epoch == Some(op.source_epoch)
+        {
+            unauthorized.write(SourceUnauthorized {
+                source: op.source,
+                epoch: op.source_epoch,
+            });
+        } else if let Err(error) = &receipt.0 {
             tracing::warn!("approving failed: {error:?}");
         }
         commands
@@ -106,8 +138,15 @@ fn adopt_simple(
                 OperationState::Failed
             });
     }
-    for (entity, receipt) in &models {
-        if let Err(error) = &receipt.0 {
+    for (entity, op, receipt) in &models {
+        if let Err(ApiError::Unauthorized) = &receipt.0
+            && current_epoch == Some(op.source_epoch)
+        {
+            unauthorized.write(SourceUnauthorized {
+                source: op.source,
+                epoch: op.source_epoch,
+            });
+        } else if let Err(error) = &receipt.0 {
             tracing::warn!("selecting the model failed: {error:?}");
         }
         commands
@@ -121,8 +160,15 @@ fn adopt_simple(
                 OperationState::Failed
             });
     }
-    for (entity, receipt) in &efforts {
-        if let Err(error) = &receipt.0 {
+    for (entity, op, receipt) in &efforts {
+        if let Err(ApiError::Unauthorized) = &receipt.0
+            && current_epoch == Some(op.source_epoch)
+        {
+            unauthorized.write(SourceUnauthorized {
+                source: op.source,
+                epoch: op.source_epoch,
+            });
+        } else if let Err(error) = &receipt.0 {
             tracing::warn!("setting the effort failed: {error:?}");
         }
         commands
