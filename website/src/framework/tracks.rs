@@ -1,7 +1,6 @@
 use dioxus::prelude::*;
 
 use crate::i18n::t;
-use crate::site::run_prompt_deep_link;
 
 use super::CodeBlock;
 use super::sections::ClientSwitcherBar;
@@ -173,18 +172,12 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     lang: "bash".to_string(),
                     code: RUST_QS_CMD.to_string(),
                     toast: t("toast-command-copied").to_string(),
-                    try_url: Some(run_prompt_deep_link(
-                        "Scaffold a new Vmux SDK app with `vmux new todo_app --template desktop` and run `vmux serve`",
-                    )),
                 }
                 CodeBlock {
                     label: "src/main.rs (Rust Bevy ECS Host · Binary rkyv)".to_string(),
                     lang: "rust".to_string(),
                     code: RUST_QS_HOST.to_string(),
                     toast: t("toast-code-copied").to_string(),
-                    try_url: Some(run_prompt_deep_link(
-                        "Run `vmux example desktop_counter` to launch a minimal Vmux SDK desktop app",
-                    )),
                 }
                 CodeBlock {
                     label: "src/view.rs (Dioxus Rust UI)".to_string(),
@@ -199,9 +192,6 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     lang: "bash".to_string(),
                     code: JS_QS_CMD.to_string(),
                     toast: t("toast-command-copied").to_string(),
-                    try_url: Some(run_prompt_deep_link(
-                        "Run `cargo run --manifest-path examples/Cargo.toml --features js-sdk --example js_todo` and open http://127.0.0.1:3030",
-                    )),
                 }
                 CodeBlock {
                     label: "src/host.rs (Rust Bevy ECS Host · JSON surface)".to_string(),

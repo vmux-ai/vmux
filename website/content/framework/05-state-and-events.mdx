@@ -5,7 +5,6 @@ icon: framework-windows-and-pages
 nav_title: Host ↔ UI
 title_key: fw-state-title
 body_key: fw-state-body
-try_url: vmux://debug/
 ---
 
 <IpcFlow />
@@ -17,7 +16,7 @@ try_url: vmux://debug/
   <Card title_key="fw-ipc-effects-title" body_key="fw-ipc-effects-body" mono="true" />
 </Cards>
 
-```rust label="src/todo/host.rs (Shared Rust ECS Host — Binary rkyv & JSON)" toast="toast-code-copied" try_prompt="Show how TodoUiState and AddTodo flow through UiPlugin and UiStateWriter"
+```rust label="src/todo/host.rs (Shared Rust ECS Host — Binary rkyv & JSON)" toast="toast-code-copied"
 #[ui_state(Default, Eq, patch = TodoPatch)]
 struct TodoUiState {
     items: Vec<TodoRow>,

@@ -4,12 +4,11 @@ icon: framework-testing-and-plugins
 nav_title: Testing & Debug
 title_key: fw-test-title
 body_key: fw-test-body
-try_url: vmux://ui/
 ---
 
 <DebugCards />
 
-```rust label="tests/headless_todo.rs" toast="toast-code-copied" try_prompt="Write a deterministic headless Bevy ECS integration test for TodoPlugin using WindowHostConfig::headless() and Clock::fake()"
+```rust label="tests/headless_todo.rs" toast="toast-code-copied"
 #[test]
 fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
     let mut app = App::new();
@@ -51,7 +50,7 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
 }
 ```
 
-```bash label="t:fw-test-loop-title" toast="toast-cli-copied" try_prompt="Run `vmux test`, `vmux lint`, and `vmux dx release --platform macos`"
+```bash label="t:fw-test-loop-title" toast="toast-cli-copied"
 vmux new todo_app --template desktop
 vmux serve --root todo_app
 vmux test
