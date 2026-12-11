@@ -8,6 +8,7 @@ use vmux_ui::components::context_menu::FloatingContextMenu;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::ime::use_ime_guard;
+use vmux_ui::navigation::{ListKeyNav, ListNavIntent};
 
 use super::EditorFocus;
 use super::key::FileKeys;
@@ -29,26 +30,24 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
             style: "left:{left}px;top:{top}px;",
             onkeydown: move |event| {
                 event.stop_propagation();
-                match event.key() {
-                    Key::ArrowDown => {
-                        event.prevent_default();
-                        let _ = send(&FileCodeActionMoveRequest { next: true });
+                let Some(intent) = ListKeyNav::wrapping(len, chosen).intent(&event.key()) else {
+                    return;
+                };
+                event.prevent_default();
+                match intent {
+                    ListNavIntent::Move(next) => {
+                        let _ = send(&FileCodeActionMoveRequest {
+                            next: next != chosen.saturating_sub(1) && (next > chosen || chosen + 1 == len),
+                        });
                     }
-                    Key::ArrowUp => {
-                        event.prevent_default();
-                        let _ = send(&FileCodeActionMoveRequest { next: false });
-                    }
-                    Key::Enter => {
-                        event.prevent_default();
+                    ListNavIntent::Confirm => {
                         let _ = send(&FileCodeActionPick { index: chosen as u32 });
                         EditorFocus::file();
                     }
-                    Key::Escape => {
-                        event.prevent_default();
+                    ListNavIntent::Cancel => {
                         let _ = send(&FileCodeActionDismissRequest);
                         EditorFocus::file();
                     }
-                    _ => {}
                 }
             },
             onblur: move |_| {

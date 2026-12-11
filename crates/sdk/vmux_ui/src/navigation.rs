@@ -1,6 +1,6 @@
 #[cfg(feature = "product")]
 use crate::hooks::send;
-use dioxus::prelude::{ModifiersInteraction, MouseEvent};
+use dioxus::prelude::{Key, ModifiersInteraction, MouseEvent};
 #[cfg(feature = "product")]
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
@@ -65,5 +65,113 @@ impl PageNavigation {
             value: url.into(),
             open: Some(open),
         });
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListNavIntent {
+    Move(usize),
+    Confirm,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListKeyNav {
+    pub len: usize,
+    pub selected: usize,
+    pub wrap: bool,
+}
+
+impl ListKeyNav {
+    pub fn clamped(len: usize, selected: usize) -> Self {
+        Self {
+            len,
+            selected,
+            wrap: false,
+        }
+    }
+
+    pub fn wrapping(len: usize, selected: usize) -> Self {
+        Self {
+            len,
+            selected,
+            wrap: true,
+        }
+    }
+
+    pub fn intent(&self, key: &Key) -> Option<ListNavIntent> {
+        if self.len == 0 {
+            return matches!(key, Key::Escape).then_some(ListNavIntent::Cancel);
+        }
+        let current = self.selected.min(self.len - 1);
+        match key {
+            Key::ArrowDown => {
+                let next = if current + 1 < self.len {
+                    current + 1
+                } else if self.wrap {
+                    0
+                } else {
+                    self.len - 1
+                };
+                Some(ListNavIntent::Move(next))
+            }
+            Key::ArrowUp => {
+                let next = if current > 0 {
+                    current - 1
+                } else if self.wrap {
+                    self.len - 1
+                } else {
+                    0
+                };
+                Some(ListNavIntent::Move(next))
+            }
+            Key::Home => Some(ListNavIntent::Move(0)),
+            Key::End => Some(ListNavIntent::Move(self.len - 1)),
+            Key::Enter => Some(ListNavIntent::Confirm),
+            Key::Escape => Some(ListNavIntent::Cancel),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_key_nav_handles_wrapping_clamping_confirm_and_cancel() {
+        assert_eq!(
+            ListKeyNav::wrapping(3, 2).intent(&Key::ArrowDown),
+            Some(ListNavIntent::Move(0))
+        );
+        assert_eq!(
+            ListKeyNav::wrapping(3, 0).intent(&Key::ArrowUp),
+            Some(ListNavIntent::Move(2))
+        );
+        assert_eq!(
+            ListKeyNav::clamped(3, 2).intent(&Key::ArrowDown),
+            Some(ListNavIntent::Move(2))
+        );
+        assert_eq!(
+            ListKeyNav::clamped(3, 0).intent(&Key::ArrowUp),
+            Some(ListNavIntent::Move(0))
+        );
+        assert_eq!(
+            ListKeyNav::clamped(3, 1).intent(&Key::Home),
+            Some(ListNavIntent::Move(0))
+        );
+        assert_eq!(
+            ListKeyNav::clamped(3, 1).intent(&Key::End),
+            Some(ListNavIntent::Move(2))
+        );
+        assert_eq!(
+            ListKeyNav::clamped(3, 1).intent(&Key::Enter),
+            Some(ListNavIntent::Confirm)
+        );
+        assert_eq!(
+            ListKeyNav::clamped(0, 0).intent(&Key::Escape),
+            Some(ListNavIntent::Cancel)
+        );
+        assert_eq!(ListKeyNav::clamped(0, 0).intent(&Key::ArrowDown), None);
     }
 }
