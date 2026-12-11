@@ -147,7 +147,7 @@ impl RawModeGuard {
         }
         let original = unsafe { original.assume_init() };
         let mut raw = original;
-        raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+        raw.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG | libc::IEXTEN);
         raw.c_cc[libc::VMIN] = 1;
         raw.c_cc[libc::VTIME] = 0;
         let rc = unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) };
@@ -230,6 +230,55 @@ impl<'a> SelectorView<'a> {
 }
 
 #[cfg(all(unix, feature = "runtime"))]
+#[derive(Clone, Copy)]
+struct EscapeReader(libc::c_int);
+
+#[cfg(all(unix, feature = "runtime"))]
+impl EscapeReader {
+    fn poll_readable(self, timeout_ms: libc::c_int) -> bool {
+        let mut pfd = libc::pollfd {
+            fd: self.0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
+        rc > 0 && (pfd.revents & (libc::POLLIN | libc::POLLHUP)) != 0
+    }
+
+    fn read_escape(self, reader: &mut impl Read) -> Option<i8> {
+        if !self.poll_readable(35) {
+            return None;
+        }
+        let mut prefix = [0u8; 1];
+        if reader.read(&mut prefix).ok()? == 0 {
+            return None;
+        }
+        if !matches!(prefix[0], b'[' | b'O') {
+            return Some(0);
+        }
+        let mut seq = Vec::with_capacity(8);
+        for _ in 0..16 {
+            if !self.poll_readable(15) {
+                break;
+            }
+            let mut byte = [0u8; 1];
+            if reader.read(&mut byte).ok()? == 0 {
+                break;
+            }
+            seq.push(byte[0]);
+            if (0x40..=0x7e).contains(&byte[0]) {
+                break;
+            }
+        }
+        match seq.as_slice() {
+            [b'A'] => Some(-1),
+            [b'B'] => Some(1),
+            _ => Some(0),
+        }
+    }
+}
+
+#[cfg(all(unix, feature = "runtime"))]
 struct RawSelector<'a> {
     view: SelectorView<'a>,
 }
@@ -244,8 +293,9 @@ impl<'a> RawSelector<'a> {
 
     fn run(&self) -> io::Result<Result<String, String>> {
         let stdin = io::stdin();
+        let fd = stdin.as_raw_fd();
         let mut stderr = io::stderr().lock();
-        let _guard = RawModeGuard::enter(stdin.as_raw_fd())?;
+        let _guard = RawModeGuard::enter(fd)?;
         let len = self.view.values.len();
         let mut selected = 0usize;
         self.view.header(&mut stderr)?;
@@ -282,20 +332,21 @@ impl<'a> RawSelector<'a> {
                         return Ok(Ok(chosen));
                     }
                 }
-                0x1b => {
-                    let mut seq = [0u8; 2];
-                    if reader.read_exact(&mut seq).is_err() {
+                0x1b => match EscapeReader(fd).read_escape(&mut reader) {
+                    None => {
                         self.view.finish(&mut stderr, None)?;
                         return Ok(Err("prompt canceled".into()));
                     }
-                    if seq == *b"[A" {
+                    Some(-1) => {
                         selected = (selected + len - 1) % len;
                         self.view.draw(&mut stderr, selected, true)?;
-                    } else if seq == *b"[B" {
+                    }
+                    Some(1) => {
                         selected = (selected + 1) % len;
                         self.view.draw(&mut stderr, selected, true)?;
                     }
-                }
+                    Some(_) => {}
+                },
                 _ => {}
             }
         }
