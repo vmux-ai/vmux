@@ -4026,6 +4026,7 @@ name = "vmux_website"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "dioxus-html",
  "dioxus-primitives",
  "dioxus-ssr",
  "gloo-net",

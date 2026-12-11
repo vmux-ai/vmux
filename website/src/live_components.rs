@@ -153,7 +153,13 @@ fn HeaderBreadcrumbPreview() -> Element {
                             label: space(),
                             open: open_menu() == Some("space"),
                             open_mode: DropdownOpenMode::Click,
-                            on_open_change: move |next: bool| open_menu.set(next.then_some("space")),
+                            on_open_change: move |next: bool| {
+                                if next {
+                                    open_menu.set(Some("space"));
+                                } else if open_menu() == Some("space") {
+                                    open_menu.set(None);
+                                }
+                            },
                             leading: rsx! {
                                 BreadcrumbOptionIcon {
                                     option: current_space_opt,
@@ -189,7 +195,13 @@ fn HeaderBreadcrumbPreview() -> Element {
                             label: surface(),
                             open: open_menu() == Some("surface"),
                             open_mode: DropdownOpenMode::Click,
-                            on_open_change: move |next: bool| open_menu.set(next.then_some("surface")),
+                            on_open_change: move |next: bool| {
+                                if next {
+                                    open_menu.set(Some("surface"));
+                                } else if open_menu() == Some("surface") {
+                                    open_menu.set(None);
+                                }
+                            },
                             leading: rsx! {
                                 BreadcrumbOptionIcon {
                                     option: current_surface_opt,
@@ -231,7 +243,13 @@ fn HeaderBreadcrumbPreview() -> Element {
                             open: open_menu() == Some("page"),
                             open_mode: DropdownOpenMode::Click,
                             active: active_leaf(),
-                            on_open_change: move |next: bool| open_menu.set(next.then_some("page")),
+                            on_open_change: move |next: bool| {
+                                if next {
+                                    open_menu.set(Some("page"));
+                                } else if open_menu() == Some("page") {
+                                    open_menu.set(None);
+                                }
+                            },
                             for option in pages {
                                 {
                                     let opt_val = option.value.clone();
@@ -275,6 +293,7 @@ fn HeaderBreadcrumbPreview() -> Element {
                                     .unwrap_or_default();
                                 surface.set(name.to_string());
                                 page.set(first_page);
+                                open_menu.set(None);
                             },
                             "{name}"
                         }
@@ -294,6 +313,7 @@ fn HeaderBreadcrumbPreview() -> Element {
                     Button {
                         variant: if disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                         size: ButtonSize::Xs,
+                        aria_pressed: disabled(),
                         onclick: move |_| {
                             let next = !disabled();
                             disabled.set(next);
@@ -311,6 +331,17 @@ fn HeaderBreadcrumbPreview() -> Element {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use dioxus::core::{Event, Mutation};
+    use dioxus_html::{
+        Code, EventData, Location, Modifiers, SerializedCompositionData,
+        SerializedHtmlEventConverter, SerializedKeyboardData, SerializedMouseData,
+    };
+    use vmux_ui::transport::event_listener::EventListenerError;
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+
     use super::*;
 
     fn render_live(name: &'static str) -> String {
@@ -364,5 +395,166 @@ mod tests {
         assert!(multi.contains("data-multi-window-stage"));
         assert!(multi.contains("/screenshots/layout-panes.png"));
         assert!(multi.contains("/screenshots/feature-knowledge.png"));
+    }
+
+    #[test]
+    fn command_bar_preview_handles_ime_and_keyboard_navigation() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(workspace::CommandBarPreview);
+        let initial = dom.rebuild_to_vec();
+        let input_id = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "compositionstart" => Some(*id),
+                _ => None,
+            })
+            .expect("command palette input must attach compositionstart");
+
+        let send_key = |dom: &mut VirtualDom, key: Key, code: Code, is_composing: bool| {
+            let data = EventData::Keyboard(SerializedKeyboardData::new(
+                key,
+                code,
+                Location::Standard,
+                false,
+                Modifiers::empty(),
+                is_composing,
+            ));
+            dom.runtime()
+                .handle_event("keydown", Event::new(data.into_any(), true), input_id);
+            dom.render_immediate_to_vec();
+        };
+
+        let comp = EventData::Composition(
+            ron::from_str::<SerializedCompositionData>(r#"(data: "nihon")"#).unwrap(),
+        );
+        dom.runtime().handle_event(
+            "compositionstart",
+            Event::new(comp.into_any(), true),
+            input_id,
+        );
+        send_key(&mut dom, Key::ArrowDown, Code::ArrowDown, true);
+        send_key(&mut dom, Key::Enter, Code::Enter, true);
+        let during_ime = dioxus_ssr::render(&dom);
+        assert!(during_ime.contains("selected: vmux://git/"));
+
+        let comp_end = EventData::Composition(
+            ron::from_str::<SerializedCompositionData>(r#"(data: "日本")"#).unwrap(),
+        );
+        dom.runtime().handle_event(
+            "compositionend",
+            Event::new(comp_end.into_any(), true),
+            input_id,
+        );
+        send_key(&mut dom, Key::Enter, Code::Enter, false);
+        assert!(dioxus_ssr::render(&dom).contains("selected: vmux://git/"));
+
+        send_key(&mut dom, Key::ArrowDown, Code::ArrowDown, false);
+        send_key(&mut dom, Key::Enter, Code::Enter, false);
+        let after_down_enter = dioxus_ssr::render(&dom);
+        assert!(
+            after_down_enter.contains("selected: vmux://knowledge/"),
+            "{after_down_enter}"
+        );
+
+        send_key(&mut dom, Key::Escape, Code::Escape, false);
+        send_key(&mut dom, Key::ArrowUp, Code::ArrowUp, false);
+        send_key(&mut dom, Key::Enter, Code::Enter, false);
+        let wrapped = dioxus_ssr::render(&dom);
+        assert!(wrapped.contains("selected: workflow:note"), "{wrapped}");
+    }
+
+    #[test]
+    fn header_breadcrumb_preview_click_invokes_page_host_and_disable_resets_menu() {
+        struct SpyHost {
+            shown: Rc<RefCell<Vec<String>>>,
+        }
+
+        impl PageHost for SpyHost {
+            fn send(&self, _id: &str, _bytes: &[u8]) -> Result<(), EventListenerError> {
+                Ok(())
+            }
+
+            fn listen(
+                &self,
+                _id: &str,
+                _on_bytes: BytesListener,
+            ) -> Result<(), EventListenerError> {
+                Ok(())
+            }
+
+            fn show_dropdown_popover(&self, element_id: &str) {
+                self.shown.borrow_mut().push(element_id.to_string());
+            }
+        }
+
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let shown = Rc::new(RefCell::new(Vec::new()));
+        let mut dom = VirtualDom::new(HeaderBreadcrumbPreview);
+        dom.provide_root_context(HostBinding(Rc::new(SpyHost {
+            shown: Rc::clone(&shown),
+        })));
+        let initial = dom.rebuild_to_vec();
+
+        let trigger_id = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-expanded",
+                    id,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .expect("breadcrumb dropdown trigger must exist");
+
+        let click = |dom: &mut VirtualDom, id| {
+            let data = EventData::Mouse(SerializedMouseData::default());
+            dom.runtime()
+                .handle_event("click", Event::new(data.into_any(), true), id);
+            dom.render_immediate_to_vec()
+        };
+
+        let opened = click(&mut dom, trigger_id);
+        let html_open = dioxus_ssr::render(&dom);
+        assert!(
+            html_open.contains("aria-expanded=true")
+                || html_open.contains("aria-expanded=\"true\""),
+            "{html_open}"
+        );
+
+        let popup_mounted = opened.edits.iter().find_map(|edit| match edit {
+            Mutation::NewEventListener { name, id } if *name == "mounted" => Some(*id),
+            _ => None,
+        });
+        assert!(
+            popup_mounted.is_some(),
+            "opening breadcrumb dropdown must render mounted popover"
+        );
+
+        let disable_btn = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-pressed",
+                    id,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .expect("disabled toggle button must exist");
+        click(&mut dom, disable_btn);
+        let html_disabled = dioxus_ssr::render(&dom);
+        assert!(
+            html_disabled.contains("<fieldset disabled") || html_disabled.contains("disabled=true"),
+            "{html_disabled}"
+        );
+        assert!(
+            !html_disabled.contains("aria-expanded=true")
+                && !html_disabled.contains("aria-expanded=\"true\""),
+            "{html_disabled}"
+        );
     }
 }

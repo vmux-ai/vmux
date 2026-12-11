@@ -220,7 +220,7 @@ fn MdxTagView(tag: MdxTag) -> Element {
             let slug = tag.attr("demo").unwrap_or_default();
             let data = demos::catalog();
             let media_base = data.effective_media_base_url().to_string();
-            if let Some(entry) = data.find(slug) {
+            if let Some(entry) = data.find_recorded(slug) {
                 let side_chapters = tag.flag("side_chapters") || entry.chapters.len() > 1;
                 rsx! {
                     div { class: "mt-6",

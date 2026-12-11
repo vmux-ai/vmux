@@ -180,6 +180,16 @@ impl DemoCatalog {
             .chain(self.feature_demos.iter())
             .find(|entry| entry.slug == slug)
     }
+
+    pub fn find_recorded(&self, slug: &str) -> Option<&DemoEntry> {
+        self.find(slug).filter(|entry| entry.is_recorded())
+    }
+}
+
+impl DemoEntry {
+    pub fn is_recorded(&self) -> bool {
+        self.sha256.is_some() && !self.video.trim().is_empty()
+    }
 }
 
 #[derive(Deserialize)]
@@ -245,10 +255,10 @@ static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
                 lead: demo.lead,
                 prompt: demo.prompt,
                 agent: None,
-                video: "/demos/layout-5b5a70f8.mp4".to_string(),
-                poster: "/demos/layout-90bf7b11.jpg".to_string(),
-                r2_key: Some("demos/layout-5b5a70f8.mp4".to_string()),
-                poster_r2_key: Some("demos/layout-90bf7b11.jpg".to_string()),
+                video: String::new(),
+                poster: String::new(),
+                r2_key: None,
+                poster_r2_key: None,
                 sha256: None,
                 duration_sec,
                 alt: demo.title,
@@ -687,6 +697,18 @@ mod tests {
                         demo.slug
                     );
                 }
+            }
+        }
+        for entry in std::iter::once(&data.hero)
+            .chain(data.use_cases.iter())
+            .chain(data.feature_demos.iter())
+        {
+            if entry.sha256.is_none() {
+                assert!(
+                    entry.video.is_empty() && entry.r2_key.is_none(),
+                    "unrecorded demo '{}' must not synthesize placeholder media URLs",
+                    entry.slug
+                );
             }
         }
     }

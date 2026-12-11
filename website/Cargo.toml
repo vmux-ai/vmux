@@ -68,5 +68,6 @@ web = ["dioxus/web"]
 server = ["dioxus/server"]
 
 [dev-dependencies]
+dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 dioxus-ssr = "=0.7.9"
 vmux_api = { path = "../crates/sdk/vmux_api", features = ["product"] }
