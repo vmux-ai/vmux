@@ -307,3 +307,21 @@ impl TuiFs {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::TuiFs;
+
+    #[test]
+    fn auto_light_mode_plist_key_does_not_falsely_report_dark() {
+        assert!(!TuiFs::plist_has_dark_style(
+            b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09"
+        ));
+        assert!(TuiFs::plist_has_dark_style(
+            b"<key>AppleInterfaceStyle</key><string>Dark</string>"
+        ));
+        assert!(TuiFs::plist_has_dark_style(
+            b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
+        ));
+    }
+}
