@@ -123,23 +123,6 @@ pub(crate) struct Projection<'w, 's> {
     >,
 }
 
-struct CloudError(FailureKind);
-
-impl CloudError {
-    fn into_team_error(self) -> TeamAccountError {
-        match self.0 {
-            FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
-            FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
-                TeamAccountError::AccessDenied
-            }
-            FailureKind::AuthorizationExpired => TeamAccountError::Expired,
-            FailureKind::NotLinked => TeamAccountError::NotLinked,
-            FailureKind::Storage | FailureKind::InvalidStore => TeamAccountError::SaveFailed,
-            _ => TeamAccountError::Unavailable,
-        }
-    }
-}
-
 impl Projection<'_, '_> {
     pub(crate) fn state(&self, active: Option<&ProfileRow>) -> Option<TeamAccountState> {
         let (root, error, disconnecting, pending_sync, available) = self.roots.single().ok()?;
@@ -155,46 +138,53 @@ impl Projection<'_, '_> {
             server_account_id: binding.and_then(|binding| binding.account_id.clone()),
             pending: disconnecting,
             sync_pending: pending_sync.is_some(),
-            error: error.map(|error| CloudError(error.0.kind()).into_team_error()),
+            error: error.map(|error| match error.0.kind() {
+                FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
+                FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
+                    TeamAccountError::AccessDenied
+                }
+                FailureKind::AuthorizationExpired => TeamAccountError::Expired,
+                FailureKind::NotLinked => TeamAccountError::NotLinked,
+                FailureKind::Storage | FailureKind::InvalidStore => TeamAccountError::SaveFailed,
+                _ => TeamAccountError::Unavailable,
+            }),
             ..TeamAccountState::default()
         };
         for (owner, id, phase, authorization) in &self.connections {
-            if owner.parent() != root {
-                continue;
-            }
-            state.connected = *phase == Phase::Connected;
-            state.pending |= *phase != Phase::Connected;
-            state.connection_id = Some(id.0.clone());
-            state.can_cancel = *phase != Phase::Saving && *phase != Phase::Connected;
-            if let Some(authorization) = authorization {
-                state.user_code = Some(authorization.user_code.clone());
-                state.verification_uri = Some(authorization.verification_uri.clone());
+            if owner.parent() == root {
+                state.connected = *phase == Phase::Connected;
+                state.pending |= *phase != Phase::Connected;
+                state.connection_id = Some(id.0.clone());
+                state.can_cancel = *phase != Phase::Saving && *phase != Phase::Connected;
+                if let Some(authorization) = authorization {
+                    state.user_code = Some(authorization.user_code.clone());
+                    state.verification_uri = Some(authorization.verification_uri.clone());
+                }
             }
         }
         for (entity, id, directory, owner, enabled) in &self.profiles {
-            if owner.0 != account || active.is_none_or(|active| active.id != directory.0) {
-                continue;
+            if owner.0 == account && active.is_some_and(|active| active.id == directory.0) {
+                state.profile_id = Some(id.0.clone());
+                state.sync_enabled = enabled.is_some_and(|enabled| enabled.0);
+                #[cfg(feature = "profile-sync")]
+                if let Ok((local, remote, deleted)) = self.checkpoints.get(entity) {
+                    state.local_revision = local.0;
+                    state.remote_revision = remote.map_or(0, |revision| revision.0);
+                    state.remote_deleted = deleted;
+                }
+                #[cfg(not(feature = "profile-sync"))]
+                let _ = entity;
             }
-            state.profile_id = Some(id.0.clone());
-            state.sync_enabled = enabled.is_some_and(|enabled| enabled.0);
-            #[cfg(feature = "profile-sync")]
-            if let Ok((local, remote, deleted)) = self.checkpoints.get(entity) {
-                state.local_revision = local.0;
-                state.remote_revision = remote.map_or(0, |revision| revision.0);
-                state.remote_deleted = deleted;
-            }
-            #[cfg(not(feature = "profile-sync"))]
-            let _ = entity;
         }
         #[cfg(feature = "profile-sync")]
         {
             state.transfer_available = self.sync.available(root);
             for (parent, id, name, revision, deleted) in &self.remote {
-                let already_local = self
+                let local = self
                     .profiles
                     .iter()
-                    .any(|(_, local_id, _, owner, _)| owner.0 == account && local_id.0 == id.0);
-                if parent.parent() == root && self.sync.visible(root, &id.0) && !already_local {
+                    .any(|(_, l, _, o, _)| o.0 == account && l.0 == id.0);
+                if parent.parent() == root && self.sync.visible(root, &id.0) && !local {
                     state
                         .remote_profiles
                         .push(vmux_api::team::TeamRemoteProfile {
