@@ -270,27 +270,15 @@ impl<'a> AppSettingsOps<'a> {
     }
 }
 
-pub struct AppSettingsMut<'a>(pub &'a mut AppSettings);
+struct AppSettingsUpdate<'a>(&'a mut AppSettings);
 
-impl AppSettingsMut<'_> {
-    pub fn apply_update(&mut self, path: &str, value: serde_json::Value) -> Result<(), String> {
-        let mut value_json =
-            serde_json::to_value(&*self.0).map_err(|e| format!("settings to JSON failed: {e}"))?;
-        path_update::AppSettingsPath::set_at_path(&mut value_json, path, value)?;
-        let mut new_settings: AppSettings = serde_json::from_value(value_json)
-            .map_err(|e| format!("invalid value for path '{path}': {e}"))?;
+impl AppSettingsUpdate<'_> {
+    fn finalize(self, path: &str) -> Result<(), String> {
         if path.starts_with("shortcuts") {
-            let leader = new_settings
-                .shortcuts
-                .leader
-                .to_key_combo()
-                .ok_or_else(|| {
-                    format!(
-                        "unsupported shortcut key '{}'",
-                        new_settings.shortcuts.leader.key
-                    )
-                })?;
-            for entry in &new_settings.shortcuts.bindings {
+            let leader = self.0.shortcuts.leader.to_key_combo().ok_or_else(|| {
+                format!("unsupported shortcut key '{}'", self.0.shortcuts.leader.key)
+            })?;
+            for entry in &self.0.shortcuts.bindings {
                 if entry.binding.to_shortcut_with_leader(&leader).is_none() {
                     return Err(format!(
                         "unsupported shortcut binding for '{}'",
@@ -299,7 +287,7 @@ impl AppSettingsMut<'_> {
                 }
             }
         }
-        if let Some(terminal) = new_settings.terminal.as_mut() {
+        if let Some(terminal) = self.0.terminal.as_mut() {
             let default_name = terminal.default_theme.clone();
             if let Some(theme) = terminal.themes.iter_mut().find(|t| t.name == default_name) {
                 match path {
@@ -312,6 +300,20 @@ impl AppSettingsMut<'_> {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+pub struct AppSettingsMut<'a>(pub &'a mut AppSettings);
+
+impl AppSettingsMut<'_> {
+    pub fn apply_update(&mut self, path: &str, value: serde_json::Value) -> Result<(), String> {
+        let mut value_json =
+            serde_json::to_value(&*self.0).map_err(|e| format!("settings to JSON failed: {e}"))?;
+        path_update::AppSettingsPath::set_at_path(&mut value_json, path, value)?;
+        let mut new_settings: AppSettings = serde_json::from_value(value_json)
+            .map_err(|e| format!("invalid value for path '{path}': {e}"))?;
+        AppSettingsUpdate(&mut new_settings).finalize(path)?;
         new_settings.agent.normalize();
         AppSettingsProjectsMut(&mut new_settings).normalize_projects();
         *self.0 = new_settings;

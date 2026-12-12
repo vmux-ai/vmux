@@ -147,32 +147,43 @@ impl FieldProjector<'_> {
             (None, Value::Array(items)) => SettingsRenderFieldKind::Array {
                 items: ItemProjector(self).project(items, &path),
             },
-            (None, Value::Null) => {
-                let declared = spec.label.is_some()
-                    || spec.description.is_some()
-                    || spec.hint.is_some()
-                    || spec.placeholder.is_some()
-                    || spec.min.is_some()
-                    || spec.max.is_some()
-                    || spec.step.is_some();
-                if !declared {
-                    return None;
-                }
-                if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
-                    SettingsRenderFieldKind::Integer {
-                        value: drafts.get(&path).cloned().unwrap_or_default(),
-                    }
-                } else if path.ends_with(".visible") {
-                    SettingsRenderFieldKind::Toggle { value: false }
-                } else {
-                    SettingsRenderFieldKind::Text {
-                        value: drafts.get(&path).cloned().unwrap_or_default(),
-                        placeholder: spec.placeholder.clone(),
-                    }
-                }
-            }
+            (None, Value::Null) => NullFieldKind(&spec).project(&path, drafts)?,
         };
         Some(ItemProjector(self).finish_field(path, label, spec, value, kind))
+    }
+}
+
+struct NullFieldKind<'a>(&'a crate::schema::FieldSpec);
+
+impl NullFieldKind<'_> {
+    fn project(
+        self,
+        path: &str,
+        drafts: &std::collections::HashMap<String, String>,
+    ) -> Option<SettingsRenderFieldKind> {
+        let spec = self.0;
+        let declared = spec.label.is_some()
+            || spec.description.is_some()
+            || spec.hint.is_some()
+            || spec.placeholder.is_some()
+            || spec.min.is_some()
+            || spec.max.is_some()
+            || spec.step.is_some();
+        if !declared {
+            return None;
+        }
+        if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
+            Some(SettingsRenderFieldKind::Integer {
+                value: drafts.get(path).cloned().unwrap_or_default(),
+            })
+        } else if path.ends_with(".visible") {
+            Some(SettingsRenderFieldKind::Toggle { value: false })
+        } else {
+            Some(SettingsRenderFieldKind::Text {
+                value: drafts.get(path).cloned().unwrap_or_default(),
+                placeholder: spec.placeholder.clone(),
+            })
+        }
     }
 }
 
