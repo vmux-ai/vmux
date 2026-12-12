@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "date_picker",
+    id: "date-picker",
     title: "DatePicker",
     category: "gallery-category-forms",
     components: ["DatePicker"],

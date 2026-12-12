@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "otp_input",
+    id: "otp-input",
     title: "OtpInput",
     category: "gallery-category-forms",
     components: ["OtpInput"],

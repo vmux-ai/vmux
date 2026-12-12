@@ -27,36 +27,95 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
     let revision = state.revision;
     let progress = state.progress;
     let choice_value = match state.choice.as_str() {
-        "compact" | "comfortable" | "spacious" => state.choice.as_str(),
-        _ => "comfortable",
+        "one" | "two" | "three" => state.choice.as_str(),
+        _ => "two",
+    };
+    let range_end = state
+        .text
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .map_or(90.0, |v| v.clamp(0.0, 100.0));
+    let sub_checked = state.text != "off";
+    let accordion_expanded: Vec<String> = if state.text.trim().is_empty() {
+        if state.checked {
+            vec!["a".to_string()]
+        } else {
+            Vec::new()
+        }
+    } else {
+        state
+            .text
+            .split(',')
+            .map(str::trim)
+            .filter(|s| matches!(*s, "a" | "b"))
+            .map(str::to_string)
+            .collect()
+    };
+    let combobox_selected: Vec<String> = if state.text.trim().is_empty() {
+        vec!["rust".to_string()]
+    } else {
+        state
+            .text
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let parsed_date = {
+        let mut parts = state.text.trim().split('-');
+        match (parts.next(), parts.next(), parts.next(), parts.next()) {
+            (Some(y), Some(m), Some(d), None) => y
+                .parse::<i32>()
+                .ok()
+                .zip(m.parse::<u8>().ok())
+                .zip(d.parse::<u8>().ok())
+                .map(|((year, month), day)| DateValue::new(year, month, day)),
+            _ => None,
+        }
+        .or(Some(DateValue::new(2026, 12, 12)))
     };
 
     rsx! {
         fieldset { disabled: state.disabled, class: "space-y-6",
             match state.story {
-                Story::Accordion => rsx! {
-                    Accordion {
-                        id_prefix: "gallery-acc".to_string(),
-                        expanded_ids: if state.checked { vec!["a".to_string()] } else { Vec::new() },
-                        on_toggle: move |_: String| {
-                            let _ = send(&GalleryCheckedRequest { revision, checked: !state.checked });
-                        },
-                        items: vec![
-                            AccordionSection {
-                                id: "a".to_string(),
-                                title: "Shared ECS state".to_string(),
-                                subtitle: Some("Pure-data Bevy plugin".to_string()),
-                                disabled: false,
-                                content: rsx! { "Canonical state across Desktop, TUI, and Web." },
+                Story::Accordion => {
+                    let current_expanded = accordion_expanded.clone();
+                    rsx! {
+                        Accordion {
+                            id_prefix: "gallery-acc".to_string(),
+                            expanded_ids: accordion_expanded,
+                            on_toggle: move |id: String| {
+                                let mut next = current_expanded.clone();
+                                if let Some(pos) = next.iter().position(|item| item == &id) {
+                                    next.remove(pos);
+                                } else {
+                                    next.push(id);
+                                }
+                                let _ = send(&GalleryTextRequest {
+                                    revision,
+                                    text: next.join(","),
+                                });
                             },
-                            AccordionSection {
-                                id: "b".to_string(),
-                                title: "OKLCH tokens".to_string(),
-                                subtitle: None,
-                                disabled: false,
-                                content: rsx! { "12-step neutral ramp verified for WCAG AA." },
-                            },
-                        ],
+                            items: vec![
+                                AccordionSection {
+                                    id: "a".to_string(),
+                                    title: "Shared ECS state".to_string(),
+                                    subtitle: Some("Pure-data Bevy plugin".to_string()),
+                                    disabled: false,
+                                    content: rsx! { "Canonical state across Desktop, TUI, and Web." },
+                                },
+                                AccordionSection {
+                                    id: "b".to_string(),
+                                    title: "OKLCH tokens".to_string(),
+                                    subtitle: None,
+                                    disabled: false,
+                                    content: rsx! { "12-step neutral ramp verified for WCAG AA." },
+                                },
+                            ],
+                        }
                     }
                 },
                 Story::Combobox => rsx! {
@@ -64,7 +123,7 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                         Combobox {
                             multiple: true,
                             disabled: state.disabled,
-                            selected: vec!["rust".to_string()],
+                            selected: combobox_selected,
                             items: vec![
                                 ComboboxItem::new("rust", "Rust").with_secondary("Systems"),
                                 ComboboxItem::new("bevy", "Bevy ECS").with_secondary("State"),
@@ -79,7 +138,7 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                 Story::DatePicker => rsx! {
                     DatePicker {
                         disabled: state.disabled,
-                        value: Some(DateValue::new(2026, 12, 12)),
+                        value: parsed_date,
                         on_change: move |date: Option<DateValue>| {
                             let text = date.map(DateValue::format_iso).unwrap_or_default();
                             let _ = send(&GalleryTextRequest { revision, text });
@@ -113,10 +172,11 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                     }
                 },
                 Story::MenuItems => rsx! {
-                    div { class: "w-56 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)]",
+                    div { role: "menu", class: "w-56 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)]",
                         MenuCheckboxItem {
                             label: "Word wrap".to_string(),
                             checked: state.checked,
+                            disabled: state.disabled,
                             on_checked_change: move |checked: bool| {
                                 let _ = send(&GalleryCheckedRequest { revision, checked });
                             },
@@ -124,15 +184,22 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                         MenuRadioItem {
                             label: "Dark theme".to_string(),
                             checked: state.checked,
+                            disabled: state.disabled,
                             on_select: move |(): ()| {
                                 let _ = send(&GalleryClickRequest { revision, label: "MenuRadioItem".to_string() });
                             },
                         }
-                        MenuSubmenu { label: "More options".to_string(),
+                        MenuSubmenu { label: "More options".to_string(), disabled: state.disabled,
                             MenuCheckboxItem {
                                 label: "Minimap".to_string(),
-                                checked: true,
-                                on_checked_change: move |_: bool| {},
+                                checked: sub_checked,
+                                disabled: state.disabled,
+                                on_checked_change: move |checked: bool| {
+                                    let _ = send(&GalleryTextRequest {
+                                        revision,
+                                        text: if checked { "on".into() } else { "off".into() },
+                                    });
+                                },
                             }
                         }
                     }
@@ -195,9 +262,9 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                         aria_label: "Density".to_string(),
                         value: choice_value.to_string(),
                         options: vec![
-                            RadioOption::new("compact", "Compact"),
-                            RadioOption::new("comfortable", "Comfortable"),
-                            RadioOption::new("spacious", "Spacious"),
+                            RadioOption::new("one", "Compact"),
+                            RadioOption::new("two", "Comfortable"),
+                            RadioOption::new("three", "Spacious"),
                         ],
                         on_change: move |choice: String| {
                             let _ = send(&GalleryChoiceRequest { revision, choice });
@@ -237,15 +304,20 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                             },
                         }
                         RangeSlider {
-                            start: progress.min(80.0),
-                            end: 90.0,
+                            start: progress.min(range_end),
+                            end: range_end,
                             disabled: state.disabled,
                             show_value: true,
                             unit: "%".to_string(),
                             on_start_change: move |value: f64| {
                                 let _ = send(&GalleryProgressRequest { revision, value });
                             },
-                            on_end_change: move |_: f64| {},
+                            on_end_change: move |value: f64| {
+                                let _ = send(&GalleryTextRequest {
+                                    revision,
+                                    text: format!("{value:.0}"),
+                                });
+                            },
                         }
                     }
                 },
@@ -278,13 +350,14 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                             aria_label: "Format".to_string(),
                             pressed_values: vec![choice_value.to_string()],
                             items: vec![
-                                ToggleOption::new("compact", "Left"),
-                                ToggleOption::new("comfortable", "Center"),
-                                ToggleOption::new("spacious", "Right"),
+                                ToggleOption::new("one", "Left"),
+                                ToggleOption::new("two", "Center"),
+                                ToggleOption::new("three", "Right"),
                             ],
                             on_change: move |vals: Vec<String>| {
-                                let choice = vals.first().cloned().unwrap_or_default();
-                                let _ = send(&GalleryChoiceRequest { revision, choice });
+                                if let Some(choice) = vals.first().cloned() {
+                                    let _ = send(&GalleryChoiceRequest { revision, choice });
+                                }
                             },
                         }
                     }
