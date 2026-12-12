@@ -39,7 +39,7 @@ impl TuiModals<'_, '_> {
             }
             NavigatorAction::ActivateProject(dir) => {
                 if let Some(webview) = projection.layout_entity() {
-                    self.commands.trigger(vmux_ecs::UiEvent {
+                    self.commands.trigger(UiEvent {
                         page: webview,
                         payload: ProjectActivateRequest {
                             path: dir.to_string_lossy().into_owned(),
