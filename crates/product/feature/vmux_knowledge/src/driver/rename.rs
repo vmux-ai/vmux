@@ -42,28 +42,27 @@ impl RenameIo {
                 (expected != text).then_some((link.start, link.end, text, expected))
             }
             LinkSyntax::Markdown => {
-                if link.destination_start >= link.destination_end
-                    || link.destination_end > source.len()
-                {
+                let expected = source.get(link.destination_start..link.destination_end)?;
+                if link.destination_start >= link.destination_end {
                     return None;
                 }
-                let expected = source
-                    .get(link.destination_start..link.destination_end)?
-                    .to_string();
-                let source_dir = new_source.parent().unwrap_or(root);
-                let mut relative = Self::relative_path(source_dir, destination);
-                let strip_extension = Path::new(&link.note).extension().is_none()
-                    && !Self::extensionless_collides(destination, post_paths);
-                if strip_extension {
+                let mut relative =
+                    Self::relative_path(new_source.parent().unwrap_or(root), destination);
+                if Path::new(&link.note).extension().is_none()
+                    && destination
+                        .file_stem()
+                        .is_some_and(|s| Path::new(s).extension().is_none())
+                    && !Self::extensionless_collides(destination, post_paths)
+                {
                     relative.set_extension("");
                 }
                 let mut rendered = relative.to_string_lossy().replace('\\', "/");
                 if link.note.starts_with("./") && !rendered.starts_with("../") {
                     rendered = format!("./{rendered}");
                 }
-                let bracketed = link.destination_start > 0
-                    && source.as_bytes().get(link.destination_start - 1) == Some(&b'<');
-                if !bracketed {
+                if !(link.destination_start > 0
+                    && source.as_bytes().get(link.destination_start - 1) == Some(&b'<'))
+                {
                     rendered = rendered.replace(' ', "%20");
                 }
                 if let Some(anchor) = &link.anchor {
@@ -74,7 +73,7 @@ impl RenameIo {
                     link.destination_start,
                     link.destination_end,
                     rendered,
-                    expected,
+                    expected.to_string(),
                 ))
             }
         }
