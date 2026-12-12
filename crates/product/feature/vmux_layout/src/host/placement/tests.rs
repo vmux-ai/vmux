@@ -270,7 +270,7 @@ fn a_transferred_stack_is_preserved_and_refused_before_split() {
         pane: fixture.pane,
         direction: None,
         url: "https://example.com".into(),
-        request_id: [0; 16],
+        request_id: Some([0; 16]),
         focus: false,
     });
     fixture.app.update();
@@ -340,7 +340,7 @@ fn open_beside_stacks_in_active_pane_when_container_is_narrow() {
             pane: fixture.pane,
             direction,
             url: "file:///repo/main.rs".into(),
-            request_id: [0; 16],
+            request_id: Some([0; 16]),
             focus: true,
         });
 
@@ -390,7 +390,7 @@ fn open_beside_splits_when_container_fits_two_panes() {
         pane: fixture.pane,
         direction: None,
         url: "file:///repo/main.rs".into(),
-        request_id: [0; 16],
+        request_id: Some([0; 16]),
         focus: true,
     });
 

@@ -1,6 +1,7 @@
 use super::*;
 use bevy::ecs::message::MessageCursor;
 use bevy::prelude::{Messages, MinimalPlugins, ResMut};
+use bevy_cef::prelude::HostWindow;
 
 struct ViewportFixture {
     app: App,

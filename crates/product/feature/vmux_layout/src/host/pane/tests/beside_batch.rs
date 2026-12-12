@@ -43,7 +43,7 @@ fn open_beside_reuses_sibling_pane_as_stack() {
             pane: agent_pane,
             direction: Some(PaneDirection::Right),
             url: "file:///x.rs".to_string(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -87,7 +87,7 @@ fn open_beside_splits_when_no_sibling() {
             pane,
             direction: Some(PaneDirection::Right),
             url: "file:///x.rs".to_string(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: true,
         });
     app.update();
@@ -120,7 +120,7 @@ fn auto_same_type_adds_tab_without_splitting() {
             pane: browser_pane,
             direction: None,
             url: "https://b.com".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -179,7 +179,7 @@ fn auto_batched_files_stack_in_first_file_pane() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [0u8; 16],
+                request_id: Some([0u8; 16]),
                 focus: false,
             });
     }
@@ -239,7 +239,7 @@ fn auto_batched_new_types_split_from_newest_target() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
     }
@@ -333,7 +333,7 @@ fn auto_batched_new_browser_stacks_in_existing_browser_bucket_after_other_work()
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
     }
@@ -401,7 +401,7 @@ fn auto_batched_new_browser_stacks_after_nonbrowser_tab_reuse() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
     }
@@ -466,7 +466,7 @@ fn auto_file_bucket_stays_reusable_after_multiple_file_tabs() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
         app.update();
@@ -538,7 +538,7 @@ fn auto_terminal_splits_current_file_tail_after_file_bucket_reuse() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
         app.update();
@@ -551,7 +551,7 @@ fn auto_terminal_splits_current_file_tail_after_file_bucket_reuse() {
             pane: agent_pane,
             direction: None,
             url: "vmux://terminal/".into(),
-            request_id: [9; 16],
+            request_id: Some([9; 16]),
             focus: false,
         });
     app.update();

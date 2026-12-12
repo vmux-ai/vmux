@@ -68,7 +68,7 @@ fn SideSheetSpaceRow(
 
     rsx! {
         LayoutDropdown {
-            id: format!("space-switch-{}", space.id),
+            id: "space-switch".to_string(),
             open: open(),
             on_dismiss: move |_| open.set(false),
             LayoutContextMenu {

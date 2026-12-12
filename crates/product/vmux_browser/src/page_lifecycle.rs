@@ -155,7 +155,7 @@ fn apply_semantic(
         &mut crate::HostedPageLifecycle,
     )>,
     blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
-    source_hosts: Query<&HostWindow, Without<LayoutCef>>,
+    hierarchy: vmux_layout::window::WindowHierarchy,
     mut layouts: Query<(Entity, &HostWindow, &mut LayoutOverlayDismissRevision), With<LayoutCef>>,
     mut open_dropdown: ResMut<OpenPageDropdown>,
     mut history: crate::native_bridge::HistoryClaims,
@@ -214,12 +214,15 @@ fn apply_semantic(
         if let Some(previous) = previous {
             commands.trigger(ClosePageDropdownsRequested { surface: previous });
         }
-        let Ok(source_host) = source_hosts.get(envelope.webview) else {
+        if layouts.contains(envelope.webview) {
+            continue;
+        }
+        let Some(source_window) = hierarchy.get(envelope.webview) else {
             continue;
         };
         let Some((layout, _, mut revision)) = layouts
             .iter_mut()
-            .find(|(_, host, _)| host.0 == source_host.0)
+            .find(|(_, host, _)| host.0 == source_window)
         else {
             continue;
         };

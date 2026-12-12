@@ -60,13 +60,11 @@ struct OpenResolver<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     children: Query<'w, 's, &'static Children>,
+    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
     views: Query<
         'w,
         's,
-        (
-            &'static vmux_ecs::PageMetadata,
-            &'static bevy_cef::prelude::HostWindow,
-        ),
+        &'static vmux_ecs::PageMetadata,
         (
             With<vmux_session::host::SessionView>,
             Without<vmux_ecs::page::PrewarmedPage>,
@@ -164,9 +162,11 @@ impl OpenResolver<'_, '_> {
             .get(stack)
             .ok()
             .and_then(|children| {
-                children
-                    .iter()
-                    .find_map(|v| self.views.get(v).ok().map(|(m, h)| (v, m, h.0)))
+                children.iter().find_map(|v| {
+                    let metadata = self.views.get(v).ok()?;
+                    let window = self.hierarchy.get(v)?;
+                    Some((v, metadata, window))
+                })
             })
             .ok_or("authentication source view is unavailable")?;
         let owner = self
@@ -239,7 +239,7 @@ fn open(
                         pane,
                         direction: Some(PaneDirection::Right),
                         url: request.payload.url.clone(),
-                        request_id: request.reply.request_id.0,
+                        request_id: None,
                         focus: true,
                     });
                 } else {
@@ -270,14 +270,14 @@ struct BrowserOpening<'w, 's> {
 }
 
 impl BrowserOpening<'_, '_> {
-    fn open(&mut self, target: (Entity, bool), url: String, request_id: [u8; 16]) {
+    fn open(&mut self, target: (Entity, bool), url: String) {
         let (pane, wide) = target;
         if wide {
             self.beside.write(OpenBesideRequest {
                 pane,
                 direction: Some(PaneDirection::Right),
                 url,
-                request_id,
+                request_id: None,
                 focus: true,
             });
         } else {
@@ -307,11 +307,7 @@ fn from_page(
             continue;
         }
         match target.page(request.source) {
-            Ok(target) => opening.open(
-                target,
-                request.url.clone(),
-                vmux_api::protocol::AgentRequestId::new().0,
-            ),
+            Ok(target) => opening.open(target, request.url.clone()),
             Err(error) => {
                 bevy::log::warn!("browser page request refused: {error}");
             }

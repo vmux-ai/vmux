@@ -6,7 +6,7 @@ use bevy::prelude::{
 };
 use bevy::window::WindowResized;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::{Browsers, HostWindow, WebviewSize};
+use bevy_cef::prelude::{Browsers, WebviewSize};
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_layout::Browser;
 use vmux_layout::window::FocusedWindow;
@@ -68,19 +68,14 @@ impl ResizeOps<'_> {
 
 #[derive(SystemParam)]
 struct Windows<'w, 's> {
-    hosts: Query<'w, 's, &'static HostWindow>,
+    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
     windows: Query<'w, 's, &'static Window>,
     focused: FocusedWindow<'w, 's>,
 }
 
 impl Windows<'_, '_> {
     fn target(&self, owner: Entity, size: Vec2) -> Resize {
-        let window = self
-            .hosts
-            .get(owner)
-            .ok()
-            .map(|host| host.0)
-            .or(self.focused.entity());
+        let window = self.hierarchy.get(owner).or(self.focused.entity());
         let scale = window
             .and_then(|entity| self.windows.get(entity).ok())
             .map(|window| window.resolution.scale_factor())

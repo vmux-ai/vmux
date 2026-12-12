@@ -108,7 +108,7 @@ fn open_beside(
                         pane,
                         direction: request.payload.direction.map(Into::into),
                         url: request.payload.url.clone(),
-                        request_id: request.reply.request_id.0,
+                        request_id: None,
                         focus: request.origin.allows_focus(request.payload.focus),
                     });
                     AgentCommandResult::Ok
@@ -272,7 +272,7 @@ mod tests {
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].request_id, request_id.0);
+        assert_eq!(requests[0].request_id, None);
         assert_eq!(
             requests[0].direction,
             Some(vmux_api::open_target::PaneDirection::Left)

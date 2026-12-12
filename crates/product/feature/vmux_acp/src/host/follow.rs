@@ -70,7 +70,6 @@ struct PendingFilePreview {
     profile_key: String,
     agent_pane: Entity,
     url: String,
-    request_id: [u8; 16],
     user_origin: bool,
     kind: FileTouchKind,
 }
@@ -184,7 +183,6 @@ fn collect_file_touch(
             profile_key: live_view.profile_key(*anchor),
             agent_pane,
             url: FileUrl::from_path(Path::new(path), *line, *col, *end_col),
-            request_id: request.request_id.0,
             user_origin: !request.origin.is_agent(),
             kind: *kind,
         });
@@ -254,7 +252,7 @@ fn file_touch(
                     pane: preview.agent_pane,
                     direction: None,
                     url: preview.url,
-                    request_id: preview.request_id,
+                    request_id: None,
                     focus: preview.user_origin && existing.is_some(),
                 });
             }

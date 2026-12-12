@@ -125,23 +125,31 @@ impl Writer<'_, '_> {
         }
     }
 
-    fn open(&mut self, stack: Entity, intent: &OpenIntent, registered: bool) {
+    fn open(&mut self, stack: Entity, intent: &OpenIntent) {
         self.requests.write(PageOpenRequest {
             target: PageOpenTarget::Stack(stack),
             url: intent.url.clone(),
-            request_id: (!registered).then_some(intent.request_id),
+            request_id: intent.request_id,
         });
     }
 
-    fn refuse_stale(&mut self, operation: Entity, intent: &OpenIntent, registered: bool) {
-        if !registered {
+    fn complete_reused(&mut self, operation: Entity, intent: &OpenIntent) {
+        if let Some(request_id) = intent.request_id {
             self.responses.write(
-                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                    intent.request_id,
-                ))
-                .response(vmux_api::protocol::AgentCommandResult::Error(
-                    "placement source changed before commit".into(),
-                )),
+                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(request_id))
+                    .ok(),
+            );
+        }
+        self.commands.entity(operation).despawn();
+    }
+
+    fn refuse_stale(&mut self, operation: Entity, intent: &OpenIntent) {
+        if let Some(request_id) = intent.request_id {
+            self.responses.write(
+                vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(request_id))
+                    .response(vmux_api::protocol::AgentCommandResult::Error(
+                        "placement source changed before commit".into(),
+                    )),
             );
         }
         self.commands.entity(operation).despawn();
@@ -163,17 +171,16 @@ fn open(
     if !matches!(state, OperationState::Pending | OperationState::Running)
         || !layout.valid(vmux_ecs::EntityTargetOps(*origin).entity(), *scope)
     {
-        writer.refuse_stale(operation, intent, layout.registered(&intent.url));
+        writer.refuse_stale(operation, intent);
         return;
     }
     let anchor = vmux_ecs::EntityTargetOps(*origin).entity();
-    let registered = layout.registered(&intent.url);
     let reuse = layout.reuse(anchor, &intent.url, intent.direction.is_none());
     let (stack, pane, requested, created) = if let Some(stack) = reuse {
         let pane = layout.parent(stack).unwrap_or(anchor);
         let requested = layout.stack_url(stack) != Some(intent.url.as_str());
         if requested {
-            writer.open(stack, intent, registered);
+            writer.open(stack, intent);
         }
         (stack, pane, requested, layout.fresh(stack))
     } else {
@@ -223,14 +230,14 @@ fn open(
                 ..Default::default()
             })
             .id();
-        writer.open(stack, intent, registered);
+        writer.open(stack, intent);
         (stack, pane, true, true)
     };
     if intent.focus {
         writer.focus(stack, pane, layout.tab(pane).or_else(|| layout.tab(anchor)));
     }
     if !requested {
-        writer.commands.entity(operation).despawn();
+        writer.complete_reused(operation, intent);
         return;
     }
     for (previous, target) in &routed {

@@ -20,6 +20,6 @@ pub struct OpenBesideRequest {
     pub pane: Entity,
     pub direction: Option<PaneDirection>,
     pub url: String,
-    pub request_id: [u8; 16],
+    pub request_id: Option<[u8; 16]>,
     pub focus: bool,
 }
