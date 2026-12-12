@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::team::{Profile, User};
 use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_session::{
@@ -273,11 +272,11 @@ fn sync_views(
 }
 
 fn reset_synced(
-    trigger: On<UiInput<vmux_ecs::page::PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     chat_views: Query<(), With<SessionView>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if chat_views.get(webview).is_ok() {
         commands.entity(webview).remove::<ChatSynced>();
     }

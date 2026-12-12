@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, Startup, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_api::workflow::{
@@ -31,7 +31,7 @@ impl Plugin for WorkflowRunPlugin {
             .add_message::<ServiceRequest>()
             .add_message::<PageOpenRequest>()
             .add_message::<ContributedCommandChosen>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 RunWorkflowRequest,
                 CancelWorkflowRunRequest,
                 OpenWorkflowSessionRequest,
@@ -172,7 +172,7 @@ impl<'a> WorkflowPrompt<'a> {
 }
 
 fn run(
-    trigger: On<UiInput<RunWorkflowRequest>>,
+    trigger: On<vmux_ecs::UiEvent<RunWorkflowRequest>>,
     manifests: Query<&FeatureManifest>,
     contributed_pages: ContributedPages,
     workspace: Option<Single<&CommandBarWorkspaceSnapshot>>,
@@ -332,8 +332,8 @@ fn handle_command_bar_choice(
         let Some(workflow_id) = event.id.strip_prefix("workflow:") else {
             continue;
         };
-        commands.trigger(UiInput {
-            webview: event.stack.unwrap_or(Entity::PLACEHOLDER),
+        commands.trigger(vmux_ecs::UiEvent {
+            page: event.stack.unwrap_or(Entity::PLACEHOLDER),
             payload: RunWorkflowRequest {
                 workflow_id: workflow_id.to_owned(),
                 target_url: None,
@@ -417,7 +417,7 @@ fn sync_active_runs(
 }
 
 fn cancel(
-    trigger: On<UiInput<CancelWorkflowRunRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CancelWorkflowRunRequest>>,
     runs: Query<(Entity, &WorkflowRun)>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     mut queues: QueuedPrompts,
@@ -449,7 +449,7 @@ fn cancel(
 }
 
 fn open(
-    trigger: On<UiInput<OpenWorkflowSessionRequest>>,
+    trigger: On<vmux_ecs::UiEvent<OpenWorkflowSessionRequest>>,
     runs: Query<&WorkflowRun>,
     mut opens: MessageWriter<PageOpenRequest>,
 ) {

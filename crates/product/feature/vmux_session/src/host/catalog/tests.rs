@@ -1,5 +1,5 @@
 use super::*;
-use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::page::HostsPage;
 use vmux_ecs::{EntityTarget, PageTransition};
 use vmux_session::{AgentId, ProviderSessionId, Session};
 
@@ -45,8 +45,8 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
         SessionId("new".into()),
         vmux_ecs::Cwd(PathBuf::from("/projects/vmux")),
     ));
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: SessionsOpen { id: "new".into() },
     });
     app.world_mut().flush();
@@ -120,8 +120,8 @@ fn create_requests_a_session_and_opens_its_canonical_route() {
         .id();
     let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: SessionsCreate {
             name: "Task".into(),
             description: "Description".into(),
@@ -167,8 +167,8 @@ fn session_view_cannot_create_sessions() {
         .spawn(super::super::session::SessionView)
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: SessionsCreate {
             name: "Task".into(),
             description: String::new(),
@@ -241,8 +241,8 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
         .world_mut()
         .spawn(SessionScopeView(PathBuf::from("/projects/vmux")))
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: SessionsStageChange {
             id: "acp:codex:inside".into(),
             kind: "acp:codex".into(),
@@ -282,8 +282,8 @@ fn manager_creation_uses_the_requested_agent() {
         .id();
     let cwd = std::env::current_dir().unwrap();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: SessionsCreate {
             name: "Task".into(),
             description: String::new(),
@@ -318,14 +318,10 @@ fn page_ready_limits_full_catalog_to_manager_views() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: session,
-        payload: PageReady {},
-    });
-    app.world_mut().trigger(UiInput {
-        webview: manager,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: session });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: manager });
     app.world_mut().flush();
 
     let published = app.world().resource::<Published>();
@@ -501,14 +497,10 @@ fn explicit_scope_projection_excludes_unrelated_sessions() {
         cwd: Some(root),
     });
 
-    app.world_mut().trigger(UiInput {
-        webview: index,
-        payload: PageReady {},
-    });
-    app.world_mut().trigger(UiInput {
-        webview: detail,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: index });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: detail });
     app.world_mut().flush();
 
     assert_eq!(

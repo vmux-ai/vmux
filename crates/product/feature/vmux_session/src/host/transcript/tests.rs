@@ -200,8 +200,8 @@ fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations()
         (f64::NAN, None, OpenTarget::InNewStack),
         (1600.0, Some(OpenTarget::InNewTab), OpenTarget::InNewTab),
     ] {
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: view,
             payload: crate::event::ChatToolFileOpen {
                 url: "file:///work/main.rs".into(),
                 width,
@@ -216,8 +216,8 @@ fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations()
     }
     let count = app.world().resource::<Opened>().0.len();
     app.world_mut().get_mut::<PageMetadata>(view).unwrap().url = "vmux://start/".into();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: crate::event::ChatToolFileOpen {
             url: "file:///work/main.rs".into(),
             width: 1600.0,
@@ -387,8 +387,8 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             .0
             .transcript
             .loaded_start;
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: view,
             payload: ChatHistoryMoreRequest,
         });
         app.update();
@@ -548,8 +548,8 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
         loaded_start: 12,
         following: false,
     };
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: ChatViewportChanged {
             session: "unrelated".into(),
             viewport,
@@ -557,8 +557,8 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
     });
     app.world_mut().flush();
     assert!(app.world().get::<ChatViewport>(session).is_none());
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: ChatViewportChanged {
             session: "saved".into(),
             viewport,
@@ -903,10 +903,8 @@ fn page_ready_clears_chat_synced_only_for_chat_views() {
     let chat = app.world_mut().spawn((SessionView, ChatSynced)).id();
     let other = app.world_mut().spawn(ChatSynced).id();
     for webview in [chat, other] {
-        app.world_mut().trigger(UiInput {
-            webview,
-            payload: PageReady {},
-        });
+        app.world_mut()
+            .trigger(vmux_ecs::UiPageReady { page: webview });
     }
     app.world_mut().flush();
     assert!(app.world().get::<ChatSynced>(chat).is_none());

@@ -1,8 +1,9 @@
 use bevy_app::{App, PostUpdate};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::{PageOpenTarget, UiStatePlugin};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::StartRequest;
 use crate::onboarding::{
@@ -35,8 +36,8 @@ impl bevy_app::Plugin for OnboardingPlugin {
             UiStatePlugin::<OnboardingUiState>::default(),
             UiStatePlugin::<vmux_api::session::SetupReadinessUiState>::default(),
             UiStatePlugin::<crate::onboarding::KeyEntryUiState>::default(),
-            UiEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default(),
-            UiEventPlugin::<(ChatKeyEntryChanged,)>::default(),
+            UiIpcEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default(),
+            UiIpcEventPlugin::<(ChatKeyEntryChanged,)>::default(),
             DraftPlugin,
             ViewsPlugin,
         ))
@@ -193,7 +194,7 @@ struct ConversationRequests<'w, 's> {
 }
 
 fn connect(
-    input: On<UiInput<OnboardingConnect>>,
+    input: On<UiEvent<OnboardingConnect>>,
     views: Query<
         (
             &ChildOf,
@@ -208,7 +209,7 @@ fn connect(
     mut requests: ConversationRequests,
     sessions: Query<(Entity, &crate::SessionId, Option<&crate::AgentId>), With<crate::Session>>,
 ) {
-    let Ok((parent, session_view, key_pending)) = views.get(input.event().webview) else {
+    let Ok((parent, session_view, key_pending)) = views.get(input.event().page) else {
         return;
     };
     if session_view || targets.contains(parent.parent()) {
@@ -304,7 +305,7 @@ fn authentication_chosen(
 }
 
 fn request_key(
-    event: On<UiInput<ChatKeyEntryChanged>>,
+    event: On<UiEvent<ChatKeyEntryChanged>>,
     views: super::SessionViews,
     sessions: Query<
         (&crate::SessionId, &crate::AgentId, &crate::Authentication),
@@ -312,7 +313,7 @@ fn request_key(
     >,
     mut drafts: Query<(&mut Draft, &Catalog)>,
 ) {
-    let Some(session) = views.session(event.webview) else {
+    let Some(session) = views.session(event.page) else {
         return;
     };
     let Ok((id, agent, authentication)) = sessions.get(session) else {
@@ -388,14 +389,14 @@ fn resumed(
 }
 
 fn choose_agent(
-    input: On<UiInput<OnboardingChooseAgent>>,
+    input: On<UiEvent<OnboardingChooseAgent>>,
     parents: Query<&ChildOf, (With<SetupView>, With<super::SessionView>)>,
     targets: Query<&vmux_ecs::EntityTarget<crate::Session>, With<SetupTarget>>,
     sessions: Query<(&crate::SessionId, &crate::AgentId), With<crate::Session>>,
     mut drafts: Query<&mut Draft>,
     mut commands: Commands,
 ) {
-    let view = input.event().webview;
+    let view = input.event().page;
     let Ok(parent) = parents.get(view) else {
         return;
     };

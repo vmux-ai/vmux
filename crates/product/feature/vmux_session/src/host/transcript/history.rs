@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::PageMetadata;
 use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcripts};
 
@@ -32,12 +31,12 @@ impl Plugin for HistoryPlugin {
 }
 
 fn remember_viewport(
-    event: On<UiInput<ChatViewportChanged>>,
+    event: On<vmux_ecs::UiEvent<ChatViewportChanged>>,
     views: Query<&PageMetadata, With<SessionView>>,
     sessions: Query<(Entity, &SessionId, Option<&ChatViewport>), With<Session>>,
     mut commands: Commands,
 ) {
-    let Ok(metadata) = views.get(event.webview) else {
+    let Ok(metadata) = views.get(event.page) else {
         return;
     };
     let Some(Route::Session(id)) = Route::parse(&metadata.url) else {
@@ -59,14 +58,14 @@ fn remember_viewport(
 }
 
 fn request_more(
-    trigger: On<UiInput<ChatHistoryMoreRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatHistoryMoreRequest>>,
     targets: super::super::session::SessionViews,
     mut views: Query<&mut ChatTranscriptProjection, With<SessionView>>,
     sources: Query<(&SessionId, &vmux_session::ConversationHistory)>,
     mut history_requests: MessageWriter<vmux_session::ConversationHistoryMoreRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };

@@ -49,8 +49,8 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
     app.update();
 
     let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: RunWorkflowRequest {
             workflow_id: "tool:read_terminal".into(),
             target_url: Some("vmux://terminal/1".into()),
@@ -98,8 +98,8 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     app.update();
 
     let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: RunWorkflowRequest {
             workflow_id: "knowledge_note_from_page".into(),
             target_url: Some("https://example.com/article".into()),
@@ -138,8 +138,8 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     assert_eq!(active.run_id, run_id);
     assert_eq!(active.phase, "running");
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: OpenWorkflowSessionRequest {
             run_id: run_id.clone(),
         },
@@ -153,8 +153,8 @@ fn workflow_run_spawns_background_start_request_and_tracks_open_and_cancel() {
     assert_eq!(opens.len(), 1);
     assert!(opens[0].url.contains(&run_id));
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: CancelWorkflowRunRequest { run_id },
     });
     app.update();
@@ -242,8 +242,8 @@ fn workflow_run_survives_initial_idle_and_cancel_stops_session_and_clears_queue(
         1
     );
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: CancelWorkflowRunRequest {
             run_id: session_id.0.clone(),
         },
