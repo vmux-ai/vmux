@@ -1,9 +1,9 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiInput, WebviewSource};
+use bevy_cef::prelude::WebviewSource;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
 use vmux_command::{KeyContext, Keymap, KeymapOps};
 use vmux_ecs::page::HostsPage;
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{UiEvent, UiState, UiStatePlugin, UiStateWrite};
 
 pub(crate) struct ClaimPlugin;
 
@@ -28,7 +28,7 @@ fn spawn(pages: Query<Entity, MissingKeyContext>, mut commands: Commands) {
 }
 
 fn receive(
-    trigger: On<UiInput<KeyContextRequest>>,
+    trigger: On<UiEvent<KeyContextRequest>>,
     mut contexts: Query<&mut KeyContext>,
     mut commands: Commands,
 ) {
@@ -211,8 +211,8 @@ mod tests {
         }
 
         fn publish(app: &mut App, page: Entity, keys: &[&str]) {
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(UiEvent {
+                page,
                 payload: KeyContextRequest {
                     keys: keys.iter().map(|key| (*key).to_string()).collect(),
                 },

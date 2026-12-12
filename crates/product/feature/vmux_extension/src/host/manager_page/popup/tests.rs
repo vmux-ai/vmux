@@ -1,7 +1,8 @@
 use bevy::ecs::system::SystemState;
 use bevy::window::WindowResized;
-use bevy_cef::prelude::{Receive, UiInput};
+use bevy_cef::prelude::Receive;
 use serde_json::{Value, json};
+use vmux_ecs::UiEvent;
 
 use crate::host::bridge::BridgeAuthorization;
 use crate::host::model::{ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot};
@@ -164,8 +165,8 @@ impl Fixture {
     }
 
     fn reopen(&mut self) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.layout,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.layout,
             payload: ExtensionPopupOpenRequest {
                 id: ID.into(),
                 anchor: ExtensionPopupAnchor {
@@ -350,8 +351,8 @@ fn toolbar_popup_publishes_its_window_lifecycle() {
     assert!(cursor.read(messages).any(
         |event| matches!(event, ExtensionModelEvent::WindowCreated(window) if window.id == id)
     ));
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.layout,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.layout,
         payload: ExtensionPopupCloseRequest,
     });
     fixture.app.update();

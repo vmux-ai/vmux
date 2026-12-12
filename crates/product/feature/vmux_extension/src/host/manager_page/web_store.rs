@@ -2,10 +2,10 @@ use crate::webstore::ChromeWebStore;
 use crate::{ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest};
 use bevy::prelude::*;
 use bevy_cef::prelude::{
-    Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, UiEventPlugin, UiInput,
-    WebviewCommittedNavigationEvent,
+    Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
 };
 use vmux_api::extension::ExtBrowseStoreRequest;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::super::template::Template;
 
@@ -13,7 +13,7 @@ pub(super) struct WebStorePlugin;
 
 impl Plugin for WebStorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(ExtBrowseStoreRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(ExtBrowseStoreRequest,)>::default())
             .add_plugins(JsEmitEventPlugin::<AddExtensionRequest>::default())
             .add_observer(browse_request)
             .add_observer(add)
@@ -137,7 +137,7 @@ impl WebStoreInjection<'_, '_> {
 }
 
 fn browse_request(
-    trigger: On<UiInput<ExtBrowseStoreRequest>>,
+    trigger: On<UiEvent<ExtBrowseStoreRequest>>,
     mut requests: MessageWriter<vmux_layout::stack::OpenRequest>,
 ) {
     requests.write(vmux_layout::stack::OpenRequest {

@@ -1,10 +1,10 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{Receive, UiInput};
+use bevy_cef::prelude::Receive;
 use vmux_api::extension::{
     ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest, ExtensionPopupOpenRequest,
     ExtensionPopupSizeEvent,
 };
-use vmux_ecs::{KeyboardOwner, UiStateWrite};
+use vmux_ecs::{KeyboardOwner, UiEvent, UiStateWrite};
 use vmux_flex::prelude::Visibility;
 use vmux_layout::state::LayoutUiState;
 
@@ -37,11 +37,11 @@ fn dismiss(trigger: On<Receive<DismissRequest>>, mut host: PopupHost) {
     host.close(owner);
 }
 
-fn open_request(trigger: On<UiInput<ExtensionPopupOpenRequest>>, mut host: PopupHost) {
+fn open_request(trigger: On<UiEvent<ExtensionPopupOpenRequest>>, mut host: PopupHost) {
     let Some(entry) = host.entry(&trigger.event().payload.id) else {
         return;
     };
-    let Some(owner) = host.owner_for_surface(trigger.event().webview) else {
+    let Some(owner) = host.owner_for_surface(trigger.event_target()) else {
         return;
     };
     let Some(popup) = &entry.popup else { return };
@@ -50,7 +50,7 @@ fn open_request(trigger: On<UiInput<ExtensionPopupOpenRequest>>, mut host: Popup
 }
 
 fn bounds_request(
-    trigger: On<UiInput<ExtensionPopupBoundsRequest>>,
+    trigger: On<UiEvent<ExtensionPopupBoundsRequest>>,
     popups: Query<(Entity, &ExtensionPopup)>,
     mut commands: Commands,
 ) {
@@ -61,7 +61,7 @@ fn bounds_request(
         return;
     };
     for (entity, popup) in &popups {
-        if popup.owner == trigger.event().webview {
+        if popup.owner == trigger.event_target() {
             commands
                 .entity(entity)
                 .insert((bounds, Visibility::Visible, KeyboardOwner));
@@ -69,8 +69,8 @@ fn bounds_request(
     }
 }
 
-fn close_request(trigger: On<UiInput<ExtensionPopupCloseRequest>>, mut host: PopupHost) {
-    host.close(trigger.event().webview);
+fn close_request(trigger: On<UiEvent<ExtensionPopupCloseRequest>>, mut host: PopupHost) {
+    host.close(trigger.event_target());
 }
 
 fn size(
