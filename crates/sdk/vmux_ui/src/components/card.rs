@@ -13,7 +13,7 @@ impl CardVariant {
     fn classes(self) -> &'static str {
         match self {
             Self::Default => {
-                "flex flex-col gap-6 rounded-xl border border-border/70 bg-card py-6 text-foreground"
+                "flex flex-col gap-6 rounded-xl border border-border bg-card py-6 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
             }
             Self::Panel => {
                 "flex min-h-0 flex-col overflow-hidden rounded-lg bg-foreground/[0.03] text-foreground transition-colors duration-150 hover:bg-foreground/[0.045]"

@@ -110,9 +110,9 @@ pub struct FocusRingColor {
 impl Default for FocusRingColor {
     fn default() -> Self {
         Self {
-            r: 0.36,
-            g: 0.46,
-            b: 0.82,
+            r: 0.45,
+            g: 0.52,
+            b: 0.72,
         }
     }
 }
@@ -127,7 +127,7 @@ pub struct FocusRingSettings {
 
 impl FocusRingSettings {
     fn default_width() -> f32 {
-        2.0
+        1.5
     }
 
     fn default_color() -> FocusRingColor {

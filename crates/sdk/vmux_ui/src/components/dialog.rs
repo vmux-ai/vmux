@@ -6,9 +6,9 @@ use crate::ime::use_ime_guard;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[2px] opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_cubic-bezier(0.16,1,0.3,1)_forwards]";
+const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_cubic-bezier(0.22,1,0.36,1)_forwards]";
 
-const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border/80 bg-card px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] sm:max-w-lg sm:text-left";
+const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] sm:max-w-lg sm:text-left";
 
 const DIALOG_TITLE: &str = "m-0 text-base font-semibold tracking-[-0.015em] text-foreground";
 

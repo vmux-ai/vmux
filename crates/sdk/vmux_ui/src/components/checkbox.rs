@@ -3,7 +3,7 @@ use crate::components::icon::Icon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const CHECKBOX_BASE: &str = "group relative inline-flex size-4 shrink-0 box-border cursor-pointer items-center justify-center rounded-[5px] border p-0 transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.93] disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const CHECKBOX_BASE: &str = "group relative inline-flex size-4 shrink-0 box-border cursor-pointer items-center justify-center rounded-[5px] border p-0 transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.93] disabled:active:scale-100 motion-reduce:transition-none motion-reduce:active:scale-100 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const CHECKBOX_INDICATOR: &str = "pointer-events-none flex items-center justify-center transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
