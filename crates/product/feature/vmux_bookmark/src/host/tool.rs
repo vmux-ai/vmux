@@ -132,14 +132,15 @@ fn add(
     requests: Query<(Entity, &BookmarkAddTool), AddedTool<BookmarkAddTool>>,
 ) {
     for (entity, args) in &requests {
-        let command = if args.url.trim().is_empty() {
+        let url = args.url.trim();
+        let command = if url.is_empty() {
             Err("bookmark_add.url is required".to_string())
-        } else if !BookmarkUrlPolicy(&args.url).is_allowed() {
+        } else if !BookmarkUrlPolicy(url).is_allowed() {
             Err("bookmark_add.url scheme is not allowed".to_string())
         } else {
             AgentRequest::encode(&AddRequest {
                 metadata: PageMetadata {
-                    url: args.url.clone(),
+                    url: url.to_string(),
                     title: args.title.clone().unwrap_or_default(),
                     icon: PageIcon::favicon(args.favicon_url.clone().unwrap_or_default()),
                     bg_color: None,
@@ -183,14 +184,15 @@ fn pin(
                 }
             }
             BookmarkPinTool::Page(args) => {
-                if args.url.trim().is_empty() {
+                let url = args.url.trim();
+                if url.is_empty() {
                     Err("bookmark_pin.url is required".to_string())
-                } else if !BookmarkUrlPolicy(&args.url).is_allowed() {
+                } else if !BookmarkUrlPolicy(url).is_allowed() {
                     Err("bookmark_pin.url scheme is not allowed".to_string())
                 } else {
                     AgentRequest::encode(&PinUrlRequest {
                         metadata: PageMetadata {
-                            url: args.url.clone(),
+                            url: url.to_string(),
                             title: args.title.clone().unwrap_or_default(),
                             icon: PageIcon::favicon(args.favicon_url.clone().unwrap_or_default()),
                             bg_color: None,

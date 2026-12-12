@@ -181,9 +181,12 @@ fn on_poll_delay(
 fn closed(peers: Query<(Entity, &Transport), With<NativePeer>>, mut commands: Commands) {
     for (entity, peer) in &peers {
         if peer.connection.close_reason().is_some() {
-            commands.entity(entity).insert(Rejected(Failure::storage(
-                "account connection closed".into(),
-            )));
+            commands
+                .entity(entity)
+                .remove::<Transport>()
+                .insert(Rejected(Failure::storage(
+                    "account connection closed".into(),
+                )));
         }
     }
 }

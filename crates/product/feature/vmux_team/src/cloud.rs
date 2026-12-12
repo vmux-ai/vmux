@@ -151,38 +151,40 @@ impl Projection<'_, '_> {
             ..TeamAccountState::default()
         };
         for (owner, id, phase, authorization) in &self.connections {
-            if owner.parent() != root {
-                continue;
-            }
-            state.connected = *phase == Phase::Connected;
-            state.pending |= *phase != Phase::Connected;
-            state.connection_id = Some(id.0.clone());
-            state.can_cancel = *phase != Phase::Saving && *phase != Phase::Connected;
-            if let Some(authorization) = authorization {
-                state.user_code = Some(authorization.user_code.clone());
-                state.verification_uri = Some(authorization.verification_uri.clone());
+            if owner.parent() == root {
+                state.connected = *phase == Phase::Connected;
+                state.pending |= *phase != Phase::Connected;
+                state.connection_id = Some(id.0.clone());
+                state.can_cancel = *phase != Phase::Saving && *phase != Phase::Connected;
+                if let Some(authorization) = authorization {
+                    state.user_code = Some(authorization.user_code.clone());
+                    state.verification_uri = Some(authorization.verification_uri.clone());
+                }
             }
         }
         for (entity, id, directory, owner, enabled) in &self.profiles {
-            if owner.0 != account || active.is_none_or(|active| active.id != directory.0) {
-                continue;
+            if owner.0 == account && active.is_some_and(|active| active.id == directory.0) {
+                state.profile_id = Some(id.0.clone());
+                state.sync_enabled = enabled.is_some_and(|enabled| enabled.0);
+                #[cfg(feature = "profile-sync")]
+                if let Ok((local, remote, deleted)) = self.checkpoints.get(entity) {
+                    state.local_revision = local.0;
+                    state.remote_revision = remote.map_or(0, |revision| revision.0);
+                    state.remote_deleted = deleted;
+                }
+                #[cfg(not(feature = "profile-sync"))]
+                let _ = entity;
             }
-            state.profile_id = Some(id.0.clone());
-            state.sync_enabled = enabled.is_some_and(|enabled| enabled.0);
-            #[cfg(feature = "profile-sync")]
-            if let Ok((local, remote, deleted)) = self.checkpoints.get(entity) {
-                state.local_revision = local.0;
-                state.remote_revision = remote.map_or(0, |revision| revision.0);
-                state.remote_deleted = deleted;
-            }
-            #[cfg(not(feature = "profile-sync"))]
-            let _ = entity;
         }
         #[cfg(feature = "profile-sync")]
         {
             state.transfer_available = self.sync.available(root);
             for (parent, id, name, revision, deleted) in &self.remote {
-                if parent.parent() == root && self.sync.visible(root, &id.0) {
+                let local = self
+                    .profiles
+                    .iter()
+                    .any(|(_, l, _, o, _)| o.0 == account && l.0 == id.0);
+                if parent.parent() == root && self.sync.visible(root, &id.0) && !local {
                     state
                         .remote_profiles
                         .push(vmux_api::team::TeamRemoteProfile {

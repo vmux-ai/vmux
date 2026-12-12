@@ -231,7 +231,7 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
                 }
                 if !assets.is_empty() {
                     IconFamily { title: "Favicon", count: assets.len(),
-                        for name in assets { IconTile { name: name.to_string(), Favicon { favicon_url: format!("assets/favicons/{name}.svg"), url: "", class: icon_class } } }
+                        for name in assets { IconTile { name: name.to_string(), Favicon { favicon_url: format!("vmux://ui/assets/favicons/{name}.svg"), url: "", class: icon_class } } }
                     }
                 }
                 if !agents.is_empty() {

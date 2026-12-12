@@ -173,6 +173,9 @@ impl PreviewMutation<'_, '_> {
     pub(super) fn apply_args(preview: &mut Preview, args: &ArgsPatch) {
         if let Some(value) = args.disabled {
             preview.disabled = value;
+            if value {
+                preview.menu.clear();
+            }
         }
         if let Some(value) = args.checked {
             preview.checked = value;
