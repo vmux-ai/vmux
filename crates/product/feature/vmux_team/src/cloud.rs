@@ -182,7 +182,11 @@ impl Projection<'_, '_> {
         {
             state.transfer_available = self.sync.available(root);
             for (parent, id, name, revision, deleted) in &self.remote {
-                if parent.parent() == root && self.sync.visible(root, &id.0) {
+                let already_local = self
+                    .profiles
+                    .iter()
+                    .any(|(_, local_id, _, owner, _)| owner.0 == account && local_id.0 == id.0);
+                if parent.parent() == root && self.sync.visible(root, &id.0) && !already_local {
                     state
                         .remote_profiles
                         .push(vmux_api::team::TeamRemoteProfile {
