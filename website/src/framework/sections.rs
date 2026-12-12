@@ -18,48 +18,67 @@ struct CuratedExample {
     code: &'static str,
 }
 
+const SHARED_EXAMPLE_CORE: &str = r#"#[vmux_api::ui_state(Default, Eq)]
+pub struct TodoUiState {
+    pub items: Vec<String>,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct AddTodo {
+    pub title: String,
+}
+
+pub struct TodoPlugin;
+
+impl Plugin for TodoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
+            .add_observer(on_add_todo);
+    }
+}"#;
+
 const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Desktop",
         name: "desktop_counter",
         release_cmd: "vmux release --platform macos",
         summary_key: "dx-ex-desktop",
-        code: "let config = WindowHostConfig::new(\"Vmux Counter\")\n    .size(480, 320)\n    .page_of::<CounterPageView>();\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        CounterPlugin,\n    ))\n    .run();",
+        code: "let config = WindowHostConfig::new(\"Todo Desktop\")\n    .size(480, 320)\n    .page_of::<TodoPageView>();\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Web",
         name: "web",
         release_cmd: "vmux release --platform web",
         summary_key: "dx-ex-web",
-        code: "App::new()\n    .init_resource::<WebCounter>()\n    .add_plugins((\n        ServerPlugins,\n        WebPagePlugin::bind(addr).title(\"Vmux Web Client\"),\n    ))\n    .add_observer(handle_request)\n    .run();",
+        code: "App::new()\n    .add_plugins((\n        ServerPlugins,\n        WebPagePlugin::bind(addr).title(\"Todo Web\"),\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "TUI",
         name: "tui",
         release_cmd: "vmux release --platform tui",
         summary_key: "dx-ex-tui",
-        code: "let config = TuiHostConfig::new(\"Vmux TUI\").size(80, 18);\nApp::new()\n    .add_plugins((\n        MinimalPlugins,\n        FlexPlugin,\n        TuiFrameworkPlugin::new(config),\n        WorkspacePlugin,\n    ))\n    .run();",
+        code: "let config = TuiHostConfig::new(\"Todo TUI\").size(80, 18);\nApp::new()\n    .add_plugins((\n        MinimalPlugins,\n        FlexPlugin,\n        TuiFrameworkPlugin::new(config),\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Mobile",
         name: "mobile",
         release_cmd: "vmux bundle --platform ios",
         summary_key: "dx-ex-mobile",
-        code: "impl Plugin for MobileClientPlugin {\n    fn build(&self, app: &mut App) {\n        app.add_plugins((\n            MinimalPlugins,\n            UiPlugin::<MobileShellUiState, SelectMobileTab>::default(),\n        ))\n        .add_observer(handle_tab_select);\n    }\n}",
+        code: "App::new()\n    .add_plugins((\n        MinimalPlugins,\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Service",
         name: "service",
         release_cmd: "vmux release --platform service",
         summary_key: "dx-ex-service",
-        code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        DaemonServicePlugin { bind_addr },\n    ))\n    .run();",
+        code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        HttpServerPlugin,\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "JS/TS",
         name: "js_todo",
-        release_cmd: "cd packages/vmux-js && npm test",
+        release_cmd: "vmux bundle",
         summary_key: "dx-ex-js",
-        code: "let surface = UiSurface::new(page, \"todo\").json();\nApp::new()\n    .add_plugins((\n        ServerPlugins,\n        HttpServerPlugin,\n        UiPlugin::<TodoUiState, AddTodo>::default(),\n        UiHttpBridgePlugin,\n    ))\n    .run();",
+        code: "App::new()\n    .add_plugins((\n        ServerPlugins,\n        HttpServerPlugin,\n        TodoPlugin,\n        UiHttpBridgePlugin,\n    ))\n    .run();",
     },
 ];
 
@@ -486,9 +505,26 @@ pub fn ExamplesGrid() -> Element {
     let mut active_idx = use_signal(|| 0usize);
     let current = active_idx().min(CURATED_EXAMPLES.len().saturating_sub(1));
     let labels: Vec<&'static str> = CURATED_EXAMPLES.iter().map(|e| e.target).collect();
+    let shared_html = markdown::highlight_code("rust", SHARED_EXAMPLE_CORE);
 
     rsx! {
         div { class: "mt-6 space-y-4",
+            div { class: "code-surface overflow-hidden rounded-xl border",
+                div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.04] px-4 py-2 font-mono text-[11px] text-[#9ca3af]",
+                    span { "src/todo.rs · Shared ECS domain (reused unchanged across every client)" }
+                    CopyButton {
+                        text: SHARED_EXAMPLE_CORE.to_string(),
+                        toast_message: t("toast-code-copied").to_string(),
+                        dark_surface: true,
+                    }
+                }
+                pre { class: "m-0 overflow-x-auto px-4 py-3.5",
+                    code {
+                        class: "font-mono text-xs leading-relaxed",
+                        dangerous_inner_html: "{shared_html}",
+                    }
+                }
+            }
             ClientSwitcherBar {
                 clients: labels,
                 active: current,
@@ -506,10 +542,10 @@ pub fn ExamplesGrid() -> Element {
 #[component]
 fn ExampleCard(example: &'static CuratedExample) -> Element {
     let command = format!("vmux example {}", example.name);
-    let source_path = if example.name == "js_todo" {
-        "examples/apps/desktop/js_todo.rs".to_string()
-    } else {
-        format!("examples/apps/{}.rs", example.name)
+    let source_path = match example.name {
+        "desktop_counter" => "examples/apps/desktop/counter.rs".to_string(),
+        "js_todo" => "examples/apps/desktop/js_todo.rs".to_string(),
+        other => format!("examples/apps/{other}.rs"),
     };
     let highlighted = markdown::highlight_code("rust", example.code);
     rsx! {

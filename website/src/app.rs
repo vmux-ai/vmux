@@ -767,7 +767,8 @@ mod tests {
         assert!(framework_html.contains("WindowHostPlugin"));
         assert!(framework_html.contains("WebPagePlugin"));
         assert!(framework_html.contains("TuiFrameworkPlugin"));
-        assert!(framework_html.contains("MobileClientPlugin"));
+        assert!(framework_html.contains("TodoPlugin"));
+        assert!(framework_html.contains("src/todo.rs"));
         assert!(framework_html.contains("SystemParam"));
         for banned in [
             "/screenshots/browser-shared.png",
