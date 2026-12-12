@@ -40,11 +40,23 @@ impl DesktopWindow {
         }
     }
 
-    pub(crate) fn config(secondary: bool) -> Window {
+    pub(crate) fn background_enabled_for(value: Option<&str>) -> bool {
+        matches!(value, Some("1") | Some("true") | Some("yes"))
+    }
+
+    pub(crate) fn background_enabled() -> bool {
         #[cfg(target_os = "macos")]
-        let focused = !crate::driver::macos_window::BackgroundWindow::enabled();
+        {
+            crate::driver::macos_window::BackgroundWindow::enabled()
+        }
         #[cfg(not(target_os = "macos"))]
-        let focused = true;
+        {
+            Self::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+        }
+    }
+
+    pub(crate) fn config(secondary: bool) -> Window {
+        let focused = !Self::background_enabled();
         Window {
             title: env!("VMUX_BUILD_TITLE").to_string(),
             transparent: true,
