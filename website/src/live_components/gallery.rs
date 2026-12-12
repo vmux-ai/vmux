@@ -208,8 +208,19 @@ pub(super) fn ThemesPreview() -> Element {
 
 #[component]
 pub(super) fn LocalizationPreview() -> Element {
-    let initial_tag = crate::i18n::current_locale().code().to_string();
-    let mut active_tag = use_signal(move || initial_tag.clone());
+    let route_tag = crate::i18n::current_locale().code().to_string();
+    let mut active_tag = use_signal({
+        let initial = route_tag.clone();
+        move || initial
+    });
+    let mut synced_route_tag = use_signal({
+        let initial = route_tag.clone();
+        move || initial
+    });
+    if synced_route_tag() != route_tag {
+        synced_route_tag.set(route_tag.clone());
+        active_tag.set(route_tag);
+    }
     let current_tag = active_tag();
     let locale = VmuxLocale::from(current_tag.as_str());
     let is_rtl =
