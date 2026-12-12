@@ -204,6 +204,13 @@ impl VmuxAssetRoute<'_> {
         if !Route::host_of(self.0).eq_ignore_ascii_case("favicon") {
             return false;
         }
+        if let Some(encoded) = path.strip_prefix("url/") {
+            return !encoded.is_empty()
+                && encoded.len() <= 2736
+                && encoded
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+        }
         let Some(rest) = path.strip_prefix("host/") else {
             return false;
         };
@@ -397,6 +404,12 @@ mod tests {
         assert!(Route::Asset.is_served_by("vmux://projects/assets/favicons/projects.svg", &page));
         assert!(Route::Asset.is_served_by("vmux://settings/assets/favicons/settings.svg", &page));
         assert!(Route::Asset.is_served_by("vmux://favicon/host/github.com.png", &page));
+        assert!(Route::Asset.is_served_by(
+            "vmux://favicon/url/aHR0cHM6Ly9lbi53aWtpcGVkaWEub3JnL3N0YXRpYy9mYXZpY29uL3dpa2lwZWRpYS5pY28",
+            &page
+        ));
+        assert!(!Route::Asset.is_served_by("vmux://favicon/url/", &page));
+        assert!(!Route::Asset.is_served_by("vmux://favicon/url/bad/slash", &page));
         assert!(!Route::Asset.is_served_by("vmux://favicon/host/localhost.png", &page));
         assert!(!Route::Asset.is_served_by("vmux://favicon/host/a..b.com.png", &page));
         assert!(!Route::Asset.is_served_by("vmux://projects/assets/index.css", &page));

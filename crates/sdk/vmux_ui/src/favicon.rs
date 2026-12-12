@@ -1,7 +1,12 @@
 use crate::agent_icon::{AgentIcon, AgentIconVariant};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 pub use components::{Favicon, GlobeIcon};
 
 use crate::agent_logo::Logo;
+
+const MAX_EXTERNAL_FAVICON_URL_BYTES: usize = 2048;
+const MAX_ENCODED_FAVICON_URL_BYTES: usize = 2736;
 
 pub struct FaviconSource(());
 
@@ -108,6 +113,38 @@ impl<'a> FaviconUrl<'a> {
         Some(format!("vmux://{host}/assets/favicons/{host}.svg"))
     }
 
+    fn is_public_dns_host(host: &str) -> bool {
+        if host.is_empty()
+            || host.len() > 253
+            || !host.contains('.')
+            || host.contains("..")
+            || host.starts_with('.')
+            || host.ends_with('.')
+            || host.ends_with(".local")
+            || host.ends_with(".internal")
+            || host.ends_with(".localhost")
+            || host.parse::<std::net::Ipv4Addr>().is_ok()
+        {
+            return false;
+        }
+        host.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+    }
+
+    fn proxy_external_url(trimmed: &str) -> Option<String> {
+        if trimmed.len() > MAX_EXTERNAL_FAVICON_URL_BYTES {
+            return None;
+        }
+        let host = FaviconUrl(trimmed).host()?.to_ascii_lowercase();
+        if !Self::is_public_dns_host(&host) {
+            return None;
+        }
+        Some(format!(
+            "vmux://favicon/url/{}",
+            URL_SAFE_NO_PAD.encode(trimmed.as_bytes())
+        ))
+    }
+
     fn resolve(&self, favicon_url: &str) -> Option<String> {
         let trimmed = favicon_url.trim();
         if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
@@ -115,30 +152,55 @@ impl<'a> FaviconUrl<'a> {
                 return Some(logo.source());
             }
             let lower = trimmed.to_ascii_lowercase();
-            if lower.starts_with("https://")
-                || lower.starts_with("http://")
-                || lower.starts_with("vmux://")
-                || lower.starts_with("data:image/")
-            {
+            if lower.starts_with("vmux://") || lower.starts_with("data:image/") {
                 return Some(trimmed.to_string());
+            }
+            if (lower.starts_with("https://") || lower.starts_with("http://"))
+                && let Some(proxied) = Self::proxy_external_url(trimmed)
+            {
+                return Some(proxied);
             }
         }
         if let Some(favicon) = self.vmux() {
             return Some(favicon);
         }
         self.host()
-            .filter(|host| {
-                !host.starts_with('[')
-                    && host.contains('.')
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-            })
+            .filter(|host| Self::is_public_dns_host(&host.to_ascii_lowercase()))
             .map(|host| format!("vmux://favicon/host/{}.png", host.to_ascii_lowercase()))
     }
 }
 
 impl FaviconSource {
+    pub fn url_digest(url: &str) -> String {
+        const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+        const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+        let mut hash = OFFSET;
+        for byte in url.as_bytes() {
+            hash ^= u128::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
+        }
+        format!("{hash:032x}")
+    }
+
+    pub fn decode_proxy_url(encoded: &str) -> Option<String> {
+        if encoded.is_empty() || encoded.len() > MAX_ENCODED_FAVICON_URL_BYTES {
+            return None;
+        }
+        let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+        let raw = String::from_utf8(bytes).ok()?;
+        if raw.len() > MAX_EXTERNAL_FAVICON_URL_BYTES || raw.chars().any(char::is_control) {
+            return None;
+        }
+        let lower = raw.to_ascii_lowercase();
+        if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+            return None;
+        }
+        let host = FaviconUrl(&raw).host()?.to_ascii_lowercase();
+        if !FaviconUrl::is_public_dns_host(&host) {
+            return None;
+        }
+        Some(raw)
+    }
     pub fn host(page_url: &str) -> Option<&str> {
         FaviconUrl(page_url).host()
     }
@@ -195,7 +257,9 @@ mod components {
         let img_class = class.unwrap_or_else(|| DEFAULT_FAVICON_CLASS.to_string());
         let globe_class = globe_class.unwrap_or_else(|| DEFAULT_GLOBE_CLASS.to_string());
         let src = FaviconSource::resolve(&favicon_url, &url);
-        let img_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
+        let is_theme_icon = FaviconSource::is_theme_icon(&favicon_url)
+            || src.as_deref().is_some_and(FaviconSource::is_theme_icon);
+        let img_class = if is_theme_icon {
             format!("{img_class} dark:invert")
         } else {
             img_class
@@ -352,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn official_icons_resolve_offline_and_explicit_external_icons_remain_authoritative() {
+    fn official_icons_resolve_offline_and_explicit_external_icons_proxy_safely() {
         let official = "https://cdn.agentclientprotocol.com/registry/v1/latest/claude-acp.svg";
         assert!(
             FaviconSource::resolve(official, "vmux://sessions/")
@@ -360,22 +424,42 @@ mod tests {
                 .starts_with("data:image/svg+xml;base64,")
         );
         let external = "https://provider.example/custom-logo.svg";
+        let resolved_external = FaviconSource::resolve(external, "vmux://sessions/").unwrap();
+        let encoded_external = resolved_external
+            .strip_prefix("vmux://favicon/url/")
+            .unwrap();
         assert_eq!(
-            FaviconSource::resolve(external, "vmux://sessions/"),
-            Some(external.into())
+            FaviconSource::decode_proxy_url(encoded_external).as_deref(),
+            Some(external)
         );
         let unknown = "https://cdn.agentclientprotocol.com/registry/v1/latest/new-agent.svg";
+        let resolved_unknown = FaviconSource::resolve(unknown, "vmux://sessions/").unwrap();
+        let encoded_unknown = resolved_unknown
+            .strip_prefix("vmux://favicon/url/")
+            .unwrap();
         assert_eq!(
-            FaviconSource::resolve(unknown, "vmux://sessions/"),
-            Some(unknown.into())
+            FaviconSource::decode_proxy_url(encoded_unknown).as_deref(),
+            Some(unknown)
         );
     }
 
     #[test]
-    fn favicon_src_returns_real_when_present() {
+    fn favicon_src_proxies_original_url_and_rejects_private_hosts() {
+        let resolved =
+            FaviconSource::resolve("https://cdn.example.com/icon.png", "https://example.com/")
+                .unwrap();
+        let encoded = resolved.strip_prefix("vmux://favicon/url/").unwrap();
         assert_eq!(
-            FaviconSource::resolve("https://cdn.example.com/icon.png", "https://example.com/"),
-            Some("https://cdn.example.com/icon.png".to_string())
+            FaviconSource::decode_proxy_url(encoded).as_deref(),
+            Some("https://cdn.example.com/icon.png")
+        );
+        assert_eq!(
+            FaviconSource::resolve("http://127.0.0.1/icon.ico", "https://example.com/"),
+            Some("vmux://favicon/host/example.com.png".to_string())
+        );
+        assert_eq!(
+            FaviconSource::resolve("https://localhost/icon.ico", "https://localhost/"),
+            None
         );
     }
 
