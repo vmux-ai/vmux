@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "toggle_group",
+    id: "toggle-group",
     title: "ToggleGroup",
     category: "gallery-category-forms",
     components: ["Toggle", "ToggleGroup"],

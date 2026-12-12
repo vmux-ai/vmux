@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "hover_card",
+    id: "hover-card",
     title: "HoverCard",
     category: "gallery-category-feedback",
     components: ["HoverCard"],

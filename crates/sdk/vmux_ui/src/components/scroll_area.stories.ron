@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "scroll_area",
+    id: "scroll-area",
     title: "ScrollArea",
     category: "gallery-category-composition",
     components: ["ScrollArea"],

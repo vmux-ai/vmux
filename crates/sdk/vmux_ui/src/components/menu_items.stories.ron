@@ -1,6 +1,6 @@
 #![enable(implicit_some)]
 (
-    id: "menu_items",
+    id: "menu-items",
     title: "Menu Items",
     category: "gallery-category-navigation",
     components: ["MenuCheckboxItem", "MenuRadioItem", "MenuSubmenu"],
