@@ -40,6 +40,7 @@ impl VimInput<'_> {
                     self.parser.insert_after_next = true;
                     vec![SetMode(EditMode::Normal)]
                 }
+                " " => vec![TriggerCompletion],
                 _ => vec![],
             };
         }
@@ -51,18 +52,22 @@ impl VimInput<'_> {
             return vec![cmd];
         }
         if k.key == "Escape" {
-            self.mode = EditMode::Normal;
-            let mut cmds = Vec::new();
-            if self.parser.block_insert.take().is_some() {
-                cmds.push(FinishBlockInsert {
-                    text: std::mem::take(&mut self.parser.block_text),
-                });
-            }
-            cmds.push(Move(Motion::LeftBounded));
-            cmds.push(SetMode(EditMode::Normal));
-            return cmds;
+            return self.exit_insert();
         }
         vec![]
+    }
+
+    pub(super) fn exit_insert(&mut self) -> Vec<EditCommand> {
+        self.mode = EditMode::Normal;
+        let mut cmds = Vec::new();
+        if self.parser.block_insert.take().is_some() {
+            cmds.push(FinishBlockInsert {
+                text: std::mem::take(&mut self.parser.block_text),
+            });
+        }
+        cmds.push(Move(Motion::LeftBounded));
+        cmds.push(SetMode(EditMode::Normal));
+        cmds
     }
 
     pub(super) fn record_and_dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
@@ -122,7 +127,28 @@ impl BlockInsertText<'_> {
                 self.clear();
                 InsertNewline
             }
-            "Tab" => InsertTab,
+            "Tab" => {
+                if self.0.is_some() {
+                    self.1.push('\t');
+                }
+                InsertTab
+            }
+            "Home" => {
+                self.clear();
+                Move(Motion::LineStart)
+            }
+            "End" => {
+                self.clear();
+                Move(Motion::LineEnd)
+            }
+            "PageUp" => {
+                self.clear();
+                Move(Motion::PageUp)
+            }
+            "PageDown" => {
+                self.clear();
+                Move(Motion::PageDown)
+            }
             "ArrowLeft" => {
                 self.clear();
                 Move(Motion::Left)

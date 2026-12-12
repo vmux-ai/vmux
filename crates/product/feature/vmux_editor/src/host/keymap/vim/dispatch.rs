@@ -66,8 +66,13 @@ impl VimInput<'_> {
             return commands;
         }
 
-        if k.mods.ctrl && k.key.eq_ignore_ascii_case("c") {
+        if k.mods.ctrl
+            && !k.mods.meta
+            && !k.mods.alt
+            && (k.key == "[" || k.key.eq_ignore_ascii_case("c"))
+        {
             return match self.mode {
+                EditMode::Insert | EditMode::Replace if k.key == "[" => self.exit_insert(),
                 EditMode::Insert | EditMode::Replace => {
                     self.parser.block_insert = None;
                     self.parser.block_text.clear();

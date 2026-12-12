@@ -154,6 +154,21 @@ impl Keymap for VscodeKeymap {
         if let Some(commands) = Self::handle_macos_chord(k) {
             return commands;
         }
+        #[cfg(not(target_os = "macos"))]
+        if k.mods.ctrl && !k.mods.alt && !k.mods.meta {
+            match k.key.as_str() {
+                "Home" => return Self::move_or_select(Motion::DocStart, k.mods.shift),
+                "End" => return Self::move_or_select(Motion::DocEnd, k.mods.shift),
+                _ => {}
+            }
+        }
+        if k.key == "Delete" && k.mods.word() {
+            return vec![EditCommand::Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::WordNext, 1),
+                register: None,
+            }];
+        }
         Self::handle_navigation_key(k)
     }
 }
@@ -277,16 +292,39 @@ mod tests {
     }
 
     #[test]
-    fn word_backspace() {
+    fn word_backspace_and_delete_forward() {
         let mut km = VscodeKeymap;
-        let alt = Mods {
-            alt: true,
+        let word = Mods {
+            alt: cfg!(target_os = "macos"),
+            ctrl: !cfg!(target_os = "macos"),
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("Backspace", alt)),
-            vec![EditCommand::DeleteWordBack]
+            km.handle(&VscodeKeymap::key("Backspace", word)),
+            vec![DeleteWordBack]
         );
+        assert_eq!(
+            km.handle(&VscodeKeymap::key("Delete", word)),
+            vec![Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::WordNext, 1),
+                register: None
+            }]
+        );
+        #[cfg(not(target_os = "macos"))]
+        for (key, shift, expected) in [
+            ("Home", false, Move(Motion::DocStart)),
+            ("End", false, Move(Motion::DocEnd)),
+            ("Home", true, Select(Motion::DocStart)),
+            ("End", true, Select(Motion::DocEnd)),
+        ] {
+            let mods = Mods {
+                ctrl: true,
+                shift,
+                ..Default::default()
+            };
+            assert_eq!(km.handle(&VscodeKeymap::key(key, mods)), vec![expected]);
+        }
     }
 
     #[cfg(target_os = "macos")]

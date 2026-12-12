@@ -348,7 +348,59 @@ fn insert_mode_editing_chords() {
         km.handle(&Fixture::chord("t", Fixture::ctrl())),
         vec![Fixture::op(Operator::Indent, Target::Line(1))]
     );
+    assert_eq!(
+        km.handle(&Fixture::chord(" ", Fixture::ctrl())),
+        vec![EditCommand::TriggerCompletion]
+    );
+    assert_eq!(
+        km.run(&["Home"]),
+        vec![EditCommand::Move(Motion::LineStart)]
+    );
+    assert_eq!(km.run(&["End"]), vec![EditCommand::Move(Motion::LineEnd)]);
+    assert_eq!(km.run(&["PageUp"]), vec![EditCommand::Move(Motion::PageUp)]);
+    assert_eq!(
+        km.run(&["PageDown"]),
+        vec![EditCommand::Move(Motion::PageDown)]
+    );
     assert_eq!(km.mode(), EditMode::Insert);
+    assert_eq!(
+        km.handle(&Fixture::chord("[", Fixture::ctrl())),
+        vec![
+            EditCommand::Move(Motion::LeftBounded),
+            EditCommand::SetMode(EditMode::Normal),
+        ]
+    );
+    assert_eq!(km.mode(), EditMode::Normal);
+}
+
+#[test]
+fn ctrl_bracket_exits_visual_and_finishes_visual_block_tab_insert() {
+    let mut km = Fixture::default();
+    km.run(&["v"]);
+    assert_eq!(km.mode(), EditMode::Visual);
+    assert_eq!(
+        km.handle(&Fixture::chord("[", Fixture::ctrl())),
+        vec![EditCommand::SetMode(EditMode::Normal)]
+    );
+    assert_eq!(km.mode(), EditMode::Normal);
+
+    km.handle(&Fixture::chord("v", Fixture::ctrl()));
+    assert_eq!(km.mode(), EditMode::VisualBlock);
+    km.run(&["I"]);
+    assert_eq!(km.mode(), EditMode::Insert);
+    assert_eq!(km.run(&["Tab"]), vec![EditCommand::InsertTab]);
+    km.record_text("x");
+    assert_eq!(
+        km.handle(&Fixture::chord("[", Fixture::ctrl())),
+        vec![
+            EditCommand::FinishBlockInsert {
+                text: "\tx".to_string(),
+            },
+            EditCommand::Move(Motion::LeftBounded),
+            EditCommand::SetMode(EditMode::Normal),
+        ]
+    );
+    assert_eq!(km.mode(), EditMode::Normal);
 }
 
 #[test]
