@@ -193,14 +193,6 @@ impl BrowserPlugin {
             CefSystems::CreateAndResize.after(ReadCommandRequests),
         )
     }
-
-    fn handle_custom_scheme_proxy(
-        url: &str,
-        responser: bevy_cef::core::prelude::Responser,
-    ) -> bool {
-        driver::macos::favicon::FaviconProxyRequest::handle_cef(url, responser.clone())
-            || driver::macos::map_tile::MapTileRequest::handle_cef(url, responser)
-    }
 }
 
 impl bevy::prelude::Plugin for BrowserPlugin {
@@ -234,9 +226,10 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .map(|origin| origin.0.to_string())
             .collect();
         Self::configure_schedule(app)
-            .insert_resource(CustomSchemeProxy(std::sync::Arc::new(
-                Self::handle_custom_scheme_proxy,
-            )))
+            .insert_resource(CustomSchemeProxy(std::sync::Arc::new(|url, responser| {
+                driver::macos::favicon::FaviconProxyRequest::handle_cef(url, responser.clone())
+                    || driver::macos::map_tile::MapTileRequest::handle_cef(url, responser)
+            })))
             .configure_sets(
                 Update,
                 UiIpcSet::Dispatch

@@ -44,8 +44,12 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
 
 #[test]
 fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
+    let handle = |url: &str, responser: bevy_cef::core::prelude::Responser| {
+        driver::macos::favicon::FaviconProxyRequest::handle_cef(url, responser.clone())
+            || driver::macos::map_tile::MapTileRequest::handle_cef(url, responser)
+    };
     let (tx, rx) = async_channel::bounded(1);
-    assert!(BrowserPlugin::handle_custom_scheme_proxy(
+    assert!(handle(
         "vmux://favicon/host/127.0.0.1.png",
         bevy_cef::core::prelude::Responser(tx),
     ));
@@ -53,7 +57,7 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = async_channel::bounded(1);
-    assert!(BrowserPlugin::handle_custom_scheme_proxy(
+    assert!(handle(
         "vmux://map/tiles/light/19/0/0.png",
         bevy_cef::core::prelude::Responser(tx),
     ));
@@ -61,7 +65,7 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = async_channel::bounded(1);
-    assert!(!BrowserPlugin::handle_custom_scheme_proxy(
+    assert!(!handle(
         "vmux://history/",
         bevy_cef::core::prelude::Responser(tx),
     ));
