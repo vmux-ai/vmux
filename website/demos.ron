@@ -480,7 +480,7 @@
             icon_slug: "browser",
             group: Everyday,
             tags: ["browser", "search", "knowledge", "chromium"],
-            title: "Chromium Browser & Agent Toolbar",
+            title: "Chromium Browser",
             lead: "Start from the Start page, search the web, open real websites, and split Knowledge notes beside live pages.",
             prompt: "",
             video: "/demos/browser-91e2cad6.mp4",

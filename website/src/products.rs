@@ -36,7 +36,6 @@ enum ProductVisual {
 struct ProductSpec {
     tab_label: &'static str,
     badge_key: &'static str,
-    title_key: &'static str,
     lead_key: &'static str,
     detail_key: &'static str,
     command: Option<&'static str>,
@@ -64,7 +63,6 @@ const PRODUCTS: &[ProductSpec] = &[
     ProductSpec {
         tab_label: "Desktop",
         badge_key: "prod-desktop-badge",
-        title_key: "prod-desktop-title",
         lead_key: "prod-desktop-lead",
         detail_key: "prod-desktop-detail",
         command: None,
@@ -84,7 +82,6 @@ const PRODUCTS: &[ProductSpec] = &[
     ProductSpec {
         tab_label: "TUI",
         badge_key: "prod-tui-badge",
-        title_key: "prod-tui-title",
         lead_key: "prod-tui-lead",
         detail_key: "prod-tui-detail",
         command: Some("vmux tui"),
@@ -104,7 +101,6 @@ const PRODUCTS: &[ProductSpec] = &[
     ProductSpec {
         tab_label: "Mobile",
         badge_key: "prod-mobile-badge",
-        title_key: "prod-mobile-title",
         lead_key: "prod-mobile-lead",
         detail_key: "prod-mobile-detail",
         command: None,
@@ -122,7 +118,6 @@ const PRODUCTS: &[ProductSpec] = &[
     ProductSpec {
         tab_label: "CLI",
         badge_key: "prod-cli-badge",
-        title_key: "prod-cli-title",
         lead_key: "prod-cli-lead",
         detail_key: "prod-cli-detail",
         command: Some(INSTALL_CMD),
@@ -319,13 +314,12 @@ pub fn ProductFeatureSections() -> Element {
                 }
             }
 
-            div { class: "mt-5 flex flex-wrap items-center justify-between gap-3",
+            div { class: "mt-5",
                 ClientSwitcherBar {
                     clients,
                     active: current,
                     onselect: move |idx| active_idx.set(idx),
                 }
-                span { class: "font-mono text-xs text-text-faint", "{t(product.title_key)}" }
             }
 
             if let Some(cmd) = product.command {
