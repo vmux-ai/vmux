@@ -21,6 +21,8 @@ impl Plugin for ToastPlugin {
             .add_message::<ToastPushRequest>()
             .add_message::<ToastDismissRequest>()
             .add_message::<ToastDismissAllRequest>()
+            .add_message::<ToastPauseRequest>()
+            .add_message::<ToastResumeRequest>()
             .configure_sets(
                 Update,
                 (ToastSet::Push, ToastSet::Dismiss, ToastSet::Expire).chain(),
@@ -29,7 +31,9 @@ impl Plugin for ToastPlugin {
             .add_systems(Update, push.in_set(ToastSet::Push))
             .add_systems(
                 Update,
-                (dismiss, dismiss_all).chain().in_set(ToastSet::Dismiss),
+                (pause, resume, dismiss, dismiss_all)
+                    .chain()
+                    .in_set(ToastSet::Dismiss),
             )
             .add_systems(Update, expire.in_set(ToastSet::Expire));
     }
@@ -68,6 +72,21 @@ pub struct ToastEntry {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToastExpiresAt {
     pub expires_at_ms: i64,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToastPaused {
+    pub remaining_ms: i64,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ToastPauseRequest {
+    pub id: String,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ToastResumeRequest {
+    pub id: String,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -169,6 +188,53 @@ fn push(
             commands.entity(entity).try_insert((
                 ToastExpiresAt { expires_at_ms: at },
                 Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(ttl_ms)),
+            ));
+        }
+    }
+}
+
+fn pause(
+    mut requests: MessageReader<ToastPauseRequest>,
+    toasts: Query<(Entity, &ToastEntry, &ToastExpiresAt), Without<ToastPaused>>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
+    let now = ClockOps(&clock).unix_millis();
+    for request in requests.read() {
+        for (entity, entry, expires) in &toasts {
+            if entry.id != request.id {
+                continue;
+            }
+            let remaining = expires.expires_at_ms.saturating_sub(now).max(1);
+            commands
+                .entity(entity)
+                .try_remove::<(ToastExpiresAt, Deadline<ToastExpiry>)>();
+            commands.entity(entity).try_insert(ToastPaused {
+                remaining_ms: remaining,
+            });
+        }
+    }
+}
+
+fn resume(
+    mut requests: MessageReader<ToastResumeRequest>,
+    toasts: Query<(Entity, &ToastEntry, &ToastPaused)>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
+    let now = ClockOps(&clock).unix_millis();
+    for request in requests.read() {
+        for (entity, entry, paused) in &toasts {
+            if entry.id != request.id {
+                continue;
+            }
+            let remaining = paused.remaining_ms.max(1);
+            commands.entity(entity).try_remove::<ToastPaused>();
+            commands.entity(entity).try_insert((
+                ToastExpiresAt {
+                    expires_at_ms: now.saturating_add(remaining),
+                },
+                Deadline::<ToastExpiry>::after(&clock, Duration::from_millis(remaining as u64)),
             ));
         }
     }

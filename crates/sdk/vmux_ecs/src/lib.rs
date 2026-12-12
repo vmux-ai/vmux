@@ -33,6 +33,15 @@ pub use accordion::{
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
+pub use checkbox_group::{
+    CheckState, CheckboxGroupChecked, CheckboxGroupEntry, CheckboxGroupItem, CheckboxGroupPlugin,
+    CheckboxGroupSet, CheckboxGroupToggleAllRequest, CheckboxGroupToggleItemRequest,
+};
+pub use combobox::{
+    ComboboxClearSelectionRequest, ComboboxEntry, ComboboxMode, ComboboxOption, ComboboxPlugin,
+    ComboboxSelected, ComboboxSet, ComboboxSetOpenRequest, ComboboxSetQueryRequest,
+    ComboboxStepDirection, ComboboxStepHighlightRequest, ComboboxToggleSelectRequest,
+};
 #[cfg(feature = "contracts")]
 pub use component::ProcessAnchor;
 pub use component::{
@@ -44,6 +53,10 @@ pub use component::{
 };
 #[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};
+pub use dialog_stack::{
+    DialogCloseRequest, DialogDismissAllRequest, DialogEscapeRequest, DialogLayer, DialogLayerOpen,
+    DialogOpenRequest, DialogStack, DialogStackPlugin, DialogStackSet,
+};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexOps, ExternalIdentityIndexPlugin,
@@ -81,6 +94,10 @@ pub use launcher::{
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
+pub use number_field::{
+    NumberFieldBoundsRequest, NumberFieldEntry, NumberFieldPlugin, NumberFieldSet,
+    NumberFieldSetRequest, NumberFieldStepRequest,
+};
 pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationErrorOps, OperationKind, OperationKindOps, OperationPlugin, OperationPolicy,
@@ -146,6 +163,11 @@ pub use store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, SchemaPlugin, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
+pub use table::{
+    TableClearSelectionRequest, TablePlugin, TableRowEntry, TableRowSelected, TableRowStep,
+    TableSelectAllRequest, TableSet, TableSetFilterRequest, TableSortDirection, TableStateEntry,
+    TableStepActiveRowRequest, TableToggleSelectRowRequest, TableToggleSortRequest,
+};
 pub use tabs::{
     TabActivateRequest, TabCloseRequest, TabDirty, TabEntry, TabOpenRequest, TabReorderRequest,
     TabsPlugin, TabsSet,
@@ -156,10 +178,14 @@ pub use timestamp::{
     UnixMillis, UpdatedAt,
 };
 pub use toast::{
-    ToastDismissAllRequest, ToastDismissRequest, ToastEntry, ToastExpiresAt, ToastPlugin,
-    ToastPushRequest, ToastSet, ToastTone,
+    ToastDismissAllRequest, ToastDismissRequest, ToastEntry, ToastExpiresAt, ToastPauseRequest,
+    ToastPaused, ToastPlugin, ToastPushRequest, ToastResumeRequest, ToastSet, ToastTone,
 };
 pub use toggle::{Disabled, Toggle, TogglePlugin, Toggled, TogglesPlugin};
+pub use toggle_group::{
+    ToggleGroupClearRequest, ToggleGroupEntry, ToggleGroupItem, ToggleGroupMode, ToggleGroupPlugin,
+    ToggleGroupPressRequest, ToggleGroupPressed, ToggleGroupSet,
+};
 pub use tree::{
     TreeCollapseAllRequest, TreeExpanded, TreeNodeKey, TreePlugin, TreeSet, TreeSetExpandedRequest,
     TreeToggleExpandRequest,
@@ -190,9 +216,12 @@ pub mod agent;
 mod archive;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod browser;
+mod checkbox_group;
 #[cfg(feature = "cli")]
 pub mod cli;
+mod combobox;
 mod component;
+mod dialog_stack;
 mod dirty;
 mod driver;
 #[cfg(feature = "product")]
@@ -212,6 +241,7 @@ pub mod launcher;
 mod lease;
 #[cfg(feature = "contracts")]
 pub mod notify;
+mod number_field;
 mod operation;
 mod order;
 #[cfg(all(host, feature = "host", feature = "product"))]
@@ -250,6 +280,7 @@ mod shutdown;
 mod slider;
 mod split;
 mod status;
+mod table;
 mod tabs;
 #[cfg(feature = "store")]
 pub mod store {
@@ -274,6 +305,7 @@ pub mod terminal;
 mod timestamp;
 mod toast;
 mod toggle;
+mod toggle_group;
 mod tree;
 pub mod types;
 #[cfg(feature = "ui")]
