@@ -58,15 +58,17 @@ pub fn ChapterVideoPlayer(
     let mut rate_idx = use_signal(|| 0usize);
     let mut pending_seek = use_signal(|| Option::<f64>::None);
 
+    let desktop_visible = active_client() == 0;
     if !always_mounted {
-        use_viewport_activation(container_id.clone(), in_viewport);
+        use_viewport_activation(container_id.clone(), desktop_visible, in_viewport);
     }
 
-    let desktop_visible = active_client() == 0;
+    let current_rate = PLAYBACK_RATES[rate_idx() % PLAYBACK_RATES.len()];
     let mounted = desktop_visible && (always_mounted || in_viewport() || user_activated());
     use_player_sync(
         video_id.clone(),
         mounted,
+        current_rate,
         current_time,
         duration,
         playing,
@@ -86,7 +88,6 @@ pub fn ChapterVideoPlayer(
     let total = duration().max(entry.duration_sec).max(1.0);
     let now = current_time().clamp(0.0, total);
     let current = active_chapter_index(&entry.chapters, now);
-    let current_rate = PLAYBACK_RATES[rate_idx() % PLAYBACK_RATES.len()];
 
     let video_id_key = video_id.clone();
     let video_id_play = video_id.clone();

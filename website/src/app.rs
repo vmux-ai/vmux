@@ -859,6 +859,19 @@ mod tests {
 
     #[test]
     fn localized_routes_render_in_target_language_with_prefixed_links_and_static_paths() {
+        let ja_home = render_route("/ja");
+        assert!(
+            !ja_home.contains("href=\"/features#"),
+            "/ja landing must localize pillar links instead of emitting unprefixed /features#"
+        );
+        assert!(ja_home.contains("href=\"/ja/features#browser\""));
+
+        let en_features = render_route("/features");
+        assert!(
+            en_features.contains("Chapter timeline") || en_features.contains("role=\"group\""),
+            "/features must render chapter timeline on #layout"
+        );
+
         let ja_framework = render_route("/ja/framework");
         assert!(ja_framework.contains("Rust 1つで、あらゆる環境へ。"));
         assert!(ja_framework.contains("href=\"/ja/features\""));

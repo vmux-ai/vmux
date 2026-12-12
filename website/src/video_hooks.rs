@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-pub fn use_viewport_activation(container_id: String, in_viewport: Signal<bool>) {
+pub fn use_viewport_activation(container_id: String, active: bool, in_viewport: Signal<bool>) {
     #[cfg(target_arch = "wasm32")]
     let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ViewportGuard>)));
     #[cfg(target_arch = "wasm32")]
@@ -10,21 +10,26 @@ pub fn use_viewport_activation(container_id: String, in_viewport: Signal<bool>) 
             drop_guard.borrow_mut().take();
         });
     }
-    use_effect(move || {
+    use_effect(use_reactive!(|active| {
         #[cfg(target_arch = "wasm32")]
         {
-            *guard.borrow_mut() = wasm::observe_viewport(&container_id, in_viewport);
+            if active {
+                *guard.borrow_mut() = wasm::observe_viewport(&container_id, in_viewport);
+            } else {
+                guard.borrow_mut().take();
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (&container_id, in_viewport);
+            let _ = (&container_id, active, in_viewport);
         }
-    });
+    }));
 }
 
 pub fn use_player_sync(
     video_id: String,
     mounted: bool,
+    rate: f64,
     current_time: Signal<f64>,
     duration: Signal<f64>,
     playing: Signal<bool>,
@@ -39,13 +44,21 @@ pub fn use_player_sync(
             drop_guard.borrow_mut().take();
         });
     }
-    use_effect(use_reactive!(|mounted| {
+    use_effect(use_reactive!(|(mounted, rate)| {
         #[cfg(target_arch = "wasm32")]
         {
             if mounted {
                 if guard.borrow().is_none() {
-                    *guard.borrow_mut() =
-                        wasm::attach_player(&video_id, current_time, duration, playing, on_ended);
+                    *guard.borrow_mut() = wasm::attach_player(
+                        &video_id,
+                        rate,
+                        current_time,
+                        duration,
+                        playing,
+                        on_ended,
+                    );
+                } else {
+                    wasm::set_rate(&video_id, rate);
                 }
             } else {
                 guard.borrow_mut().take();
@@ -56,6 +69,7 @@ pub fn use_player_sync(
             let _ = (
                 &video_id,
                 mounted,
+                rate,
                 current_time,
                 duration,
                 playing,
@@ -209,6 +223,7 @@ mod wasm {
 
     pub(super) fn attach_player(
         video_id: &str,
+        rate: f64,
         mut current_time: Signal<f64>,
         mut duration: Signal<f64>,
         mut playing: Signal<bool>,
@@ -270,6 +285,7 @@ mod wasm {
             start_smooth_raf(video.clone(), alive.clone(), current_time, duration);
 
         video.set_muted(true);
+        video.set_playback_rate(rate);
         let _ = video.play();
         Some(PlayerGuard {
             alive,

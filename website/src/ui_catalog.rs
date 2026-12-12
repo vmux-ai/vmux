@@ -390,12 +390,12 @@ mod tests {
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
         assert!(
-            html.contains("tabs-close") || html.contains('×'),
-            "Tabs showcase must wire on_close so close buttons render"
+            !html.contains("tabs-close") && html.contains('×'),
+            "Tabs showcase must render translated close buttons without raw Fluent keys"
         );
         assert!(
-            html.contains("common-retry") || html.contains("Retry") || html.contains("retry"),
-            "ErrorState showcase must wire on_retry so retry action renders"
+            !html.contains("common-retry") && html.contains("Retry"),
+            "ErrorState showcase must render translated Retry label without raw Fluent keys"
         );
         for segment in html.split("<p ").skip(1) {
             if let Some((_, after_open)) = segment.split_once('>')
