@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_setting::event::{SettingsEditRequest, SettingsFilterRequest, SettingsRequest};
 
 use crate::driver::io::TuiFs;
@@ -30,8 +30,8 @@ impl TuiModals<'_, '_> {
                 } else if path == "appearance.mode" {
                     display.explicit_theme = false;
                 }
-                self.commands.trigger(UiInput {
-                    webview,
+                self.commands.trigger(UiEvent {
+                    page: webview,
                     payload: SettingsRequest {
                         path,
                         value: value.into(),
@@ -39,14 +39,14 @@ impl TuiModals<'_, '_> {
                 });
             }
             SettingsMutation::Edit { path, draft } => {
-                self.commands.trigger(UiInput {
-                    webview,
+                self.commands.trigger(UiEvent {
+                    page: webview,
                     payload: SettingsEditRequest { path, draft },
                 });
             }
             SettingsMutation::Filter { query } => {
-                self.commands.trigger(UiInput {
-                    webview,
+                self.commands.trigger(UiEvent {
+                    page: webview,
                     payload: SettingsFilterRequest { query },
                 });
             }

@@ -5,6 +5,7 @@ use vmux_api::command_bar::{
     CommandPaletteMenuHighlightRequest, CommandPaletteMenuMoveRequest, StartGoToBranch,
     StartSelectMode, StartSelectModel, StartSelectWorkspace,
 };
+use vmux_ecs::UiEvent;
 
 use super::{
     AgentMenuOpen, BranchMenuOpen, MenuActivationQuery, MenuCursorQuery, ModelMenuOpen,
@@ -198,8 +199,8 @@ fn activate(
             .filter(|row| row.depth == 0)
             .collect();
         if index == projects.len() {
-            commands.trigger(UiInput {
-                webview: target,
+            commands.trigger(UiEvent {
+                page: target,
                 payload: StartSelectWorkspace {
                     current_dir: composer.cwd.clone(),
                 },
@@ -208,8 +209,8 @@ fn activate(
             let Some(selected) = projects.get(index) else {
                 return;
             };
-            commands.trigger(UiInput {
-                webview: target,
+            commands.trigger(UiEvent {
+                page: target,
                 payload: StartGoToBranch {
                     project: selected.path.clone(),
                     branch: String::new(),
@@ -221,8 +222,8 @@ fn activate(
         let Some(selected) = snapshot.branches.get(index) else {
             return;
         };
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(UiEvent {
+            page: target,
             payload: StartGoToBranch {
                 project: composer.project.clone(),
                 branch: selected.branch.clone(),

@@ -1,8 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::collections::BTreeMap;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
-use vmux_ecs::UiState;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::{
@@ -36,7 +35,7 @@ impl Plugin for StatePlugin {
             .add_message::<CheckForUpdatesRequest>()
             .add_plugins((
                 HostedUiPlugin::<Settings>::new(super::SettingsPlugin::manifest()),
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     SettingsRequest,
                     SettingsEditRequest,
                     SettingsFilterRequest,
@@ -89,7 +88,7 @@ fn issue_open_settings(
 }
 
 fn settings_request(
-    trigger: On<UiInput<SettingsRequest>>,
+    trigger: On<UiEvent<SettingsRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
     mut local_edit: ResMut<LocalEditApplied>,
@@ -101,7 +100,7 @@ fn settings_request(
         Ok(v) => v,
         Err(e) => {
             bevy::log::warn!("settings: invalid value for path {}: {e}", evt.path);
-            if let Ok(mut view) = views.get_mut(event.webview) {
+            if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(evt.path.clone(), e.to_string());
             }
             return;
@@ -118,7 +117,7 @@ fn settings_request(
         }
         Err(e) => {
             bevy::log::warn!("settings: update {} rejected: {}", evt.path, e);
-            if let Ok(mut view) = views.get_mut(event.webview) {
+            if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(evt.path.clone(), e);
             }
         }
@@ -155,14 +154,14 @@ impl NumericBounds {
 }
 
 fn edit(
-    trigger: On<UiInput<SettingsEditRequest>>,
+    trigger: On<UiEvent<SettingsEditRequest>>,
     mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
     mut settings: ResMut<AppSettings>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
-    let Ok((_, mut view, projection)) = views.get_mut(event.webview) else {
+    let Ok((_, mut view, projection)) = views.get_mut(event.page) else {
         return;
     };
     let path = &event.payload.path;
@@ -220,7 +219,7 @@ fn edit(
             local_edit.0 = true;
             for (entity, mut view, _) in &mut views {
                 view.errors.remove(path);
-                if entity != event.webview {
+                if entity != event.page {
                     view.drafts.remove(path);
                 }
             }
@@ -228,7 +227,7 @@ fn edit(
         }
         Err(error) => {
             bevy::log::warn!("settings: update {path} rejected: {error}");
-            if let Ok((_, mut view, _)) = views.get_mut(event.webview) {
+            if let Ok((_, mut view, _)) = views.get_mut(event.page) {
                 view.errors.insert(path.clone(), error);
             }
         }
@@ -254,7 +253,7 @@ fn clear_external_drafts(
 }
 
 fn reset(
-    trigger: On<UiInput<SettingsResetRequest>>,
+    trigger: On<UiEvent<SettingsResetRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
     mut settings: ResMut<AppSettings>,
     mut local_edit: ResMut<LocalEditApplied>,
@@ -271,7 +270,7 @@ fn reset(
     let Some(default_value) = default_value else {
         let error = format!("unknown default setting path: {path}");
         bevy::log::warn!("settings: reset {path} rejected: {error}");
-        if let Ok(mut view) = views.get_mut(event.webview) {
+        if let Ok(mut view) = views.get_mut(event.page) {
             view.errors.insert(path.clone(), error);
         }
         return;
@@ -287,7 +286,7 @@ fn reset(
         }
         Err(error) => {
             bevy::log::warn!("settings: reset {path} rejected: {error}");
-            if let Ok(mut view) = views.get_mut(event.webview) {
+            if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(path.clone(), error);
             }
         }
@@ -295,17 +294,17 @@ fn reset(
 }
 
 fn filter(
-    trigger: On<UiInput<SettingsFilterRequest>>,
+    trigger: On<UiEvent<SettingsFilterRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
-    let Ok(mut view) = views.get_mut(trigger.event().webview) else {
+    let Ok(mut view) = views.get_mut(trigger.event_target()) else {
         return;
     };
     view.query.clone_from(&trigger.event().payload.query);
 }
 
 fn check_for_updates(
-    _trigger: On<UiInput<CheckForUpdatesEvent>>,
+    _trigger: On<UiEvent<CheckForUpdatesEvent>>,
     mut requests: MessageWriter<CheckForUpdatesRequest>,
 ) {
     requests.write(CheckForUpdatesRequest);
@@ -522,8 +521,8 @@ mod page_open_tests {
         let page = app.world_mut().spawn(Settings).id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: SettingsEditRequest {
                 path: "layout.pane.gap".to_string(),
                 draft: "not-a-number".to_string(),
@@ -536,16 +535,16 @@ mod page_open_tests {
         let other = app.world_mut().spawn(Settings).id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: other,
+        app.world_mut().trigger(UiEvent {
+            page: other,
             payload: SettingsEditRequest {
                 path: "layout.pane.gap".to_string(),
                 draft: "10".to_string(),
             },
         });
         app.update();
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: SettingsEditRequest {
                 path: "layout.pane.gap".to_string(),
                 draft: "18".to_string(),
@@ -581,8 +580,8 @@ mod page_open_tests {
                 .contains_key("layout.pane.gap")
         );
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: SettingsResetRequest {
                 path: "layout.pane.gap".to_string(),
             },

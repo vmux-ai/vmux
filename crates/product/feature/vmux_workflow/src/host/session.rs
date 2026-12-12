@@ -8,9 +8,10 @@ use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
     Plugin, Query, Remove, Res, Update,
 };
-use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressOption, PageAddress};
-use vmux_ecs::{JobWake, PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    JobWake, PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
+};
 
 use crate::driver::{RunSignal, WorkflowIo};
 use crate::{
@@ -35,10 +36,7 @@ impl Plugin for SessionPlugin {
             .add_observer(on_select_job)
             .add_observer(on_run)
             .add_observer(on_cancel)
-            .add_systems(
-                Update,
-                (sync_url, drain_runs).after(bevy_cef::prelude::UiEventSystems::Flush),
-            )
+            .add_systems(Update, (sync_url, drain_runs).after(UiIpcSet::Dispatch))
             .add_systems(Last, publish_state.before(UiStateEmitSet));
     }
 }
@@ -191,7 +189,7 @@ fn on_remove(remove: On<Remove<WorkflowSession>>, mut sessions: WorkflowSessions
     }
 }
 
-fn on_refresh(event: On<UiInput<WorkflowRefreshRequest>>, mut sessions: WorkflowSessions) {
+fn on_refresh(event: On<UiEvent<WorkflowRefreshRequest>>, mut sessions: WorkflowSessions) {
     let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
@@ -212,7 +210,7 @@ fn on_refresh(event: On<UiInput<WorkflowRefreshRequest>>, mut sessions: Workflow
     WorkflowSessions::reload(&mut session);
 }
 
-fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSessions) {
+fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: WorkflowSessions) {
     let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
         return;
     };
@@ -237,7 +235,7 @@ fn on_select(event: On<UiInput<WorkflowSelectRequest>>, mut sessions: WorkflowSe
 }
 
 fn on_select_job(
-    event: On<UiInput<WorkflowSelectJobRequest>>,
+    event: On<UiEvent<WorkflowSelectJobRequest>>,
     mut sessions: Query<&mut WorkflowSession>,
 ) {
     let Ok(mut session) = sessions.get_mut(event.event_target()) else {
@@ -248,7 +246,7 @@ fn on_select_job(
 }
 
 fn on_run(
-    event: On<UiInput<WorkflowRunRequest>>,
+    event: On<UiEvent<WorkflowRunRequest>>,
     wake: Option<Res<JobWake>>,
     mut sessions: WorkflowSessions,
 ) {
@@ -263,7 +261,7 @@ fn on_run(
     );
 }
 
-fn on_cancel(event: On<UiInput<WorkflowCancelRequest>>, mut sessions: Query<&mut WorkflowSession>) {
+fn on_cancel(event: On<UiEvent<WorkflowCancelRequest>>, mut sessions: Query<&mut WorkflowSession>) {
     let Ok(mut session) = sessions.get_mut(event.event_target()) else {
         return;
     };
@@ -501,8 +499,8 @@ mod tests {
             session.rx = Some(Mutex::new(rx));
         }
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: WorkflowSelectRequest {
                 workflow_id: "beta".to_string(),
             },
@@ -591,8 +589,8 @@ mod tests {
             session.cancel_flag = Some(Arc::clone(&cancel));
             session.rx = Some(Mutex::new(rx2));
         }
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: WorkflowRefreshRequest {
                 root: Some(second.path().display().to_string()),
             },
@@ -658,8 +656,8 @@ mod tests {
                 .is_some()
         );
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: WorkflowRefreshRequest { root: None },
         });
         app.update();

@@ -414,6 +414,7 @@ fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Co
             webview: entity,
             payload: PageReady {},
         });
+        commands.trigger(vmux_ecs::UiPageReady { page: entity });
     }
 }
 
