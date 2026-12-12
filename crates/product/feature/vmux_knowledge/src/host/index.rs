@@ -1,12 +1,9 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::result::Result;
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use vmux_ecs::JobWake;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
+use vmux_ecs::{JobWake, TaskPoll};
 use vmux_path::PathIdentity;
 
 use crate::{
@@ -151,10 +148,9 @@ fn finish(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).despawn();

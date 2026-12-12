@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::Wake;
+use std::task::{Poll, Wake, Waker};
 
 use super::*;
 use bevy::ecs::system::RunSystemOnce;

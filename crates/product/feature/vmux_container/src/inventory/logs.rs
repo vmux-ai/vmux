@@ -1,14 +1,11 @@
-use std::future::Future;
 use std::io;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiInput;
-use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::{JobWake, TaskPoll};
 use vmux_vm::{DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
@@ -137,10 +134,9 @@ fn poll(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (page, mut selection, mut output, mut task) in &mut pages {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(page).remove::<LogTask>();
