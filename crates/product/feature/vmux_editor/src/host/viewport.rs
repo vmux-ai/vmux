@@ -23,7 +23,11 @@ pub(crate) struct ViewportPlugin;
 impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HighlightScheme>()
-            .add_plugins(UiIpcEventPlugin::<(FileResizeEvent, FileScrollEvent)>::default())
+            .add_plugins(UiIpcEventPlugin::<(
+                FileResizeEvent,
+                FileScrollEvent,
+                FileFoldToggle,
+            )>::default())
             .add_systems(
                 Update,
                 (
