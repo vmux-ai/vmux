@@ -318,13 +318,14 @@ impl TextPainter {
                 let width_i32 = i32::from(width);
                 if col + width_i32 > right {
                     match wrap {
-                        TextWrap::Wrap => {
+                        TextWrap::Wrap if col > left => {
                             row += 1;
                             if row >= bottom {
                                 return;
                             }
                             col = left;
                         }
+                        TextWrap::Wrap => {}
                         TextWrap::Truncate => {
                             if right > left
                                 && let (Ok(c), Ok(r)) =

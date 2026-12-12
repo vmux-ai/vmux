@@ -36,6 +36,7 @@ pub enum PickerKind {
 pub fn ComposerBar(
     value: String,
     caret: usize,
+    #[props(default = true)] focused: bool,
     state: StartTuiUiState,
     on_change: EventHandler<TextChangeEvent>,
     on_submit: EventHandler<String>,
@@ -67,7 +68,7 @@ pub fn ComposerBar(
                     value,
                     caret: Some(caret),
                     placeholder,
-                    focused: true,
+                    focused,
                     width: Val::Percent(100.0),
                     height: Val::Px(1.0),
                     fg: c.fg_primary,

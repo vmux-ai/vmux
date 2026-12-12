@@ -54,3 +54,48 @@ impl Plugin for StartTuiPlugin {
             .spawn((TuiPageRegistration::subtree(SESSIONS_PAGE_URL, Page),));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vmux_ecs::KeyboardOwner;
+    use vmux_flex::FlexPlugin;
+    use vmux_tui_dom::prelude::*;
+    use vmux_tui_dom::{CellGrid, CellGridOps, TuiSession, TuiTerminalInput};
+
+    #[test]
+    fn question_mark_on_empty_composer_opens_help_picker_without_leaking_text() {
+        let mut app = App::new();
+        app.add_plugins((FlexPlugin, TuiPlugin::headless(80, 24), StartTuiPlugin))
+            .add_systems(Startup, |mut commands: Commands| {
+                commands.spawn((TuiPage::new(Page), KeyboardOwner, Name::new("start")));
+            });
+
+        app.update();
+        app.update();
+
+        app.world_mut()
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent {
+                code: TuiKeyCode::Char('?'),
+                modifiers: TuiKeyModifiers::default(),
+                repeat: false,
+            }));
+        app.update();
+        app.update();
+
+        let grid = app
+            .world_mut()
+            .query_filtered::<&CellGrid, With<TuiSession>>()
+            .single(app.world())
+            .unwrap();
+        let screen = CellGridOps(grid).plain_text();
+        assert!(
+            screen.contains("Enter") && screen.contains("Esc"),
+            "Help picker modal should open on '?' when composer is empty:\n{screen}"
+        );
+        assert!(
+            !screen.contains("❯ ?"),
+            "composer must not retain '?' after opening Help picker:\n{screen}"
+        );
+    }
+}
