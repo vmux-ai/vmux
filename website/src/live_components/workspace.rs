@@ -63,15 +63,15 @@ fn command_palette_items() -> Vec<CommandPaletteItem> {
             shortcut: Some("⌘/".into()),
         },
         CommandPaletteItem {
-            id: "workflow:compare-sessions".into(),
+            id: "skill:compare-sessions".into(),
             label: "/compare-sessions — Broadcast to 2–4 ACP providers".into(),
-            section: "Workflows".into(),
+            section: "Skills".into(),
             shortcut: None,
         },
         CommandPaletteItem {
-            id: "workflow:note".into(),
+            id: "skill:note".into(),
             label: "/note — Summarize active page into Knowledge".into(),
-            section: "Workflows".into(),
+            section: "Skills".into(),
             shortcut: None,
         },
     ]
@@ -106,7 +106,7 @@ pub(super) fn CommandBarPreview() -> Element {
                     query: query(),
                     items: filtered,
                     selected_index: selected_index(),
-                    placeholder: "Search pages, commands, or /workflows...".to_string(),
+                    placeholder: "Search pages, commands, or /skills...".to_string(),
                     viewport_height: 256.0,
                     on_query_change: move |next: String| {
                         query.set(next);
@@ -146,7 +146,7 @@ pub(super) fn CommandBarPreview() -> Element {
                 div { class: "flex flex-wrap items-center gap-4",
                     div { class: "flex items-center gap-1.5",
                         span { class: "font-mono text-[11px] text-text-faint", "scope" }
-                        for scope in ["all", "Pages", "Commands", "Workflows"] {
+                        for scope in ["all", "Pages", "Commands", "Skills"] {
                             Button {
                                 key: "{scope}",
                                 variant: if section() == scope { ButtonVariant::Secondary } else { ButtonVariant::Ghost },

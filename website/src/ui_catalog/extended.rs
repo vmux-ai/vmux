@@ -51,6 +51,8 @@ pub(super) fn ExtendedParitySections() -> Element {
     let mut word_wrap = use_signal(|| true);
     let mut minimap = use_signal(|| false);
     let mut menu_theme = use_signal(|| "dark");
+    let mut ansi_colors = use_signal(|| true);
+    let mut embed_fonts = use_signal(|| false);
 
     rsx! {
         ShowcaseSection {
@@ -153,17 +155,17 @@ pub(super) fn ExtendedParitySections() -> Element {
                         MenuSubmenu { label: "Export view".to_string(),
                             MenuCheckboxItem {
                                 label: "Include ANSI colors".to_string(),
-                                checked: true,
-                                on_checked_change: move |_| {},
+                                checked: ansi_colors(),
+                                on_checked_change: move |v| ansi_colors.set(v),
                             }
                             MenuCheckboxItem {
                                 label: "Embed font metadata".to_string(),
-                                checked: false,
-                                on_checked_change: move |_| {},
+                                checked: embed_fonts(),
+                                on_checked_change: move |v| embed_fonts.set(v),
                             }
                         }
                     }
-                    span { class: "font-mono text-xs text-text-faint", "wrap={word_wrap()} · theme={menu_theme()}" }
+                    span { class: "font-mono text-xs text-text-faint", "wrap={word_wrap()} · theme={menu_theme()} · ansi={ansi_colors()}" }
                 }
             },
         }

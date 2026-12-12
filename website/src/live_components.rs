@@ -481,7 +481,7 @@ mod tests {
         send_key(&mut dom, Key::ArrowUp, Code::ArrowUp, false);
         send_key(&mut dom, Key::Enter, Code::Enter, false);
         let wrapped = dioxus_ssr::render(&dom);
-        assert!(wrapped.contains("selected: workflow:note"), "{wrapped}");
+        assert!(wrapped.contains("selected: skill:note"), "{wrapped}");
     }
 
     #[test]

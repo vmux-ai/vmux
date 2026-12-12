@@ -1014,8 +1014,16 @@ mod tests {
         let features_html = render_route("/features");
         assert!(
             features_html.contains("Command Bar")
-                && !features_html.contains("Address-bar Agent Toolbar"),
-            "/features must reflect #1908 updated workflows lead and removed Agent Toolbar"
+                && !features_html.contains("Address-bar Agent Toolbar")
+                && !features_html
+                    .to_ascii_lowercase()
+                    .contains("slash workflow")
+                && !features_html.contains("/workflows..."),
+            "/features must reflect #1908/#1921 updated Skills copy and removed Agent Toolbar"
+        );
+        assert!(
+            ui_html.contains("ansi=true"),
+            "/ui MenuSubmenu showcase must wire live checkbox state into Export view submenu"
         );
     }
 }
