@@ -618,4 +618,57 @@ mod tests {
             "expected >= 40 PNG screenshots, checked {checked}"
         );
     }
+
+    #[test]
+    fn all_features_have_15_locale_step_key_parity_and_unique_headings() {
+        let parse_ftl = |source: &str| -> std::collections::BTreeMap<String, String> {
+            let mut map = std::collections::BTreeMap::new();
+            for line in source.lines() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                if let Some((lhs, rhs)) = trimmed.split_once('=') {
+                    map.insert(lhs.trim().to_owned(), rhs.trim().to_owned());
+                }
+            }
+            map
+        };
+        let en = parse_ftl(crate::i18n::Locale::EnUs.source());
+        for &locale in crate::i18n::Locale::ALL {
+            let ftl = parse_ftl(locale.source());
+            for item in all_features() {
+                let mut seen_heads = std::collections::BTreeSet::new();
+                for (idx, step) in item.steps.iter().enumerate() {
+                    let n = idx + 1;
+                    let head_key = format!("feat-{}-s{n}-head", item.slug);
+                    let detail_key = format!("feat-{}-s{n}-detail", item.slug);
+                    if en.contains_key(&head_key) || en.contains_key(&detail_key) {
+                        assert!(
+                            ftl.contains_key(&head_key),
+                            "locale {} missing '{head_key}' for feature '{}' step {n}",
+                            locale.code(),
+                            item.slug
+                        );
+                        assert!(
+                            ftl.contains_key(&detail_key),
+                            "locale {} missing '{detail_key}' for feature '{}' step {n}",
+                            locale.code(),
+                            item.slug
+                        );
+                    }
+                    let rendered = ftl
+                        .get(&head_key)
+                        .map(String::as_str)
+                        .unwrap_or(step.head.as_str());
+                    assert!(
+                        seen_heads.insert(rendered.to_owned()),
+                        "locale {} feature '{}' has duplicate step heading '{rendered}' at step {n}",
+                        locale.code(),
+                        item.slug
+                    );
+                }
+            }
+        }
+    }
 }
