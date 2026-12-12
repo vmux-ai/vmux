@@ -100,35 +100,55 @@ pub fn MenuSubmenu(
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
-    let mut open = use_signal(|| false);
-    let submenu_id = use_hook(|| format!("vmux-submenu-{}", dioxus::core::current_scope_id().0));
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let root_id = format!("vmux-submenu-root-{scope_id}");
+    let submenu_id = format!("vmux-submenu-{scope_id}");
     let mount_id = submenu_id.clone();
-    let presence = use_presence(open(), 120);
+    let mut open = use_signal(|| false);
+    let mut close_task = use_signal(|| None::<dioxus::core::Task>);
+    use_drop(move || {
+        if let Some(task) = close_task.write().take() {
+            task.cancel();
+        }
+    });
+    let presence = use_presence(open() && !disabled, 120);
     rsx! {
         div {
+            id: "{root_id}",
             class: cn(["relative", class.as_str()]),
             onpointerenter: move |_| {
+                if let Some(task) = close_task.write().take() {
+                    task.cancel();
+                }
                 if !disabled {
                     open.set(true);
                 }
             },
-            onpointerleave: move |_| open.set(false),
+            onpointerleave: move |_| {
+                if let Some(task) = close_task.write().take() {
+                    task.cancel();
+                }
+                close_task.set(Some(spawn(async move {
+                    crate::platform::Platform::sleep(120).await;
+                    open.set(false);
+                })));
+            },
             onkeydown: move |event: KeyboardEvent| {
-                if disabled {
+                if disabled || !open() {
                     return;
                 }
-                match event.key() {
-                    Key::ArrowRight | Key::Enter => {
-                        event.prevent_default();
-                        open.set(true);
-                    }
-                    Key::ArrowLeft | Key::Escape => {
-                        event.prevent_default();
-                        open.set(false);
-                    }
-                    _ => {}
+                if matches!(event.key(), Key::ArrowLeft | Key::Escape) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    open.set(false);
                 }
             },
+            if open() && !disabled {
+                MenuSubmenuOutsideDismiss {
+                    root_id: root_id.clone(),
+                    ondismiss: move |()| open.set(false),
+                }
+            }
             button {
                 r#type: "button",
                 role: "menuitem",
@@ -141,6 +161,16 @@ pub fn MenuSubmenu(
                         open.set(!open());
                     }
                 },
+                onkeydown: move |event: KeyboardEvent| {
+                    if disabled {
+                        return;
+                    }
+                    if matches!(event.key(), Key::ArrowRight | Key::Enter) {
+                        event.prevent_default();
+                        event.stop_propagation();
+                        open.set(true);
+                    }
+                },
                 if let Some(icon) = icon {
                     LineIconView { icon, class: "size-3.5 shrink-0".to_string() }
                 }
@@ -149,17 +179,33 @@ pub fn MenuSubmenu(
             }
             if presence.mounted {
                 div {
-                    id: submenu_id,
-                    role: "menu",
-                    "data-slot": "menu-submenu",
-                    "data-state": presence.state,
-                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
-                    class: "absolute start-full top-0 z-[95] ms-1 min-w-40 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_140ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_120ms_ease-in_forwards] motion-reduce:animate-none",
-                    {children}
+                    class: "absolute start-full top-0 z-[95] ps-1",
+                    div {
+                        id: submenu_id,
+                        role: "menu",
+                        "data-slot": "menu-submenu",
+                        "data-state": presence.state,
+                        onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
+                        class: "min-w-40 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_140ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_120ms_ease-in_forwards] motion-reduce:animate-none",
+                        {children}
+                    }
                 }
             }
         }
     }
+}
+
+#[component]
+fn MenuSubmenuOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
+    use_future(move || {
+        let root_id = root_id.clone();
+        async move {
+            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+                ondismiss.call(());
+            }
+        }
+    });
+    rsx! {}
 }
 
 #[cfg(test)]

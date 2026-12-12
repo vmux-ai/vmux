@@ -138,15 +138,20 @@ fn toggle_check(
     items: Query<(Entity, &MenuCheckItem, Has<MenuItemChecked>, Has<Disabled>)>,
     mut commands: Commands,
 ) {
+    let mut states = std::collections::HashMap::<Entity, bool>::new();
     for request in requests.read() {
         for (entity, item, checked, disabled) in &items {
             if !disabled && item.menu_id == request.menu_id && item.item_id == request.item_id {
-                if checked {
-                    commands.entity(entity).try_remove::<MenuItemChecked>();
-                } else {
-                    commands.entity(entity).try_insert(MenuItemChecked);
-                }
+                let next = !states.get(&entity).copied().unwrap_or(checked);
+                states.insert(entity, next);
             }
+        }
+    }
+    for (entity, next) in states {
+        if next {
+            commands.entity(entity).try_insert(MenuItemChecked);
+        } else {
+            commands.entity(entity).try_remove::<MenuItemChecked>();
         }
     }
 }
@@ -161,17 +166,20 @@ fn select_radio(
     )>,
     mut commands: Commands,
 ) {
+    let mut winners = std::collections::HashMap::<(String, String), Entity>::new();
     for request in requests.read() {
-        let Some((winner, _, _, _)) = items.iter().find(|(_, opt, _, disabled)| {
+        if let Some((winner, _, _, _)) = items.iter().find(|(_, opt, _, disabled)| {
             !disabled
                 && opt.menu_id == request.menu_id
                 && opt.group_id == request.group_id
                 && opt.value == request.value
-        }) else {
-            continue;
-        };
+        }) {
+            winners.insert((request.menu_id.clone(), request.group_id.clone()), winner);
+        }
+    }
+    for ((menu_id, group_id), winner) in winners {
         for (entity, opt, checked, _) in &items {
-            if opt.menu_id != request.menu_id || opt.group_id != request.group_id {
+            if opt.menu_id != menu_id || opt.group_id != group_id {
                 continue;
             }
             if entity == winner {

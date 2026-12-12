@@ -11,7 +11,7 @@ impl Plugin for PaginationPlugin {
             .configure_sets(Update, PaginationSet::Apply)
             .add_systems(
                 Update,
-                (go_to, step, set_total)
+                (set_total, go_to, step)
                     .chain()
                     .in_set(PaginationSet::Apply),
             );

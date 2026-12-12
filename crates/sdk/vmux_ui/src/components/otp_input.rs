@@ -58,12 +58,35 @@ pub fn OtpInput(
                 r#type: "text",
                 inputmode: if numeric_only { "numeric" } else { "text" },
                 autocomplete: "one-time-code",
-                maxlength: "{slot_count}",
                 disabled,
                 value: "{normalized}",
                 aria_label: (!aria_label.is_empty()).then_some(aria_label),
                 aria_invalid: invalid.then_some("true"),
                 class: "peer absolute inset-0 z-10 h-full w-full cursor-text opacity-0 disabled:cursor-not-allowed",
+                onkeydown: move |event: KeyboardEvent| {
+                    if disabled {
+                        return;
+                    }
+                    let mods = event.modifiers();
+                    if mods.contains(Modifiers::CONTROL)
+                        || mods.contains(Modifiers::META)
+                        || mods.contains(Modifiers::ALT)
+                    {
+                        return;
+                    }
+                    if let Key::Character(ref text) = event.key() {
+                        let allowed = text.chars().all(|ch| {
+                            if numeric_only {
+                                ch.is_ascii_digit()
+                            } else {
+                                ch.is_ascii_alphanumeric()
+                            }
+                        });
+                        if !allowed {
+                            event.prevent_default();
+                        }
+                    }
+                },
                 oninput: move |event: FormEvent| {
                     if !disabled {
                         on_change.call(sanitizer.clean(&event.value()));

@@ -121,6 +121,7 @@ fn paste(
             if filtered.is_empty() {
                 continue;
             }
+            entry.digits.fill(None);
             for (slot, ch) in filtered.iter().enumerate() {
                 entry.digits[slot] = Some(*ch);
             }
