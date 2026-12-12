@@ -147,7 +147,9 @@ impl FieldProjector<'_> {
             (None, Value::Array(items)) => SettingsRenderFieldKind::Array {
                 items: ItemProjector(self).project(items, &path),
             },
-            (None, Value::Null) => NullFieldKind(&spec).project(&path, drafts)?,
+            (None, Value::Null) => {
+                NullFieldKind(&spec).project(&path, drafts.get(&path).map(String::as_str))?
+            }
         };
         Some(ItemProjector(self).finish_field(path, label, spec, value, kind))
     }
@@ -156,11 +158,7 @@ impl FieldProjector<'_> {
 struct NullFieldKind<'a>(&'a crate::schema::FieldSpec);
 
 impl NullFieldKind<'_> {
-    fn project(
-        self,
-        path: &str,
-        drafts: &std::collections::HashMap<String, String>,
-    ) -> Option<SettingsRenderFieldKind> {
+    fn project(self, path: &str, draft: Option<&str>) -> Option<SettingsRenderFieldKind> {
         let spec = self.0;
         let declared = spec.label.is_some()
             || spec.description.is_some()
@@ -174,13 +172,13 @@ impl NullFieldKind<'_> {
         }
         if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
             Some(SettingsRenderFieldKind::Integer {
-                value: drafts.get(path).cloned().unwrap_or_default(),
+                value: draft.unwrap_or_default().to_string(),
             })
         } else if path.ends_with(".visible") {
             Some(SettingsRenderFieldKind::Toggle { value: false })
         } else {
             Some(SettingsRenderFieldKind::Text {
-                value: drafts.get(path).cloned().unwrap_or_default(),
+                value: draft.unwrap_or_default().to_string(),
                 placeholder: spec.placeholder.clone(),
             })
         }
