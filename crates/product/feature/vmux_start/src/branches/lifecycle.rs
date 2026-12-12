@@ -2,10 +2,10 @@ use std::path::Path;
 use std::time::Instant;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::StartBranchesRequest;
 use vmux_ecs::{
     IoTask, Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, TaskError,
+    UiEvent,
 };
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{GitRuntime, RepositorySource};
@@ -33,11 +33,11 @@ impl Plugin for BranchLifecyclePlugin {
 }
 
 fn request(
-    trigger: On<UiInput<StartBranchesRequest>>,
+    trigger: On<UiEvent<StartBranchesRequest>>,
     pages: Query<(Option<&CurrentRequest>, Option<&PageMetadata>)>,
     mut commands: Commands,
 ) {
-    let owner = trigger.event().webview;
+    let owner = trigger.event_target();
     let Ok((current, page)) = pages.get(owner) else {
         return;
     };

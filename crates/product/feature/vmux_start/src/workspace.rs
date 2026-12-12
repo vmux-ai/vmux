@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use checkout::WorkspaceCheckoutPlugin;
 use dialog::WorkspaceDialogPlugin;
 use vmux_api::command_bar::{
@@ -9,7 +8,7 @@ use vmux_api::command_bar::{
 };
 use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
-use vmux_ecs::{Cwd, PageMetadata, UiStateWrite};
+use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_layout::worktree::{CancelCheckout, CheckoutPlugin, ManagedWorktreeRoot};
 
@@ -34,7 +33,7 @@ impl bevy::app::Plugin for WorkspacePlugin {
         app.init_resource::<ManagedWorktreeRoot>()
             .init_resource::<vmux_git::GitRuntime>()
             .add_plugins((
-                UiEventPlugin::<(StartSelectWorkspace, StartGoToBranch)>::default(),
+                UiIpcEventPlugin::<(StartSelectWorkspace, StartGoToBranch)>::default(),
                 WorkspaceCheckoutPlugin,
                 WorkspaceDialogPlugin,
             ))

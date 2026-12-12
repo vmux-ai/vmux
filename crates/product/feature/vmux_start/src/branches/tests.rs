@@ -2,13 +2,12 @@ use super::bridge::{
     BranchRead, BranchRequest, BranchSubscriber, RefsComplete, RegistrationsComplete,
 };
 use super::*;
-use bevy_cef::prelude::UiInput;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
-use vmux_ecs::{OperationState, PageMetadata};
+use vmux_ecs::{OperationState, PageMetadata, UiEvent};
 use vmux_git::GitTask;
 
 struct Repository(tempfile::TempDir);
@@ -124,8 +123,8 @@ impl BranchPages {
     }
 
     fn request(&mut self, owner: Entity, path: &Path, request_id: u64) {
-        self.0.world_mut().trigger(UiInput {
-            webview: owner,
+        self.0.world_mut().trigger(UiEvent {
+            page: owner,
             payload: StartBranchesRequest {
                 project: path.to_string_lossy().into_owned(),
                 request_id,

@@ -3,7 +3,6 @@ use crate::projection::TeamPresentation;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_app::Plugin;
-use bevy_cef::prelude::UiInput;
 use vmux_api::avatar::AvatarSpec;
 use vmux_api::protocol::{AgentCommandResult, AgentListTeam};
 use vmux_api::space::SpacesUiState;
@@ -12,10 +11,9 @@ use vmux_ecs::agent::{
 };
 use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
 use vmux_ecs::notify::AgentDoneUnseen;
-use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::{Agent, Profile, User};
-use vmux_ecs::{Active, EntityTarget, PageMetadata, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{Active, EntityTarget, PageMetadata, UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::cef::LayoutCef;
 use vmux_layout::profile::Profile as SpaceProfile;
 use vmux_layout::projection::TeamProjection as LayoutTeamProjection;
@@ -272,14 +270,14 @@ fn publish(
 }
 
 fn replay(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     presentations: Query<&TeamPresentation>,
     team_views: Query<(), With<Team>>,
     spaces_views: Query<(), With<Spaces>>,
     layout_cefs: Query<(), With<LayoutCef>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(presentation) = presentations.get(entity) else {
         return;
     };

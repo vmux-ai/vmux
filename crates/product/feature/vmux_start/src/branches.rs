@@ -1,10 +1,9 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use bridge::{DiscoveryOutput, RefsOutput, RegistrationsOutput};
 use lifecycle::BranchLifecyclePlugin;
 use pipeline::BranchPipelinePlugin;
 use vmux_api::command_bar::StartBranchesRequest;
-use vmux_ecs::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{IoTaskPlugin, IoTaskSet, UiIpcEventPlugin};
 use vmux_git::GitRuntime;
 
 mod bridge;
@@ -31,7 +30,7 @@ impl Plugin for BranchesPlugin {
         app.add_plugins(vmux_runner::WinitWakePlugin)
             .init_resource::<GitRuntime>()
             .add_plugins((
-                UiEventPlugin::<(StartBranchesRequest,)>::default(),
+                UiIpcEventPlugin::<(StartBranchesRequest,)>::default(),
                 IoTaskPlugin::<(DiscoveryOutput, RefsOutput, RegistrationsOutput)>::default(),
                 BranchLifecyclePlugin,
                 BranchPipelinePlugin,

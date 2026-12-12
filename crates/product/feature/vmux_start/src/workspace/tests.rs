@@ -1,8 +1,7 @@
 use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, InitializePrompt};
 use super::*;
-use bevy_cef::prelude::UiInput;
 use std::path::Path;
-use vmux_ecs::{Operation, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Operation, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
 
 #[derive(Resource, Default)]
@@ -78,8 +77,8 @@ impl Composers {
     }
 
     fn choose(&mut self, page: Entity, path: &Path) {
-        self.app.world_mut().trigger(UiInput {
-            webview: page,
+        self.app.world_mut().trigger(UiEvent {
+            page,
             payload: StartGoToBranch {
                 project: path.to_string_lossy().into_owned(),
                 ..Default::default()
@@ -322,8 +321,8 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
         .path;
     let checkout_path = checkout.to_str().unwrap();
     composers.git(&["worktree", "remove", "--force", checkout_path]);
-    composers.app.world_mut().trigger(UiInput {
-        webview: composers.first,
+    composers.app.world_mut().trigger(UiEvent {
+        page: composers.first,
         payload: StartGoToBranch {
             project: composers.original.path().to_string_lossy().into_owned(),
             branch: "held".into(),
@@ -369,8 +368,8 @@ fn an_unheld_branch_prepares_a_checkout_without_changing_the_other_composer() {
         "Initial",
     ]);
     composers.git(&["branch", "feature/selected"]);
-    composers.app.world_mut().trigger(UiInput {
-        webview: composers.first,
+    composers.app.world_mut().trigger(UiEvent {
+        page: composers.first,
         payload: StartGoToBranch {
             project: composers.original.path().to_string_lossy().into_owned(),
             branch: "feature/selected".into(),
