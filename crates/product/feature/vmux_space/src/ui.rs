@@ -27,7 +27,13 @@ pub(crate) struct SpacesPage;
 pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<SpacesUiState>().state;
-    let keys = use_key_claim(Unclaimed::Types, || vec!["spaces".to_string()]);
+    let keys = use_key_claim(Unclaimed::Types, move || {
+        if state().form.open {
+            Vec::new()
+        } else {
+            vec!["spaces".to_string()]
+        }
+    });
     use_drop(move || {
         let _ = send(&KeyContextRequest { keys: Vec::new() });
     });
@@ -61,7 +67,7 @@ pub fn Page() -> Element {
                     tracing::warn!("focusing the space page failed: {error:?}");
                 }
             },
-            onkeydown: move |event| keys.on_keydown(&event, |_| false),
+            onkeydown: move |event| keys.on_keydown(&event, |_| form.open),
             header { class: "flex min-h-13 flex-wrap items-center gap-2 border-b border-border/50 bg-background px-4 py-2",
                 h1 { class: "text-sm font-semibold tracking-tight", {translate("spaces-title")} }
                 span { class: "rounded-full border border-border/60 bg-card/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground",
@@ -318,18 +324,21 @@ fn SpaceFormView(form: SpaceFormState) -> Element {
             oninput: move |event: FormEvent| {
                 let _ = send(&SpaceFormInputRequest { draft: event.value() });
             },
-            onkeydown: move |event: KeyboardEvent| match event.key() {
-                Key::Enter if !finished() => {
-                    event.prevent_default();
-                    finished.set(true);
-                    enter.submit();
+            onkeydown: move |event: KeyboardEvent| {
+                event.stop_propagation();
+                match event.key() {
+                    Key::Enter if !finished() => {
+                        event.prevent_default();
+                        finished.set(true);
+                        enter.submit();
+                    }
+                    Key::Escape if !finished() => {
+                        event.prevent_default();
+                        finished.set(true);
+                        let _ = send(&SpaceFormCloseRequest);
+                    }
+                    _ => {}
                 }
-                Key::Escape if !finished() => {
-                    event.prevent_default();
-                    finished.set(true);
-                    let _ = send(&SpaceFormCloseRequest);
-                }
-                _ => {}
             },
             onblur: move |_| {
                 if !finished() {

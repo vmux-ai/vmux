@@ -13,6 +13,7 @@ use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::ime::use_ime_guard;
 
 #[component]
 pub fn AnnotationTray(
@@ -23,6 +24,7 @@ pub fn AnnotationTray(
     on_overlay_active: EventHandler<bool>,
 ) -> Element {
     let ui = use_ui_state::<AnnotationUiState>().state;
+    let ime = use_ime_guard();
     let state = ui.read().clone();
     let tray_open = state.tray_open;
     let mode_active = state.mode_active;
@@ -133,12 +135,17 @@ pub fn AnnotationTray(
                                 value: "{quick_body}",
                                 placeholder: translate("annotate-quick-placeholder"),
                                 class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
+                                oncompositionstart: move |_| ime.start(),
+                                oncompositionend: move |_| ime.commit(),
                                 oninput: move |event: FormEvent| {
                                     let _ = send(&AnnotationQuickNoteBodyRequest {
                                         body: event.value(),
                                     });
                                 },
                                 onkeydown: move |event: KeyboardEvent| {
+                                    if ime.swallows(&event) {
+                                        return;
+                                    }
                                     if event.key() == Key::Enter && can_add_note {
                                         event.prevent_default();
                                         let _ = send(&AnnotationCreateRequest {
@@ -282,6 +289,7 @@ impl AnchorSummary<'_> {
 
 #[component]
 fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
+    let ime = use_ime_guard();
     let anchor_label = AnchorSummary(&draft.anchor).label();
     let excerpt = match &draft.anchor {
         AnnotationAnchor::DiffLine { code_excerpt, .. }
@@ -319,17 +327,23 @@ fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
                     value: "{draft.body}",
                     placeholder: translate("annotate-popover-placeholder"),
                     class: "h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-foreground/30",
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
                     oninput: move |event: FormEvent| {
                         let _ = send(&AnnotationDraftBodyRequest {
                             body: event.value(),
                         });
                     },
                     onkeydown: move |event: KeyboardEvent| {
+                        if ime.swallows(&event) {
+                            return;
+                        }
                         if event.key() == Key::Enter && can_save {
                             event.prevent_default();
                             let _ = send(&AnnotationDraftCommitRequest);
                         } else if event.key() == Key::Escape {
                             event.prevent_default();
+                            event.stop_propagation();
                             let _ = send(&AnnotationDraftCancelRequest);
                         }
                     },

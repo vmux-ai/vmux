@@ -159,7 +159,9 @@ fn term_key(
     if super_key {
         match event.code.as_str() {
             "KeyV" => {
-                if let Some(data) = TerminalInput::paste() {
+                if !CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode)
+                    && let Some(data) = TerminalInput::paste()
+                {
                     service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
                         process_id,
                         data,

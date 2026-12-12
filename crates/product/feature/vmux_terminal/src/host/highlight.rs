@@ -28,13 +28,18 @@ fn on_request(
 ) {
     let page = trigger.event().webview;
     let payload = &trigger.event().payload;
+    let query = if payload.open {
+        payload.query.clone()
+    } else {
+        String::new()
+    };
     if let Ok(mut state) = states.get_mut(page) {
         state.open = payload.open;
-        state.query.clone_from(&payload.query);
+        state.query = query;
     } else {
         commands.entity(page).insert(HighlightState {
             open: payload.open,
-            query: payload.query.clone(),
+            query,
         });
     }
 }

@@ -343,9 +343,9 @@ impl AcpDriver {
             name,
             args: vmux_api::json::JsonValue::parse_or_string(&args_json),
         });
-        let decision = rx.await.unwrap_or(ApprovalDecision::Deny);
+        let decision = rx.await.ok();
         drop(_guard);
-        let outcome = match AcpPermissionOptions(&req.options).select(decision) {
+        let outcome = match decision.and_then(|d| AcpPermissionOptions(&req.options).select(d)) {
             Some(id) => RequestPermissionOutcome::Selected(SelectedPermissionOutcome::new(id)),
             None => RequestPermissionOutcome::Cancelled,
         };

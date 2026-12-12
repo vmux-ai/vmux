@@ -28,6 +28,7 @@ use super::project::SpaceProjectPlugin;
 use super::snapshot_updater::SnapshotPlugin;
 use super::spaces::Spaces;
 use super::store::WorkspaceStorePlugin;
+
 use crate::event::{
     ProjectActivateRequest, ProjectForgetRequest, ProjectPickerRequest, SpaceAttachRequest,
     SpaceCreateRequest, SpaceDeleteRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
@@ -36,6 +37,7 @@ use crate::event::{
 };
 use lifecycle::SpaceLifecyclePlugin;
 use palette::SpacePalettePlugin;
+pub(crate) use surface::SpaceForm;
 use surface::SpaceSurfacePlugin;
 use sync::SpaceSyncPlugin;
 
