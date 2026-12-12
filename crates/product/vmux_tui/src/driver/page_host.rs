@@ -284,15 +284,7 @@ impl TuiPageHostRunner {
                     (path.to_string_lossy().into_owned(), None)
                 } else {
                     let cwd_path = PathBuf::from(&cwd);
-                    let within_cwd = path.strip_prefix(&cwd_path).ok().or_else(|| {
-                        let cf = path.canonicalize().ok()?;
-                        let cc = cwd_path.canonicalize().ok()?;
-                        cf.strip_prefix(&cc)
-                            .ok()
-                            .map(PathBuf::from)
-                            .and_then(|_| None)
-                    });
-                    if let Some(rel) = within_cwd {
+                    if let Ok(rel) = path.strip_prefix(&cwd_path) {
                         (cwd, Some(rel.to_string_lossy().into_owned()))
                     } else if let (Ok(cf), Ok(cc)) = (path.canonicalize(), cwd_path.canonicalize())
                         && let Ok(rel) = cf.strip_prefix(&cc)
