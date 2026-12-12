@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use bevy::{input::keyboard::Key, prelude::*};
-use bevy_cef::prelude::UiInput;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::{CommandInvocation, Keymap, KeymapOps};
@@ -120,7 +119,7 @@ impl ShortcutResolver<'_> {
 }
 
 fn term_key(
-    trigger: On<UiInput<KeyStroke>>,
+    trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
     mut terminals: Query<
         (
             &ProcessId,

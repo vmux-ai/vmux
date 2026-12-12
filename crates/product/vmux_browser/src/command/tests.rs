@@ -529,8 +529,8 @@ fn sidebar_selection_advances_the_entire_restored_ancestry() {
         .spawn((Stack::bundle(), restored, ChildOf(leaf)))
         .id();
     let view = app.world_mut().spawn(ChildOf(root)).id();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(UiEvent {
+        page: view,
         payload: SideSheetStackActivateRequest {
             pane_id: leaf.to_bits(),
             stack_id: stack.to_bits(),

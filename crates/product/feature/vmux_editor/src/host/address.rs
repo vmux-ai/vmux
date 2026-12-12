@@ -2,7 +2,6 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::UiInput;
 use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressRequest,
     PageAddressUiState, PageAddressUiStatePatch,
@@ -393,13 +392,13 @@ fn publish(sources: Documents, mut commands: Commands) {
 }
 
 fn request(
-    event: On<UiInput<PageAddressRequest>>,
+    event: On<vmux_ecs::UiEvent<PageAddressRequest>>,
     addresses: Query<&AddressContribution>,
     views: Query<(&FileView, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let request = &event.payload;
-    let owner = event.webview;
+    let owner = event.page;
     let Ok(address) = addresses.get(owner) else {
         return;
     };
@@ -575,19 +574,19 @@ mod tests {
                 path: "/repo/source/selected.rs".to_string(),
             },
         };
-        app.world_mut().trigger(UiInput {
-            webview: other,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: other,
             payload: request.clone(),
         });
         let mut stale = request.clone();
         stale.revision += 1;
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: stale,
         });
         assert!(opened.lock().unwrap().is_empty());
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: request.clone(),
         });
         app.world_mut().flush();
@@ -596,8 +595,8 @@ mod tests {
             [(page, "/repo/source/selected.rs".to_string())]
         );
         app.world_mut().get_mut::<FileView>(page).unwrap().path = "/repo/source/replaced.rs".into();
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: request,
         });
         assert_eq!(opened.lock().unwrap().len(), 1);

@@ -7,15 +7,16 @@ use bevy::ecs::schedule::ApplyDeferred;
 use bevy_cef::core::prelude::CefEmbeddedHost;
 use bevy_cef::prelude::{
     BinHostEmitEvent, BinIpcBlocked, BinIpcEpoch, BinIpcEventRawBuffer, BinIpcNavigationRevision,
-    BinIpcSurfaceGeneration, Browsers, UiEventPlugin, UiEventSystems, UiInput,
+    BinIpcSurfaceGeneration, Browsers, UiEventSystems,
 };
+#[cfg(test)]
+use vmux_api::BinEvent;
 use vmux_api::address::PageAddressRequest;
-use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::page::{PageActivated, PageManifest};
 use vmux_ecs::{
-    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
-    UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw, UiStateEmitSet,
-    UiStateFlushSet, UiWireFormat,
+    UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiReceiveRaw,
+    UiStateEmitSet, UiStateFlushSet, UiWireFormat,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -37,10 +38,9 @@ impl Plugin for CefUiBridgePlugin {
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
-        app.add_plugins(UiEventPlugin::<(PageReady, PageAddressRequest)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(PageAddressRequest,)>::default())
             .add_observer(mirror_blocked_added)
             .add_observer(mirror_blocked_removed)
-            .add_observer(forward_page_ready)
             .add_observer(forward_page_activated)
             .add_observer(forward_emit)
             .add_systems(
@@ -75,9 +75,6 @@ fn forward_inbound(
         return;
     };
     for event in &buffer.0 {
-        if event.id == PageReady::id() {
-            continue;
-        }
         let (Some(generation), Some(navigation_revision), Some(ipc_epoch)) = (
             event.surface_generation,
             event.navigation_revision,
@@ -108,12 +105,6 @@ fn mirror_blocked_removed(trigger: On<Remove<BinIpcBlocked>>, mut commands: Comm
     commands
         .entity(trigger.event_target())
         .try_remove::<UiIpcBlocked>();
-}
-
-fn forward_page_ready(trigger: On<UiInput<PageReady>>, mut commands: Commands) {
-    commands.trigger(UiPageReady {
-        page: trigger.event().webview,
-    });
 }
 
 fn forward_page_activated(trigger: On<PageActivated>, mut commands: Commands) {

@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_history::LastActivatedAt;
 use vmux_layout::event::{
@@ -62,7 +61,7 @@ fn resize(
 }
 
 fn activate_stack(
-    trigger: On<UiInput<SideSheetStackActivateRequest>>,
+    trigger: On<UiEvent<SideSheetStackActivateRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     pane_children: Query<&Children, With<Pane>>,
     stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
@@ -73,7 +72,7 @@ fn activate_stack(
     let request = &trigger.event().payload;
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == request.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event().page, *entity)
     }) else {
         return;
     };

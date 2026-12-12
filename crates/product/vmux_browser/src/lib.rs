@@ -256,6 +256,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     HeaderStopRequest,
                     HeaderAddressFocusRequest,
                     HeaderPrivacyMaskToggleRequest,
+                    SideSheetStackActivateRequest,
                     SideSheetStackCloseRequest,
                     SideSheetStackCreateRequest,
                     SideSheetProjectOpenRequest,
@@ -271,7 +272,6 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     RemoteCopyEvent,
                     RemoteRevokeRequest,
                 )>::default(),
-                UiEventPlugin::<(SideSheetStackActivateRequest,)>::default(),
                 vmux_layout::LayoutCefPlugin,
             ))
             .add_plugins((

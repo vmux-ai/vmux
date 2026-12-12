@@ -4,9 +4,7 @@ use bevy::asset::AssetPlugin;
 use bevy::input::InputPlugin as BevyInputPlugin;
 use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
-use bevy_cef::prelude::{
-    Browsers, UiInput, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent,
-};
+use bevy_cef::prelude::{Browsers, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_app::VmuxPlugin;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
@@ -410,10 +408,6 @@ fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Co
             UiIpcNavigationRevision(1),
             UiIpcEpoch(1),
         ));
-        commands.trigger(UiInput {
-            webview: entity,
-            payload: PageReady {},
-        });
         commands.trigger(vmux_ecs::UiPageReady { page: entity });
     }
 }

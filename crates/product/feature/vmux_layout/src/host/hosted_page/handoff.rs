@@ -4,9 +4,9 @@ use std::time::Duration;
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::{SystemParam, command};
 use bevy::prelude::*;
-use bevy_cef::prelude::{BinIpcBlocked, UiInput};
+use bevy_cef::prelude::BinIpcBlocked;
 use vmux_api::error::{ErrorPageData, FAILED_TO_LOAD};
-use vmux_ecs::page::{HostHistory, HostHistoryObserve, PageActivated, PageReady};
+use vmux_ecs::page::{HostHistory, HostHistoryObserve, PageActivated};
 use vmux_ecs::{PageIdentity, PageMetadata, PageNavigation, PageOpenId, PageTransition};
 use vmux_flex::prelude::Visibility;
 use vmux_ui::i18n;
@@ -345,9 +345,8 @@ impl Command for HandoffRollback {
                     BinIpcBlocked,
                     SurfaceOpacity,
                 )>();
-            world.trigger(UiInput {
-                webview: self.rollback_surface,
-                payload: PageReady {},
+            world.trigger(vmux_ecs::UiPageReady {
+                page: self.rollback_surface,
             });
             world.flush();
         }

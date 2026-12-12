@@ -394,7 +394,7 @@ fn project(
 }
 
 fn address_request(
-    event: On<bevy_cef::prelude::UiInput<vmux_api::address::PageAddressRequest>>,
+    event: On<vmux_ecs::UiEvent<vmux_api::address::PageAddressRequest>>,
     layouts: Query<&HeaderProjection, With<LayoutCef>>,
     addresses: Query<(&AddressContribution, &PageMetadata)>,
     focus: crate::stack::FocusedStack,
@@ -403,7 +403,7 @@ fn address_request(
     mut commands: Commands,
 ) {
     let request = &event.payload;
-    let Ok(header) = layouts.get(event.webview) else {
+    let Ok(header) = layouts.get(event.page) else {
         return;
     };
     let Some(address) = &header.0.address else {
@@ -415,7 +415,7 @@ fn address_request(
     let Some(owner) = focus.stack.and_then(|stack| surfaces.current(stack)) else {
         return;
     };
-    if owner.to_bits() != request.owner || !scope.contains(event.webview, owner) {
+    if owner.to_bits() != request.owner || !scope.contains(event.page, owner) {
         return;
     }
     let Ok((current, metadata)) = addresses.get(owner) else {

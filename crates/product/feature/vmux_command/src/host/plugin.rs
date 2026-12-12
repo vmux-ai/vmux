@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiInput;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
@@ -43,7 +42,7 @@ impl Plugin for CommandPlugin {
 }
 
 fn resolve(
-    trigger: On<UiInput<KeyStroke>>,
+    trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
     keymaps: Query<&Keymap>,
     contexts: Query<&KeyContext>,
     mut invocations: MessageWriter<CommandInvocation>,
@@ -313,8 +312,8 @@ mod tests {
                 alt: false,
                 super_key: false,
             };
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page,
                 payload: KeyStroke {
                     key: code.to_string(),
                     code: code.to_string(),
@@ -358,7 +357,7 @@ mod tests {
 
     impl Answered {
         fn record(
-            trigger: On<UiInput<KeyStroke>>,
+            trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
             keymap: Single<&Keymap>,
             contexts: Query<&KeyContext>,
             mut answered: ResMut<Self>,
