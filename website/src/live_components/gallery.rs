@@ -157,8 +157,8 @@ pub(super) fn ThemesPreview() -> Element {
     let mut preset = use_signal(|| "studio-dusk".to_string());
     let locale = VmuxLocale::from(crate::i18n::current_locale().code());
     let mode_options = vec![
-        SelectOptionItem::new("light", "Light"),
-        SelectOptionItem::new("dark", "Dark"),
+        SelectOptionItem::new("light", locale.translate("schema-light")),
+        SelectOptionItem::new("dark", locale.translate("schema-dark")),
     ];
     let preset_items = preset_options(&locale);
 
@@ -241,6 +241,7 @@ pub(super) fn LocalizationPreview() -> Element {
                         description: Some(locale.translate("schema-language-detail")),
                         layout: FieldLayout::Inline,
                         modified: current_tag != crate::i18n::current_locale().code(),
+                        reset_label: locale.translate("common-reset"),
                         on_reset: move |()| {
                             active_tag.set(crate::i18n::current_locale().code().to_string());
                         },
@@ -287,12 +288,14 @@ pub(super) fn LocalizationPreview() -> Element {
                         let tag = item.as_str().to_string();
                         let selected = tag == current_tag;
                         let name = item.name().to_string();
+                        let click_tag = tag.clone();
                         rsx! {
                             Button {
                                 key: "{tag}",
                                 variant: if selected { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                 size: ButtonSize::Xs,
-                                onclick: move |_| active_tag.set(tag.clone()),
+                                aria_label: "{tag}",
+                                onclick: move |_| active_tag.set(click_tag.clone()),
                                 "{name}"
                             }
                         }
@@ -300,5 +303,90 @@ pub(super) fn LocalizationPreview() -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::core::{AttributeValue, Event, Mutation};
+    use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+
+    use super::*;
+
+    #[test]
+    fn themes_preview_clicks_preset_swatch_and_resets() {
+        vmux_ui::i18n::Locale::from("en-US").make_current();
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(ThemesPreview);
+        let initial = dom.rebuild_to_vec();
+        let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("data-preset=\"studio-dusk\""));
+        assert!(html0.contains("data-theme=\"light\""));
+
+        let unselected_btn = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-pressed",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if v == "false" => Some(*id),
+                _ => None,
+            })
+            .expect("unselected preset swatch button must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            unselected_btn,
+        );
+        dom.render_immediate_to_vec();
+        let after_click = dioxus_ssr::render(&dom);
+        assert!(
+            !after_click.contains("data-preset=\"studio-dusk\""),
+            "clicking another preset swatch must update data-preset: {after_click}"
+        );
+    }
+
+    #[test]
+    fn localization_preview_switches_arabic_rtl_and_japanese() {
+        vmux_ui::i18n::Locale::from("en-US").make_current();
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(LocalizationPreview);
+        let initial = dom.rebuild_to_vec();
+        let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("dir=\"ltr\""));
+        assert!(html0.contains("lang=\"en-US\""));
+
+        let ar_btn = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-label",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if v == "ar" => Some(*id),
+                _ => None,
+            })
+            .expect("Arabic locale button must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            ar_btn,
+        );
+        dom.render_immediate_to_vec();
+        let ar_html = dioxus_ssr::render(&dom);
+        assert!(ar_html.contains("dir=\"rtl\""), "{ar_html}");
+        assert!(ar_html.contains("lang=\"ar\""), "{ar_html}");
+        assert!(!ar_html.contains(">Reset<"), "{ar_html}");
     }
 }

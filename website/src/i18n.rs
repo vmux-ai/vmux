@@ -234,6 +234,7 @@ pub fn use_locale() -> Signal<Locale> {
 }
 
 pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
+    vmux_ui::i18n::Locale::from(next.code()).make_current();
     if *locale.peek() != next {
         locale.set(next);
     }
@@ -242,6 +243,7 @@ pub fn set_locale(mut locale: Signal<Locale>, next: Locale) {
 }
 
 pub fn sync_route_locale(next: Locale) {
+    vmux_ui::i18n::Locale::from(next.code()).make_current();
     if let Some(mut locale) = try_use_context::<Signal<Locale>>()
         && *locale.peek() != next
     {
@@ -334,6 +336,7 @@ mod wasm {
                     .and_then(Locale::from_url_prefix)
             })
             .unwrap_or(Locale::EnUs);
+        vmux_ui::i18n::Locale::from(path_locale.code()).make_current();
         locale.set(path_locale);
         apply_document_attributes(path_locale);
         let clear = Closure::once(move || {

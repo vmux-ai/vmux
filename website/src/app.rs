@@ -872,6 +872,20 @@ mod tests {
             "/features must render chapter timeline on #layout"
         );
 
+        let ja_features = render_route("/ja/features");
+        assert!(
+            ja_features.contains("data-vmux-annotations-preview")
+                && !ja_features.contains(">Pick page<")
+                && !ja_features.contains(">Send 2 to Session<"),
+            "/ja/features must render localized Japanese labels in shared AnnotationTray"
+        );
+        let ar_features = render_route("/ar/features");
+        assert!(
+            ar_features.contains("data-vmux-annotations-preview")
+                && !ar_features.contains(">Pick page<"),
+            "/ar/features must render localized Arabic labels in shared AnnotationTray"
+        );
+
         let ja_framework = render_route("/ja/framework");
         assert!(ja_framework.contains("Rust 1つで、あらゆる環境へ。"));
         assert!(ja_framework.contains("href=\"/ja/features\""));

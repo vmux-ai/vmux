@@ -176,7 +176,25 @@ impl PageHost for AnnotationPreviewHost {
     }
 
     fn show_dropdown_popover(&self, element_id: &str) {
-        WebPageHost.show_dropdown_popover(element_id);
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(el) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id(element_id))
+            {
+                let _ = el.class_list().remove_1("invisible");
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = element_id;
+    }
+
+    fn watch_dropdown_dismiss(
+        &self,
+        popup_id: &str,
+        activation: u64,
+    ) -> vmux_ui::transport::DismissAnswer {
+        WebPageHost.watch_dropdown_dismiss(popup_id, activation)
     }
 
     fn scroll_element_into_view(&self, element_id: &str) {
@@ -222,5 +240,134 @@ pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::core::{AttributeValue, Event, Mutation};
+    use dioxus_html::{
+        EventData, SerializedFormData, SerializedHtmlEventConverter, SerializedMouseData,
+    };
+
+    use super::*;
+
+    #[test]
+    fn annotations_preview_roundtrips_real_tray_actions_and_toggles_popover() {
+        vmux_ui::i18n::Locale::from("en-US").make_current();
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new_with_props(
+            AnnotationsPreview,
+            AnnotationsPreviewProps { active_step: 0 },
+        );
+        let initial = dom.rebuild_to_vec();
+        let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("data-vmux-dropdown-popup"));
+        assert!(html0.contains("Increase CTA contrast on Light theme"));
+
+        let input_id = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "input" => Some(*id),
+                _ => None,
+            })
+            .expect("quick note input must exist");
+        let form = EventData::Form(SerializedFormData::new(
+            "Tighten sidebar blur".to_string(),
+            Default::default(),
+        ));
+        dom.runtime()
+            .handle_event("input", Event::new(form.into_any(), true), input_id);
+        dom.render_immediate_to_vec();
+
+        let add_btn = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "disabled",
+                    id,
+                    ..
+                } => Some(*id),
+                _ => None,
+            })
+            .expect("quick note Add button must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            add_btn,
+        );
+        dom.render_immediate_to_vec();
+        let after_add = dioxus_ssr::render(&dom);
+        assert!(
+            after_add.contains("Tighten sidebar blur"),
+            "submitting quick note must append to AnnotationTray: {after_add}"
+        );
+
+        let resolve_label = vmux_ui::i18n::translate("annotate-resolve");
+        let resolve_btn = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-label",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if *v == resolve_label => Some(*id),
+                _ => None,
+            })
+            .expect("Resolve action button must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            resolve_btn,
+        );
+        dom.render_immediate_to_vec();
+        let after_resolve = dioxus_ssr::render(&dom);
+        assert!(after_resolve.contains("line-through"));
+
+        let tray_label = vmux_ui::i18n::translate("annotate-title");
+        let trigger_id = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-label",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if *v == tray_label => Some(*id),
+                _ => None,
+            })
+            .expect("AnnotationTray dropdown trigger must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            trigger_id,
+        );
+        dom.render_immediate_to_vec();
+        assert!(!dioxus_ssr::render(&dom).contains("data-vmux-dropdown-popup"));
+
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            trigger_id,
+        );
+        dom.render_immediate_to_vec();
+        assert!(dioxus_ssr::render(&dom).contains("data-vmux-dropdown-popup"));
     }
 }
