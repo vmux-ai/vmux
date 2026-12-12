@@ -103,6 +103,18 @@ impl Default for QueryPolicy {
     }
 }
 
+pub(crate) struct QueryPolicyOps<'a>(pub(crate) &'a QueryPolicy);
+
+impl QueryPolicyOps<'_> {
+    pub(crate) fn retry_delay_ms(&self, attempt: u32) -> i64 {
+        let shift = attempt.saturating_sub(1).min(30);
+        let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
+        let base = self.0.retry_base_ms.max(0);
+        base.saturating_mul(factor)
+            .min(self.0.retry_max_ms.max(base))
+    }
+}
+
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct QueryTags {
     pub tags: Vec<String>,
