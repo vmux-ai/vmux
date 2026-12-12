@@ -49,7 +49,16 @@ impl FrameRenderer<'_> {
                 })
                 .unwrap_or("Terminal");
             let clean_label = SanitizedTerminalText(raw_label).clean();
-            format!(" {clean_label} ")
+            let display_label = if clean_label.starts_with('/')
+                || clean_label.contains("/tmp/")
+                || clean_label.contains("/private/tmp/")
+                || clean_label.contains("/var/folders/")
+            {
+                Theme::short_title(&clean_label, width.saturating_sub(24))
+            } else {
+                clean_label
+            };
+            format!(" {display_label} ")
         };
         let pane_count = panes.len().max(1);
         let pane_idx = panes

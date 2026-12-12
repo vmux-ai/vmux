@@ -22,8 +22,13 @@ Refuse to pass any review unless you inspect:
 
 ### Axis 1 — Authentic User Flow (`1–5`)
 - Ask: *Would a real developer or everyday user actually perform these steps in this order from second 0?*
+- Ask: *Does every entity's granularity match how a real user actually organizes their life/projects in Vmux?*
+  - **Spaces** = coarse life or project boundaries (e.g., `Personal`, `Work`, `Pulse API`, `Side Project`, `Travel`). Never micro-tasks or single pages (`Docs`, `Release`, `Design System`, `Shortcuts`, `Settings`).
+  - **Tabs** = multi-pane layouts for a task inside a Space.
+  - **Stacks** = related pages inside one pane.
 - **Automatic `<= 2` (REJECT)**:
   - Artificial pre-staged teleport (e.g., starting straight inside a pre-opened `router.rs` + `git diff` side-by-side instead of starting an ACP Session, splitting right to inspect the Git diff, and opening the Code Editor as a Stack on the right pane).
+  - Unrealistic domain granularity or fake padding items (e.g., inventing 6–7 micro-Spaces like `Docs`, `Release`, `Design System` alongside `Work` and `Product` just to fill vertical space on `vmux://spaces/`). If a realistic 3-item list leaves excessive whitespace, flag the page layout in Axis 5 as a product UX bug instead of faking unrealistic user data.
   - Using a single frozen photo when the feature is an interactive multi-step workflow (Desktop/TUI product showcase, Layout layer transitions, agentic workflows).
 
 ### Axis 2 — Literal Feature Proof (`1–5`)

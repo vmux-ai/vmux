@@ -218,6 +218,89 @@ impl EditorFileLoader<'_> {
     }
 }
 
+struct EditorSyntaxLine<'a>(&'a str);
+
+impl EditorSyntaxLine<'_> {
+    fn tokens(self, palette: vmux_tui_dom::theme::Palette) -> Vec<(String, Color, bool)> {
+        let trimmed = self.0.trim_start();
+        if trimmed.starts_with("#[") {
+            return vec![(self.0.to_string(), Color::from(palette.gold), false)];
+        }
+        let mut spans = Vec::new();
+        let mut chars = self.0.char_indices().peekable();
+        while let Some(&(start, ch)) = chars.peek() {
+            if ch == '"' {
+                chars.next();
+                let mut end = self.0.len();
+                while let Some((idx, c)) = chars.next() {
+                    if c == '\\' {
+                        chars.next();
+                    } else if c == '"' {
+                        end = idx + 1;
+                        break;
+                    }
+                }
+                if let Some(slice) = self.0.get(start..end) {
+                    spans.push((slice.to_string(), Color::from(palette.green), false));
+                }
+            } else if ch.is_ascii_alphabetic() || ch == '_' {
+                let mut end = start;
+                while let Some(&(idx, c)) = chars.peek() {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        end = idx + c.len_utf8();
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                let word = self.0.get(start..end).unwrap_or_default();
+                let (fg, bold) = match word {
+                    "pub" | "fn" | "struct" | "enum" | "impl" | "for" | "let" | "mut" | "use"
+                    | "mod" | "if" | "else" | "match" | "return" | "const" | "trait" | "where" => {
+                        (Color::from(palette.accent), true)
+                    }
+                    "Self" | "u8" | "u16" | "u32" | "u64" | "usize" | "i32" | "i64" | "bool"
+                    | "String" | "Option" | "Result" | "Vec" | "HashMap" => {
+                        (Color::from(palette.primary), false)
+                    }
+                    _ if word.starts_with(|c: char| c.is_ascii_uppercase()) => {
+                        (Color::from(palette.primary), false)
+                    }
+                    _ => (Color::from(palette.fg), false),
+                };
+                spans.push((word.to_string(), fg, bold));
+            } else if ch.is_ascii_digit() {
+                let mut end = start;
+                while let Some(&(idx, c)) = chars.peek() {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        end = idx + c.len_utf8();
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                if let Some(slice) = self.0.get(start..end) {
+                    spans.push((slice.to_string(), Color::from(palette.gold), false));
+                }
+            } else {
+                let mut end = start + ch.len_utf8();
+                chars.next();
+                while let Some(&(idx, c)) = chars.peek() {
+                    if c == '"' || c.is_ascii_alphanumeric() || c == '_' {
+                        break;
+                    }
+                    end = idx + c.len_utf8();
+                    chars.next();
+                }
+                if let Some(slice) = self.0.get(start..end) {
+                    spans.push((slice.to_string(), Color::from(palette.fg), false));
+                }
+            }
+        }
+        spans
+    }
+}
+
 #[component]
 pub fn Page() -> Element {
     use_theme();
@@ -325,18 +408,37 @@ pub fn Page() -> Element {
                     bg: bg_panel,
                     padding: EdgeInsets::all(1),
                     for (idx, line) in visible_lines {
-                        View {
-                            key: "{idx}",
-                            direction: FlexDirection::Row,
-                            width: Val::Percent(100.0),
-                            height: Val::Px(1.0),
-                            column_gap: 1,
-                            bg: if idx == state.cursor_line { bg_active } else { bg_panel },
-                            Text {
-                                text: format!("{:>4}", idx + 1),
-                                fg: if idx == state.cursor_line { fg_accent } else { fg_muted },
+                        {
+                            let row_bg = if idx == state.cursor_line { bg_active } else { bg_panel };
+                            let spans = if state.active_file.ends_with(".rs") {
+                                EditorSyntaxLine(&line).tokens(palette)
+                            } else {
+                                vec![(line, fg_primary, false)]
+                            };
+                            rsx! {
+                                View {
+                                    key: "{idx}",
+                                    direction: FlexDirection::Row,
+                                    width: Val::Percent(100.0),
+                                    height: Val::Px(1.0),
+                                    bg: row_bg,
+                                    Text {
+                                        text: format!("{:>4} ", idx + 1),
+                                        fg: if idx == state.cursor_line { fg_accent } else { fg_muted },
+                                        bg: row_bg,
+                                    }
+                                    for (s_idx, (chunk, s_fg, s_bold)) in spans.into_iter().enumerate() {
+                                        Text {
+                                            key: "{idx}-{s_idx}",
+                                            text: chunk,
+                                            fg: s_fg,
+                                            bg: row_bg,
+                                            bold: s_bold,
+                                            wrap: TextWrap::None,
+                                        }
+                                    }
+                                }
                             }
-                            Text { text: line, fg: fg_primary, flex_grow: 1.0 }
                         }
                     }
                 }
@@ -345,7 +447,7 @@ pub fn Page() -> Element {
                 direction: FlexDirection::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
-                column_gap: 2,
+                column_gap: 1,
                 bg: bg_surface,
                 if state.mode == EditorMode::Search {
                     Text { text: format!("/{}", state.search_query), fg: fg_yellow, flex_grow: 1.0 }

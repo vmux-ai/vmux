@@ -279,5 +279,30 @@ mod sanitize_tests {
             !bar_out.contains("vmux://terminal/30253"),
             "status bar must hide raw terminal URI: {bar_out}"
         );
+
+        let temp_pane = PaneView {
+            title: "/private/tmp/vmux-tui-parity-54191/pulse-api".into(),
+            url: "vmux://terminal/99".into(),
+            ..pane
+        };
+        let mut temp_bar = String::new();
+        FrameRenderer::draw_status_bar(
+            &mut temp_bar,
+            Rect {
+                x: 1,
+                y: 1,
+                w: 60,
+                h: 1,
+            },
+            &ui,
+            std::slice::from_ref(&temp_pane),
+            false,
+            theme,
+        );
+        assert!(temp_bar.contains("pulse-api"), "{temp_bar}");
+        assert!(
+            !temp_bar.contains("/private/tmp/"),
+            "status bar must shorten temp paths: {temp_bar}"
+        );
     }
 }

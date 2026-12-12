@@ -141,13 +141,14 @@ fn DiffLineRow(
     };
     let old_label = line
         .old_no
-        .map(|n| format!("{n:>4}"))
-        .unwrap_or_else(|| "    ".to_string());
+        .map(|n| format!("{n:>3}"))
+        .unwrap_or_else(|| "   ".to_string());
     let new_label = line
         .new_no
-        .map(|n| format!("{n:>4}"))
-        .unwrap_or_else(|| "    ".to_string());
+        .map(|n| format!("{n:>3}"))
+        .unwrap_or_else(|| "   ".to_string());
     let hunk_id = line.hunk;
+    let is_hunk = line.kind == DiffKind::Hunk;
 
     rsx! {
         View {
@@ -162,20 +163,25 @@ fn DiffLineRow(
             }
             for span in line.spans {
                 {
-                    let rgb = if is_light { span.light_fg } else { span.dark_fg };
+                    let span_fg = if is_hunk && is_light {
+                        Color::from(p.primary)
+                    } else {
+                        let rgb = if is_light { span.light_fg } else { span.dark_fg };
+                        Color::Rgb(rgb[0], rgb[1], rgb[2])
+                    };
                     rsx! {
                         Text {
                             text: span.text,
-                            fg: Color::Rgb(rgb[0], rgb[1], rgb[2]),
+                            fg: span_fg,
                             bg: row_bg,
-                            bold: span.bold,
+                            bold: span.bold || is_hunk,
                             italic: span.italic,
                             wrap: TextWrap::None,
                         }
                     }
                 }
             }
-            if show_hunk_controls && let Some(hunk) = hunk_id {
+            if show_hunk_controls && is_hunk && let Some(hunk) = hunk_id {
                 HunkControls { repo_root, path, path_bytes, hunk }
             }
         }
@@ -187,9 +193,13 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
     let accept_root = repo_root.clone();
     let accept_path = path.clone();
     let accept_bytes = path_bytes.clone();
+    let p = ThemeStore::load().palette();
+    let stage_fg = Color::from(p.green);
+    let revert_fg = Color::from(p.red);
     rsx! {
         View {
             direction: FlexDirection::Row,
+            padding: EdgeInsets::xy(1, 0),
             column_gap: 1,
             View {
                 on_mouse: move |mouse: TuiMouseEvent| {
@@ -203,7 +213,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
                         });
                     }
                 },
-                Text { text: "[+stage]".to_string(), fg: Color::Rgb(120, 220, 140), bold: true }
+                Text { text: "[+stage]".to_string(), fg: stage_fg, bold: true }
             }
             View {
                 on_mouse: move |mouse: TuiMouseEvent| {
@@ -217,7 +227,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
                         });
                     }
                 },
-                Text { text: "[-revert]".to_string(), fg: Color::Rgb(240, 120, 120), bold: true }
+                Text { text: "[-revert]".to_string(), fg: revert_fg, bold: true }
             }
         }
     }

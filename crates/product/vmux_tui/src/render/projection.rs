@@ -1,8 +1,30 @@
 use bevy::prelude::Entity;
+use vmux_layout::state::LayoutUiState;
 
 use crate::world::{Divider, LayoutProjection, PaneView, Rect};
 
 impl LayoutProjection<'_, '_> {
+    pub(crate) fn enrich_side_sheet_titles(&self, ui: &mut LayoutUiState) {
+        let Some(sheet) = ui.side_sheet.as_mut() else {
+            return;
+        };
+        for pane in &mut sheet.panes {
+            for stack in &mut pane.stacks {
+                let Some(stack_entity) = Entity::try_from_bits(stack.id) else {
+                    continue;
+                };
+                let terminal = self.terminal_of(stack_entity);
+                if terminal.is_none() {
+                    continue;
+                }
+                let title = self.terminal_title(terminal, Some(stack_entity));
+                if !title.is_empty() && title != "shell" {
+                    stack.title = title;
+                }
+            }
+        }
+    }
+
     pub(crate) fn pane_views(
         &self,
         workspace: Rect,
