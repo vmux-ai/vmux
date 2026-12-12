@@ -114,6 +114,7 @@ impl ScreenshotDriver {
             Self::capture_one(
                 &mut session,
                 shot,
+                &catalog.defaults.profile,
                 root,
                 &workspace_dir,
                 &mock_http_url,
@@ -187,6 +188,7 @@ impl ScreenshotDriver {
     fn capture_one(
         session: &mut DemoSession,
         shot: &ScreenshotSpec,
+        profile: &str,
         root: &Path,
         workspace_dir: &Path,
         mock_http_url: &str,
@@ -269,7 +271,11 @@ impl ScreenshotDriver {
         if let Some(expect) = &shot.expect {
             DemoExpectVerifier(session).verify(expect, &shot.slug)?;
             if expect.zero_errors {
-                Self::audit_logs(workspace_dir.parent().unwrap_or(workspace_dir), &shot.slug)?;
+                Self::audit_logs(
+                    workspace_dir.parent().unwrap_or(workspace_dir),
+                    profile,
+                    &shot.slug,
+                )?;
             }
         }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
@@ -291,24 +297,37 @@ impl ScreenshotDriver {
         Ok(())
     }
 
-    fn audit_logs(data_dir: &Path, label: &str) -> Result<()> {
+    fn audit_logs(data_dir: &Path, profile: &str, label: &str) -> Result<()> {
         let mut combined = String::new();
-        let logs_dir = data_dir.join("logs");
-        if let Ok(entries) = fs::read_dir(&logs_dir) {
-            for entry in entries.flatten() {
-                if let Ok(content) =
-                    vmux_path::BoundedFile::read_regular_to_string(entry.path(), 4 * 1024 * 1024)
-                {
-                    combined.push_str(&content);
-                    combined.push('\n');
+        for logs_dir in [data_dir.join("logs"), data_dir.join("test/logs")] {
+            if let Ok(entries) = fs::read_dir(&logs_dir) {
+                for entry in entries.flatten() {
+                    if let Ok(content) = vmux_path::BoundedFile::read_regular_to_string(
+                        entry.path(),
+                        4 * 1024 * 1024,
+                    ) {
+                        combined.push_str(&content);
+                        combined.push('\n');
+                    }
                 }
             }
         }
-        let chrome_log = data_dir.join("profiles/gregor/chrome_debug.log");
-        if let Ok(content) =
-            vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
-        {
-            combined.push_str(&content);
+        for chrome_log in [
+            data_dir
+                .join("profiles")
+                .join(profile)
+                .join("chrome_debug.log"),
+            data_dir
+                .join("test/profiles")
+                .join(profile)
+                .join("chrome_debug.log"),
+        ] {
+            if let Ok(content) =
+                vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
+            {
+                combined.push_str(&content);
+                combined.push('\n');
+            }
         }
         LogAudit(&combined).verify_clean(label)
     }
