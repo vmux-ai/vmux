@@ -212,7 +212,7 @@ impl ServiceHandle {
     pub(super) fn service_running() -> bool {
         let paths = ServicePaths::current();
         let sock = paths.socket();
-        if !sock.exists() {
+        if !sock.exists() || !DaemonLockProbe(&paths).is_live() {
             return false;
         }
         let pid_str = match crate::driver::service::ServiceFsIo::read_to_string(&paths.pid()) {
@@ -262,6 +262,31 @@ impl ServiceHandle {
             msg_rx: std::sync::Mutex::new(msg_rx),
             notifier: ServiceNotifier::disconnected(),
             _runtime: vmux_ecs::TokioRuntime::new(),
+        }
+    }
+}
+
+struct DaemonLockProbe<'a>(&'a ServicePaths);
+
+impl DaemonLockProbe<'_> {
+    fn is_live(&self) -> bool {
+        match crate::driver::service::ServiceFsIo::open_nonblocking_lock(&self.0.daemon_lock()) {
+            Ok(None) => {
+                tracing::warn!("socket exists but daemon lock is absent — cleaning up");
+                ServiceRuntimeFiles::remove(self.0);
+                false
+            }
+            Ok(Some(lock)) => {
+                if crate::driver::service::ServiceFsIo::try_lock_and_unlock(&lock).unwrap_or(false)
+                {
+                    tracing::warn!("socket exists but daemon lock is unheld — cleaning up");
+                    ServiceRuntimeFiles::remove(self.0);
+                    false
+                } else {
+                    true
+                }
+            }
+            Err(_) => true,
         }
     }
 }

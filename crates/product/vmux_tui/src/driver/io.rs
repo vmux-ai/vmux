@@ -239,15 +239,19 @@ impl TuiFs {
 
     pub(crate) fn list_docker_containers() -> Result<Vec<(String, String, String, String)>, String>
     {
-        let output = Command::new("docker")
-            .args([
-                "ps",
-                "-a",
-                "--format",
-                "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
-            ])
-            .output()
-            .map_err(|error| format!("docker unavailable: {error}"))?;
+        let mut command = Command::new("docker");
+        command.args([
+            "ps",
+            "-a",
+            "--format",
+            "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
+        ]);
+        let output = vmux_job::process::BoundedProcess::run_output(
+            command,
+            std::time::Duration::from_secs(5),
+            512 * 1024,
+        )
+        .map_err(|error| format!("docker unavailable: {error}"))?;
         if !output.status.success() {
             let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
             return Err(if err.is_empty() {
@@ -272,10 +276,13 @@ impl TuiFs {
     }
 
     pub(crate) fn docker_container_logs(id: &str) -> String {
-        match Command::new("docker")
-            .args(["logs", "--tail", "80", id])
-            .output()
-        {
+        let mut command = Command::new("docker");
+        command.args(["logs", "--tail", "80", id]);
+        match vmux_job::process::BoundedProcess::run_output(
+            command,
+            std::time::Duration::from_secs(5),
+            512 * 1024,
+        ) {
             Ok(out) => {
                 let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
                 let stderr = String::from_utf8_lossy(&out.stderr);

@@ -129,6 +129,15 @@ fn on_select_agent(
     }
     session.selected_agent_id = input.payload.agent_id.clone();
     session.active_acp_session_id = None;
+    session.session_title.clear();
+    session.pending_prompts.clear();
+    session.requested_model = None;
+    session.requested_mode = None;
+    session.selected_model.clear();
+    session.selected_mode.clear();
+    session.model_config_id = None;
+    session.mode_config_id = None;
+    session.resume_latest = false;
     session.phase = StartPhase::Welcome;
     session.run_status = RunStatusKind::Idle;
     session.models.clear();
