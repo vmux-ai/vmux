@@ -28,7 +28,7 @@ impl Plugin for RuntimePlatformPlugin {
         }
         app.init_non_send::<NativeInputHandles>()
             .add_plugins(crate::window_input::WindowInputPlugin)
-            .add_systems(Startup, seed)
+            .add_systems(PostStartup, seed)
             .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()
             .add_systems(Update, activate)

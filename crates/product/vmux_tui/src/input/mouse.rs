@@ -85,7 +85,7 @@ impl TuiModals<'_, '_> {
                 && let Some((entity, pane)) = self.pane_at(mouse.col, mouse.row)
                 && !pane.focused
             {
-                self.select_pane(entity, projection, select_requests);
+                self.select_pane(entity, None, projection, select_requests);
             }
             return;
         }

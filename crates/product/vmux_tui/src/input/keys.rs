@@ -225,6 +225,9 @@ impl RawKeyInput<'_> {
                 }
             }
         };
+        if (mods & 8) != 0 {
+            return None;
+        }
         event.shift |= (mods & 1) != 0;
         event.alt |= (mods & 2) != 0;
         event.ctrl |= (mods & 4) != 0;
@@ -339,6 +342,8 @@ mod tests {
         assert_eq!(RawKeyInput(b"\x1b[200~").parse(), None);
         assert_eq!(RawKeyInput(b"\x1b[99;0u").parse(), None);
         assert_eq!(RawKeyInput(b"\x1b[99;u").parse(), None);
+        assert_eq!(RawKeyInput(b"\x1b[113;9u").parse(), None);
+        assert_eq!(RawKeyInput(b"\x1b[99;9u").parse(), None);
         assert_eq!(
             RawKeyInput(b"\x1b[200~x").parse(),
             Some((TuiKeyOps::char('x'), 7))

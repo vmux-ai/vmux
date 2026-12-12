@@ -200,10 +200,8 @@ impl EditorFileLoader<'_> {
         {
             return rel.to_string_lossy().into_owned();
         }
-        if candidate.is_absolute()
-            && let Some(name) = candidate.file_name().and_then(|n| n.to_str())
-        {
-            return name.to_string();
+        if candidate.is_absolute() {
+            return candidate.to_string_lossy().into_owned();
         }
         file.trim_start_matches("./").to_string()
     }

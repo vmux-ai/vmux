@@ -67,7 +67,7 @@ pub struct HitMap {
     pub sidebar_space_header_row: Option<u16>,
     pub sidebar_project_rows: Vec<(u16, String)>,
     pub sidebar_add_project_row: Option<u16>,
-    pub sidebar_pane_rows: Vec<(u16, Entity)>,
+    pub sidebar_pane_rows: Vec<(u16, Entity, Option<Entity>)>,
     pub sidebar_files_row: Option<u16>,
     pub sidebar_settings_row: Option<u16>,
     pub sidebar_x_end: u16,

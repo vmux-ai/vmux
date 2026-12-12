@@ -71,6 +71,9 @@ impl DesktopWindow {
     }
 }
 
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CloseWindowSet;
+
 pub struct WindowPlugin;
 
 impl Plugin for WindowPlugin {
@@ -91,7 +94,9 @@ impl Plugin for WindowPlugin {
             )
             .add_systems(
                 Update,
-                close_windows.after(vmux_command::ReadCommandRequests),
+                close_windows
+                    .in_set(CloseWindowSet)
+                    .after(vmux_command::ReadCommandRequests),
             )
             .add_systems(
                 Update,
