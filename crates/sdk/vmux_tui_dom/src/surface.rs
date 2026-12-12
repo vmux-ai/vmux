@@ -207,12 +207,11 @@ fn route_input(
                             }) {
                                 continue;
                             }
-                            if matches!(mouse.kind, TuiMouseKind::Down(_)) {
-                                if let Some(focusable) =
+                            if matches!(mouse.kind, TuiMouseKind::Down(_))
+                                && let Some(focusable) =
                                     dom.tree().focusable_ancestor(hit.element, modal)
-                                {
-                                    TuiDomMut(dom).set_focused(Some(focusable));
-                                }
+                            {
+                                TuiDomMut(dom).set_focused(Some(focusable));
                             }
                             TuiDomMut(dom).dispatch_mouse(hit.element, *mouse);
                         }
