@@ -270,7 +270,9 @@ impl RendererAssets for PageAssets {
     fn fetch(&self, url: &str, reply: AssetReply) {
         match FaviconProxyRequest::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(reply);
+                request.fetch(Box::new(move |status, mime, data| {
+                    reply.respond(status, mime, data);
+                }));
                 return;
             }
             Ok(None) => {}
@@ -282,7 +284,9 @@ impl RendererAssets for PageAssets {
         }
         match MapTileRequest::parse(url) {
             Ok(Some(request)) => {
-                request.fetch(reply);
+                request.fetch(Box::new(move |status, mime, data| {
+                    reply.respond(status, mime, data);
+                }));
                 return;
             }
             Ok(None) => {}
@@ -315,6 +319,7 @@ impl RendererAssets for PageAssets {
             .requester
             .send_blocking(CefRequest {
                 uri: uri.clone(),
+                url: url.to_string(),
                 responser: Responser(tx),
             })
             .is_err()

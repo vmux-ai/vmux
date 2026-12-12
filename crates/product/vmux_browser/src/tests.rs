@@ -43,6 +43,32 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
 }
 
 #[test]
+fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
+    let (tx, rx) = async_channel::bounded(1);
+    assert!(handle_custom_scheme_proxy(
+        "vmux://favicon/host/127.0.0.1.png",
+        bevy_cef::core::prelude::Responser(tx),
+    ));
+    let response = rx.try_recv().expect("rejected favicon should respond 400");
+    assert_eq!(response.status_code, 400);
+
+    let (tx, rx) = async_channel::bounded(1);
+    assert!(handle_custom_scheme_proxy(
+        "vmux://map/tiles/light/19/0/0.png",
+        bevy_cef::core::prelude::Responser(tx),
+    ));
+    let response = rx.try_recv().expect("rejected map tile should respond 400");
+    assert_eq!(response.status_code, 400);
+
+    let (tx, rx) = async_channel::bounded(1);
+    assert!(!handle_custom_scheme_proxy(
+        "vmux://history/",
+        bevy_cef::core::prelude::Responser(tx),
+    ));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn pending_navigation_updates_keep_only_the_latest_request() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, crate::page::PagePlugin));

@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
 use vmux_job::blocking::BlockingPool;
-use vmux_page::AssetReply;
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_ui::favicon::FaviconSource;
+
+pub(crate) type ProxyReply = Box<dyn FnOnce(u16, &'static str, Vec<u8>) + Send>;
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
 const MAX_REDIRECTS: usize = 5;
@@ -22,7 +23,7 @@ static FAVICON_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
     BlockingPool::new("vmux-favicon", FAVICON_WORKER_COUNT, FAVICON_QUEUE_CAPACITY)
 });
 
-static FAVICON_IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<AssetReply>>>> =
+static FAVICON_IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<ProxyReply>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static FAVICON_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::new(|| {
@@ -53,14 +54,14 @@ static FAVICON_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::n
 });
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct FaviconProxyRequest {
+pub(crate) struct FaviconProxyRequest {
     original_url: Option<String>,
     host: String,
     cache_key: String,
 }
 
 impl FaviconProxyRequest {
-    pub(super) fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
+    pub(crate) fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
             return Ok(None);
@@ -223,7 +224,7 @@ impl FaviconProxyRequest {
         None
     }
 
-    pub(super) fn fetch(self, reply: AssetReply) {
+    pub(crate) fn fetch(self, reply: ProxyReply) {
         let should_enqueue = {
             let mut in_flight = FAVICON_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
             let entry = in_flight.entry(self.cache_key.clone()).or_default();
@@ -244,8 +245,8 @@ impl FaviconProxyRequest {
                 .unwrap_or_default();
             for waiter in waiters {
                 match &result {
-                    Some((data, mime)) => waiter.respond(200, mime, data.clone()),
-                    None => waiter.respond(404, "text/plain", Vec::new()),
+                    Some((data, mime)) => waiter(200, mime, data.clone()),
+                    None => waiter(404, "text/plain", Vec::new()),
                 }
             }
         }) {
@@ -257,7 +258,7 @@ impl FaviconProxyRequest {
                 .remove(&key)
                 .unwrap_or_default();
             for waiter in waiters {
-                waiter.respond(404, "text/plain", Vec::new());
+                waiter(404, "text/plain", Vec::new());
             }
         }
     }

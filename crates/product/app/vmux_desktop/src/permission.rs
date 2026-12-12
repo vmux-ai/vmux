@@ -123,7 +123,6 @@ impl RequestCategories {
             && (!self.screen || vmux_profile::Product::screen())
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn host(origin: &str) -> &str {
         let without_scheme = origin
             .split_once("://")
@@ -132,7 +131,6 @@ impl RequestCategories {
         without_scheme.split('/').next().unwrap_or(without_scheme)
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     fn phrase(&self, locale: &Locale) -> String {
         let kind =
             i64::from(self.camera) + 2 * i64::from(self.microphone) + 4 * i64::from(self.screen);
@@ -140,6 +138,25 @@ impl RequestCategories {
             "media-permission-devices",
             &[("kind", TranslationValue::Number(kind))],
         )
+    }
+
+    fn prompt_copy(&self, origin: &str, locale: &Locale) -> (String, String) {
+        let devices = self.phrase(locale);
+        let title = locale.translate_with(
+            "media-permission-title",
+            &[
+                ("host", TranslationValue::String(Self::host(origin))),
+                ("devices", TranslationValue::String(&devices)),
+            ],
+        );
+        let description = locale.translate_with(
+            "media-permission-remember",
+            &[(
+                "product",
+                TranslationValue::String(vmux_profile::Product::name()),
+            )],
+        );
+        (title, description)
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -156,23 +173,11 @@ impl RequestCategories {
     #[cfg(target_os = "macos")]
     fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
         let mtm = MainThreadMarker::new()?;
-        let devices = self.phrase(locale);
+        let (title, description) = self.prompt_copy(origin, locale);
         let alert = NSAlert::new(mtm);
         alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(&locale.translate_with(
-            "media-permission-title",
-            &[
-                ("host", TranslationValue::String(Self::host(origin))),
-                ("devices", TranslationValue::String(&devices)),
-            ],
-        )));
-        alert.setInformativeText(&NSString::from_str(&locale.translate_with(
-            "media-permission-remember",
-            &[(
-                "product",
-                TranslationValue::String(vmux_profile::Product::name()),
-            )],
-        )));
+        alert.setMessageText(&NSString::from_str(&title));
+        alert.setInformativeText(&NSString::from_str(&description));
         if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
             &NSString::from_str(self.symbol()),
             None,
@@ -189,8 +194,14 @@ impl RequestCategories {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn prompt_native(self, _origin: &str, _locale: &Locale) -> Option<bool> {
-        None
+    fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
+        let (title, description) = self.prompt_copy(origin, locale);
+        let request = vmux_window::dialog::MessageDialogRequest::new(title, description)
+            .level(vmux_window::dialog::DialogLevel::Info)
+            .buttons(vmux_window::dialog::DialogButtons::YesNo);
+        Some(vmux_window::dialog::NativeDialog::show_message_blocking(
+            request,
+        ))
     }
 }
 
@@ -391,5 +402,14 @@ mod tests {
             RequestCategories::host("meet.google.com"),
             "meet.google.com"
         );
+    }
+
+    #[test]
+    fn prompt_copy_formats_localized_title_and_description() {
+        let locale = Locale::from("en-US");
+        let (title, description) = RequestCategories::new(true, true, false)
+            .prompt_copy("https://meet.google.com/abc", &locale);
+        assert!(title.contains("meet.google.com"), "{title}");
+        assert!(!description.is_empty());
     }
 }
