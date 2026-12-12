@@ -7,6 +7,7 @@ use vmux_ecs::cli::CliInvocation;
 pub(crate) mod browser_actions;
 pub(crate) mod knowledge_actions;
 pub(crate) mod publish;
+pub(crate) mod qa;
 pub(crate) mod quality;
 mod scheduler;
 pub(crate) mod session;

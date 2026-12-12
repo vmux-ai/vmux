@@ -7,6 +7,8 @@ use serde_json::Value;
 
 use crate::Result;
 
+use super::qa::SnapshotExpect;
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct StepExpect {
     #[serde(default)]
@@ -17,9 +19,34 @@ pub(crate) struct StepExpect {
     pub min_stacks: Option<usize>,
     #[serde(default)]
     pub urls_contain: Vec<String>,
+    #[serde(default)]
+    pub dom_contains: Vec<String>,
+    #[serde(default)]
+    pub dom_absent: Vec<String>,
+    #[serde(default)]
+    pub roles_present: Vec<String>,
+    #[serde(default)]
+    pub zero_errors: bool,
+    #[serde(default)]
+    pub max_visual_diff: Option<f32>,
 }
 
 impl StepExpect {
+    pub(crate) fn needs_snapshot(&self) -> bool {
+        !self.dom_contains.is_empty()
+            || !self.dom_absent.is_empty()
+            || !self.roles_present.is_empty()
+    }
+
+    pub(crate) fn verify_snapshot(&self, snap: &Value, label: &str) -> Result<()> {
+        SnapshotExpect {
+            dom_contains: self.dom_contains.clone(),
+            dom_absent: self.dom_absent.clone(),
+            roles_present: self.roles_present.clone(),
+        }
+        .verify(snap, label)
+    }
+
     pub(crate) fn verify_layout(&self, snap: &Value, label: &str) -> Result<()> {
         let tabs = snap.get("tabs").and_then(Value::as_array);
         let tab_count = tabs.map_or(0, Vec::len);
@@ -543,6 +570,7 @@ mod tests {
             min_panes: Some(2),
             min_stacks: Some(3),
             urls_contain: vec!["vmux://spaces/".into(), "vmux://git/".into()],
+            ..Default::default()
         };
         assert!(ok.verify_layout(&snap, "layout").is_ok());
 

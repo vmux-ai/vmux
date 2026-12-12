@@ -91,6 +91,7 @@ impl DemoBrowserActions<'_> {
             "browser_fill" => self.run_fill(step, hold),
             "browser_click" => self.run_click(step, hold),
             "browser_scroll" => self.run_scroll(step, hold),
+            "browser_key" => DemoKeyAction(self.session).run(step, hold),
             other => Err(format!("unknown browser step action '{other}'").into()),
         }
     }
@@ -183,6 +184,25 @@ impl DemoBrowserActions<'_> {
     }
 }
 
+pub(crate) struct DemoKeyAction<'a>(pub &'a mut DemoSession);
+
+impl DemoKeyAction<'_> {
+    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
+        let key = step
+            .key
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+            .ok_or("browser_key step requires non-empty key")?;
+        let (err, txt) = self.0.call("browser_key", json!({ "key": key }))?;
+        if err {
+            return Err(format!("browser_key failed: {txt}").into());
+        }
+        let _ = self.0.wait_settled(8.0);
+        thread::sleep(hold);
+        Ok(SegmentKind::Action)
+    }
+}
+
 pub(crate) struct BrowserStepValidator<'a>(pub &'a StepSpec);
 
 impl BrowserStepValidator<'_> {
@@ -208,6 +228,9 @@ impl BrowserStepValidator<'_> {
                 errors.push(format!(
                     "[{slug}] step {step_num} browser_scroll requires scroll_delta or scroll_to"
                 ));
+            }
+            "browser_key" if step.key.as_deref().is_none_or(|v| v.trim().is_empty()) => {
+                errors.push(format!("[{slug}] step {step_num} browser_key requires key"));
             }
             _ => {}
         }
