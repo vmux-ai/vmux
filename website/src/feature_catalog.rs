@@ -274,8 +274,12 @@ mod tests {
     #[test]
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
-        assert_eq!(features.len(), 39);
-        assert!(features.iter().all(|f| f.slug != "side-sheet"));
+        assert_eq!(features.len(), 38);
+        assert!(
+            features
+                .iter()
+                .all(|f| f.slug != "side-sheet" && f.slug != "agent-toolbar")
+        );
         assert_eq!(
             features
                 .iter()
