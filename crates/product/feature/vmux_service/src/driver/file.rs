@@ -1,6 +1,4 @@
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use vmux_path::{AtomicFile, BoundedFile};
 
 pub(crate) struct PrivateFile(std::path::PathBuf);
 
@@ -10,7 +8,7 @@ impl PrivateFile {
     }
 
     pub(crate) fn write(&self, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        vmux_path::AtomicFile::write_private(&self.0, contents.as_ref())
+        AtomicFile::write_private(&self.0, contents.as_ref())
     }
 }
 
@@ -24,48 +22,11 @@ impl RemoteFs {
         max_bytes: u64,
         follow_symlinks: bool,
     ) -> std::io::Result<Vec<u8>> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            let flags = if follow_symlinks {
-                libc::O_NONBLOCK
-            } else {
-                libc::O_NOFOLLOW | libc::O_NONBLOCK
-            };
-            options.custom_flags(flags);
+        if follow_symlinks {
+            BoundedFile::read_following_symlinks(path, max_bytes)
+        } else {
+            BoundedFile::read_regular(path, max_bytes)
         }
-        #[cfg(not(unix))]
-        if !follow_symlinks && std::fs::symlink_metadata(path)?.file_type().is_symlink() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        let file = options.open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        if metadata.len() > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        file.take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
     }
 
     pub(crate) fn read_bounded_utf8(
@@ -73,49 +34,11 @@ impl RemoteFs {
         max_bytes: u64,
         follow_symlinks: bool,
     ) -> std::io::Result<String> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        {
-            let flags = if follow_symlinks {
-                libc::O_NONBLOCK
-            } else {
-                libc::O_NOFOLLOW | libc::O_NONBLOCK
-            };
-            options.custom_flags(flags);
+        if follow_symlinks {
+            BoundedFile::read_following_symlinks_to_string(path, max_bytes)
+        } else {
+            BoundedFile::read_regular_to_string(path, max_bytes)
         }
-        #[cfg(not(unix))]
-        if !follow_symlinks && std::fs::symlink_metadata(path)?.file_type().is_symlink() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        let file = options.open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        if metadata.len() > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        file.take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "file exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes)
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
     }
 
     pub(crate) fn read_to_string(path: &std::path::Path) -> std::io::Result<String> {
@@ -127,7 +50,7 @@ impl RemoteFs {
     }
 
     pub(crate) fn write(path: &std::path::Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        vmux_path::AtomicFile::write(path, contents.as_ref())
+        AtomicFile::write(path, contents.as_ref())
     }
 
     pub(crate) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {

@@ -1,6 +1,3 @@
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -12,6 +9,7 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::{Agent, ConnectionTo};
 use base64::Engine;
 use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ServiceMessage};
+use vmux_path::BoundedFile;
 
 use super::AcpDriver;
 use super::protocol::{
@@ -41,33 +39,12 @@ impl AcpShared {
 impl AcpDriver {
     async fn encoded_media(path: String, limit: u64) -> Option<(String, u64)> {
         tokio::task::spawn_blocking(move || {
-            #[cfg(not(unix))]
-            {
-                let pre_meta = std::fs::symlink_metadata(&path).ok()?;
-                if !pre_meta.file_type().is_file() || pre_meta.len() > limit {
-                    return None;
-                }
-            }
-            let mut options = std::fs::OpenOptions::new();
-            options.read(true);
-            #[cfg(unix)]
-            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-            let file = options.open(&path).ok()?;
-            let meta = file.metadata().ok()?;
-            if !meta.file_type().is_file() || meta.len() > limit {
-                return None;
-            }
-            let mut bytes = Vec::new();
-            file.take(limit.saturating_add(1))
-                .read_to_end(&mut bytes)
-                .ok()?;
+            let bytes = BoundedFile::read_regular(&path, limit).ok()?;
             let size = u64::try_from(bytes.len()).ok()?;
-            (size <= limit).then(|| {
-                (
-                    base64::engine::general_purpose::STANDARD.encode(bytes),
-                    size,
-                )
-            })
+            Some((
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+                size,
+            ))
         })
         .await
         .ok()
