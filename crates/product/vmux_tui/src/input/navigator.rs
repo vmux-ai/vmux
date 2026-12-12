@@ -3,6 +3,7 @@ use bevy::prelude::MessageWriter;
 use bevy_cef::prelude::UiInput;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::space::ProjectActivateRequest;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::TermScrollEvent;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::event::SettingsEditRequest;
@@ -55,8 +56,8 @@ impl TuiModals<'_, '_> {
                 value,
             } => {
                 let webview = self.ensure_settings_entity();
-                self.commands.trigger(UiInput {
-                    webview,
+                self.commands.trigger(UiEvent {
+                    page: webview,
                     payload: SettingsEditRequest {
                         path: setting_path,
                         draft: value.to_string_lossy().into_owned(),

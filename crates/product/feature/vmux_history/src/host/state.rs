@@ -45,7 +45,7 @@ mod tests {
     use super::*;
     use crate::event::{HistoryLoadMoreRequest, HistoryQueryRequest};
     use crate::host::query::HistoryQueryPlugin;
-    use bevy_cef::prelude::UiInput;
+    use vmux_ecs::UiEvent;
 
     #[test]
     fn search_resets_pagination_and_duplicate_load_more_is_ignored() {
@@ -59,12 +59,12 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: HistoryLoadMoreRequest,
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: HistoryLoadMoreRequest,
         });
         app.world_mut().flush();
@@ -73,8 +73,8 @@ mod tests {
             100
         );
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: HistoryQueryRequest {
                 query: " git ".into(),
             },
@@ -84,8 +84,8 @@ mod tests {
         assert_eq!(state.query.as_deref(), Some("git"));
         assert_eq!(state.limit, 50);
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: HistoryQueryRequest { query: "  ".into() },
         });
         app.world_mut().flush();

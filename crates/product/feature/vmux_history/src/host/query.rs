@@ -5,10 +5,12 @@ use crate::event::{
     HistoryLoadMoreRequest, HistoryOpenRequest, HistoryQueryRequest, HistorySuggestionsRequest,
     HistorySuggestionsResponse,
 };
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
-use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, Url, Visit, VisitCount, VisitedUrl};
+use vmux_ecs::{
+    CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin, Url, Visit, VisitCount,
+    VisitedUrl,
+};
 
 use super::state::HistoryPageState;
 
@@ -17,7 +19,7 @@ pub struct HistoryQueryPlugin;
 impl Plugin for HistoryQueryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 HistoryQueryRequest,
                 HistoryLoadMoreRequest,
                 HistoryDeleteRequest,
@@ -25,7 +27,7 @@ impl Plugin for HistoryQueryPlugin {
                 HistoryClearConfirmRequest,
                 HistoryOpenRequest,
             )>::default(),
-            UiEventPlugin::<(HistorySuggestionsRequest,)>::default(),
+            UiIpcEventPlugin::<(HistorySuggestionsRequest,)>::default(),
         ))
         .add_message::<HistoryOpenIntent>()
         .add_observer(request)
@@ -43,8 +45,8 @@ impl Plugin for HistoryQueryPlugin {
     }
 }
 
-fn request(trigger: On<UiInput<HistoryQueryRequest>>, mut pages: Query<&mut HistoryPageState>) {
-    let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
+fn request(trigger: On<UiEvent<HistoryQueryRequest>>, mut pages: Query<&mut HistoryPageState>) {
+    let Ok(mut state) = pages.get_mut(trigger.event_target()) else {
         return;
     };
     let query = trigger.event().payload.query.trim();
@@ -58,10 +60,10 @@ fn request(trigger: On<UiInput<HistoryQueryRequest>>, mut pages: Query<&mut Hist
 }
 
 fn load_more(
-    trigger: On<UiInput<HistoryLoadMoreRequest>>,
+    trigger: On<UiEvent<HistoryLoadMoreRequest>>,
     mut pages: Query<&mut HistoryPageState>,
 ) {
-    let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
+    let Ok(mut state) = pages.get_mut(trigger.event_target()) else {
         return;
     };
     if !state.has_more {
@@ -72,10 +74,10 @@ fn load_more(
 }
 
 fn clear_confirm(
-    trigger: On<UiInput<HistoryClearConfirmRequest>>,
+    trigger: On<UiEvent<HistoryClearConfirmRequest>>,
     mut pages: Query<&mut HistoryPageState>,
 ) {
-    let Ok(mut state) = pages.get_mut(trigger.event().webview) else {
+    let Ok(mut state) = pages.get_mut(trigger.event_target()) else {
         return;
     };
     state.clear_confirm_open = trigger.event().payload.open;
@@ -184,12 +186,12 @@ impl HistoryQuery<'_, '_> {
 }
 
 fn delete_request(
-    trigger: On<UiInput<HistoryDeleteRequest>>,
+    trigger: On<UiEvent<HistoryDeleteRequest>>,
     history: HistoryQuery,
     mut commands: WorldCommands,
     mut pages: Query<&mut HistoryPageState>,
 ) {
-    if pages.get(trigger.event().webview).is_err() {
+    if pages.get(trigger.event_target()).is_err() {
         return;
     }
     let mut target = None;
@@ -214,13 +216,13 @@ fn delete_request(
 }
 
 fn clear_all_request(
-    trigger: On<UiInput<HistoryClearAllRequest>>,
+    trigger: On<UiEvent<HistoryClearAllRequest>>,
     mut commands: WorldCommands,
     urls: Query<Entity, With<Url>>,
     visits: Query<Entity, With<Visit>>,
     mut pages: Query<(Entity, &mut HistoryPageState)>,
 ) {
-    if pages.get(trigger.event().webview).is_err() {
+    if pages.get(trigger.event_target()).is_err() {
         return;
     }
     for e in urls.iter() {
@@ -230,7 +232,7 @@ fn clear_all_request(
         commands.entity(e).despawn();
     }
     for (entity, mut page) in &mut pages {
-        if entity == trigger.event().webview {
+        if entity == trigger.event_target() {
             page.clear_confirm_open = false;
         }
         page.set_changed();
@@ -244,7 +246,7 @@ pub struct HistoryOpenIntent {
 }
 
 fn open_request(
-    trigger: On<UiInput<HistoryOpenRequest>>,
+    trigger: On<UiEvent<HistoryOpenRequest>>,
     mut messages: MessageWriter<HistoryOpenIntent>,
 ) {
     let req = &trigger.event().payload;
@@ -287,7 +289,7 @@ fn publish_pages(
 }
 
 fn suggestions_request(
-    trigger: On<UiInput<HistorySuggestionsRequest>>,
+    trigger: On<UiEvent<HistorySuggestionsRequest>>,
     history: HistoryQuery,
     mut commands: WorldCommands,
 ) {
@@ -302,7 +304,7 @@ fn suggestions_request(
     commands.trigger(vmux_ecs::UiStateWrite::<
         vmux_api::command_bar::CommandBarUiState,
     >::from_event(
-        trigger.event().webview,
+        trigger.event_target(),
         &HistorySuggestionsResponse {
             request_id: req.request_id,
             entries,
@@ -388,8 +390,8 @@ mod handler_tests {
         }
 
         fn query(&mut self, query: &str) {
-            self.app.world_mut().trigger(UiInput {
-                webview: self.page,
+            self.app.world_mut().trigger(UiEvent {
+                page: self.page,
                 payload: HistoryQueryRequest {
                     query: query.into(),
                 },
@@ -502,8 +504,8 @@ mod handler_tests {
             .id();
         let url = fixture.url("https://example.com", "Example", 1, 100);
         fixture.visit(url, 100);
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.page,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: fixture.page,
             payload: HistoryDeleteRequest {
                 url_entity_bits: protected.to_bits(),
             },
@@ -518,16 +520,16 @@ mod handler_tests {
                 ..default()
             })
             .id();
-        fixture.app.world_mut().trigger(UiInput {
-            webview: other,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: other,
             payload: HistoryDeleteRequest {
                 url_entity_bits: url.to_bits(),
             },
         });
         fixture.app.update();
         assert!(fixture.app.world().get_entity(url).is_ok());
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.page,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: fixture.page,
             payload: HistoryDeleteRequest {
                 url_entity_bits: url.to_bits(),
             },

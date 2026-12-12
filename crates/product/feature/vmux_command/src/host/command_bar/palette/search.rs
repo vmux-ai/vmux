@@ -8,9 +8,9 @@ use vmux_api::command_bar::{
     HistorySuggestionsRequest, HistorySuggestionsResponse, PathCompleteRequest,
     PathCompleteResponse,
 };
-use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::{Cancel, Ready, Request, SearchPlugin, State};
+use vmux_ecs::{UiEvent, UiStateWrite};
 
 const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(60);
 const HISTORY_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -187,8 +187,8 @@ fn request_files(trigger: On<Ready<CompletionSearch>>, mut commands: Commands) {
 
 fn request_history(trigger: On<Ready<HistorySearch>>, mut commands: Commands) {
     let ready = trigger.event();
-    commands.trigger(UiInput {
-        webview: ready.target,
+    commands.trigger(UiEvent {
+        page: ready.target,
         payload: HistorySuggestionsRequest {
             query: ready.query.clone(),
             limit: HISTORY_SUGGESTION_LIMIT,

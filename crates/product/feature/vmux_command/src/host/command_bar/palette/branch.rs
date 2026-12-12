@@ -1,11 +1,10 @@
 use bevy::prelude::*;
 use bevy::prelude::{Changed, Commands};
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, StartBranchesRequest, StartProjectBranches,
 };
-use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::{HostsLauncher, RendersLauncherPanel};
+use vmux_ecs::{UiEvent, UiStateWrite};
 
 use super::{OpenVersion, PaletteContext, PaletteSnapshot};
 
@@ -149,8 +148,8 @@ fn request_branches(
             project: project.clone(),
             request_id: revision.0,
         });
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(UiEvent {
+            page: target,
             payload: StartBranchesRequest {
                 project,
                 request_id: revision.0,
@@ -175,10 +174,10 @@ mod tests {
     struct Requests(Vec<(Entity, StartBranchesRequest)>);
 
     impl Requests {
-        fn capture(event: On<UiInput<StartBranchesRequest>>, mut requests: ResMut<Self>) {
+        fn capture(event: On<UiEvent<StartBranchesRequest>>, mut requests: ResMut<Self>) {
             requests
                 .0
-                .push((event.event().webview, event.event().payload.clone()));
+                .push((event.event().page, event.event().payload.clone()));
         }
     }
 

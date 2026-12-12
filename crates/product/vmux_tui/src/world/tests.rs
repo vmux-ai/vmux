@@ -7,7 +7,7 @@ use bevy::input::keyboard::KeyboardInput;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{PageMetadata, UiState};
+use vmux_ecs::{PageMetadata, UiEvent, UiState};
 use vmux_layout::event::TabCreateRequest;
 use vmux_setting::SettingsPlugin;
 use vmux_setting::event::SettingsRequest;
@@ -544,8 +544,8 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     assert!(ui.sections.iter().any(|section| section.id == "appearance"));
     assert!(ui.sections.iter().any(|section| section.id == "terminal"));
     assert!(ui.sections.iter().any(|section| section.id == "shortcuts"));
-    app.world_mut().trigger(UiInput {
-        webview: settings_entity,
+    app.world_mut().trigger(UiEvent {
+        page: settings_entity,
         payload: SettingsRequest {
             path: "layout.pane.gap".into(),
             value: serde_json::json!(12.0).into(),
@@ -553,8 +553,8 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     });
     app.update();
     assert!(app.world().resource::<AppSettings>().layout.pane.gap > 0.0);
-    app.world_mut().trigger(UiInput {
-        webview: settings_entity,
+    app.world_mut().trigger(UiEvent {
+        page: settings_entity,
         payload: SettingsRequest {
             path: "terminal.themes[0].color_scheme".into(),
             value: serde_json::json!("tokyo-night").into(),

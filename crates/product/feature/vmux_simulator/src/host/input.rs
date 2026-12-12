@@ -12,13 +12,13 @@ use crate::event::{
     SimulatorTouch, SimulatorTouchPhase,
 };
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 pub(super) use clipboard::SimulatorClipboard;
 use clipboard::SimulatorClipboardInput;
 use control::SimulatorControlPlugin;
 use keyboard::AxeKeyboardStep;
 pub(super) use keyboard::SimulatorKeyboard;
 use shortcut::SimulatorNativeKeyPlugin;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 mod clipboard;
 mod control;
@@ -50,7 +50,7 @@ impl Plugin for SimulatorInputPlugin {
                 .chain()
                 .in_set(DispatchInputSet),
         )
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             SimulatorTouch,
             SimulatorSoftwareKeyboard,
             SimulatorInputTextRequest,
@@ -58,7 +58,7 @@ impl Plugin for SimulatorInputPlugin {
             SimulatorInputModifiedKeyRequest,
             SimulatorInputHardwareButtonRequest,
         )>::default())
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             SimulatorClipboardCopyRequest,
             SimulatorClipboardCutRequest,
             SimulatorClipboardPasteRequest,
@@ -111,10 +111,10 @@ impl DeviceTouchSession {
 }
 
 fn touch(
-    trigger: On<UiInput<SimulatorTouch>>,
+    trigger: On<UiEvent<SimulatorTouch>>,
     mut attachments: Query<(&DevicePoints, &HidBroker, &mut DeviceTouchSession)>,
 ) {
-    let Ok((points, hid, mut session)) = attachments.get_mut(trigger.event().webview) else {
+    let Ok((points, hid, mut session)) = attachments.get_mut(trigger.event_target()) else {
         return;
     };
     let touch = &trigger.event().payload;
@@ -191,31 +191,31 @@ impl TouchPoint<'_> {
 }
 
 fn text(
-    trigger: On<UiInput<SimulatorInputTextRequest>>,
+    trigger: On<UiEvent<SimulatorInputTextRequest>>,
     mut requests: MessageWriter<SimulatorInputRequest>,
 ) {
     requests.write(SimulatorInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: AxeKeyboardStep::text(trigger.event().payload.text.clone()),
     });
 }
 
 fn key(
-    trigger: On<UiInput<SimulatorInputKeyRequest>>,
+    trigger: On<UiEvent<SimulatorInputKeyRequest>>,
     mut requests: MessageWriter<SimulatorInputRequest>,
 ) {
     requests.write(SimulatorInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: AxeKeyboardStep::key(trigger.event().payload.code),
     });
 }
 
 fn modified_key(
-    trigger: On<UiInput<SimulatorInputModifiedKeyRequest>>,
+    trigger: On<UiEvent<SimulatorInputModifiedKeyRequest>>,
     mut requests: MessageWriter<SimulatorInputRequest>,
 ) {
     requests.write(SimulatorInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: AxeKeyboardStep::modified_key(
             trigger.event().payload.code,
             trigger.event().payload.modifiers,
@@ -224,61 +224,61 @@ fn modified_key(
 }
 
 fn hardware_button(
-    trigger: On<UiInput<SimulatorInputHardwareButtonRequest>>,
+    trigger: On<UiEvent<SimulatorInputHardwareButtonRequest>>,
     mut requests: MessageWriter<SimulatorInputRequest>,
 ) {
     requests.write(SimulatorInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: AxeKeyboardStep::hardware_button(trigger.event().payload.button),
     });
 }
 
 fn clipboard_copy(
-    trigger: On<UiInput<SimulatorClipboardCopyRequest>>,
+    trigger: On<UiEvent<SimulatorClipboardCopyRequest>>,
     mut requests: MessageWriter<SimulatorClipboardInputRequest>,
 ) {
     requests.write(SimulatorClipboardInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Copy,
     });
 }
 
 fn clipboard_cut(
-    trigger: On<UiInput<SimulatorClipboardCutRequest>>,
+    trigger: On<UiEvent<SimulatorClipboardCutRequest>>,
     mut requests: MessageWriter<SimulatorClipboardInputRequest>,
 ) {
     requests.write(SimulatorClipboardInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Cut,
     });
 }
 
 fn clipboard_paste(
-    trigger: On<UiInput<SimulatorClipboardPasteRequest>>,
+    trigger: On<UiEvent<SimulatorClipboardPasteRequest>>,
     mut requests: MessageWriter<SimulatorClipboardInputRequest>,
 ) {
     requests.write(SimulatorClipboardInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::Paste,
     });
 }
 
 fn clipboard_select_all(
-    trigger: On<UiInput<SimulatorClipboardSelectAllRequest>>,
+    trigger: On<UiEvent<SimulatorClipboardSelectAllRequest>>,
     mut requests: MessageWriter<SimulatorClipboardInputRequest>,
 ) {
     requests.write(SimulatorClipboardInputRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
         input: SimulatorClipboardInput::SelectAll,
     });
 }
 
 fn software_keyboard(
-    trigger: On<UiInput<SimulatorSoftwareKeyboard>>,
+    trigger: On<UiEvent<SimulatorSoftwareKeyboard>>,
     mut requests: MessageWriter<SimulatorSoftwareKeyboardRequest>,
 ) {
     requests.write(SimulatorSoftwareKeyboardRequest {
-        view: Some(trigger.event().webview),
+        view: Some(trigger.event_target()),
     });
 }
 

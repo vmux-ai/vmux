@@ -1,6 +1,6 @@
 use bevy::prelude::{App, Plugin};
-use bevy_cef::prelude::UiEventPlugin;
 pub(crate) use session::WorkflowSession;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
@@ -20,7 +20,7 @@ impl Plugin for WorkflowPagePlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             HostedUiPlugin::<WorkflowSession>::new(Self::manifest()),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 WorkflowRefreshRequest,
                 WorkflowSelectRequest,
                 WorkflowSelectJobRequest,
