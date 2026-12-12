@@ -44,6 +44,7 @@ pub fn Page() -> Element {
 
     let state_for_key = state.clone();
     let slash_for_key = slash_matches.clone();
+    let state_for_change = state.clone();
     let state_for_submit = state.clone();
     let slash_for_submit = slash_matches.clone();
     let state_for_composer_key = state.clone();
@@ -61,8 +62,6 @@ pub fn Page() -> Element {
                     &mut caret,
                     &mut scroll_y,
                     &mut expand_tools,
-                    &mut picker,
-                    &mut picker_index,
                     &mut popover_index,
                     &mut history_index,
                     &mut recent_index,
@@ -93,8 +92,18 @@ pub fn Page() -> Element {
             ComposerBar {
                 value: current_draft.clone(),
                 caret: caret(),
+                focused: picker().is_none() && state.pending_approval.is_none(),
                 state: state.clone(),
                 on_change: move |change: TextChangeEvent| {
+                    if draft().is_empty()
+                        && picker().is_none()
+                        && state_for_change.pending_approval.is_none()
+                        && change.value == "?"
+                    {
+                        picker_index.set(0);
+                        picker.set(Some(PickerKind::Help));
+                        return;
+                    }
                     history_index.set(None);
                     popover_index.set(0);
                     if let Some((_, query)) = StartDraft(&change.value).active_at_token(change.caret)
@@ -197,8 +206,6 @@ impl StartPageKeys<'_> {
         caret: &mut Signal<usize>,
         scroll_y: &mut Signal<u16>,
         expand_tools: &mut Signal<bool>,
-        picker: &mut Signal<Option<PickerKind>>,
-        picker_index: &mut Signal<usize>,
         popover_index: &mut Signal<usize>,
         history_index: &mut Signal<Option<usize>>,
         recent_index: &mut Signal<usize>,
@@ -243,15 +250,7 @@ impl StartPageKeys<'_> {
         if StartPopoverKeys(self.0).handle(key, slash_matches, draft, caret, popover_index) {
             return;
         }
-        StartNavigationKeys(self.0).handle(
-            key,
-            draft,
-            caret,
-            picker,
-            picker_index,
-            history_index,
-            recent_index,
-        );
+        StartNavigationKeys(self.0).handle(key, draft, caret, history_index, recent_index);
     }
 
     fn cycle_mode(self) {
@@ -347,14 +346,11 @@ impl StartPopoverKeys<'_> {
 struct StartNavigationKeys<'a>(&'a StartTuiUiState);
 
 impl StartNavigationKeys<'_> {
-    #[allow(clippy::too_many_arguments)]
     fn handle(
         self,
         key: TuiKeyEvent,
         draft: &mut Signal<String>,
         caret: &mut Signal<usize>,
-        picker: &mut Signal<Option<PickerKind>>,
-        picker_index: &mut Signal<usize>,
         history_index: &mut Signal<Option<usize>>,
         recent_index: &mut Signal<usize>,
     ) {
@@ -391,10 +387,6 @@ impl StartNavigationKeys<'_> {
             TuiKeyCode::Down if !self.0.recent_sessions.is_empty() && draft().is_empty() => {
                 let max = self.0.recent_sessions.len().min(6).saturating_sub(1);
                 recent_index.set((recent_index() + 1).min(max));
-            }
-            TuiKeyCode::Char('?') if draft().is_empty() && picker().is_none() => {
-                picker_index.set(0);
-                picker.set(Some(PickerKind::Help));
             }
             _ => {}
         }

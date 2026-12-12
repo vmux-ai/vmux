@@ -359,4 +359,25 @@ impl TextCells<'_> {
             u16::try_from(lines.max(1)).unwrap_or(u16::MAX),
         )
     }
+
+    pub fn measure_wrapped(self, max_width: u16) -> u16 {
+        let limit = usize::from(max_width.max(1));
+        let mut rows = 0usize;
+        for line in self.0.split('\n') {
+            rows += 1;
+            let mut col = 0usize;
+            for grapheme in line.graphemes(true) {
+                let width = usize::from(Self(grapheme).grapheme_width());
+                if width == 0 {
+                    continue;
+                }
+                if col + width > limit && col > 0 {
+                    rows += 1;
+                    col = 0;
+                }
+                col += width;
+            }
+        }
+        u16::try_from(rows.max(1)).unwrap_or(u16::MAX)
+    }
 }
