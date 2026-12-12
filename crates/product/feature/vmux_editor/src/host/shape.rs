@@ -1,15 +1,15 @@
 use crate::host::editor::Edit;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::*;
 use ropey::Rope;
 use vmux_ecs::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 pub(super) struct ShapePlugin;
 
 impl Plugin for ShapePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(FileShapeSet,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(FileShapeSet,)>::default())
             .add_observer(file_set);
     }
 }
@@ -127,12 +127,12 @@ impl BufferShape {
 }
 
 fn file_set(
-    trigger: On<UiInput<FileShapeSet>>,
+    trigger: On<UiEvent<FileShapeSet>>,
     mut views: Query<Edit>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let wanted = trigger.event().payload;
     let Ok(mut edit) = views.get_mut(entity) else {
         return;

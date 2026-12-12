@@ -1,6 +1,6 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use std::path::Path;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::FileCheckoutPreviewRequest;
 
 use super::{CheckoutContext, CheckoutPreview};
@@ -59,11 +59,11 @@ fn refresh(
 }
 
 fn preview(
-    input: On<UiInput<FileCheckoutPreviewRequest>>,
+    input: On<UiEvent<FileCheckoutPreviewRequest>>,
     context: CheckoutContext,
     mut commands: Commands,
 ) {
-    let entity = input.event().webview;
+    let entity = input.event().page;
     let request = &input.event().payload;
     let path = vmux_path::PathIdentity::resolve(Path::new(&request.path));
     let checkout = vmux_path::PathIdentity::resolve(Path::new(&request.checkout));

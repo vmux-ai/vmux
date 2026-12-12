@@ -5,9 +5,8 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::page::PrewarmPage;
-use vmux_ecs::{JobWake, Operation};
+use vmux_ecs::{JobWake, Operation, UiEvent};
 use vmux_git::RepositoryProvisionRequest;
 
 use super::{
@@ -94,13 +93,13 @@ fn prewarm(mut commands: Commands) {
 }
 
 fn create(
-    trigger: On<UiInput<ProjectCreateRequest>>,
+    trigger: On<UiEvent<ProjectCreateRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(root) = projects.path() else {
         return;
     };
@@ -141,13 +140,13 @@ fn create(
 }
 
 fn import(
-    trigger: On<UiInput<ProjectImportRequest>>,
+    trigger: On<UiEvent<ProjectImportRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(root) = projects.path() else {
         return;
     };
@@ -176,13 +175,13 @@ fn import(
 }
 
 fn clone(
-    trigger: On<UiInput<ProjectCloneRequest>>,
+    trigger: On<UiEvent<ProjectCloneRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
     mut requests: MessageWriter<RepositoryProvisionRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(root) = projects.path() else {
         return;
     };
@@ -223,7 +222,7 @@ fn clone(
 }
 
 fn archive(
-    trigger: On<UiInput<ProjectArchiveRequest>>,
+    trigger: On<UiEvent<ProjectArchiveRequest>>,
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
     mut commands: Commands,
@@ -246,7 +245,7 @@ fn archive(
             archived: request.archived,
         },
         PendingArchive {
-            webview: trigger.event().webview,
+            webview: trigger.event().page,
             url: request.url.clone(),
             archived: request.archived,
         },
@@ -254,14 +253,14 @@ fn archive(
 }
 
 fn delete(
-    trigger: On<UiInput<ProjectDeleteRequest>>,
+    trigger: On<UiEvent<ProjectDeleteRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
     registrations: Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(root) = projects.path() else {
         return;
     };
@@ -325,7 +324,7 @@ fn delete(
 }
 
 fn collection_view(
-    trigger: On<UiInput<ProjectCollectionViewRequest>>,
+    trigger: On<UiEvent<ProjectCollectionViewRequest>>,
     hierarchy: vmux_layout::space::SpaceHierarchy,
     mut views: ParamSet<(
         Query<&mut vmux_ecs::CollectionView, With<vmux_layout::space::Space>>,
@@ -338,7 +337,7 @@ fn collection_view(
     )>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(space) = hierarchy.get(webview) else {
         return;
     };

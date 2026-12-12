@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::{
     FileDirectoryActivateRequest, FileDirectoryAscendRequest, FileDirectoryBackRequest,
     FileDirectoryDescendRequest, FileDirectoryNextRequest, FileDirectoryOpenRequest,
@@ -34,11 +34,11 @@ impl Plugin for NavigationPlugin {
 }
 
 fn select(
-    trigger: On<UiInput<FileDirectorySelectRequest>>,
+    trigger: On<UiEvent<FileDirectorySelectRequest>>,
     directories: Query<&FileDir>,
     mut navigation: Query<&mut FileDirectoryNavigation>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(directory) = directories.get(entity) else {
         return;
     };
@@ -53,11 +53,11 @@ fn select(
 }
 
 fn next(
-    trigger: On<UiInput<FileDirectoryNextRequest>>,
+    trigger: On<UiEvent<FileDirectoryNextRequest>>,
     directories: Query<&FileDir>,
     mut navigation: Query<&mut FileDirectoryNavigation>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(directory) = directories.get(entity) else {
         return;
     };
@@ -69,21 +69,21 @@ fn next(
 }
 
 fn previous(
-    trigger: On<UiInput<FileDirectoryPreviousRequest>>,
+    trigger: On<UiEvent<FileDirectoryPreviousRequest>>,
     mut navigation: Query<&mut FileDirectoryNavigation>,
 ) {
-    let Ok(mut navigation) = navigation.get_mut(trigger.event().webview) else {
+    let Ok(mut navigation) = navigation.get_mut(trigger.event().page) else {
         return;
     };
     navigation.selected = navigation.selected.saturating_sub(1);
 }
 
 fn ascend(
-    trigger: On<UiInput<FileDirectoryAscendRequest>>,
+    trigger: On<UiEvent<FileDirectoryAscendRequest>>,
     navigation: Query<&FileDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(navigation) = navigation.get(entity) else {
         return;
     };
@@ -101,12 +101,12 @@ fn ascend(
 }
 
 fn descend(
-    trigger: On<UiInput<FileDirectoryDescendRequest>>,
+    trigger: On<UiEvent<FileDirectoryDescendRequest>>,
     directories: Query<&FileDir>,
     navigation: Query<&FileDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(directory) = directories.get(entity) else {
         return;
     };
@@ -127,13 +127,13 @@ fn descend(
 }
 
 fn activate(
-    trigger: On<UiInput<FileDirectoryActivateRequest>>,
+    trigger: On<UiEvent<FileDirectoryActivateRequest>>,
     directories: Query<&FileDir>,
     views: Query<&FileView>,
     navigation: Query<&FileDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(directory) = directories.get(entity) else {
         return;
     };
@@ -162,12 +162,12 @@ fn activate(
 }
 
 fn parent(
-    trigger: On<UiInput<FileDirectoryParentRequest>>,
+    trigger: On<UiEvent<FileDirectoryParentRequest>>,
     views: Query<&FileView>,
     navigation: Query<&FileDirectoryNavigation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(view) = views.get(entity) else {
         return;
     };
@@ -188,11 +188,11 @@ fn parent(
 }
 
 fn open(
-    trigger: On<UiInput<FileDirectoryOpenRequest>>,
+    trigger: On<UiEvent<FileDirectoryOpenRequest>>,
     views: Query<&FileView>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(view) = views.get(entity) else {
         return;
     };
@@ -213,11 +213,11 @@ fn open(
 }
 
 fn back(
-    trigger: On<UiInput<FileDirectoryBackRequest>>,
+    trigger: On<UiEvent<FileDirectoryBackRequest>>,
     back: Query<&FileBackDirectory>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(back) = back.get(entity) else {
         return;
     };
@@ -228,11 +228,11 @@ fn back(
 }
 
 fn toggle_hidden(
-    trigger: On<UiInput<FileDirectoryToggleHiddenRequest>>,
+    trigger: On<UiEvent<FileDirectoryToggleHiddenRequest>>,
     directories: Query<&FileDir>,
     mut navigation: Query<&mut FileDirectoryNavigation>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(directory) = directories.get(entity) else {
         return;
     };

@@ -7,8 +7,7 @@ use vmux_session::host::ScopeProjectionRequest;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{JobWake, OperationPlugin};
+use vmux_ecs::{JobWake, OperationPlugin, UiIpcEventPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{FolderPickRequest, NativeDialog, NativeDialogPlugin};
 
@@ -58,7 +57,7 @@ impl Plugin for ProjectPagePlugin {
         ))
         .add_message::<vmux_layout::NewTabRequest>()
         .add_message::<vmux_layout::stack::OpenRequest>()
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             ProjectCreateRequest,
             ProjectImportRequest,
             ProjectCloneRequest,

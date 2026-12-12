@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use vmux_ecs::UiEvent;
 
 use super::*;
 
@@ -225,8 +226,8 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
     let root = tempfile::tempdir().unwrap();
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.wait_for_catalog();
-    page.app.world_mut().trigger(UiInput {
-        webview: page.view,
+    page.app.world_mut().trigger(UiEvent {
+        page: page.view,
         payload: ProjectCreateRequest {
             name: "example".into(),
         },
@@ -307,8 +308,8 @@ fn closing_the_requesting_project_page_releases_its_operation_entity() {
     let root = tempfile::tempdir().unwrap();
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.wait_for_catalog();
-    page.app.world_mut().trigger(UiInput {
-        webview: page.view,
+    page.app.world_mut().trigger(UiEvent {
+        page: page.view,
         payload: ProjectCreateRequest {
             name: "example".into(),
         },

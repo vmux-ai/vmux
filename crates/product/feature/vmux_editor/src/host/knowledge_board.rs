@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::knowledge::{
     KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
     KnowledgeKanbanMoveRequest, KnowledgeKanbanState, KnowledgePropertyKind,
@@ -35,7 +35,7 @@ pub(crate) struct KnowledgeBoardPlugin;
 
 impl Plugin for KnowledgeBoardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             KnowledgeKanbanMoveRequest,
             KnowledgeBoardToggleRequest,
         )>::default())
@@ -46,11 +46,8 @@ impl Plugin for KnowledgeBoardPlugin {
     }
 }
 
-fn reset_board_on_ready(
-    trigger: On<UiInput<PageReady>>,
-    mut modes: Query<&mut DirectoryBoardMode>,
-) {
-    if let Ok(mut mode) = modes.get_mut(trigger.event().webview) {
+fn reset_board_on_ready(trigger: On<UiPageReady>, mut modes: Query<&mut DirectoryBoardMode>) {
+    if let Ok(mut mode) = modes.get_mut(trigger.event().page) {
         mode.dirty = true;
     }
 }
@@ -167,12 +164,12 @@ impl KanbanProjector<'_, '_> {
 }
 
 fn toggle_board(
-    trigger: On<UiInput<KnowledgeBoardToggleRequest>>,
+    trigger: On<UiEvent<KnowledgeBoardToggleRequest>>,
     views: Query<&FileView>,
     mut modes: Query<&mut DirectoryBoardMode>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(view) = views.get(entity) else {
         return;
     };
@@ -191,12 +188,12 @@ fn toggle_board(
 }
 
 fn move_card(
-    trigger: On<UiInput<KnowledgeKanbanMoveRequest>>,
+    trigger: On<UiEvent<KnowledgeKanbanMoveRequest>>,
     views: Query<&FileView>,
     mut modes: Query<&mut DirectoryBoardMode>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(view) = views.get(entity) else {
         return;
     };
@@ -367,8 +364,8 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: KnowledgeKanbanMoveRequest {
                 path: note.to_string_lossy().into_owned(),
                 status: "Interview".into(),
@@ -403,8 +400,8 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: KnowledgeKanbanMoveRequest {
                 path: traversal.to_string_lossy().into_owned(),
                 status: "Hacked".into(),
@@ -432,8 +429,8 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: KnowledgeKanbanMoveRequest {
                 path: note.to_string_lossy().into_owned(),
                 status: "Interview".into(),
@@ -458,10 +455,7 @@ mod tests {
                 dirty: false,
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: entity,
-            payload: PageReady,
-        });
+        app.world_mut().trigger(UiPageReady { page: entity });
         app.update();
         assert!(
             app.world()

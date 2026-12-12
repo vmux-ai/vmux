@@ -1,6 +1,6 @@
 use crate::text::DisplayCells;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::*;
 
 use crate::event::*;
@@ -14,7 +14,7 @@ pub(super) struct LanguagePlugin;
 
 impl Plugin for LanguagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             FileHoverRequest,
             FileHoverDismissRequest,
             FileDefinitionRequest,
@@ -28,7 +28,7 @@ impl Plugin for LanguagePlugin {
             FileCompletionRequest,
         )>::default())
             .add_plugins((
-                UiEventPlugin::<FileEditorOperationRequests>::default(),
+                UiIpcEventPlugin::<FileEditorOperationRequests>::default(),
                 queries::QueriesPlugin,
                 input::InputPlugin,
             ));

@@ -1,7 +1,7 @@
 use std::time::Duration;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::event::{ExplorerNotice, ExplorerNoticeDismissRequest, FileEditNotice};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
@@ -19,7 +19,7 @@ impl bevy::app::Plugin for FeedbackPlugin {
             app.add_plugins(TimePlugin);
         }
         app.add_plugins((
-            UiEventPlugin::<(ExplorerNoticeDismissRequest,)>::default(),
+            UiIpcEventPlugin::<(ExplorerNoticeDismissRequest,)>::default(),
             DeadlinePlugin::<EditFailureExpiry>::default(),
             DeadlinePlugin::<ExplorerNoticeExpiry>::default(),
         ))
@@ -170,10 +170,10 @@ fn on_explorer_notice_expired(
 }
 
 fn dismiss_explorer_notice(
-    trigger: On<UiInput<ExplorerNoticeDismissRequest>>,
+    trigger: On<UiEvent<ExplorerNoticeDismissRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(ClearExplorerNotice(trigger.event().webview));
+    commands.trigger(ClearExplorerNotice(trigger.event().page));
 }
 
 fn expire_explorer_notice(

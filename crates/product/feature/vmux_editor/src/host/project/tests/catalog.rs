@@ -1,6 +1,7 @@
 use bevy::tasks::IoTaskPool;
 use std::collections::HashMap;
 use std::path::Path;
+use vmux_ecs::UiPageReady;
 
 use super::*;
 
@@ -177,10 +178,9 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
         .get_mut::<vmux_ecs::UiIpcEpoch>(page.view)
         .unwrap()
         .0 = 1;
-    page.app.world_mut().trigger(UiInput {
-        webview: page.view,
-        payload: vmux_api::PageReady,
-    });
+    page.app
+        .world_mut()
+        .trigger(UiPageReady { page: page.view });
     page.wait_for_choices();
 
     let state = page

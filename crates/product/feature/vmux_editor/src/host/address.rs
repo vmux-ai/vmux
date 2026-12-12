@@ -440,8 +440,8 @@ fn forward(
     match &event.intent {
         AddressIntent::Navigate { .. } => {}
         AddressIntent::File { path } => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: FileOpenEvent { path: path.clone() },
             });
         }
@@ -450,8 +450,8 @@ fn forward(
             repository,
             checkout,
         } => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: FileCheckoutPreviewRequest {
                     path: path.clone(),
                     repository: repository.clone(),
@@ -460,20 +460,20 @@ fn forward(
             });
         }
         AddressIntent::Branches => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: vmux_git::event::FileGitBranchesRequest,
             });
         }
         AddressIntent::Siblings { path } => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: FileBreadcrumbRequest { path: path.clone() },
             });
         }
         AddressIntent::Goto { line } => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: ExplorerGoto {
                     path: String::new(),
                     line: *line,
@@ -481,12 +481,12 @@ fn forward(
             });
         }
         AddressIntent::Search => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: ExplorerPanelSetVisible { visible: true },
             });
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: ExplorerPanelViewSet {
                     search: !sources
                         .get(webview)
@@ -530,11 +530,11 @@ mod tests {
         let recorded = opened.clone();
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AddressPlugin))
-            .add_observer(move |event: On<UiInput<FileOpenEvent>>| {
+            .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
                 recorded
                     .lock()
                     .unwrap()
-                    .push((event.webview, event.payload.path.clone()));
+                    .push((event.page, event.payload.path.clone()));
             });
         let page = app
             .world_mut()

@@ -1,6 +1,7 @@
 use super::*;
 use bevy::ecs::message::Messages;
 use vmux_ecs::PageOpenId;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::FileOpenEvent;
 
 use super::super::explorer::{ExplorerState, TabsPlugin};
@@ -133,8 +134,8 @@ impl EditorStack {
     }
 
     fn select(&mut self, page: Entity, path: &Path) {
-        self.app.world_mut().trigger(UiInput {
-            webview: page,
+        self.app.world_mut().trigger(UiEvent {
+            page,
             payload: FileOpenEvent {
                 path: path.to_string_lossy().into_owned(),
             },

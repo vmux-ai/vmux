@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use vmux_ecs::UiEvent;
 
 use bevy_cef::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
@@ -33,8 +34,8 @@ impl ExplorerApp {
     }
 
     fn toggle(app: &mut App, e: Entity, path: &Path) {
-        app.world_mut().trigger(UiInput {
-            webview: e,
+        app.world_mut().trigger(UiEvent {
+            page: e,
             payload: ExplorerTreeToggle {
                 path: path.to_string_lossy().to_string(),
             },

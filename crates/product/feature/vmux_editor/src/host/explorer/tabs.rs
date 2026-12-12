@@ -1,6 +1,7 @@
 use crate::host::editor::EditReadOnly;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Commands, Plugin};
@@ -145,8 +146,8 @@ fn close_item(
         return;
     }
     vmux_ecs::page::CloseItemRequestOps(request.event()).handle();
-    commands.trigger(UiInput {
-        webview: entity,
+    commands.trigger(UiEvent {
+        page: entity,
         payload: ExplorerCloseEditor {
             path: file.path.to_string_lossy().into_owned(),
         },
@@ -430,14 +431,14 @@ struct EditorStacks<'w, 's> {
 }
 
 fn close(
-    trigger: On<UiInput<ExplorerCloseEditor>>,
+    trigger: On<UiEvent<ExplorerCloseEditor>>,
     owner: EditorStacks,
     mut states: Query<&mut ExplorerState>,
     mut closed: Query<&mut ClosedEditors>,
     mut closing: MessageWriter<vmux_layout::CloseStackRequest>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(mut state) = states.get_mut(entity) else {
         return;

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::{ExplorerGoto, ExplorerSearchEvent};
 
 use super::{
@@ -28,11 +28,11 @@ type GlobalSearchDirtyReady = (
 );
 
 fn goto(
-    trigger: On<UiInput<ExplorerGoto>>,
+    trigger: On<UiEvent<ExplorerGoto>>,
     views: Query<&FileView>,
     mut writer: MessageWriter<crate::lsp::manager::LspGoto>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(file_view) = views.get(entity) else {
         return;
     };

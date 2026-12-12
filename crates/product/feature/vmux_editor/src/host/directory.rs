@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use vmux_ecs::UiEvent;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::event::{
     FileBreadcrumbRequest, FileBreadcrumbState, FileDirEntry, FileDirectoryActivateRequest,
     FileDirectoryAscendRequest, FileDirectoryBackRequest, FileDirectoryDescendRequest,
@@ -20,7 +22,7 @@ pub(crate) struct DirectoryPlugin;
 
 impl Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             FileDirectorySelectRequest,
             FileDirectoryNextRequest,
             FileDirectoryPreviousRequest,
@@ -209,7 +211,6 @@ impl DirectoryPath<'_> {
 mod tests {
     use super::*;
     use bevy_cef::prelude::Browsers;
-    use bevy_cef::prelude::UiInput;
     use std::fs;
     use vmux_ecs::{AsyncTask, TaskResult, TaskToken};
 
@@ -260,8 +261,8 @@ mod tests {
         }
 
         fn request(&mut self, path: &Path) -> TaskToken {
-            self.app.world_mut().trigger(UiInput {
-                webview: self.entity,
+            self.app.world_mut().trigger(UiEvent {
+                page: self.entity,
                 payload: FileBreadcrumbRequest {
                     path: path.to_string_lossy().into_owned(),
                 },

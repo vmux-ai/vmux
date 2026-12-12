@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use super::*;
 use crate::host::editor::FileView;
@@ -40,8 +41,8 @@ fn reveal_current_expands_ancestors_and_focuses_file() {
         .spawn((FileView { path: file.clone() }, ExplorerState::default()))
         .id();
     ExplorerApp::wait_for_children(&mut app, tmp.path(), tmp.path());
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerRevealCurrent,
     });
     let src = tmp.path().join("src");
@@ -68,8 +69,8 @@ fn repeated_reveal_skips_unchanged_tree_rebuild() {
         .spawn((FileView { path: file }, ExplorerState::default()))
         .id();
     ExplorerApp::wait_for_children(&mut app, tmp.path(), tmp.path());
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerRevealCurrent,
     });
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &tmp.path().join("src"));
@@ -78,8 +79,8 @@ fn repeated_reveal_skips_unchanged_tree_rebuild() {
         .get_mut::<ExplorerState>(e)
         .unwrap()
         .focus_path = None;
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerRevealCurrent,
     });
     assert!(app.world().get::<ExplorerTreeDirty>(e).is_none());
@@ -176,8 +177,8 @@ fn only_an_asked_for_reveal_may_take_focus_from_the_editor() {
         vec![ExplorerReveal::Followed],
         "opening a file must not pull the caret out of the editor"
     );
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerRevealCurrent,
     });
     app.update();
@@ -204,8 +205,8 @@ fn collapse_all_leaves_the_root_expanded_and_nothing_else() {
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &src);
     assert!(ExplorerApp::expanded_paths(&app, tmp.path()).len() > 1);
     app.world_mut().entity_mut(e).remove::<ExplorerTreeDirty>();
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerCollapseAll,
     });
     app.update();
@@ -238,8 +239,8 @@ fn showing_the_panel_reveals_without_taking_the_caret() {
     SentReveals::watch(&mut app, view);
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(UiEvent {
+        page: view,
         payload: ExplorerPanelSetVisible { visible: true },
     });
     app.update();
@@ -300,8 +301,8 @@ fn panel_visibility_is_shared_only_within_stack() {
     for entity in [first, peer, other] {
         app.world_mut().entity_mut(entity).insert(ExplorerPanelSent);
     }
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: ExplorerPanelSetVisible { visible: false },
     });
     app.update();
@@ -341,8 +342,8 @@ fn panel_open_reveals_current_file() {
         ))
         .id();
     ExplorerApp::wait_for_children(&mut app, tmp.path(), tmp.path());
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerPanelSetVisible { visible: true },
     });
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &tmp.path().join("src"));
@@ -367,8 +368,8 @@ fn panel_width_clamps() {
             path: PathBuf::from("/x"),
         })
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerPanelWidth { px: 9000 },
     });
     let mut defaults = app.world_mut().query::<&ExplorerPanelDefaults>();
@@ -394,8 +395,8 @@ fn open_editors_track_on_navigate_and_close() {
     app.update();
     let st = app.world().get::<ExplorerState>(e).unwrap();
     assert_eq!(st.open_editors, vec![a.clone(), b.clone()]);
-    app.world_mut().trigger(UiInput {
-        webview: e,
+    app.world_mut().trigger(UiEvent {
+        page: e,
         payload: ExplorerCloseEditor {
             path: a.to_string_lossy().to_string(),
         },

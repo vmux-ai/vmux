@@ -1,8 +1,8 @@
 use std::path::PathBuf;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::OperationPlugin;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
@@ -29,7 +29,7 @@ impl Plugin for ExplorerEntryPlugin {
         }
         app.init_resource::<RenameSequence>();
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ExplorerCreateFilePromptRequest,
                 ExplorerCreateDirectoryPromptRequest,
                 ExplorerRenamePromptRequest,

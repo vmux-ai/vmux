@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::status::SharedFileViewMode;
+use vmux_ecs::UiEvent;
 
 mod edit_flow_tests {
     use super::*;
@@ -253,8 +254,8 @@ mod input_lifecycle_tests {
         }
 
         fn key(&mut self, revision: u64, key: &str) {
-            self.app.world_mut().commands().trigger(UiInput {
-                webview: self.entity,
+            self.app.world_mut().commands().trigger(UiEvent {
+                page: self.entity,
                 payload: DocumentKeyInput {
                     revision,
                     stroke: KeyStroke {
@@ -266,8 +267,8 @@ mod input_lifecycle_tests {
         }
 
         fn text(&mut self, revision: u64, text: &str) {
-            self.app.world_mut().commands().trigger(UiInput {
-                webview: self.entity,
+            self.app.world_mut().commands().trigger(UiEvent {
+                page: self.entity,
                 payload: DocumentTextInput {
                     revision,
                     text: text.into(),
@@ -290,8 +291,8 @@ mod input_lifecycle_tests {
         }
 
         fn reopen(&mut self) {
-            self.app.world_mut().trigger(UiInput {
-                webview: self.entity,
+            self.app.world_mut().trigger(UiEvent {
+                page: self.entity,
                 payload: FileEncodingReopenRequest {
                     encoding: FileEncoding::Utf8,
                 },
@@ -370,8 +371,8 @@ mod input_lifecycle_tests {
         fixture.flush();
         fixture.text(previous, "stale");
         fixture.key(previous, "ArrowRight");
-        fixture.app.world_mut().commands().trigger(UiInput {
-            webview: fixture.entity,
+        fixture.app.world_mut().commands().trigger(UiEvent {
+            page: fixture.entity,
             payload: DocumentPointerInput {
                 revision: previous,
                 line: 0,
@@ -380,8 +381,8 @@ mod input_lifecycle_tests {
                 add: false,
             },
         });
-        fixture.app.world_mut().commands().trigger(UiInput {
-            webview: fixture.entity,
+        fixture.app.world_mut().commands().trigger(UiEvent {
+            page: fixture.entity,
             payload: DocumentFindInput {
                 revision: previous,
                 query: "original".into(),

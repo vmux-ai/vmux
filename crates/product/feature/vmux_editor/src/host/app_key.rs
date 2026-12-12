@@ -14,6 +14,7 @@ use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
 };
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -39,25 +40,28 @@ impl Plugin for KeyPlugin {
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_plugins(UiEventPlugin::<(FileStatusPickerOpen, PickRequest)>::default())
-            .add_message::<CommandBarOpenRequest>()
-            .add_message::<FileStatusPicked>()
-            .add_message::<OpenStatusPickerRequest>()
-            .add_systems(
-                Update,
-                open_bound_status_picker.in_set(WriteCommandBarRequests),
-            )
-            .add_systems(Update, apply_status_picks)
-            .add_observer(toggle_explorer)
-            .add_observer(reveal_in_explorer)
-            .add_observer(open_find)
-            .add_observer(open_find_in_files)
-            .add_observer(dispatch_panel_next_command)
-            .add_observer(dispatch_panel_previous_command)
-            .add_observer(dispatch_panel_choose_command)
-            .add_observer(dispatch_panel_dismiss_command)
-            .add_observer(open_status_picker)
-            .add_observer(pick_status);
+        app.add_plugins((
+            UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
+            UiEventPlugin::<(PickRequest,)>::default(),
+        ))
+        .add_message::<CommandBarOpenRequest>()
+        .add_message::<FileStatusPicked>()
+        .add_message::<OpenStatusPickerRequest>()
+        .add_systems(
+            Update,
+            open_bound_status_picker.in_set(WriteCommandBarRequests),
+        )
+        .add_systems(Update, apply_status_picks)
+        .add_observer(toggle_explorer)
+        .add_observer(reveal_in_explorer)
+        .add_observer(open_find)
+        .add_observer(open_find_in_files)
+        .add_observer(dispatch_panel_next_command)
+        .add_observer(dispatch_panel_previous_command)
+        .add_observer(dispatch_panel_choose_command)
+        .add_observer(dispatch_panel_dismiss_command)
+        .add_observer(open_status_picker)
+        .add_observer(pick_status);
     }
 }
 
@@ -226,12 +230,12 @@ fn dispatch_panel_dismiss_command(
 }
 
 fn open_status_picker(
-    trigger: On<UiInput<FileStatusPickerOpen>>,
+    trigger: On<UiEvent<FileStatusPickerOpen>>,
     views: Query<(), With<FileView>>,
     locale: Option<Res<ResolvedLocale>>,
     mut open: MessageWriter<CommandBarOpenRequest>,
 ) {
-    if !views.contains(trigger.event().webview) {
+    if !views.contains(trigger.event_target()) {
         return;
     }
     let picker = &trigger.event().payload.picker;
@@ -298,8 +302,8 @@ fn apply_status_picks(
                 let Ok(line) = digits.parse::<u32>() else {
                     continue;
                 };
-                commands.trigger(UiInput {
-                    webview: entity,
+                commands.trigger(UiEvent {
+                    page: entity,
                     payload: ExplorerGoto {
                         path: String::new(),
                         line: line.saturating_sub(1),
@@ -322,8 +326,8 @@ fn apply_status_picks(
                     continue;
                 };
                 let shape = BufferShape::detect(&edit.core.buffer.rope);
-                commands.trigger(UiInput {
-                    webview: entity,
+                commands.trigger(UiEvent {
+                    page: entity,
                     payload: FileShapeSet {
                         indent: FileIndent { spaces, width },
                         line_ending: shape.line_ending,
@@ -340,8 +344,8 @@ fn apply_status_picks(
                     "lf" => FileLineEnding::Lf,
                     _ => continue,
                 };
-                commands.trigger(UiInput {
-                    webview: entity,
+                commands.trigger(UiEvent {
+                    page: entity,
                     payload: FileShapeSet {
                         indent: shape.indent,
                         line_ending,
@@ -356,13 +360,13 @@ fn apply_status_picks(
                     continue;
                 };
                 if picker.is(EditorPicker::ENCODING_SAVE) {
-                    commands.trigger(UiInput {
-                        webview: entity,
+                    commands.trigger(UiEvent {
+                        page: entity,
                         payload: FileEncodingSaveRequest { encoding },
                     });
                 } else {
-                    commands.trigger(UiInput {
-                        webview: entity,
+                    commands.trigger(UiEvent {
+                        page: entity,
                         payload: FileEncodingReopenRequest { encoding },
                     });
                 }
@@ -450,10 +454,10 @@ mod tests {
                 .add_plugins(KeyPlugin)
                 .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
                 .add_message::<FileStatusPicked>()
-                .add_observer(move |trigger: On<UiInput<FileEncodingReopenRequest>>| {
+                .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {
                     sink.lock()
                         .unwrap()
-                        .push((trigger.event().webview, trigger.event().payload.encoding));
+                        .push((trigger.event_target(), trigger.event().payload.encoding));
                 });
             Self { app, reopened }
         }

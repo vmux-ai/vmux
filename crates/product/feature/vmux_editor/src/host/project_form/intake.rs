@@ -1,7 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::{OperationBundle, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationTarget, UiEvent};
 use vmux_window::dialog::FolderPickRequest;
 
 use super::{Feedback, FolderTask, SaveDraft, SelectedFolder};
@@ -16,16 +15,16 @@ impl Plugin for IntakePlugin {
 }
 
 fn pick(
-    trigger: On<UiInput<ProjectFolderPickRequest>>,
+    trigger: On<UiEvent<ProjectFolderPickRequest>>,
     pages: Query<&vmux_ecs::PageMetadata>,
     mut feedback: Feedback,
     mut commands: Commands,
 ) {
     let event = trigger.event();
     if !pages
-        .get(event.webview)
+        .get(event.page)
         .is_ok_and(|page| ProjectRoute::is_page(&page.url))
-        || !feedback.start(event.webview, &event.payload.request_id)
+        || !feedback.start(event.page, &event.payload.request_id)
     {
         return;
     }
@@ -36,9 +35,9 @@ fn pick(
     }
     commands.spawn((
         OperationBundle::named("editor.project_folder_picker"),
-        OperationTarget::new(event.webview),
+        OperationTarget::new(event.page),
         FolderTask {
-            webview: event.webview,
+            webview: event.page,
             request_id: event.payload.request_id.clone(),
         },
         request,
@@ -52,7 +51,7 @@ struct SourceSelection<'w, 's> {
 }
 
 fn save(
-    trigger: On<UiInput<ProjectSaveRequest>>,
+    trigger: On<UiEvent<ProjectSaveRequest>>,
     projects: vmux_ecs::profile::Projects,
     selection: SourceSelection,
     mut feedback: Feedback,
@@ -61,32 +60,32 @@ fn save(
     let event = trigger.event();
     if !selection
         .pages
-        .get(event.webview)
+        .get(event.page)
         .is_ok_and(|page| ProjectRoute::is_page(&page.url))
-        || !feedback.start(event.webview, &event.payload.request_id)
+        || !feedback.start(event.page, &event.payload.request_id)
     {
         return;
     }
     let root = match projects.path() {
         Ok(root) => root.to_path_buf(),
         Err(error) => {
-            feedback.finish(event.webview, &event.payload.request_id, Err(error), None);
+            feedback.finish(event.page, &event.payload.request_id, Err(error), None);
             return;
         }
     };
     let chosen = selection
         .selected
-        .get(event.webview)
+        .get(event.page)
         .ok()
         .filter(|selected| selected.request_id == event.payload.request_id)
         .map(|selected| selected.directory.clone());
     commands
         .spawn(OperationBundle::named("project.save"))
         .insert((
-            OperationTarget::new(event.webview),
+            OperationTarget::new(event.page),
             SaveDraft {
                 root,
-                webview: event.webview,
+                webview: event.page,
                 request: event.payload.clone(),
                 selected: chosen,
             },
