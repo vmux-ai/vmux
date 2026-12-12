@@ -213,6 +213,18 @@ fn record(
     }
 }
 
+type HistoryUrls<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut PageMetadata,
+        &'static mut VisitCount,
+        &'static mut LastVisitedAt,
+    ),
+    (With<Url>, Without<Recording>),
+>;
+
 fn apply(
     request: On<RecordingRequested>,
     mut recordings: Query<
@@ -224,15 +236,7 @@ fn apply(
         ),
         With<Recording>,
     >,
-    mut urls: Query<
-        (
-            Entity,
-            &mut PageMetadata,
-            &mut VisitCount,
-            &mut LastVisitedAt,
-        ),
-        (With<Url>, Without<Recording>),
-    >,
+    mut urls: HistoryUrls,
     mut commands: Commands,
 ) {
     let operation = request.entity;

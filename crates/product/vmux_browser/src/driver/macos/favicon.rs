@@ -83,7 +83,7 @@ impl FaviconProxyRequest {
             if !Self::is_public_dns_host(&host) {
                 return Err("favicon target host is invalid");
             }
-            let digest = Self::url_digest(&decoded);
+            let digest = FaviconSource::url_digest(&decoded);
             return Ok(Some(Self {
                 original_url: Some(decoded),
                 host,
@@ -105,17 +105,6 @@ impl FaviconProxyRequest {
             cache_key: format!("host-{host}"),
             host,
         }))
-    }
-
-    fn url_digest(url: &str) -> String {
-        const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
-        const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
-        let mut hash = OFFSET;
-        for byte in url.as_bytes() {
-            hash ^= u128::from(*byte);
-            hash = hash.wrapping_mul(PRIME);
-        }
-        format!("{hash:032x}")
     }
 
     fn is_public_dns_host(host: &str) -> bool {

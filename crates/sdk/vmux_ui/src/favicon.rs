@@ -2,6 +2,7 @@ use crate::agent_icon::{AgentIcon, AgentIconVariant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 pub use components::{Favicon, GlobeIcon};
+use sha2::{Digest as _, Sha256};
 
 use crate::agent_logo::Logo;
 
@@ -171,6 +172,16 @@ impl<'a> FaviconUrl<'a> {
 }
 
 impl FaviconSource {
+    pub fn url_digest(url: &str) -> String {
+        let digest = Sha256::digest(url.as_bytes());
+        let mut out = String::with_capacity(32);
+        for byte in &digest[..16] {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{byte:02x}");
+        }
+        out
+    }
+
     pub fn decode_proxy_url(encoded: &str) -> Option<String> {
         if encoded.is_empty() || encoded.len() > MAX_ENCODED_FAVICON_URL_BYTES {
             return None;
