@@ -85,7 +85,8 @@ impl PromptMediaPaths {
             let before = text.get(..start).unwrap_or("");
             let boundary = start == 0 || before.ends_with([' ', '\n', '\t', '"', '\'', '`', '(']);
             if !boundary
-                || !(matches!(character, '/' | '~') || text[start..].starts_with("file://"))
+                || !(matches!(character, '/' | '~')
+                    || text.get(start..).is_some_and(|s| s.starts_with("file://")))
             {
                 continue;
             }
@@ -133,12 +134,10 @@ impl PromptMediaPaths {
     pub fn append_videos(text: &str, attachments: &mut Vec<ChatAttachment>) {
         for path in Self::videos(text) {
             if !attachments.iter().any(|attachment| attachment.path == path) {
-                let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-                let mime_type = crate::media::MediaKind::mime(&path).unwrap_or("").into();
                 attachments.push(ChatAttachment {
+                    name: path.rsplit('/').next().unwrap_or(&path).to_string(),
+                    mime_type: crate::media::MediaKind::mime(&path).unwrap_or("").into(),
                     path,
-                    name,
-                    mime_type,
                     ..Default::default()
                 });
             }
