@@ -223,17 +223,25 @@ mod tests {
             ("studio-dusk", 280.0, 0.015, 0.018),
         ];
         for (name, hue, light_c, dark_c) in presets {
-            let light_canvas = (0.996, light_c, hue);
-            let light_card = (0.974, light_c, hue);
+            let light_canvas = (0.958, light_c, hue);
+            let light_card = (0.992, light_c, hue);
             let light_fg = (0.145, light_c, hue);
             let light_sec = (0.30, light_c, hue);
-            let light_muted = (0.47, light_c, hue);
+            let light_muted = (0.45, light_c, hue);
             assert!(
-                oklch_contrast(light_fg, light_card) >= 7.0,
-                "{name} light fg"
+                light_card.0 > light_canvas.0,
+                "{name} light card must be lighter (forward) than canvas"
             );
             assert!(
-                oklch_contrast(light_sec, light_card) >= 7.0,
+                oklch_contrast(light_fg, light_canvas) >= 7.0,
+                "{name} light fg on canvas"
+            );
+            assert!(
+                oklch_contrast(light_fg, light_card) >= 7.0,
+                "{name} light fg on card"
+            );
+            assert!(
+                oklch_contrast(light_sec, light_canvas) >= 7.0,
                 "{name} light secondary"
             );
             assert!(
@@ -250,6 +258,10 @@ mod tests {
             let dark_fg = (0.945, dark_c, hue);
             let dark_sec = (0.84, dark_c, hue);
             let dark_muted = (0.70, dark_c, hue);
+            assert!(
+                dark_card.0 > dark_canvas.0,
+                "{name} dark card must be lighter (forward) than canvas"
+            );
             assert!(oklch_contrast(dark_fg, dark_card) >= 7.0, "{name} dark fg");
             assert!(
                 oklch_contrast(dark_sec, dark_card) >= 7.0,
@@ -265,14 +277,14 @@ mod tests {
             );
         }
 
-        let light_card = (0.974, 0.003, 255.0);
+        let light_canvas = (0.958, 0.003, 255.0);
         for (label, fg) in [
-            ("light success", (0.50, 0.115, 162.0)),
-            ("light info", (0.52, 0.125, 258.0)),
-            ("light destructive", (0.55, 0.165, 18.0)),
-            ("light warning", (0.54, 0.13, 62.0)),
+            ("light success", (0.48, 0.115, 162.0)),
+            ("light info", (0.50, 0.125, 258.0)),
+            ("light destructive", (0.52, 0.165, 18.0)),
+            ("light warning", (0.51, 0.13, 62.0)),
         ] {
-            let ratio = oklch_contrast(fg, light_card);
+            let ratio = oklch_contrast(fg, light_canvas);
             assert!(ratio >= 4.5, "{label} contrast {ratio:.2} < 4.5");
         }
 

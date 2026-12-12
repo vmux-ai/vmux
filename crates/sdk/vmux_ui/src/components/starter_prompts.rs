@@ -9,7 +9,7 @@ pub fn StarterPrompts(on_choose: EventHandler<String>) -> Element {
                 button {
                     r#type: "button",
                     aria_label: prompt.text(),
-                    class: "rounded-xl bg-surface-subtle px-4 py-3 text-left text-sm transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-primary",
+                    class: "cursor-pointer rounded-xl border border-border bg-card px-4 py-3 text-start text-sm text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 hover:border-control-border-hover hover:bg-popover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                     onclick: move |_| on_choose.call(prompt.text()),
                     {prompt.text()}
                 }
