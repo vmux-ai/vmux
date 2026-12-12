@@ -647,5 +647,16 @@ mod tests {
         let manifest = ManifestSummary::parse_ron(&demos_raw);
         assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));
         catalog.validate(&manifest).expect("gate 1 validation");
+        for shot in &catalog.screenshots {
+            let expect = shot
+                .expect
+                .as_ref()
+                .unwrap_or_else(|| panic!("screenshot '{}' missing QA expect block", shot.slug));
+            assert!(
+                expect.zero_errors || !expect.urls_contain.is_empty() || expect.needs_snapshot(),
+                "screenshot '{}' has empty QA expect block",
+                shot.slug
+            );
+        }
     }
 }

@@ -2,7 +2,6 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::thread;
 use std::time::Duration;
 
 use crate::Result;
@@ -101,7 +100,7 @@ impl ScreenshotDriver {
         };
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
         let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
-        thread::sleep(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_secs(5));
         let outcome = (|| -> Result<()> {
             let mut session = DemoSession::new(DemoMcp::connect(
                 &cli_bin,
@@ -114,6 +113,7 @@ impl ScreenshotDriver {
             Self::capture_one(
                 &mut session,
                 shot,
+                &catalog.defaults.profile,
                 root,
                 &workspace_dir,
                 &mock_http_url,
@@ -187,6 +187,7 @@ impl ScreenshotDriver {
     fn capture_one(
         session: &mut DemoSession,
         shot: &ScreenshotSpec,
+        profile: &str,
         root: &Path,
         workspace_dir: &Path,
         mock_http_url: &str,
@@ -200,17 +201,17 @@ impl ScreenshotDriver {
         SpaceRenamer(session).rename_active(shot.space_name.as_deref());
         if !shot.settings.is_empty() {
             ScreenshotStager(session).apply_settings(&shot.settings);
-            thread::sleep(Duration::from_millis(800));
+            std::thread::sleep(Duration::from_millis(800));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
             ScreenshotStager(session)
                 .seed_bookmark_folders(&shot.bookmark_folders, &shot.bookmarks);
-            thread::sleep(Duration::from_millis(400));
+            std::thread::sleep(Duration::from_millis(400));
         }
         for pre in &shot.pre_urls {
             SinglePaneNav(session).open_only(&resolve(pre))?;
             let _ = session.wait_settled(8.0);
-            thread::sleep(Duration::from_millis(900));
+            std::thread::sleep(Duration::from_millis(900));
         }
         let url = resolve(&shot.url);
         println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
@@ -225,29 +226,7 @@ impl ScreenshotDriver {
             DemoTerminalRunner { session }.run(&resolve(cmd))?;
         }
         for raw_step in &shot.steps {
-            let mut step = raw_step.clone();
-            if let Some(value) = step.value.as_deref() {
-                step.value = Some(resolve(value));
-            }
-            if let Some(step_url) = step.url.as_deref() {
-                step.url = Some(resolve(step_url));
-            }
-            let hold = if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
-                Duration::try_from_secs_f64(step.hold_sec.min(60.0))
-                    .unwrap_or(Duration::from_millis(800))
-            } else {
-                Duration::from_millis(800)
-            };
-            if step.action == "verify_state" {
-                let _ = session.wait_settled(10.0);
-                thread::sleep(hold);
-            } else {
-                DemoBrowserActions { session }.run(&step, hold)?;
-            }
-            if let Some(expect) = &step.expect {
-                let label = format!("{}:{}", shot.slug, step.action);
-                DemoExpectVerifier(session).verify(expect, &label)?;
-            }
+            Self::run_step(session, raw_step, &shot.slug, &resolve)?;
         }
         let wait = if shot.wait_sec.is_finite() && shot.wait_sec > 0.0 {
             Duration::try_from_secs_f64(shot.wait_sec.min(3600.0))
@@ -255,7 +234,7 @@ impl ScreenshotDriver {
         } else {
             Duration::from_millis(2500)
         };
-        thread::sleep(wait);
+        std::thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
             let tool = match mode {
                 "commands" => "command_bar_open_commands",
@@ -264,12 +243,13 @@ impl ScreenshotDriver {
                 _ => "command_bar_open",
             };
             session.call_checked(tool, serde_json::json!({}))?;
-            thread::sleep(Duration::from_millis(900));
+            std::thread::sleep(Duration::from_millis(900));
         }
         if let Some(expect) = &shot.expect {
             DemoExpectVerifier(session).verify(expect, &shot.slug)?;
             if expect.zero_errors {
-                Self::audit_logs(workspace_dir.parent().unwrap_or(workspace_dir), &shot.slug)?;
+                let data_dir = workspace_dir.parent().unwrap_or(workspace_dir);
+                Self::audit_logs(data_dir, profile, &shot.slug)?;
             }
         }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
@@ -291,24 +271,68 @@ impl ScreenshotDriver {
         Ok(())
     }
 
-    fn audit_logs(data_dir: &Path, label: &str) -> Result<()> {
+    fn run_step(
+        session: &mut DemoSession,
+        raw_step: &crate::demo::spec::StepSpec,
+        slug: &str,
+        resolve: &impl Fn(&str) -> String,
+    ) -> Result<()> {
+        let mut step = raw_step.clone();
+        if let Some(value) = step.value.as_deref() {
+            step.value = Some(resolve(value));
+        }
+        if let Some(step_url) = step.url.as_deref() {
+            step.url = Some(resolve(step_url));
+        }
+        let hold = if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
+            Duration::try_from_secs_f64(step.hold_sec.min(60.0))
+                .unwrap_or(Duration::from_millis(800))
+        } else {
+            Duration::from_millis(800)
+        };
+        if step.action == "verify_state" {
+            let _ = session.wait_settled(10.0);
+            std::thread::sleep(hold);
+        } else {
+            DemoBrowserActions { session }.run(&step, hold)?;
+        }
+        if let Some(expect) = &step.expect {
+            DemoExpectVerifier(session).verify(expect, &format!("{slug}:{}", step.action))?;
+        }
+        Ok(())
+    }
+
+    fn audit_logs(data_dir: &Path, profile: &str, label: &str) -> Result<()> {
         let mut combined = String::new();
-        let logs_dir = data_dir.join("logs");
-        if let Ok(entries) = fs::read_dir(&logs_dir) {
-            for entry in entries.flatten() {
-                if let Ok(content) =
-                    vmux_path::BoundedFile::read_regular_to_string(entry.path(), 4 * 1024 * 1024)
-                {
-                    combined.push_str(&content);
-                    combined.push('\n');
+        for logs_dir in [data_dir.join("logs"), data_dir.join("test/logs")] {
+            if let Ok(entries) = fs::read_dir(&logs_dir) {
+                for entry in entries.flatten() {
+                    if let Ok(content) = vmux_path::BoundedFile::read_regular_to_string(
+                        entry.path(),
+                        4 * 1024 * 1024,
+                    ) {
+                        combined.push_str(&content);
+                        combined.push('\n');
+                    }
                 }
             }
         }
-        let chrome_log = data_dir.join("profiles/gregor/chrome_debug.log");
-        if let Ok(content) =
-            vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
-        {
-            combined.push_str(&content);
+        for chrome_log in [
+            data_dir
+                .join("profiles")
+                .join(profile)
+                .join("chrome_debug.log"),
+            data_dir
+                .join("test/profiles")
+                .join(profile)
+                .join("chrome_debug.log"),
+        ] {
+            if let Ok(content) =
+                vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
+            {
+                combined.push_str(&content);
+                combined.push('\n');
+            }
         }
         LogAudit(&combined).verify_clean(label)
     }
