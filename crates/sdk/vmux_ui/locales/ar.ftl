@@ -1801,3 +1801,5 @@ explorer-sql-snippets = مقتطفات
 explorer-sql-history = الأخيرة
 explorer-sql-results = النتائج
 explorer-sql-clear = مسح
+common-decrease = تقليل
+common-increase = زيادة

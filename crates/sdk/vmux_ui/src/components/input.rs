@@ -9,6 +9,7 @@ pub enum InputSize {
     Sm,
     #[default]
     Md,
+    Lg,
 }
 
 impl InputSize {
@@ -16,6 +17,7 @@ impl InputSize {
         match self {
             Self::Sm => "h-7 px-2.5 text-xs",
             Self::Md => "h-8 px-3 text-ui",
+            Self::Lg => "h-9 px-3.5 text-sm",
         }
     }
 }
@@ -94,6 +96,7 @@ pub fn InputGroup(
     let height = match size {
         InputSize::Sm => "h-7 text-xs",
         InputSize::Md => "h-8 text-ui",
+        InputSize::Lg => "h-9 text-sm",
     };
     let border = if invalid {
         "border-destructive-border bg-destructive-subtle focus-within:border-destructive focus-within:ring-1 focus-within:ring-destructive-border"

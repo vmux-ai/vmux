@@ -1789,3 +1789,5 @@ explorer-sql-snippets = Snippets
 explorer-sql-history = Recent
 explorer-sql-results = Results
 explorer-sql-clear = Clear
+common-decrease = Decrease
+common-increase = Increase

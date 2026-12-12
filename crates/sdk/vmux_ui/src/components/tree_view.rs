@@ -63,6 +63,11 @@ pub fn TreeView(
 ) -> Element {
     let rows = FlatTreeRow::flatten(&nodes, &expanded_ids);
     let row_count = rows.len();
+    let nav_rows: Vec<(String, bool, bool)> = rows
+        .iter()
+        .map(|row| (row.id.clone(), row.has_children, row.expanded))
+        .collect();
+    let key_selected_id = selected_id.clone();
     let empty = rsx! {
         div { class: "px-3 py-8 text-center text-ui-xs text-muted-foreground",
             {translate("tree-view-empty")}
@@ -72,9 +77,70 @@ pub fn TreeView(
     rsx! {
         div {
             role: "tree",
+            tabindex: "0",
             "data-vmux-tree-view": "",
             "data-vmux-tree-rows": "{row_count}",
-            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45", class.as_str()]),
+            onkeydown: move |event: KeyboardEvent| {
+                if nav_rows.is_empty() {
+                    return;
+                }
+                let current_idx = key_selected_id
+                    .as_deref()
+                    .and_then(|id| nav_rows.iter().position(|(row_id, _, _)| row_id == id));
+                match event.key() {
+                    Key::ArrowDown => {
+                        event.prevent_default();
+                        let next = current_idx.map_or(0, |idx| (idx + 1).min(nav_rows.len() - 1));
+                        if let Some(handler) = on_select {
+                            handler.call(nav_rows[next].0.clone());
+                        }
+                    }
+                    Key::ArrowUp => {
+                        event.prevent_default();
+                        let next = current_idx.map_or(nav_rows.len() - 1, |idx| idx.saturating_sub(1));
+                        if let Some(handler) = on_select {
+                            handler.call(nav_rows[next].0.clone());
+                        }
+                    }
+                    Key::Home => {
+                        event.prevent_default();
+                        if let Some(handler) = on_select {
+                            handler.call(nav_rows[0].0.clone());
+                        }
+                    }
+                    Key::End => {
+                        event.prevent_default();
+                        if let Some(handler) = on_select {
+                            handler.call(nav_rows[nav_rows.len() - 1].0.clone());
+                        }
+                    }
+                    Key::ArrowRight => {
+                        if let Some(idx) = current_idx {
+                            let (id, has_children, expanded) = &nav_rows[idx];
+                            if *has_children && !*expanded {
+                                event.prevent_default();
+                                on_toggle_expand.call(id.clone());
+                            } else if *has_children && idx + 1 < nav_rows.len() {
+                                event.prevent_default();
+                                if let Some(handler) = on_select {
+                                    handler.call(nav_rows[idx + 1].0.clone());
+                                }
+                            }
+                        }
+                    }
+                    Key::ArrowLeft => {
+                        if let Some(idx) = current_idx {
+                            let (id, has_children, expanded) = &nav_rows[idx];
+                            if *has_children && *expanded {
+                                event.prevent_default();
+                                on_toggle_expand.call(id.clone());
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            },
             VirtualList {
                 item_count: row_count,
                 item_height: row_height,

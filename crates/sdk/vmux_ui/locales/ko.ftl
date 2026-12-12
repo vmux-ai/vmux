@@ -1798,3 +1798,5 @@ explorer-sql-snippets = 스니펫
 explorer-sql-history = 최근
 explorer-sql-results = 결과
 explorer-sql-clear = 지우기
+common-decrease = 감소
+common-increase = 증가
