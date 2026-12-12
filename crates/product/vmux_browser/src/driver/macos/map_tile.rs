@@ -166,6 +166,35 @@ impl MapTileRequest {
             reply(200, "image/png", TRANSPARENT_PNG.to_vec());
         }
     }
+
+    pub(crate) fn handle_cef(url: &str, responser: bevy_cef::core::prelude::Responser) -> bool {
+        match Self::parse(url) {
+            Ok(Some(request)) => {
+                request.fetch(Box::new(move |status, mime, data| {
+                    let _ = responser
+                        .0
+                        .send_blocking(bevy_cef::core::prelude::CefResponse {
+                            mime_type: mime.to_string(),
+                            status_code: u32::from(status),
+                            data,
+                        });
+                }));
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                bevy::log::error!("map tile asset rejected url={url}: {error}");
+                let _ = responser
+                    .0
+                    .send_blocking(bevy_cef::core::prelude::CefResponse {
+                        mime_type: "text/plain".to_string(),
+                        status_code: 400,
+                        data: error.as_bytes().to_vec(),
+                    });
+                true
+            }
+        }
+    }
 }
 
 #[cfg(test)]
