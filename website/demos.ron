@@ -434,12 +434,12 @@
             title: "Layout",
             lead: "Arrange web pages, notes, and tools across Window, Space, Tab, Pane, Stack, and collapsible Side Sheet—inspired by tmux without losing your place.",
             prompt: "",
-            video: "/demos/layout-83c8dbc7.mp4",
-            poster: "/demos/layout-83c8dbc7.jpg",
+            video: "/demos/layout-3054752e.mp4",
+            poster: "/demos/layout-3054752e.jpg",
             r2_key: None,
             poster_r2_key: None,
-            sha256: Some("83c8dbc7130338ecbc02f867f50990ec5bbf7ec74c741eb315cf2cffba702851"),
-            duration_sec: 20.07,
+            sha256: Some("3054752eda904ecf10f67c6535c47afec0765659a3771d65249e0e7f9a6fc4d5"),
+            duration_sec: 20.17,
             alt: "Vmux Desktop demonstrating Window, Space, Tab, split Panes, Stacks, and Side Sheet in Light theme",
             chapters: [
                 (
@@ -453,22 +453,22 @@
                     detail: "Separate contexts like work, personal, or a project. Each keeps its own tabs and layout.",
                 ),
                 (
-                    start_sec: 3.51,
+                    start_sec: 3.5,
                     title: "Tab",
                     detail: "Save an entire multi-pane layout in one tab and switch between them in one click.",
                 ),
                 (
-                    start_sec: 7.98,
+                    start_sec: 8.02,
                     title: "Pane",
                     detail: "Split horizontally or vertically to view web pages, code, notes, or terminal side by side.",
                 ),
                 (
-                    start_sec: 11.59,
+                    start_sec: 11.62,
                     title: "Stack",
                     detail: "Keep multiple pages stacked inside a single pane, each with its own back/forward history.",
                 ),
                 (
-                    start_sec: 16.1,
+                    start_sec: 16.14,
                     title: "Side Sheet",
                     detail: "Keep Spaces, pinned vmux:// tools, Bookmarks, and Pane Stack cards one click away in the collapsible left rail.",
                 ),
