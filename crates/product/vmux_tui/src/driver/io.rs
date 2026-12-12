@@ -177,9 +177,13 @@ impl TuiFs {
     pub(crate) fn plist_has_dark_style(bytes: &[u8]) -> bool {
         const KEY: &[u8] = b"AppleInterfaceStyle";
         bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
-            window == KEY
-                && bytes
-                    .get(idx + KEY.len())
+            if window != KEY {
+                return false;
+            }
+            let tail = &bytes[idx + KEY.len()..];
+            tail.starts_with(b"\x54Dark")
+                || tail
+                    .first()
                     .is_none_or(|next| !next.is_ascii_alphanumeric())
         })
     }
