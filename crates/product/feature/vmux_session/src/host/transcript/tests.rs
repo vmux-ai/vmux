@@ -165,7 +165,10 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
 struct Opened(Vec<vmux_api::command_bar::OpenRequest>);
 
 impl Opened {
-    fn record(event: On<UiInput<vmux_api::command_bar::OpenRequest>>, mut opened: ResMut<Self>) {
+    fn record(
+        event: On<vmux_ecs::UiEvent<vmux_api::command_bar::OpenRequest>>,
+        mut opened: ResMut<Self>,
+    ) {
         opened.0.push(event.payload.clone());
     }
 }

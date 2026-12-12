@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest, ExRequest,
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, SwitchTabRequest,
@@ -66,8 +65,8 @@ impl PaletteFallbackDispatcher<'_, '_> {
                         value: input.query.trim().to_string(),
                     },
                 };
-                self.commands.trigger(UiInput {
-                    webview: target,
+                self.commands.trigger(vmux_ecs::UiEvent {
+                    page: target,
                     payload,
                 });
             }
@@ -77,8 +76,8 @@ impl PaletteFallbackDispatcher<'_, '_> {
             if let Some(line) = PaletteOpenMode::parse_ex_line(&input.query) {
                 PaletteDraftControl(input).bump_close_revision();
                 self.commands.trigger(CommandBarDismiss::new(target, true));
-                self.commands.trigger(UiInput {
-                    webview: target,
+                self.commands.trigger(vmux_ecs::UiEvent {
+                    page: target,
                     payload: ExRequest { line },
                 });
             }
@@ -102,8 +101,8 @@ impl PaletteFallbackDispatcher<'_, '_> {
             value: input.query.clone(),
             open: opened.0.target,
         };
-        self.commands.trigger(UiInput {
-            webview: target,
+        self.commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload,
         });
     }
@@ -129,8 +128,8 @@ impl PaletteRowDispatcher<'_, '_> {
                     None,
                     None,
                 );
-                self.commands.trigger(UiInput {
-                    webview: target,
+                self.commands.trigger(vmux_ecs::UiEvent {
+                    page: target,
                     payload: OpenRequest {
                         value,
                         open: open_target,
@@ -139,15 +138,15 @@ impl PaletteRowDispatcher<'_, '_> {
             }
             PaletteRowKind::Stack => {
                 if let Some((pane, index)) = row.tab {
-                    self.commands.trigger(UiInput {
-                        webview: target,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: target,
                         payload: SwitchTabRequest { pane, index },
                     });
                 }
             }
             PaletteRowKind::Command => {
-                self.commands.trigger(UiInput {
-                    webview: target,
+                self.commands.trigger(vmux_ecs::UiEvent {
+                    page: target,
                     payload: InvokeRequest {
                         id: row.command_id.clone(),
                         open: open_target,
@@ -156,8 +155,8 @@ impl PaletteRowDispatcher<'_, '_> {
             }
             PaletteRowKind::Pick => {
                 if let Some(pick) = row.pick.clone() {
-                    self.commands.trigger(UiInput {
-                        webview: target,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: target,
                         payload: PickRequest { pick },
                     });
                 }
@@ -167,8 +166,8 @@ impl PaletteRowDispatcher<'_, '_> {
             | PaletteRowKind::History
             | PaletteRowKind::Search => {
                 if !row.display.url.is_empty() {
-                    self.commands.trigger(UiInput {
-                        webview: target,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: target,
                         payload: OpenRequest {
                             value: row.display.url.clone(),
                             open: open_target,
@@ -338,8 +337,8 @@ fn activate(
             .trigger(CommandBarDismiss::new(target, true));
         if PaletteRowActivation::prompt_target_matches(row, &input.query) && attachments.is_empty()
         {
-            dispatcher.commands.trigger(UiInput {
-                webview: target,
+            dispatcher.commands.trigger(vmux_ecs::UiEvent {
+                page: target,
                 payload: OpenRequest {
                     value: target_url.to_string(),
                     open: opened.0.target,

@@ -28,10 +28,10 @@ impl ListSelections {
 struct ChoiceNumbers(Vec<(Entity, u32)>);
 
 impl ChoiceNumbers {
-    fn record(trigger: On<UiInput<ChatChoiceSelected>>, mut choices: ResMut<Self>) {
+    fn record(trigger: On<vmux_ecs::UiEvent<ChatChoiceSelected>>, mut choices: ResMut<Self>) {
         choices
             .0
-            .push((trigger.event().webview, trigger.event().payload.index));
+            .push((trigger.event().page, trigger.event().payload.index));
     }
 }
 
@@ -297,16 +297,16 @@ fn composer_menu_is_host_authoritative() {
     let mut app = Echo::app();
     let page = app.world_mut().spawn(SessionView).id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatComposerMenuRequest {
             menu: Some(ChatComposerMenuKind::Branch),
             index: 2,
         },
     });
     app.world_mut().flush();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatComposerMenuRequest {
             menu: Some(ChatComposerMenuKind::Branch),
             index: 2,
@@ -339,8 +339,8 @@ fn composer_selection_dispatches_to_its_page_and_restores_the_draft() {
         &mut app.world_mut().get_mut::<ComposerState>(page).unwrap(),
     )
     .update("keep this draft");
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatComposerMenuRequest {
             menu: Some(ChatComposerMenuKind::Project),
             index: 0,

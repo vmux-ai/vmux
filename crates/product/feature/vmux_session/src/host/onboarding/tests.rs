@@ -257,8 +257,8 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         .unwrap()
         .pending
     );
-    setup.app.world_mut().trigger(UiInput {
-        webview: setup.view,
+    setup.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: setup.view,
         payload: crate::onboarding::ChatCancelSetup,
     });
     setup.app.world_mut().flush();
@@ -357,8 +357,8 @@ fn prewarmed_setup_pages_cannot_choose_an_agent() {
 #[test]
 fn stopping_setup_keeps_its_explicit_conversation_and_retry_target() {
     let mut setup = Setup::new();
-    setup.app.world_mut().trigger(UiInput {
-        webview: setup.view,
+    setup.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: setup.view,
         payload: crate::onboarding::ChatCancelSetup,
     });
     setup.app.update();
@@ -921,8 +921,8 @@ fn cancellation_keeps_start_and_preserves_the_session_for_explicit_retry() {
             },
         ))
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: crate::onboarding::ChatCancelSetup,
     });
     app.world_mut()

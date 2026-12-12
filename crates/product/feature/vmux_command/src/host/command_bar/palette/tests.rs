@@ -1,7 +1,6 @@
 use super::*;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
     CommandBarTab, CommandBarUiState, CommandPaletteActivateRequest,
@@ -24,14 +23,17 @@ struct CapturedPaletteOutputs {
 }
 
 impl CapturedPaletteOutputs {
-    fn capture_invoke(trigger: On<UiInput<InvokeRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_invoke(
+        trigger: On<vmux_ecs::UiEvent<InvokeRequest>>,
+        mut captured: Query<&mut Self>,
+    ) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.invocations.push(trigger.event().payload.clone());
         }
     }
 
-    fn capture_open(trigger: On<UiInput<OpenRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_open(trigger: On<vmux_ecs::UiEvent<OpenRequest>>, mut captured: Query<&mut Self>) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.opens.push(trigger.event().payload.clone());
         }
     }
@@ -45,20 +47,23 @@ impl CapturedPaletteOutputs {
         }
     }
 
-    fn capture_switch(trigger: On<UiInput<SwitchTabRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_switch(
+        trigger: On<vmux_ecs::UiEvent<SwitchTabRequest>>,
+        mut captured: Query<&mut Self>,
+    ) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.switches.push(trigger.event().payload.clone());
         }
     }
 
-    fn capture_ex(trigger: On<UiInput<ExRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_ex(trigger: On<vmux_ecs::UiEvent<ExRequest>>, mut captured: Query<&mut Self>) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.exes.push(trigger.event().payload.clone());
         }
     }
 
-    fn capture_pick(trigger: On<UiInput<PickRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_pick(trigger: On<vmux_ecs::UiEvent<PickRequest>>, mut captured: Query<&mut Self>) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.picks.push(trigger.event().payload.clone());
         }
     }

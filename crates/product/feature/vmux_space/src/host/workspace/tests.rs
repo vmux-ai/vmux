@@ -1,5 +1,4 @@
 use bevy::ecs::system::RunSystemOnce;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::{ProcessAnchor, ProcessId};
 use vmux_session::event::ChatChoiceSelected;
 use vmux_session::host::{PendingAgentChoice, SessionView};
@@ -88,8 +87,8 @@ fn initialize_git_choice_uses_new_project_root_directly() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: ChatChoiceSelected { index: 0 },
     });
     app.update();

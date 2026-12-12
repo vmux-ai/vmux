@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_command::CommandDispatch;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
@@ -56,8 +55,8 @@ impl ChatLists<'_, '_> {
                     agent_key: model.0.agent_key.clone(),
                     level,
                 };
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload,
                 });
             }
@@ -73,8 +72,8 @@ impl ChatLists<'_, '_> {
                 let payload = SelectMode {
                     mode_id: mode.id.clone(),
                 };
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload,
                 });
             }
@@ -192,13 +191,13 @@ fn move_list(
 }
 
 fn select_list(
-    trigger: On<UiInput<ChatListSelectionChanged>>,
+    trigger: On<vmux_ecs::UiEvent<ChatListSelectionChanged>>,
     lists: ChatLists,
     composers: Query<&ComposerState>,
     mut selections: Query<&mut ChatListSelection>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(composer) = composers.get(webview) else {
         return;
     };
@@ -237,13 +236,13 @@ fn select_list(
 }
 
 fn composer_menu(
-    trigger: On<UiInput<ChatComposerMenuRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatComposerMenuRequest>>,
     mut menus: Query<&mut ActiveComposerMenu>,
     mut selections: Query<&mut ChatListSelection>,
     mut composers: Query<&mut ComposerState, With<SessionView>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(mut menu) = menus.get_mut(webview) else {
         return;
     };

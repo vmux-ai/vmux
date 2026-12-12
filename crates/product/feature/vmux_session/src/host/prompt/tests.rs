@@ -1,6 +1,5 @@
 use super::*;
 #[cfg(host)]
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::prompt_media::ChatAttachment;
 #[cfg(host)]
@@ -532,10 +531,10 @@ struct Interrupted(Vec<Entity>);
 
 #[cfg(host)]
 fn record_interruption(
-    input: On<UiInput<crate::onboarding::ChatCancelSetup>>,
+    input: On<vmux_ecs::UiEvent<crate::onboarding::ChatCancelSetup>>,
     mut recorded: ResMut<Interrupted>,
 ) {
-    recorded.0.push(input.event().webview);
+    recorded.0.push(input.event().page);
 }
 
 #[cfg(host)]

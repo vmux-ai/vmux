@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_command::{ResolvedLocale, WriteCommandRequests};
 use vmux_ecs::agent::{AgentContinuationRequest, AgentSessionRoot};
 use vmux_ecs::profile::Projects;
@@ -202,14 +201,14 @@ impl AgentWorkspacePicker<'_, '_> {
 }
 
 fn initialize_git_agent_choice(
-    trigger: On<UiInput<ChatChoiceSelected>>,
+    trigger: On<vmux_ecs::UiEvent<ChatChoiceSelected>>,
     choices: Query<(&PendingAgentChoice, &InitializeGitAgentChoice)>,
     mut continuations: MessageWriter<AgentContinuationRequest>,
     tabs: Query<(), With<Tab>>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let Ok((choice, initialize)) = choices.get(event.webview) else {
+    let Ok((choice, initialize)) = choices.get(event.page) else {
         return;
     };
     if choice.options.get(event.payload.index as usize).is_none() {
@@ -232,7 +231,7 @@ fn initialize_git_agent_choice(
         context: continuation,
     });
     commands
-        .entity(event.webview)
+        .entity(event.page)
         .remove::<(PendingAgentChoice, InitializeGitAgentChoice)>()
         .remove::<ChatSynced>();
 }

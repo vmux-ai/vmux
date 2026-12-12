@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::OpenRequest;
 use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
 
@@ -62,8 +61,8 @@ fn open_path(
     let Ok(contribution) = contributions.get(trigger.event().target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: trigger.event().webview,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: trigger.event().webview,
         payload: OpenRequest {
             value: format!("file://{}", contribution.0),
             open: trigger.event().open,

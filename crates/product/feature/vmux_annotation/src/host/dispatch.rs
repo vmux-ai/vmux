@@ -1,7 +1,6 @@
 use std::time::SystemTime;
 
 use bevy::prelude::{App, Commands, On, Plugin, Query, ResMut};
-use bevy_cef::prelude::UiInput;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
     AnnotationJumpRequest, AnnotationStatus, VisualRegion,
@@ -279,8 +278,8 @@ fn on_jump(
     };
     state.tray_open = false;
     state.dirty_ui = true;
-    commands.trigger(UiInput {
-        webview: trigger.event().page,
+    commands.trigger(UiEvent {
+        page: trigger.event().page,
         payload: OpenRequest {
             value: target,
             open: None,
@@ -448,7 +447,7 @@ mod tests {
     #[derive(bevy::prelude::Resource, Default)]
     struct CapturedOpens(Vec<OpenRequest>);
 
-    fn capture_open(trigger: On<UiInput<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
+    fn capture_open(trigger: On<UiEvent<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
         captured.0.push(trigger.event().payload.clone());
     }
 

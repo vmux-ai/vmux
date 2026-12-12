@@ -14,8 +14,6 @@ use crate::event::{
     ChatEscape, ChatListChooseRequest, ChatListSelectionChanged, ChatSubmit,
 };
 use bevy_app::{App, Plugin, Update};
-#[cfg(test)]
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 #[cfg(test)]
@@ -44,12 +42,10 @@ impl Plugin for ChatKeyPlugin {
             app.add_plugins(CommandRuntimePlugin);
         }
         app.add_plugins((
-            bevy_cef::prelude::UiEventPlugin::<(
-                ChatListSelectionChanged,
-                ChatComposerMenuRequest,
-            )>::default(),
             vmux_ecs::UiIpcEventPlugin::<(
+                ChatListSelectionChanged,
                 ChatListChooseRequest,
+                ChatComposerMenuRequest,
                 ChatDismissSelectorRequest,
             )>::default(),
             DispatchPlugin,

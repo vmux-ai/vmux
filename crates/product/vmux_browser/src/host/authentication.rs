@@ -2,7 +2,7 @@ use bevy::{
     ecs::system::{Commands as EcsCommands, SystemParam, SystemState},
     prelude::*,
 };
-use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive, UiInput};
+use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_ecs::{EntityTarget, PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWriter};
@@ -242,8 +242,8 @@ fn close(input: On<UiEvent<BrowserModalCloseRequest>>, mut host: AuthenticationH
     let Some((entity, _owner, view)) = target else {
         return;
     };
-    host.commands.trigger(UiInput {
-        webview: view,
+    host.commands.trigger(UiEvent {
+        page: view,
         payload: vmux_session::onboarding::ChatCancelSetup,
     });
     host.retire(entity);
@@ -317,8 +317,8 @@ fn dismiss(input: On<Receive<Dismiss>>, mut host: AuthenticationHost) {
     let Some((entity, _owner, view)) = target else {
         return;
     };
-    host.commands.trigger(UiInput {
-        webview: view,
+    host.commands.trigger(UiEvent {
+        page: view,
         payload: vmux_session::onboarding::ChatCancelSetup,
     });
     host.retire(entity);

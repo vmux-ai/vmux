@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
@@ -195,8 +194,8 @@ fn open_file(
         },
         _ => OpenTarget::InNewStack,
     };
-    commands.trigger(UiInput {
-        webview: event.page,
+    commands.trigger(UiEvent {
+        page: event.page,
         payload: vmux_api::command_bar::OpenRequest {
             value: request.url.clone(),
             open: Some(target),
