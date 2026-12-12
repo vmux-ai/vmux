@@ -3,12 +3,11 @@ use dioxus::prelude::*;
 pub use collection::{
     ManagerBadge, ManagerButton, ManagerButtonVariant, ManagerCard, ManagerCollection,
     ManagerDetails, ManagerGridSize, ManagerItem, ManagerList, ManagerRow, ManagerSection,
-    ManagerSelect, ManagerSelectItem, ManagerThumbnail, ManagerTone, ManagerView,
-    ManagerViewToggle,
+    ManagerThumbnail, ManagerTone, ManagerView, ManagerViewToggle,
 };
 pub use search::{
     ManagerAddButton, ManagerExpandableSearch, ManagerFilterSearch, ManagerIconButton,
-    ManagerSearch, ManagerSearchAction, ManagerSearchRow,
+    ManagerSearch, ManagerSearchAction, ManagerSearchRow, ManagerSelect, ManagerSelectItem,
 };
 pub use states::{ManagerEmpty, ManagerSkeleton, ManagerSpinner};
 

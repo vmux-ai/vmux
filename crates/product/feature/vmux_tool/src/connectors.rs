@@ -52,12 +52,22 @@ pub(crate) fn Accounts(state: McpServersUiState, query: String, view: ManagerVie
 #[component]
 fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element {
     let connected = server.status == McpServerStatus::Connected;
+    let configured = server.status == McpServerStatus::Configured;
     let id = server.id.clone();
     rsx! {
         ManagerItem {
-            view, icon: rsx! { ConnectorIcon { id: server.id.clone() } },
+            view,
+            muted: !connected && !configured,
+            reveal_actions_on_hover: !configured,
+            icon: rsx! { ConnectorIcon { id: server.id.clone() } },
             title: server.name, subtitle: server.description,
-            meta: rsx! { if connected { span { class: "text-[10px] text-muted-foreground", {translate("services-connected")} } } },
+            meta: rsx! {
+                if connected {
+                    span { class: "text-[10px] text-muted-foreground", {translate("services-connected")} }
+                } else if configured {
+                    span { class: "text-[10px] text-muted-foreground", {translate("tools-managed")} }
+                }
+            },
             details: rsx! {
                 if let Some(account) = server.account { span { class: "truncate text-xs text-muted-foreground", "{account}" } }
                 if let Some(url) = server.setup_url {
@@ -65,9 +75,7 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
                 }
             },
             actions: rsx! {
-                if server.status == McpServerStatus::Configured {
-                    span { class: "text-xs text-muted-foreground", {translate("tools-managed")} }
-                } else {
+                if !configured {
                     ManagerButton {
                         variant: ManagerButtonVariant::Ghost, disabled: pending,
                         onclick: move |_| {

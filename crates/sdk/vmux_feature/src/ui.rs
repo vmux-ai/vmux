@@ -235,6 +235,7 @@ fn AssignmentListRow(row: AssignmentRow, environment: String, allowed: bool) -> 
     rsx! {
         ManagerRow {
             title:row.key.clone(),subtitle:row.generation.clone(),show_icon:false,icon:rsx! {},
+            reveal_actions_on_hover:true,
             meta:rsx! { span { "{row.subjects}" } if row.active { span { {translate("features-assignment-active")} } } },
             actions:rsx! { ManagerButton { disabled:row.active || !allowed,
                 onclick:move |_| { let _=send(&FeatureAssignmentRetireRequest {key:row.key.clone(),environment:environment.clone(),generation:row.generation.clone()}); },

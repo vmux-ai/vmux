@@ -2,7 +2,6 @@ use dioxus::prelude::*;
 
 use crate::components::badge::{Badge, BadgeSize, BadgeTone};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
-use crate::components::dropdown::{DropdownOption, DropdownSelector};
 use crate::components::page::PageContent;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -170,6 +169,8 @@ pub fn ManagerRow(
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
     #[props(default)] disabled: bool,
+    #[props(default)] muted: bool,
+    #[props(default)] reveal_actions_on_hover: bool,
     #[props(default)] aria_label: Option<String>,
     #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
@@ -185,6 +186,21 @@ pub fn ManagerRow(
         (false, false) => {
             "group flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.025] sm:px-4"
         }
+    };
+    let icon_class = if muted {
+        "flex size-7 shrink-0 items-center justify-center text-muted-foreground/85 opacity-55 transition-opacity group-hover:opacity-100"
+    } else {
+        "flex size-7 shrink-0 items-center justify-center text-muted-foreground/85"
+    };
+    let title_class = if muted {
+        "truncate text-[13px] font-medium text-foreground/60 transition-colors group-hover:text-foreground"
+    } else {
+        "truncate text-[13px] font-medium text-foreground"
+    };
+    let actions_class = if reveal_actions_on_hover && !selected {
+        "flex shrink-0 items-center gap-1.5 opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+    } else {
+        "flex shrink-0 items-center gap-1.5"
     };
     rsx! {
         div {
@@ -217,13 +233,13 @@ pub fn ManagerRow(
                 }
             },
             if show_icon {
-                div { class: "flex size-7 shrink-0 items-center justify-center text-muted-foreground/85",
+                div { class: icon_class,
                     {icon}
                 }
             }
             div { class: "flex min-w-0 flex-1 flex-col gap-0.5",
                 div { class: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5",
-                    span { class: "truncate text-[13px] font-medium text-foreground", "{title}" }
+                    span { class: title_class, "{title}" }
                     {meta}
                 }
                 if !subtitle.is_empty() {
@@ -232,7 +248,7 @@ pub fn ManagerRow(
                 {details}
             }
             div {
-                class: "flex shrink-0 items-center gap-1.5",
+                class: actions_class,
                 onclick: move |event| event.stop_propagation(),
                 onkeydown: move |event| event.stop_propagation(),
                 {actions}
@@ -253,6 +269,8 @@ pub fn ManagerCard(
     #[props(default = true)] icon_surface: bool,
     #[props(default)] selected: bool,
     #[props(default)] disabled: bool,
+    #[props(default)] muted: bool,
+    #[props(default)] reveal_actions_on_hover: bool,
     #[props(default)] aria_label: Option<String>,
     #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
@@ -269,6 +287,21 @@ pub fn ManagerCard(
         (false, false) => {
             "group flex min-h-28 min-w-0 flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors"
         }
+    };
+    let icon_class = if muted {
+        "flex size-8 shrink-0 items-center justify-center text-muted-foreground/85 opacity-55 transition-opacity group-hover:opacity-100"
+    } else {
+        "flex size-8 shrink-0 items-center justify-center text-muted-foreground/85"
+    };
+    let title_class = if muted {
+        "truncate text-[13px] font-medium text-foreground/60 transition-colors group-hover:text-foreground"
+    } else {
+        "truncate text-[13px] font-medium text-foreground"
+    };
+    let actions_class = if reveal_actions_on_hover && !selected {
+        "flex shrink-0 items-center gap-2 opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+    } else {
+        "flex shrink-0 items-center gap-2"
     };
     rsx! {
         div {
@@ -299,18 +332,18 @@ pub fn ManagerCard(
             },
             div { class: "flex min-w-0 items-start gap-2.5",
                 if show_icon {
-                    div { class: "flex size-8 shrink-0 items-center justify-center text-muted-foreground/85",
+                    div { class: icon_class,
                         {icon}
                     }
                 }
                 div { class: "min-w-0 flex-1",
-                    div { class: "truncate text-[13px] font-medium text-foreground", "{title}" }
+                    div { class: title_class, "{title}" }
                     if !subtitle.is_empty() {
                         div { class: "mt-0.5 truncate text-xs text-muted-foreground/75", "{subtitle}" }
                     }
                 }
                 div {
-                    class: "flex shrink-0 items-center gap-2",
+                    class: actions_class,
                     onclick: move |event| event.stop_propagation(),
                     onkeydown: move |event| event.stop_propagation(),
                     {actions}
@@ -335,13 +368,15 @@ pub fn ManagerItem(
     #[props(default = rsx! {})] details: Element,
     #[props(default)] selected: bool,
     #[props(default)] disabled: bool,
+    #[props(default)] muted: bool,
+    #[props(default)] reveal_actions_on_hover: bool,
     #[props(default)] aria_label: Option<String>,
     #[props(default)] onselect: Option<EventHandler<NavigationGesture>>,
 ) -> Element {
     if view == ManagerView::Grid {
-        rsx! { ManagerCard { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, aria_label, onselect } }
+        rsx! { ManagerCard { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, muted, reveal_actions_on_hover, aria_label, onselect } }
     } else {
-        rsx! { ManagerRow { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, aria_label, onselect } }
+        rsx! { ManagerRow { icon_surface: false, icon, title, subtitle, meta, actions, details, selected, disabled, muted, reveal_actions_on_hover, aria_label, onselect } }
     }
 }
 
@@ -434,62 +469,6 @@ pub fn ManagerButton(
             disabled,
             onclick,
             {children}
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ManagerSelectItem {
-    pub value: String,
-    pub label: String,
-}
-
-#[component]
-pub fn ManagerSelect(
-    items: Vec<ManagerSelectItem>,
-    value: Option<String>,
-    placeholder: String,
-    #[props(default)] disabled: bool,
-    onselect: EventHandler<String>,
-) -> Element {
-    let mut open = use_signal(|| false);
-    let selected = value.unwrap_or_default();
-    let empty = items.is_empty();
-    let label = items
-        .iter()
-        .find(|item| item.value == selected)
-        .map(|item| item.label.clone())
-        .unwrap_or_else(|| placeholder.clone());
-    let disabled = disabled || empty;
-
-    rsx! {
-        DropdownSelector {
-            label,
-            open: open(),
-            active: !selected.is_empty(),
-            disabled,
-            always_show_indicator: true,
-            class: "min-w-0".to_string(),
-            trigger_class: "w-full min-w-28 justify-between border border-control-border bg-control-bg px-2.5 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25".to_string(),
-            popup_class: "max-h-80 min-w-40 overflow-y-auto p-1".to_string(),
-            on_open_change: move |next| open.set(next),
-            on_dismiss: move |_| open.set(false),
-            for item in items {
-                {
-                    let item_selected = item.value == selected;
-                    rsx! {
-                        DropdownOption {
-                            key: "{item.value}",
-                            label: item.label,
-                            selected: item_selected,
-                            onclick: move |_| {
-                                open.set(false);
-                                onselect.call(item.value.clone());
-                            },
-                        }
-                    }
-                }
-            }
         }
     }
 }

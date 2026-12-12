@@ -187,6 +187,7 @@ fn ToolRow(
             show_icon,
             icon_surface: !provider.provider.is("acp"),
             selected,
+            reveal_actions_on_hover: true,
             onselect: move |_| onselect.call(selection.clone()),
             icon: rsx! {
                 ToolThumbnail {
@@ -222,6 +223,7 @@ fn ToolCard(
             show_icon: provider.thumbnails,
             icon_surface: !provider.provider.is("acp"),
             selected,
+            reveal_actions_on_hover: true,
             onselect: move |_| onselect.call(selection.clone()),
             icon: rsx! {
                 ToolThumbnail {
