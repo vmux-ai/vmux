@@ -63,6 +63,11 @@ impl InterpreterShell {
     #[cfg(native_webview)]
     pub(crate) fn into_response(mut self) -> wry::http::Response<Vec<u8>> {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
+        #[cfg(target_os = "windows")]
+        let csp = format!(
+            "default-src 'self' vmux: git: http://vmux.favicon http://vmux.map data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: http://vmux.favicon http://vmux.map data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        );
+        #[cfg(not(target_os = "windows"))]
         let csp = format!(
             "default-src 'self' vmux: git: data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );

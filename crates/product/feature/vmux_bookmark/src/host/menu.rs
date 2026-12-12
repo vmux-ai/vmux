@@ -418,6 +418,7 @@ fn show(
         let handle = wrapper.window_handle().ok()?;
         match handle.as_raw() {
             RawWindowHandle::AppKit(handle) => Some(handle.ns_view.as_ptr()),
+            RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as *mut std::ffi::c_void),
             _ => None,
         }
     });
