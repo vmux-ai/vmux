@@ -153,8 +153,10 @@ impl BlockInsertText<'_> {
         if self.0.is_some() {
             let trimmed = self.1.trim_end();
             let cut = trimmed
-                .rfind(|c: char| !c.is_alphanumeric() && c != '_')
-                .map(|i| i + 1)
+                .char_indices()
+                .rev()
+                .find(|(_, c)| !c.is_alphanumeric() && *c != '_')
+                .map(|(i, c)| i + c.len_utf8())
                 .unwrap_or(0);
             self.1.truncate(cut);
         }

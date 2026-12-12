@@ -299,7 +299,7 @@ pub(in crate::host::editing) struct PasteTextRequest {
 }
 
 impl Intent for PasteTextRequest {
-    const PER_CARET: bool = false;
+    const PER_CARET: bool = true;
     const PREVIEW_ALLOWED: bool = false;
     fn document(&self) -> Option<uuid::Uuid> {
         self.document

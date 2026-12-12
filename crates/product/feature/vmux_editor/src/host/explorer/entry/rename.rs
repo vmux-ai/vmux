@@ -265,7 +265,7 @@ fn prepare(trigger: On<KnowledgeReady>, pending: ReadyRenames, mut commands: Com
     commands.trigger(PrepareKnowledgeRename {
         entity: trigger.entity,
         old: pending.old.clone(),
-        new: pending.old.with_file_name(&pending.name),
+        new: pending.old.with_file_name(pending.name.trim()),
     });
 }
 

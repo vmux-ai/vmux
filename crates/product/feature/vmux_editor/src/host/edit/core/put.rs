@@ -8,8 +8,8 @@ impl EditCoreItem<'_, '_> {
             return false;
         };
         let was_visual = self.mode.value.is_visual();
-        let mut visual_insert_at = None;
-        let mut checkpointed = false;
+        let was_visual_line = self.mode.value == EditMode::VisualLine;
+        let (mut visual_insert_at, mut checkpointed) = (None, false);
         if self.mode.value == EditMode::VisualBlock {
             let rows = self.block_rows();
             let start = rows.first().map(|r| r.start);
@@ -18,7 +18,7 @@ impl EditCoreItem<'_, '_> {
             checkpointed = true;
         } else if was_visual {
             let range = self.visual_range();
-            let kind = if self.mode.value == EditMode::VisualLine {
+            let kind = if was_visual_line {
                 RegisterKind::Linewise
             } else {
                 RegisterKind::Charwise
@@ -35,12 +35,12 @@ impl EditCoreItem<'_, '_> {
             self.mode.value = EditMode::Normal;
             self.set_caret(pos);
         }
-        let count = count.max(1);
+        let text = value.text.repeat(count.max(1));
         if !checkpointed {
             self.checkpoint(Group::Other);
         }
         if self.mode.value == EditMode::Insert && !was_visual {
-            let (head, text) = (self.primary().head, value.text.repeat(count));
+            let head = self.primary().head;
             self.buf_insert(head, &text);
             self.set_caret(head + text.chars().count());
             return true;
@@ -55,7 +55,6 @@ impl EditCoreItem<'_, '_> {
                         .next_grapheme(head)
                         .min(self.resolve_motion(head, Motion::LineEnd))
                 };
-                let text = value.text.repeat(count);
                 self.buf_insert(at, &text);
                 self.set_caret((at + text.chars().count()).saturating_sub(1).max(at));
             }
@@ -66,27 +65,27 @@ impl EditCoreItem<'_, '_> {
                 for (offset, row) in value.text.split('\n').enumerate() {
                     let target = line + offset;
                     if target >= TextBufferOps(&self.buffer).len_lines() {
-                        let end = TextBufferOps(&self.buffer).len_chars();
-                        self.buf_insert(end, "\n");
+                        self.buf_insert(TextBufferOps(&self.buffer).len_chars(), "\n");
                     }
-                    let base = TextBufferOps(&self.buffer).line_to_char(target);
-                    let len = TextBufferOps(&self.buffer).line_len_chars(target);
+                    let ops = TextBufferOps(&self.buffer);
+                    let (base, len) = (ops.line_to_char(target), ops.line_len_chars(target));
                     let pad = col.saturating_sub(len);
                     if pad > 0 {
                         self.buf_insert(base + len, &" ".repeat(pad));
                     }
-                    self.buf_insert(base + col.min(len + pad), &row.repeat(count));
+                    self.buf_insert(base + col.min(len + pad), &row.repeat(count.max(1)));
                 }
                 self.set_caret(TextBufferOps(&self.buffer).coords_to_char(line, col));
             }
             RegisterKind::Linewise => {
                 let (line, _) = TextBufferOps(&self.buffer).char_to_coords(self.primary().head);
-                let mut text = value.text.repeat(count);
-                if !text.ends_with('\n') {
-                    text.push('\n');
-                }
+                let text = if text.ends_with('\n') {
+                    text
+                } else {
+                    format!("{text}\n")
+                };
                 let ops = TextBufferOps(&self.buffer);
-                let mut at = if before {
+                let mut at = if before || was_visual_line {
                     ops.line_to_char(line)
                 } else if line + 1 < ops.len_lines() {
                     ops.line_to_char(line + 1)

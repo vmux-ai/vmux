@@ -84,7 +84,7 @@ impl VimInput<'_> {
                 }
                 EditMode::Normal | EditMode::CommandLine => {
                     self.reset();
-                    vec![]
+                    vec![EditCommand::CollapseCarets]
                 }
             };
         }
