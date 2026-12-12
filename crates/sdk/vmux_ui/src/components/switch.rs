@@ -29,9 +29,9 @@ impl SwitchSize {
     }
 }
 
-const SWITCH: &str = "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-foreground/[0.15] ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-foreground/[0.22] data-[state=checked]:bg-primary data-[state=checked]:ring-transparent data-[state=checked]:hover:bg-primary/90 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+const SWITCH: &str = "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-foreground/[0.14] ring-1 ring-inset ring-border transition-[background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-foreground/[0.2] data-[state=checked]:bg-primary data-[state=checked]:ring-transparent data-[state=checked]:hover:bg-primary/90 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
-const SWITCH_THUMB: &str = "pointer-events-none block translate-x-0 rounded-full bg-card shadow-[0_1px_3px_rgba(0,0,0,0.22),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-[transform,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-active:scale-95 group-data-[state=checked]:bg-primary-foreground motion-reduce:transition-none motion-reduce:group-active:scale-100";
+const SWITCH_THUMB: &str = "pointer-events-none block translate-x-0 rounded-full bg-popover shadow-[0_1px_3px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-[transform,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-active:scale-95 group-data-[state=checked]:bg-primary-foreground motion-reduce:transition-none motion-reduce:group-active:scale-100";
 
 #[derive(Props, Clone, PartialEq)]
 pub struct SwitchProps {
