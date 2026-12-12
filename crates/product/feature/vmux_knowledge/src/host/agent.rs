@@ -381,7 +381,7 @@ fn write(
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
-                        request_id: request.reply.request_id.0,
+                        request_id: None,
                         focus: false,
                     });
                     AgentCommandResult::Text(format!("Knowledge saved: {}", path.display()))
@@ -419,7 +419,7 @@ fn patch(
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
-                        request_id: request.reply.request_id.0,
+                        request_id: None,
                         focus: false,
                     });
                 }

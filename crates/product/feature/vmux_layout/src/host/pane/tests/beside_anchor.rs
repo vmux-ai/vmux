@@ -28,7 +28,7 @@ fn auto_browser_reuses_bucket_before_terminal_splits_existing_tail() {
             pane: file_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -39,7 +39,7 @@ fn auto_browser_reuses_bucket_before_terminal_splits_existing_tail() {
             pane: file_pane,
             direction: None,
             url: "vmux://terminal/".into(),
-            request_id: [1u8; 16],
+            request_id: Some([1u8; 16]),
             focus: false,
         });
     app.update();
@@ -102,7 +102,7 @@ fn auto_browser_reuses_bucket_before_same_batch_terminal_splits_existing_tail() 
             pane: file_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.world_mut()
@@ -111,7 +111,7 @@ fn auto_browser_reuses_bucket_before_same_batch_terminal_splits_existing_tail() 
             pane: file_pane,
             direction: None,
             url: "vmux://terminal/".into(),
-            request_id: [1u8; 16],
+            request_id: Some([1u8; 16]),
             focus: false,
         });
     app.update();
@@ -174,7 +174,7 @@ fn forced_split_anchor_keeps_current_tail_when_browser_reuses_bucket() {
             pane: file_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -231,7 +231,7 @@ fn forced_split_anchor_ignores_exact_reused_browser_page() {
             pane: file_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -430,7 +430,7 @@ fn open_beside_splits_the_given_pane() {
             pane: anchor_pane,
             direction: Some(PaneDirection::Right),
             url: "vmux://terminal/".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: true,
         });
     app.update();
@@ -467,7 +467,7 @@ fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
             pane: anchor_pane,
             direction: Some(PaneDirection::Right),
             url: "vmux://terminal/".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -512,7 +512,7 @@ fn batched_open_beside_makes_no_empty_panes() {
                 pane: anchor_pane,
                 direction: Some(direction),
                 url: "vmux://terminal/".into(),
-                request_id: [0u8; 16],
+                request_id: Some([0u8; 16]),
                 focus: false,
             });
     }

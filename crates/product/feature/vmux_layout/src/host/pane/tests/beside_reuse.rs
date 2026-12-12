@@ -45,7 +45,7 @@ fn auto_first_file_splits_terminal_when_terminal_is_newer() {
             pane: agent_pane,
             direction: None,
             url: "file:///repo/README.md".into(),
-            request_id: [9; 16],
+            request_id: Some([9; 16]),
             focus: false,
         });
     app.update();
@@ -109,7 +109,7 @@ fn auto_browser_open_after_files_becomes_anchor_for_terminal() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
         app.update();
@@ -183,7 +183,7 @@ fn auto_file_after_terminal_stacks_in_existing_file_bucket() {
                 pane: agent_pane,
                 direction: None,
                 url: url.into(),
-                request_id: [i as u8; 16],
+                request_id: Some([i as u8; 16]),
                 focus: false,
             });
         app.update();
@@ -245,7 +245,7 @@ fn auto_duplicate_url_reuses_pending_open_in_same_batch() {
                 pane: agent_pane,
                 direction: None,
                 url: "https://github.com/vmux-ai/vmux/pull/221".into(),
-                request_id: [i; 16],
+                request_id: Some([i; 16]),
                 focus: false,
             });
     }
@@ -288,7 +288,7 @@ fn auto_duplicate_url_reuses_pending_page_open_task() {
             pane: agent_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux/pull/221".into(),
-            request_id: [0; 16],
+            request_id: Some([0; 16]),
             focus: false,
         });
     app.update();
@@ -317,7 +317,7 @@ fn auto_duplicate_url_reuses_pending_page_open_task() {
             pane: agent_pane,
             direction: None,
             url: "https://github.com/vmux-ai/vmux/pull/221".into(),
-            request_id: [1; 16],
+            request_id: Some([1; 16]),
             focus: false,
         });
     app.update();
@@ -359,7 +359,7 @@ fn direction_batched_new_type_uses_split_target_size() {
             pane: agent_pane,
             direction: Some(PaneDirection::Right),
             url: "file:///repo/crates/vmux_acp/src/plugin.rs".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.world_mut()
@@ -368,7 +368,7 @@ fn direction_batched_new_type_uses_split_target_size() {
             pane: agent_pane,
             direction: None,
             url: "vmux://terminal/".into(),
-            request_id: [1u8; 16],
+            request_id: Some([1u8; 16]),
             focus: false,
         });
     app.update();
@@ -423,7 +423,7 @@ fn auto_new_type_splits_anchor() {
             pane: browser_pane,
             direction: None,
             url: "file:///x.rs".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -466,7 +466,7 @@ fn auto_reuse_focuses_existing_url_without_new_stack() {
             pane: browser_pane,
             direction: None,
             url: "https://a.com".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: true,
         });
     app.update();
@@ -518,7 +518,7 @@ fn auto_reuse_focuses_existing_file_with_different_fragment() {
             pane: file_pane,
             direction: None,
             url: "file:///repo/src/main.rs#L42".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: true,
         });
     app.update();
@@ -562,7 +562,7 @@ fn auto_reuse_file_with_different_fragment_navigates_existing_stack() {
             pane: file_pane,
             direction: None,
             url: "file:///repo/src/main.rs#L42".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();
@@ -614,7 +614,7 @@ fn explicit_direction_reuse_focuses_existing_file_with_different_fragment() {
             pane: file_pane,
             direction: Some(PaneDirection::Right),
             url: "file:///repo/src/main.rs#L42".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: true,
         });
     app.update();
@@ -667,7 +667,7 @@ fn reuse_with_focus_false_does_not_activate_existing_tab() {
             pane: file_pane,
             direction: None,
             url: "file:///repo/src/main.rs#L42".into(),
-            request_id: [0u8; 16],
+            request_id: Some([0u8; 16]),
             focus: false,
         });
     app.update();

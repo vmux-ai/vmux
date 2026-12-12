@@ -79,7 +79,7 @@ pub struct PlacementStarting {
 struct OpenIntent {
     url: String,
     direction: Option<PaneDirection>,
-    request_id: [u8; 16],
+    request_id: Option<[u8; 16]>,
     focus: bool,
 }
 
@@ -132,10 +132,10 @@ fn admit_open(
 ) {
     for request in requests.read() {
         let Some(scope) = layout.scope(request.pane) else {
-            if !layout.registered(&request.url) {
+            if let Some(request_id) = request.request_id {
                 responses.write(
                     vmux_ecs::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                        request.request_id,
+                        request_id,
                     ))
                     .response(vmux_api::protocol::AgentCommandResult::Error(
                         "placement source is unavailable".into(),

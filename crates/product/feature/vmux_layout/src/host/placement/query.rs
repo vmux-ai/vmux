@@ -120,10 +120,6 @@ impl PlacementQuery<'_, '_> {
         Some(vmux_ecs::PageNavigationOps(*nav).id())
     }
 
-    pub(super) fn registered(&self, url: &str) -> bool {
-        self.placements.registered(url)
-    }
-
     pub(super) fn stack_url(&self, stack: Entity) -> Option<&str> {
         for (target, intent, _) in &self.routed {
             if vmux_ecs::EntityTargetOps(*target).entity() == stack {

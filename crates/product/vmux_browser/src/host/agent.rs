@@ -205,7 +205,7 @@ fn navigate(
                     pane: agent_pane,
                     direction: None,
                     url: request.payload.url.clone(),
-                    request_id: request.reply.request_id.0,
+                    request_id: Some(request.reply.request_id.0),
                     focus: false,
                 });
                 continue;

@@ -246,7 +246,7 @@ fn sync_windowed_frames(
     browser_q: WindowedBrowserQuery,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
-    capturing: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
+    capturing: Query<&bevy_cef::prelude::HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
     let force_raise = !added_hidden_windows.is_empty() || removed_hidden_windows.read().count() > 0;
     let (mut hidden, mut visible) = (Vec::new(), Vec::new());
@@ -323,12 +323,13 @@ fn sync_windowed_frames(
             &applier.settings,
             scale,
         );
+        let window_capturing = host_window.is_some_and(|w| capturing.iter().any(|h| h.0 == w));
         applier.apply(
             entity,
             (frame, logical, scale),
             (header_frame.is_none(), visible_pane_count),
             ring,
-            (!capturing.is_empty() || transitioning, presentation),
+            (window_capturing || transitioning, presentation),
             generation,
             (shown, blocked, force_raise),
             (ready, paint_ready, presentation_ready, hosted),

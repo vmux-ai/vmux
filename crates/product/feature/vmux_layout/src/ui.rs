@@ -156,20 +156,39 @@ pub(super) fn LayoutDropdown(
             }
         },
     );
+    let active_overlay = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<String>)));
+    let effect_overlay = std::rc::Rc::clone(&active_overlay);
     let overlay_id = id.clone();
     use_effect(use_reactive!(|(overlay_id, open)| {
-        let _ = send(&LayoutOverlayEvent {
-            id: overlay_id.clone(),
-            active: open,
-            kind: LayoutOverlayKind::Popover,
-        });
+        let target = open.then(|| overlay_id.clone());
+        let mut current = effect_overlay.borrow_mut();
+        if *current == target {
+            return;
+        }
+        if let Some(prev) = current.take() {
+            let _ = send(&LayoutOverlayEvent {
+                id: prev,
+                active: false,
+                kind: LayoutOverlayKind::Popover,
+            });
+        }
+        if let Some(next) = target {
+            let _ = send(&LayoutOverlayEvent {
+                id: next.clone(),
+                active: true,
+                kind: LayoutOverlayKind::Popover,
+            });
+            *current = Some(next);
+        }
     }));
     use_drop(move || {
-        let _ = send(&LayoutOverlayEvent {
-            id,
-            active: false,
-            kind: LayoutOverlayKind::Popover,
-        });
+        if let Some(prev) = active_overlay.borrow_mut().take() {
+            let _ = send(&LayoutOverlayEvent {
+                id: prev,
+                active: false,
+                kind: LayoutOverlayKind::Popover,
+            });
+        }
     });
     rsx! {
         Dropdown {
