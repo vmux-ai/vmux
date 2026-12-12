@@ -1,29 +1,26 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
 };
-use vmux_ecs::PageMetadata;
-use vmux_ecs::UiStateWrite;
+use vmux_ecs::{
+    OperationError, OperationState, PageMetadata, Revision, UiEvent, UiIpcEventPlugin, UiIpcSet,
+    UiPageReady, UiStateWrite,
+};
 use vmux_layout::LayoutUiStateUpdates;
 
 use crate::host::{Binding, RuntimeIds};
 use crate::{Catalog, ExtensionSet, Pin, Toggle, Uninstall};
-use vmux_ecs::{OperationError, OperationState, Revision};
 
 pub(crate) struct ExtensionCatalogPlugin;
 
 impl Plugin for ExtensionCatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenManagerRequest>()
-            .configure_sets(
-                Update,
-                ExtensionSet::Step.after(bevy_cef::prelude::UiEventSystems::Flush),
-            )
+            .configure_sets(Update, ExtensionSet::Step.after(UiIpcSet::Dispatch))
             .add_plugins((
                 crate::install::InstallPlugin,
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     ExtToggleRequest,
                     ExtUninstallRequest,
                     ExtPinRequest,
@@ -151,11 +148,11 @@ fn spawn(mut commands: Commands) {
 }
 
 fn page_ready(
-    trigger: On<UiInput<vmux_api::PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<(Has<vmux_layout::LayoutCef>, Option<&PageMetadata>)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok((layout, metadata)) = pages.get(webview) else {
         return;
     };
@@ -178,7 +175,7 @@ fn page_ready(
 }
 
 fn toggle(
-    trigger: On<UiInput<ExtToggleRequest>>,
+    trigger: On<UiEvent<ExtToggleRequest>>,
     profile: vmux_ecs::profile::CurrentProfile,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
@@ -201,7 +198,7 @@ fn toggle(
 }
 
 fn uninstall(
-    trigger: On<UiInput<ExtUninstallRequest>>,
+    trigger: On<UiEvent<ExtUninstallRequest>>,
     profile: vmux_ecs::profile::CurrentProfile,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
@@ -224,7 +221,7 @@ fn uninstall(
 }
 
 fn pin(
-    trigger: On<UiInput<ExtPinRequest>>,
+    trigger: On<UiEvent<ExtPinRequest>>,
     profile: vmux_ecs::profile::CurrentProfile,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
@@ -312,17 +309,17 @@ fn project(
 }
 
 fn open_manager(
-    _trigger: On<UiInput<ExtOpenManagerRequest>>,
+    _trigger: On<UiEvent<ExtOpenManagerRequest>>,
     mut requests: MessageWriter<OpenManagerRequest>,
 ) {
     requests.write(OpenManagerRequest);
 }
 
 fn filter(
-    trigger: On<UiInput<ExtFilterRequest>>,
+    trigger: On<UiEvent<ExtFilterRequest>>,
     mut subscribers: Query<&mut ExtensionSubscriber>,
 ) {
-    let Ok(mut subscriber) = subscribers.get_mut(trigger.event().webview) else {
+    let Ok(mut subscriber) = subscribers.get_mut(trigger.event_target()) else {
         return;
     };
     SubscriberOps(&mut subscriber).filter(&trigger.event().payload.query);
@@ -461,10 +458,7 @@ mod scheduling_tests {
                 .add_message::<vmux_layout::stack::OpenRequest>()
                 .add_message::<crate::filesystem::MaterializeRequest>()
                 .add_message::<crate::filesystem::MaterializeCompleted>()
-                .add_systems(
-                    Update,
-                    emit.in_set(bevy_cef::prelude::UiEventSystems::Flush),
-                );
+                .add_systems(Update, emit.in_set(UiIpcSet::Dispatch));
         }
     }
 
@@ -477,8 +471,8 @@ mod scheduling_tests {
             return;
         }
         pending.0 = false;
-        commands.trigger(UiInput {
-            webview: *root,
+        commands.trigger(UiEvent {
+            page: *root,
             payload: ExtPinRequest {
                 id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
                 pinned: true,
@@ -550,10 +544,7 @@ mod tests {
             .id();
 
         for webview in [extension, layout, unrelated] {
-            app.world_mut().trigger(UiInput {
-                webview,
-                payload: vmux_api::PageReady {},
-            });
+            app.world_mut().trigger(UiPageReady { page: webview });
         }
         app.update();
 

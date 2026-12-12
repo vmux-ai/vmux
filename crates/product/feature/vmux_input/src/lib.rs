@@ -37,10 +37,8 @@ impl Plugin for InputPlugin {
         app.add_plugins((
             PointerPlugin,
             capture::CapturePlugin,
-            bevy_cef::prelude::UiEventPlugin::<(
-                vmux_api::input::KeyStroke,
-                vmux_api::input::KeyContextRequest,
-            )>::default(),
+            bevy_cef::prelude::UiEventPlugin::<(vmux_api::input::KeyStroke,)>::default(),
+            vmux_ecs::UiIpcEventPlugin::<(vmux_api::input::KeyContextRequest,)>::default(),
         ));
         #[cfg(all(host, any(target_os = "macos", test)))]
         app.add_plugins(keyboard::KeyboardPlugin);

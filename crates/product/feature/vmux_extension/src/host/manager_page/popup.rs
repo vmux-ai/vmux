@@ -1,13 +1,13 @@
 use bevy::prelude::*;
 #[cfg(all(test, target_os = "macos"))]
 use bevy_cef::prelude::Browsers;
-use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin, UiEventPlugin};
+use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin};
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
 };
 use vmux_browser::PopupBounds as ExtensionPopupBounds;
-use vmux_ecs::{KeyboardOwner, UiStateWrite};
+use vmux_ecs::{KeyboardOwner, UiIpcEventPlugin, UiStateWrite};
 use vmux_layout::{LayoutCef, state::LayoutUiState};
 
 use super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
@@ -29,7 +29,7 @@ impl Plugin for PopupPlugin {
         app.add_message::<OpenRequest>()
             .add_message::<CloseRequest>()
             .add_plugins((
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     ExtensionPopupOpenRequest,
                     ExtensionPopupBoundsRequest,
                     ExtensionPopupCloseRequest,

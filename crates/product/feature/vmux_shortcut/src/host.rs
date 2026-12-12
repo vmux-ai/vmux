@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use inspector::{
     ProbeEval, ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin,
 };
@@ -10,8 +9,10 @@ use vmux_command::{
     CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, ResolvedLocale,
     Shortcut,
 };
-use vmux_ecs::page::PageReady;
-use vmux_ecs::{CollectionView, PageOpenSet, PageOpenTask, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    CollectionView, PageOpenSet, PageOpenTask, UiEvent, UiIpcEventPlugin, UiPageReady, UiState,
+    UiStatePlugin, UiStateWrite,
+};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_input::NativeKeyInput;
 use vmux_layout::hosted_page::HostedUiPlugin;
@@ -46,7 +47,7 @@ impl Plugin for ShortcutPlugin {
             ShortcutProbePlugin,
             ShortcutInterceptPlugin,
             HostedUiPlugin::<Shortcuts>::new(Self::manifest()),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ShortcutProbePressRequest,
                 ShortcutProbeClearRequest,
                 ShortcutCollectionViewRequest,
@@ -402,12 +403,12 @@ impl From<&NativeKeyInput> for ShortcutStroke {
 }
 
 fn sync_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     mut views: Query<(&mut Shortcuts, &mut CollectionView)>,
     hierarchy: SpaceHierarchy,
     spaces: Query<&CollectionView, (With<Space>, Without<Shortcuts>)>,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok((mut marker, mut view)) = views.get_mut(webview) else {
         return;
     };
@@ -420,12 +421,12 @@ fn sync_ready(
 }
 
 fn collection_view(
-    trigger: On<UiInput<ShortcutCollectionViewRequest>>,
+    trigger: On<UiEvent<ShortcutCollectionViewRequest>>,
     hierarchy: SpaceHierarchy,
     mut spaces: Query<&mut CollectionView, (With<Space>, Without<Shortcuts>)>,
     mut views: Query<&mut CollectionView, With<Shortcuts>>,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok(mut current_view) = views.get_mut(webview) else {
         return;
     };

@@ -4,10 +4,9 @@ use crate::{
     ShortcutProbeClearRequest, ShortcutProbePress, ShortcutProbePressRequest, ShortcutStroke,
 };
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_command::KeyContext;
-use vmux_ecs::UnixMillis;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use vmux_ecs::{UiEvent, UnixMillis};
 
 use super::{CanonicalBindings, Shortcuts};
 
@@ -128,7 +127,7 @@ pub(super) enum ProbeMatch {
 pub(super) struct ProbePendingAt(pub(super) Option<i64>);
 
 fn probe_press_request(
-    trigger: On<UiInput<ShortcutProbePressRequest>>,
+    trigger: On<UiEvent<ShortcutProbePressRequest>>,
     views: Query<(), With<Shortcuts>>,
     mut commands: Commands,
 ) {
@@ -144,7 +143,7 @@ fn probe_press_request(
 }
 
 fn probe_clear_request(
-    trigger: On<UiInput<ShortcutProbeClearRequest>>,
+    trigger: On<UiEvent<ShortcutProbeClearRequest>>,
     mut views: Query<(&mut ProbeSequence, &mut ProbeMatch, &mut ProbePendingAt), With<Shortcuts>>,
     mut commands: Commands,
 ) {
