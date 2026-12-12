@@ -274,7 +274,17 @@ mod tests {
     #[test]
     fn all_feature_mdx_files_parse_with_valid_stages_and_demos() {
         let features = all_features();
-        assert_eq!(features.len(), 40);
+        assert_eq!(features.len(), 39);
+        assert!(features.iter().all(|f| f.slug != "side-sheet"));
+        assert_eq!(
+            features
+                .iter()
+                .find(|f| f.slug == "layout")
+                .unwrap()
+                .steps
+                .len(),
+            6
+        );
         assert!(features.iter().any(|f| f.slug == "annotations"));
         assert_eq!(features[0].slug, "start-page");
         assert_eq!(features[1].slug, "browser");
