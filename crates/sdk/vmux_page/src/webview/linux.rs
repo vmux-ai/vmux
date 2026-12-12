@@ -9,6 +9,7 @@ impl Gtk {
         if gtk::is_initialized() {
             return Ok(());
         }
+        gtk::gdk::set_allowed_backends("x11");
         gtk::init().map_err(|_| wry::Error::UnsupportedWindowHandle)
     }
 

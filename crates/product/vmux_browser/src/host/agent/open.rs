@@ -326,14 +326,20 @@ impl External {
     }
 
     fn open(self) -> std::io::Result<()> {
-        let program = if cfg!(target_os = "macos") {
-            "open"
+        let mut command = if cfg!(target_os = "macos") {
+            let mut cmd = std::process::Command::new("open");
+            cmd.arg(self.0.as_str());
+            cmd
+        } else if cfg!(target_os = "windows") {
+            let mut cmd = std::process::Command::new("rundll32.exe");
+            cmd.args(["url.dll,FileProtocolHandler", self.0.as_str()]);
+            cmd
         } else {
-            "xdg-open"
+            let mut cmd = std::process::Command::new("xdg-open");
+            cmd.arg(self.0.as_str());
+            cmd
         };
-        let mut child = std::process::Command::new(program)
-            .arg(self.0.as_str())
-            .spawn()?;
+        let mut child = command.spawn()?;
         std::thread::Builder::new()
             .name("external-browser".into())
             .spawn(move || {

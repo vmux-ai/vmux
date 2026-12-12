@@ -1,6 +1,11 @@
 use dioxus_interpreter_js::NATIVE_JS;
 use dioxus_interpreter_js::unified_bindings::SLEDGEHAMMER_JS;
 
+#[cfg(all(native_webview, target_os = "windows"))]
+const CROSS_HOST_CSP: &str = " http://vmux.favicon http://vmux.map";
+#[cfg(all(native_webview, not(target_os = "windows")))]
+const CROSS_HOST_CSP: &str = "";
+
 pub struct InterpreterShell {
     root_id: &'static str,
     base_uri: String,
@@ -64,7 +69,7 @@ impl InterpreterShell {
     pub(crate) fn into_response(mut self) -> wry::http::Response<Vec<u8>> {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let csp = format!(
-            "default-src 'self' vmux: git: data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file: data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+            "default-src 'self' vmux: git:{CROSS_HOST_CSP} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{CROSS_HOST_CSP} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );
         self.script_nonce = Some(nonce);
         wry::http::Response::builder()

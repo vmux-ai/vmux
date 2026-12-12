@@ -139,8 +139,8 @@ impl NativeWindows {
     }
 
     #[cfg(not(target_os = "macos"))]
-    fn matches(&self, _: &Browsers, _: Entity, _: Entity) -> bool {
-        false
+    fn matches(&self, browsers: &Browsers, owner: Entity, _: Entity) -> bool {
+        browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true)
     }
 }
 

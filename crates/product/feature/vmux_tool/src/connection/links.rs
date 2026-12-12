@@ -30,18 +30,24 @@ pub(super) struct ExternalLink(pub(super) String);
 #[derive(Component)]
 struct ExternalLinkTask(Task<Result<(), String>>);
 
-struct SystemBrowser;
+struct SystemBrowser<'a>(&'a str);
 
-impl SystemBrowser {
-    fn open(url: &str) -> Result<(), String> {
-        #[cfg(target_os = "macos")]
-        let program = "open";
-        #[cfg(not(target_os = "macos"))]
-        let program = "xdg-open";
-        let status = std::process::Command::new(program)
-            .arg(url)
-            .status()
-            .map_err(|error| error.to_string())?;
+impl SystemBrowser<'_> {
+    fn open(self) -> Result<(), String> {
+        let mut command = if cfg!(target_os = "macos") {
+            let mut cmd = std::process::Command::new("open");
+            cmd.arg(self.0);
+            cmd
+        } else if cfg!(target_os = "windows") {
+            let mut cmd = std::process::Command::new("rundll32.exe");
+            cmd.args(["url.dll,FileProtocolHandler", self.0]);
+            cmd
+        } else {
+            let mut cmd = std::process::Command::new("xdg-open");
+            cmd.arg(self.0);
+            cmd
+        };
+        let status = command.status().map_err(|error| error.to_string())?;
         if !status.success() {
             return Err(format!("System browser failed ({status})"));
         }
@@ -105,7 +111,7 @@ fn start(
         commands
             .entity(entity)
             .insert(ExternalLinkTask(IoTaskPool::get().spawn(async move {
-                let result = SystemBrowser::open(&url);
+                let result = SystemBrowser(&url).open();
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy::winit::WinitUserEvent::WakeUp);
                 }
