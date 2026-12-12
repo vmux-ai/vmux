@@ -145,60 +145,46 @@ fn write(
             continue;
         };
         let value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
-        let records = match value {
-            Ok(records) => records,
-            Err(error) => {
-                let failure = Failure::storage(error);
-                if initializing {
-                    commands.entity(root).insert(Error(failure));
-                } else {
-                    replies.write(MutationCompleted::failed(root, id, failure, creation));
-                }
-                commands
-                    .entity(root)
-                    .remove::<Writing>()
-                    .remove::<Loading>();
-                commands.entity(entity).despawn();
-                continue;
-            }
-        };
         let intent = if initializing {
-            Ok(serde_json::json!({"initialize": target.0}).to_string())
+            Some(serde_json::json!({"initialize": target.0}).to_string())
         } else if creation {
-            name.ok_or("missing profile creation name")
-                .map(|label| serde_json::json!({"create": label.as_str()}).to_string())
+            name.map(|l| serde_json::json!({"create": l.as_str()}).to_string())
         } else if let Some(binding) = binding {
-            Ok(serde_json::json!({"link": target.0, "binding": binding}).to_string())
+            Some(serde_json::json!({"link": target.0, "binding": binding}).to_string())
         } else if let Some(sync) = sync {
-            Ok(serde_json::json!({"sync": target.0, "enabled": sync.0}).to_string())
+            Some(serde_json::json!({"sync": target.0, "enabled": sync.0}).to_string())
         } else {
-            name.ok_or("missing profile rename name").map(|label| {
-                serde_json::json!({"rename": target.0, "name": label.as_str()}).to_string()
-            })
+            name.map(|l| serde_json::json!({"rename": target.0, "name": l.as_str()}).to_string())
         };
         let directory = if creation {
-            capture
-                .directory
-                .ok_or("missing profile creation directory")
-                .map(|dir| Some(dir.0.clone()))
+            capture.directory.map(|dir| Some(dir.0.clone()))
         } else {
-            Ok(capture.ensure.map(|dir| dir.0.clone()))
+            Some(capture.ensure.map(|dir| dir.0.clone()))
         };
-        let (Ok(operation_id), Ok(intent), Ok(directory)) = (id.0.parse(), intent, directory)
-        else {
-            replies.write(MutationCompleted::failed(
-                root,
-                id,
-                Failure::storage("incomplete mutation payload".into()),
-                creation,
-            ));
-            commands
-                .entity(root)
-                .remove::<Writing>()
-                .remove::<Loading>();
-            commands.entity(entity).despawn();
-            continue;
-        };
+        let (records, operation_id, intent, directory) =
+            match (value, id.0.parse(), intent, directory) {
+                (Ok(records), Ok(operation_id), Some(intent), Some(directory)) => {
+                    (records, operation_id, intent, directory)
+                }
+                (Err(error), ..) => {
+                    let failure = Failure::storage(error);
+                    if initializing {
+                        commands.entity(root).insert(Error(failure));
+                    } else {
+                        replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    }
+                    commands.entity(root).remove::<(Writing, Loading)>();
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+                _ => {
+                    let failure = Failure::storage("incomplete mutation payload".into());
+                    replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    commands.entity(root).remove::<(Writing, Loading)>();
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+            };
         #[cfg(feature = "profile-sync")]
         let intent = if let (Some(scope), Some(checkpoint)) = (capture.scope, capture.checkpoint) {
             serde_json::json!({"profile_adopt": target.0, "name": name.map(|name| name.as_str()), "scope": scope, "checkpoint": checkpoint, "creation": creation}).to_string()
