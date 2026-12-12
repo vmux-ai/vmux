@@ -287,12 +287,7 @@ fn collect<Q: QueryFetch>(
             if let Some(error) = failure {
                 snapshot.error = Some(error);
                 if is_active && in_flight.attempt <= policy.retry_max {
-                    let shift = in_flight.attempt.saturating_sub(1).min(30);
-                    let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
-                    let base = policy.retry_base_ms.max(0);
-                    let delay = base
-                        .saturating_mul(factor)
-                        .min(policy.retry_max_ms.max(base));
+                    let delay = crate::QueryPolicyOps(policy).retry_delay_ms(in_flight.attempt);
                     commands.entity(entity).insert((
                         QueryRetryAt {
                             retry_at_ms: now.saturating_add(delay),
