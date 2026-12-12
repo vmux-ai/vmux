@@ -1,14 +1,20 @@
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
+use vmux_job::blocking::BlockingPool;
 use vmux_page::AssetReply;
 use vmux_path::{AtomicFile, BoundedFile};
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
+const TILE_WORKER_COUNT: usize = 4;
+const TILE_QUEUE_CAPACITY: usize = 128;
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+static TILE_POOL: LazyLock<BlockingPool> =
+    LazyLock::new(|| BlockingPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY));
 const TRANSPARENT_PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
@@ -146,12 +152,18 @@ impl MapTileRequest {
     }
 
     pub(super) fn fetch(self, reply: AssetReply) {
-        bevy::tasks::IoTaskPool::get()
-            .spawn(async move {
-                let bytes = self.load_or_fetch();
+        let slot = Arc::new(Mutex::new(Some(reply)));
+        let task_slot = Arc::clone(&slot);
+        if let Some(task) = TILE_POOL.spawn(None, move || {
+            let bytes = self.load_or_fetch();
+            if let Some(reply) = task_slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
                 reply.respond(200, "image/png", bytes);
-            })
-            .detach();
+            }
+        }) {
+            std::mem::forget(task);
+        } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            reply.respond(200, "image/png", TRANSPARENT_PNG.to_vec());
+        }
     }
 }
 

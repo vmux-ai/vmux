@@ -54,7 +54,7 @@ impl SnapshotHitTest<'_> {
         let nodes = self.0.get("nodes")?.as_array()?;
         let mut best: Option<(f64, u32, String, String, String)> = None;
         for node in nodes {
-            if node.get("inViewport").and_then(Value::as_bool) == Some(false) {
+            if node.get("inViewport").and_then(Value::as_bool) != Some(true) {
                 continue;
             }
             let Some(bbox) = node.get("bbox").and_then(Value::as_array) else {
@@ -156,6 +156,7 @@ fn apply(
         else {
             continue;
         };
+        let snapshot_url = parsed.get("url").and_then(Value::as_str);
         for mut record in &mut records {
             if record.item.id != annotation_id {
                 continue;
@@ -163,6 +164,7 @@ fn apply(
             if let AnnotationAnchor::VisualRegion {
                 url, title, region, ..
             } = record.item.anchor.clone()
+                && snapshot_url == Some(url.as_str())
             {
                 let css_selector = format!("[data-vmux-ref='{ref_id}']");
                 let dom_path = if accessible_name.is_empty() {
@@ -265,5 +267,17 @@ mod tests {
             }
             other => panic!("expected BrowserElement upgrade, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn snapshot_hit_test_ignores_off_viewport_nodes_without_explicit_true_flag() {
+        let snapshot = serde_json::json!({
+            "url": "http://127.0.0.1:4173/dashboard",
+            "viewport": { "width": 1000, "height": 800 },
+            "nodes": [
+                { "ref": 9, "role": "button", "name": "Offscreen", "bbox": [400, 350, 200, 100] }
+            ]
+        });
+        assert!(SnapshotHitTest(&snapshot).pick(5000, 5000).is_none());
     }
 }

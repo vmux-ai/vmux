@@ -110,6 +110,7 @@ fn push(
         Option<&ZenPeek>,
     )>,
     settings: Option<Res<LayoutSettings>>,
+    mut annotation_inset: Option<ResMut<vmux_annotation::AnnotationViewportInset>>,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
         return;
@@ -191,6 +192,10 @@ fn push(
         window_pad_bottom: window_padding.bottom,
         window_pad_left: window_padding.left,
     };
+    let is_focused = windows
+        .get(host_window)
+        .is_ok_and(|(w, ..)| w.focused || windows.iter().count() == 1);
+    AnnotationInsetSync(&payload).apply(annotation_inset.as_deref_mut(), is_focused);
     let body = ron::ser::to_string(&payload).unwrap_or_default();
     if !projection.should_emit(target, body) {
         return;
@@ -198,6 +203,27 @@ fn push(
     projection
         .commands
         .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
+}
+
+struct AnnotationInsetSync<'a>(&'a LayoutGeometry);
+
+impl AnnotationInsetSync<'_> {
+    fn apply(self, inset: Option<&mut vmux_annotation::AnnotationViewportInset>, active: bool) {
+        let Some(inset) = inset.filter(|_| active) else {
+            return;
+        };
+        let top_px = if self.0.header_open {
+            self.0.header_top() + self.0.header_height
+        } else {
+            self.0.window_pad_top
+        };
+        *inset = vmux_annotation::AnnotationViewportInset {
+            left_px: self.0.main_cef_left(),
+            top_px,
+            right_px: self.0.window_pad_right,
+            bottom_px: self.0.window_pad_bottom,
+        };
+    }
 }
 
 #[cfg(test)]

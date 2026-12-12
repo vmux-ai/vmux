@@ -10570,6 +10570,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "url",
  "vmux_api",
  "vmux_capture",
  "vmux_cef",

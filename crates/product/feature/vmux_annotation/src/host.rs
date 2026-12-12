@@ -11,6 +11,7 @@ use vmux_api::annotation::{
 use vmux_ecs::UiStatePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
+pub use capture::AnnotationViewportInset;
 pub use store::ActiveAnnotationSpace;
 pub use tool::AnnotationToolPlugin;
 

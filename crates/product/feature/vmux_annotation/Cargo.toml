@@ -20,6 +20,7 @@ host = [
     "dep:bevy_ecs",
     "dep:ron",
     "dep:serde_json",
+    "dep:url",
     "dep:vmux_capture",
     "dep:vmux_command",
     "dep:vmux_path",
@@ -41,6 +42,7 @@ bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 vmux_capture = { version = "=0.0.35", path = "../../../sdk/vmux_capture", default-features = false, features = ["screenshots"], optional = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
