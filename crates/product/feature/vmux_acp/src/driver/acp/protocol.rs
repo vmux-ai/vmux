@@ -157,8 +157,15 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        let text = BoundedFile::read_regular_to_string(&path, Self::MAX_READ_BYTES)
-            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        let text =
+            BoundedFile::read_regular_to_string(&path, Self::MAX_READ_BYTES).map_err(|error| {
+                match error.kind() {
+                    std::io::ErrorKind::InvalidInput => {
+                        format!("read {}: not a regular file", path.display())
+                    }
+                    _ => format!("read {}: {error}", path.display()),
+                }
+            })?;
         Ok(AcpFileContents(text).slice(request.line, request.limit))
     }
 
