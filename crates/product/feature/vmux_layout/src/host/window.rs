@@ -371,6 +371,7 @@ fn request_default(
         content: TabLayoutSpawnContent::startup_url_or_prompt(),
         clear_pending_stack: false,
         focus: true,
+        retire_tab: None,
     });
 }
 

@@ -9,6 +9,7 @@ use vmux_ecs::{PageMetadata, Url};
 use vmux_flex::prelude::*;
 
 #[derive(Component)]
+#[require(ZoomLevel)]
 pub struct Browser;
 
 #[derive(Component)]

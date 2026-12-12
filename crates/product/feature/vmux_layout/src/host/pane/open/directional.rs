@@ -108,8 +108,18 @@ fn handle_in(
                             request_id: None,
                         });
                     } else {
-                        commands.trigger(vmux_ecs::ActivateRequest {
-                            entity: target_pane,
+                        let new_stack = commands
+                            .spawn((
+                                Stack::bundle(),
+                                LastActivatedAt::now(),
+                                ChildOf(target_pane),
+                            ))
+                            .id();
+                        commands.trigger(vmux_ecs::ActivateRequest { entity: new_stack });
+                        page_open_requests.write(PageOpenRequest {
+                            target: PageOpenTarget::Stack(new_stack),
+                            url: resolved,
+                            request_id: None,
                         });
                     }
                 }

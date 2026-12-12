@@ -165,6 +165,7 @@ pub struct TabLayoutSpawnRequest {
     pub content: TabLayoutSpawnContent,
     pub clear_pending_stack: bool,
     pub focus: bool,
+    pub retire_tab: Option<Entity>,
 }
 
 #[derive(Message, Clone, Debug)]

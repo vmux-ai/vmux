@@ -80,6 +80,7 @@ fn create_from_page(
             content,
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         });
     }
 }

@@ -45,7 +45,24 @@ impl<'a> NavigationText<'a> {
             return true;
         }
         let before_slash = value.split('/').next().unwrap_or(value);
-        before_slash.contains('.')
+        before_slash.contains('.') || Self::is_loopback_host(before_slash)
+    }
+
+    pub fn is_loopback_host(authority: &str) -> bool {
+        let host = if let Some(rest) = authority.strip_prefix('[') {
+            rest.split_once(']').map(|(ip, _)| ip).unwrap_or("")
+        } else {
+            authority
+                .split_once(':')
+                .map(|(h, _)| h)
+                .unwrap_or(authority)
+        };
+        host.eq_ignore_ascii_case("localhost")
+            || host
+                .rsplit_once('.')
+                .is_some_and(|(_, tld)| tld.eq_ignore_ascii_case("localhost"))
+            || host == "127.0.0.1"
+            || host == "::1"
     }
 
     pub fn looks_like_path(self) -> bool {

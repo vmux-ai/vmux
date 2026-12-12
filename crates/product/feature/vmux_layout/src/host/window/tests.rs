@@ -650,6 +650,7 @@ fn tab_request_with_missing_startup_dir_spawns_without_workspace() {
             content: TabLayoutSpawnContent::startup_url_or_prompt(),
             clear_pending_stack: false,
             focus: true,
+            retire_tab: None,
         });
 
     app.update();
@@ -686,6 +687,7 @@ fn tab_request_keeps_space_active_when_request_was_created() {
             content: TabLayoutSpawnContent::startup_url_or_prompt(),
             clear_pending_stack: false,
             focus: true,
+            retire_tab: None,
         });
     app.world_mut()
         .entity_mut(requested_space)

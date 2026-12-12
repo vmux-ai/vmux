@@ -181,15 +181,31 @@ fn apply_requests(
 }
 
 fn prune_entities(
-    profiles: Query<(Entity, &ProfileId, &ActiveStack)>,
+    mut profiles: Query<(Entity, &ProfileId, &mut ActiveStack)>,
     panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
+    stacks: Query<
+        &ChildOf,
+        (
+            With<crate::stack::Stack>,
+            Without<crate::presentation::Retiring>,
+        ),
+    >,
     mut commands: Commands,
 ) {
-    for (entity, profile, active) in &profiles {
+    for (entity, profile, mut active) in &mut profiles {
         if !ProfileIdOps(profile).is_local()
             && !active.pane.is_some_and(|pane| panes.contains(pane))
         {
             commands.entity(entity).despawn();
+            continue;
+        }
+        if let Some(stack) = active.stack {
+            let valid = stacks
+                .get(stack)
+                .is_ok_and(|parent| active.pane == Some(parent.parent()));
+            if !valid {
+                active.stack = None;
+            }
         }
     }
 }

@@ -528,6 +528,7 @@ fn new_tab_parents_under_active_space_container() {
             content: TabLayoutSpawnContent::startup_url_or_prompt(),
             clear_pending_stack: false,
             focus: true,
+            retire_tab: None,
         });
 
     app.update();
