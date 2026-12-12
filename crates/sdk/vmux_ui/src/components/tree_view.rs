@@ -115,24 +115,27 @@ pub fn TreeView(
                             handler.call(nav_rows[nav_rows.len() - 1].0.clone());
                         }
                     }
-                    Key::ArrowRight => {
+                    Key::ArrowRight | Key::ArrowLeft => {
+                        let is_rtl = crate::i18n::Locale::current().direction()
+                            == unic_langid::CharacterDirection::RTL;
+                        let expand_key = if is_rtl {
+                            Key::ArrowLeft
+                        } else {
+                            Key::ArrowRight
+                        };
                         if let Some(idx) = current_idx {
                             let (id, has_children, expanded) = &nav_rows[idx];
-                            if *has_children && !*expanded {
-                                event.prevent_default();
-                                on_toggle_expand.call(id.clone());
-                            } else if *has_children && idx + 1 < nav_rows.len() {
-                                event.prevent_default();
-                                if let Some(handler) = on_select {
-                                    handler.call(nav_rows[idx + 1].0.clone());
+                            if event.key() == expand_key {
+                                if *has_children && !*expanded {
+                                    event.prevent_default();
+                                    on_toggle_expand.call(id.clone());
+                                } else if *has_children && idx + 1 < nav_rows.len() {
+                                    event.prevent_default();
+                                    if let Some(handler) = on_select {
+                                        handler.call(nav_rows[idx + 1].0.clone());
+                                    }
                                 }
-                            }
-                        }
-                    }
-                    Key::ArrowLeft => {
-                        if let Some(idx) = current_idx {
-                            let (id, has_children, expanded) = &nav_rows[idx];
-                            if *has_children && *expanded {
+                            } else if *has_children && *expanded {
                                 event.prevent_default();
                                 on_toggle_expand.call(id.clone());
                             }

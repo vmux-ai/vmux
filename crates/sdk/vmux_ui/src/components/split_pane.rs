@@ -95,9 +95,13 @@ pub fn SplitPane(
                     let Some(handler) = on_ratio_change else {
                         return;
                     };
+                    let is_rtl = crate::i18n::Locale::current().direction()
+                        == unic_langid::CharacterDirection::RTL;
                     let delta = match (is_horizontal, event.key()) {
-                        (true, Key::ArrowLeft) | (false, Key::ArrowUp) => -step,
-                        (true, Key::ArrowRight) | (false, Key::ArrowDown) => step,
+                        (true, Key::ArrowLeft) => if is_rtl { step } else { -step },
+                        (true, Key::ArrowRight) => if is_rtl { -step } else { step },
+                        (false, Key::ArrowUp) => -step,
+                        (false, Key::ArrowDown) => step,
                         _ => return,
                     };
                     event.prevent_default();

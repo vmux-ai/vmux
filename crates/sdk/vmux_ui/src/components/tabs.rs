@@ -129,9 +129,13 @@ pub fn Tabs(
                                         let Some(pos) = nav_ids.iter().position(|id| id == &key_id) else {
                                             return;
                                         };
+                                        let is_rtl = crate::i18n::Locale::current().direction()
+                                            == unic_langid::CharacterDirection::RTL;
+                                        let next_key = if is_rtl { Key::ArrowLeft } else { Key::ArrowRight };
+                                        let prev_key = if is_rtl { Key::ArrowRight } else { Key::ArrowLeft };
                                         let next_idx = match event.key() {
-                                            Key::ArrowRight => Some((pos + 1) % nav_ids.len()),
-                                            Key::ArrowLeft => Some(if pos == 0 {
+                                            k if k == next_key => Some((pos + 1) % nav_ids.len()),
+                                            k if k == prev_key => Some(if pos == 0 {
                                                 nav_ids.len() - 1
                                             } else {
                                                 pos - 1

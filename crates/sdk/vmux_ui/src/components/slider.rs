@@ -93,9 +93,17 @@ pub fn Slider(
                         if disabled {
                             return;
                         }
+                        let is_rtl = crate::i18n::Locale::current().direction()
+                            == unic_langid::CharacterDirection::RTL;
                         let next = match event.key() {
-                            Key::ArrowRight | Key::ArrowUp => Some(current + step_size),
-                            Key::ArrowLeft | Key::ArrowDown => Some(current - step_size),
+                            Key::ArrowUp => Some(current + step_size),
+                            Key::ArrowDown => Some(current - step_size),
+                            Key::ArrowRight => {
+                                Some(if is_rtl { current - step_size } else { current + step_size })
+                            }
+                            Key::ArrowLeft => {
+                                Some(if is_rtl { current + step_size } else { current - step_size })
+                            }
                             Key::PageUp => Some(current + step_size * 10.0),
                             Key::PageDown => Some(current - step_size * 10.0),
                             Key::Home => Some(lo),
@@ -116,8 +124,8 @@ pub fn Slider(
                 }
                 span {
                     "aria-hidden": "true",
-                    class: "pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-border-strong bg-popover shadow-sm transition-[left,transform,box-shadow] duration-75 ease-out peer-hover:scale-105 peer-active:scale-110 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background motion-reduce:transition-none",
-                    style: "left:{pct:.2}%;",
+                    class: "pointer-events-none absolute top-1/2 size-4 -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 rounded-full border border-border-strong bg-popover shadow-sm transition-[inset-inline-start,transform,box-shadow] duration-75 ease-out peer-hover:scale-105 peer-active:scale-110 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background motion-reduce:transition-none",
+                    style: "inset-inline-start:{pct:.2}%;",
                 }
             }
             if show_value {
@@ -186,8 +194,8 @@ pub fn RangeSlider(
             div { class: "relative flex h-6 min-w-0 flex-1 items-center",
                 div { class: "pointer-events-none relative h-1.5 w-full overflow-hidden rounded-full bg-surface-active",
                     div {
-                        class: "absolute inset-y-0 rounded-full bg-primary transition-[left,width] duration-75 ease-out motion-reduce:transition-none",
-                        style: "left:{start_pct:.2}%;width:{width_pct:.2}%;",
+                        class: "absolute inset-y-0 rounded-full bg-primary transition-[inset-inline-start,width] duration-75 ease-out motion-reduce:transition-none",
+                        style: "inset-inline-start:{start_pct:.2}%;width:{width_pct:.2}%;",
                     }
                 }
                 input {

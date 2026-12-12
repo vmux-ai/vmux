@@ -27,7 +27,7 @@ pub fn MenuItem(
             role: "menuitem",
             disabled,
             class: cn([
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
+                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start text-[11px] transition-colors focus-visible:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
                 tone,
                 class.as_str(),
             ]),

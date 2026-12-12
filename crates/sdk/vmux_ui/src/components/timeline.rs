@@ -45,13 +45,13 @@ pub fn Timeline(entries: Vec<TimelineEntry>, #[props(default)] class: String) ->
     rsx! {
         ol {
             "data-vmux-timeline": "",
-            class: cn(["relative space-y-4 border-l border-border-subtle pl-5", class.as_str()]),
+            class: cn(["relative space-y-4 border-s border-border-subtle ps-5", class.as_str()]),
             for entry in entries {
                 li {
                     key: "tl-{entry.id}",
                     class: "relative space-y-0.5 text-ui-xs",
                     span {
-                        class: cn(["absolute -left-[25px] top-1 size-2.5 rounded-full ring-4 ring-background", entry.tone.dot_class()]),
+                        class: cn(["absolute -start-[25px] top-1 size-2.5 rounded-full ring-4 ring-background", entry.tone.dot_class()]),
                     }
                     div { class: "flex items-baseline justify-between gap-3",
                         p { class: "font-medium text-foreground", "{entry.title}" }
