@@ -269,7 +269,7 @@ impl ServiceHandle {
 struct DaemonLockProbe<'a>(&'a ServicePaths);
 
 impl DaemonLockProbe<'_> {
-    fn is_live(self) -> bool {
+    fn is_live(&self) -> bool {
         match crate::driver::service::ServiceFsIo::open_nonblocking_lock(&self.0.daemon_lock()) {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
