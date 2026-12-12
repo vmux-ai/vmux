@@ -389,6 +389,26 @@ mod tests {
         assert!(annotations.contains("Increase CTA contrast"));
         assert!(annotations.contains("Cap exponential backoff"));
 
+        let localization = render_live("localization");
+        assert!(localization.contains("English"));
+        assert!(localization.contains("日本語"));
+        assert!(localization.contains("العربية"));
+        assert!(!localization.contains("schema-language"));
+        assert!(!localization.contains("start-title"));
+        assert!(!localization.contains("common-save"));
+        assert!(!localization.contains("common-reset"));
+
+        let mut diff_dom = VirtualDom::new_with_props(
+            LiveFeatureComponent,
+            LiveFeatureComponentProps {
+                name: "annotations".to_string(),
+                active_step: 1,
+            },
+        );
+        diff_dom.rebuild_in_place();
+        let diff_annotations = dioxus_ssr::render(&diff_dom);
+        assert!(diff_annotations.contains("src/router.rs"));
+
         let mut dom = VirtualDom::new(MultiWindowStage);
         dom.rebuild_in_place();
         let multi = dioxus_ssr::render(&dom);
