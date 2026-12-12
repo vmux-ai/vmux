@@ -89,7 +89,7 @@ pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
         return rsx! {};
     }
     let merged = Attributes::new()
-        .class("group fixed inset-0 z-[1000] bg-scrim data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_150ms_ease-out_forwards]")
+        .class("group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_cubic-bezier(0.22,1,0.36,1)_forwards] motion-reduce:animate-none")
         .merge(props.attributes);
     rsx! {
         div {
@@ -123,7 +123,7 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let resolved_id = (props.id)().unwrap_or(fallback_id);
     let mount_id = resolved_id.clone();
     let merged = Attributes::new()
-        .class("fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-lg border border-border bg-background px-6 pb-6 pt-8 text-center font-sans text-foreground shadow-[0_2px_10px_rgb(0_0_0_/_18%)] sm:max-w-lg sm:text-left")
+        .class("fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] focus:outline-none sm:max-w-lg sm:text-left")
         .merge(props.attributes);
     rsx! {
         div {
@@ -156,7 +156,7 @@ pub fn AlertDialogTitle(props: AlertDialogTitleProps) -> Element {
         context.title_id.set(Some(id_for_effect.clone()));
     });
     let merged = Attributes::new()
-        .class("m-0 text-xl font-bold text-foreground")
+        .class("m-0 text-base font-semibold tracking-[-0.015em] text-foreground")
         .merge(props.attributes);
     rsx! {
         h2 {
@@ -176,7 +176,7 @@ pub fn AlertDialogDescription(props: AlertDialogDescriptionProps) -> Element {
         context.description_id.set(Some(id_for_effect.clone()));
     });
     let merged = Attributes::new()
-        .class("m-0 text-base text-muted-foreground")
+        .class("m-0 text-sm leading-relaxed text-muted-foreground")
         .merge(props.attributes);
     rsx! {
         p {
@@ -204,7 +204,7 @@ pub fn AlertDialogActions(props: AlertDialogActionsProps) -> Element {
 pub fn AlertDialogCancel(props: AlertDialogCancelProps) -> Element {
     let context: AlertDialogContext = use_context();
     let merged = Attributes::new()
-        .class("cursor-pointer rounded-md border border-border bg-background px-[18px] py-2 text-base text-muted-foreground transition-colors hover:bg-accent dark:bg-card")
+        .class("cursor-pointer rounded-md border border-border bg-card px-3.5 py-1.5 text-ui font-medium text-foreground shadow-xs transition-[background-color,border-color,transform] duration-150 hover:border-control-border-hover hover:bg-surface-subtle active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-popover motion-reduce:transition-none")
         .merge(props.attributes);
     rsx! {
         button {
@@ -225,7 +225,7 @@ pub fn AlertDialogCancel(props: AlertDialogCancelProps) -> Element {
 pub fn AlertDialogAction(props: AlertDialogActionProps) -> Element {
     let context: AlertDialogContext = use_context();
     let merged = Attributes::new()
-        .class("cursor-pointer rounded-md border border-destructive bg-destructive px-[18px] py-2 text-base text-destructive-foreground transition-colors hover:opacity-90 focus-visible:shadow-[0_0_0_2px_var(--ring)]")
+        .class("cursor-pointer rounded-md border border-destructive bg-destructive px-3.5 py-1.5 text-ui font-medium text-destructive-foreground shadow-xs transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-2 focus-visible:ring-offset-popover motion-reduce:transition-none")
         .merge(props.attributes);
     rsx! {
         button {

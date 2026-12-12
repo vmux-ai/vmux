@@ -1,8 +1,44 @@
+use crate::cn::cn;
 use crate::components::popup::Dismissal;
 use dioxus::prelude::*;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TooltipPlacement {
+    Top,
+    #[default]
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TooltipPlacement {
+    fn position_class(self) -> &'static str {
+        match self {
+            Self::Top => "bottom-full left-1/2 mb-2 -translate-x-1/2 -translate-y-1",
+            Self::Bottom => "top-full left-1/2 mt-2 -translate-x-1/2 translate-y-1",
+            Self::Left => "right-full top-1/2 mr-2 -translate-x-1 -translate-y-1/2",
+            Self::Right => "left-full top-1/2 ml-2 translate-x-1 -translate-y-1/2",
+        }
+    }
+
+    fn hover_class(self) -> &'static str {
+        match self {
+            Self::Top | Self::Bottom => {
+                "group-hover/tooltip:translate-y-0 group-focus-within/tooltip:translate-y-0"
+            }
+            Self::Left | Self::Right => {
+                "group-hover/tooltip:translate-x-0 group-focus-within/tooltip:translate-x-0"
+            }
+        }
+    }
+}
+
 #[component]
-pub fn Tooltip(label: String, children: Element) -> Element {
+pub fn Tooltip(
+    label: String,
+    #[props(default)] placement: TooltipPlacement,
+    children: Element,
+) -> Element {
     let mut dismissed = use_signal(|| false);
     let mut active = use_signal(|| false);
     Dismissal::use_listener(
@@ -12,6 +48,11 @@ pub fn Tooltip(label: String, children: Element) -> Element {
             active.set(false);
         }),
     );
+    let bubble_class = cn([
+        "pointer-events-none absolute z-[100] scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-ui-xs font-medium text-background opacity-0 shadow-lg ring-1 ring-inset ring-white/10 transition-[opacity,transform] delay-250 duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/tooltip:scale-100 group-hover/tooltip:opacity-100 group-focus-within/tooltip:scale-100 group-focus-within/tooltip:opacity-100 motion-reduce:transition-none",
+        placement.position_class(),
+        placement.hover_class(),
+    ]);
     rsx! {
         span {
             class: "group/tooltip relative inline-flex",
@@ -32,7 +73,7 @@ pub fn Tooltip(label: String, children: Element) -> Element {
             if !dismissed() {
                 span {
                     role: "tooltip",
-                    class: "pointer-events-none absolute left-1/2 top-full z-[100] mt-2 -translate-x-1/2 translate-y-1 scale-[0.97] whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-ui-xs font-medium text-background opacity-0 shadow-lg ring-1 ring-inset ring-white/10 transition-[opacity,transform] delay-250 duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/tooltip:translate-y-0 group-hover/tooltip:scale-100 group-hover/tooltip:opacity-100 group-focus-within/tooltip:translate-y-0 group-focus-within/tooltip:scale-100 group-focus-within/tooltip:opacity-100 motion-reduce:transition-none",
+                    class: "{bubble_class}",
                     "{label}"
                 }
             }

@@ -107,6 +107,69 @@ pub fn FormField(
 }
 
 #[component]
+pub fn FieldLabel(
+    #[props(default)] html_for: String,
+    #[props(default)] required: bool,
+    #[props(default)] class: String,
+    children: Element,
+) -> Element {
+    let base = cn([
+        "inline-flex items-center gap-1 text-ui font-medium text-foreground",
+        class.as_str(),
+    ]);
+    if html_for.is_empty() {
+        rsx! {
+            span { class: base,
+                {children}
+                if required {
+                    span { "aria-hidden": "true", class: "text-destructive", "*" }
+                }
+            }
+        }
+    } else {
+        rsx! {
+            label { r#for: html_for, class: cn(["cursor-pointer", base.as_str()]),
+                {children}
+                if required {
+                    span { "aria-hidden": "true", class: "text-destructive", "*" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn FieldDescription(
+    #[props(default)] id: String,
+    #[props(default)] class: String,
+    children: Element,
+) -> Element {
+    rsx! {
+        p {
+            id: (!id.is_empty()).then_some(id),
+            class: cn(["mt-0.5 text-xs leading-relaxed text-muted-foreground", class.as_str()]),
+            {children}
+        }
+    }
+}
+
+#[component]
+pub fn FieldError(
+    #[props(default)] id: String,
+    #[props(default)] class: String,
+    children: Element,
+) -> Element {
+    rsx! {
+        p {
+            id: (!id.is_empty()).then_some(id),
+            role: "alert",
+            class: cn(["mt-1 text-xs font-medium text-destructive", class.as_str()]),
+            {children}
+        }
+    }
+}
+
+#[component]
 pub fn SettingRow(
     label: String,
     #[props(default)] html_for: String,

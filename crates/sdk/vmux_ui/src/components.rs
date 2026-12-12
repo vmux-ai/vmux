@@ -1,3 +1,4 @@
+pub mod accordion;
 pub mod address;
 #[cfg(feature = "product")]
 pub mod agent_menu;
@@ -58,6 +59,7 @@ pub mod page_address;
 pub mod pagination;
 #[cfg(feature = "product")]
 pub mod permission_menu;
+pub mod popover;
 pub mod popup;
 pub mod progress;
 #[cfg(feature = "product")]
@@ -68,13 +70,16 @@ pub mod prompt_box;
 #[cfg(feature = "product")]
 pub mod prompt_media_options;
 pub mod property_grid;
+pub mod radio;
 pub mod resize;
 pub mod segmented_control;
 pub mod select;
+pub mod separator;
 #[cfg(feature = "product")]
 pub mod setup;
 pub mod sheet;
 pub mod skeleton;
+pub mod slider;
 pub mod sortable;
 pub mod split_pane;
 pub mod start_hero;

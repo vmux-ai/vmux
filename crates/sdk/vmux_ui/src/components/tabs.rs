@@ -60,6 +60,7 @@ pub fn Tabs(
         });
     }));
 
+    let tab_ids: Vec<String> = tabs.iter().map(|tab| tab.id.clone()).collect();
     let measured = indicator();
     let indicator_class = if animate_indicator() {
         "pointer-events-none absolute inset-y-0 left-0 z-0 rounded-md bg-popover shadow-xs ring-1 ring-inset ring-border transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card"
@@ -94,6 +95,8 @@ pub fn Tabs(
                         let is_active = tab.id == active_id;
                         let mount_id = tab.id.clone();
                         let activate_id = tab.id.clone();
+                        let key_id = tab.id.clone();
+                        let nav_ids = tab_ids.clone();
                         let close_id = tab.id.clone();
                         let tab_class = if is_active && measured.is_none() {
                             "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md bg-popover px-2.5 text-ui-xs font-medium text-foreground shadow-xs ring-1 ring-inset ring-border transition-colors duration-150 ease-out dark:bg-card"
@@ -113,8 +116,32 @@ pub fn Tabs(
                                 },
                                 button {
                                     r#type: "button",
+                                    tabindex: if is_active { "0" } else { "-1" },
                                     class: "inline-flex cursor-pointer items-center gap-1.5 truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                                     onclick: move |_| on_activate.call(activate_id.clone()),
+                                    onkeydown: move |event: KeyboardEvent| {
+                                        if nav_ids.is_empty() {
+                                            return;
+                                        }
+                                        let Some(pos) = nav_ids.iter().position(|id| id == &key_id) else {
+                                            return;
+                                        };
+                                        let next_idx = match event.key() {
+                                            Key::ArrowRight => Some((pos + 1) % nav_ids.len()),
+                                            Key::ArrowLeft => Some(if pos == 0 {
+                                                nav_ids.len() - 1
+                                            } else {
+                                                pos - 1
+                                            }),
+                                            Key::Home => Some(0),
+                                            Key::End => Some(nav_ids.len() - 1),
+                                            _ => None,
+                                        };
+                                        if let Some(target_idx) = next_idx {
+                                            event.prevent_default();
+                                            on_activate.call(nav_ids[target_idx].clone());
+                                        }
+                                    },
                                     if tab.dirty {
                                         span { class: "size-1.5 shrink-0 rounded-full bg-primary" }
                                     }
