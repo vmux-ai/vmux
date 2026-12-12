@@ -76,7 +76,13 @@ fn on_key(
         return;
     };
     let req = &trigger.event().payload;
-    if (req.ctrl && req.key == "c") || req.key == "q" {
+    if req.ctrl {
+        if req.key == "c" {
+            exit.write(AppExit::Success);
+        }
+        return;
+    }
+    if req.key == "q" {
         exit.write(AppExit::Success);
         return;
     }

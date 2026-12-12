@@ -59,9 +59,9 @@ impl TuiModals<'_, '_> {
             self.open_navigator(dir, NavigatorMode::PickProject, display);
             return;
         }
-        for (hit_row, entity) in &hits.sidebar_pane_rows {
+        for (hit_row, pane, stack) in &hits.sidebar_pane_rows {
             if *hit_row == row {
-                self.select_pane(*entity, projection, select_requests);
+                self.select_pane(*pane, *stack, projection, select_requests);
                 return;
             }
         }

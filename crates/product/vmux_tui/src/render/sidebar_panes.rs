@@ -26,7 +26,7 @@ impl FrameRenderer<'_> {
             let header_y = base_y + rows.len() as u16;
             if header_y < content_end_y {
                 hits.sidebar_pane_rows
-                    .push((header_y, Entity::from_bits(pane.id)));
+                    .push((header_y, Entity::from_bits(pane.id), None));
             }
             let header = if pane.stacks.len() > 1 {
                 format!(" Pane {} · {} stacks", index + 1, pane.stacks.len())
@@ -41,8 +41,11 @@ impl FrameRenderer<'_> {
             for stack in &pane.stacks {
                 let row_y = base_y + rows.len() as u16;
                 if row_y < content_end_y {
-                    hits.sidebar_pane_rows
-                        .push((row_y, Entity::from_bits(pane.id)));
+                    hits.sidebar_pane_rows.push((
+                        row_y,
+                        Entity::from_bits(pane.id),
+                        Some(Entity::from_bits(stack.id)),
+                    ));
                 }
                 let active = pane.is_active && stack.is_active;
                 let clean_title = SanitizedTerminalText(&stack.title).clean();

@@ -117,14 +117,14 @@ impl TuiPromptParser<'_> {
             },
             "split-window" | "splitw" => {
                 let id = if args.iter().any(|a| a == "-v") {
-                    "split_down"
+                    "open_in_pane_bottom"
                 } else {
-                    "split_right"
+                    "open_in_pane_right"
                 };
                 Ok(Some(TuiPromptCommand::InvokeCommand(id)))
             }
-            "new-window" | "neww" => Ok(Some(TuiPromptCommand::InvokeCommand("new_tab"))),
-            "kill-pane" | "killp" => Ok(Some(TuiPromptCommand::InvokeCommand("close_tab"))),
+            "new-window" | "neww" => Ok(Some(TuiPromptCommand::InvokeCommand("open_in_new_tab"))),
+            "kill-pane" | "killp" => Ok(Some(TuiPromptCommand::InvokeCommand("close_pane"))),
             "theme" => args
                 .first()
                 .and_then(|n| ThemePreset::parse(n))
@@ -225,7 +225,19 @@ mod tests {
         );
         assert_eq!(
             TuiPromptParser("split-window -v").parse(),
-            Ok(Some(TuiPromptCommand::InvokeCommand("split_down")))
+            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_pane_bottom")))
+        );
+        assert_eq!(
+            TuiPromptParser("splitw").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_pane_right")))
+        );
+        assert_eq!(
+            TuiPromptParser("neww").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("open_in_new_tab")))
+        );
+        assert_eq!(
+            TuiPromptParser("kill-pane").parse(),
+            Ok(Some(TuiPromptCommand::InvokeCommand("close_pane")))
         );
         assert_eq!(
             TuiPromptParser("detach").parse(),

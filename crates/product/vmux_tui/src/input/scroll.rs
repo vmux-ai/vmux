@@ -3,7 +3,6 @@ use bevy::prelude::MessageWriter;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::TermScrollEvent;
 use vmux_layout::SelectRequest;
-use vmux_layout::event::SideSheetStackActivateRequest;
 
 use crate::session::TuiModals;
 use crate::world::{LayoutProjection, TerminalScrollTop};
@@ -65,21 +64,16 @@ impl TuiModals<'_, '_> {
     pub(super) fn select_pane(
         &mut self,
         pane: Entity,
+        stack: Option<Entity>,
         projection: &LayoutProjection,
         select_requests: &mut MessageWriter<SelectRequest>,
     ) {
         if let Some(tab) = projection.active_tab() {
             select_requests.write(SelectRequest { root: tab, pane });
         }
-        if let Some(webview) = projection.layout_entity()
-            && let Some(stack) = projection.active_stack_of(pane)
-        {
-            self.commands.trigger(UiEvent {
-                page: webview,
-                payload: SideSheetStackActivateRequest {
-                    pane_id: pane.to_bits(),
-                    stack_id: stack.to_bits(),
-                },
+        if let Some(target_stack) = stack.or_else(|| projection.active_stack_of(pane)) {
+            self.commands.trigger(vmux_ecs::ActivateRequest {
+                entity: target_stack,
             });
         }
     }

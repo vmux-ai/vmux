@@ -41,7 +41,9 @@ impl Plugin for RuntimePlugin {
             .add_message::<vmux_input::HideWindowsShortcut>()
             .add_systems(
                 Update,
-                hide_all_windows.after(vmux_command::WriteCommandRequests),
+                hide_all_windows
+                    .after(vmux_command::WriteCommandRequests)
+                    .after(crate::window::CloseWindowSet),
             )
             .add_systems(
                 Update,

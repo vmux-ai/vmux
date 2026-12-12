@@ -165,14 +165,23 @@ impl TuiFs {
             {
                 return true;
             }
-            bytes
-                .windows(b"AppleInterfaceStyle".len())
-                .any(|window| window == b"AppleInterfaceStyle")
+            Self::plist_has_dark_style(&bytes)
         }
         #[cfg(not(target_os = "macos"))]
         {
             true
         }
+    }
+
+    #[cfg(any(test, all(feature = "runtime", target_os = "macos")))]
+    pub(crate) fn plist_has_dark_style(bytes: &[u8]) -> bool {
+        const KEY: &[u8] = b"AppleInterfaceStyle";
+        bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
+            window == KEY
+                && bytes
+                    .get(idx + KEY.len())
+                    .is_none_or(|next| !next.is_ascii_alphanumeric())
+        })
     }
 
     pub(crate) fn list_workspace_files(root: &Path, ext_filter: Option<&str>) -> Vec<String> {
@@ -296,5 +305,23 @@ impl TuiFs {
             }
             Err(error) => format!("failed to read logs: {error}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TuiFs;
+
+    #[test]
+    fn auto_light_mode_plist_key_does_not_falsely_report_dark() {
+        assert!(!TuiFs::plist_has_dark_style(
+            b"bplist00\x5f\x10\x28AppleInterfaceStyleSwitchesAutomatically\x09"
+        ));
+        assert!(TuiFs::plist_has_dark_style(
+            b"<key>AppleInterfaceStyle</key><string>Dark</string>"
+        ));
+        assert!(TuiFs::plist_has_dark_style(
+            b"bplist00\x5f\x10\x13AppleInterfaceStyle\x54Dark"
+        ));
     }
 }

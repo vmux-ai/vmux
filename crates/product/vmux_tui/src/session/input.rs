@@ -344,7 +344,7 @@ fn sync_events(
     projection: LayoutProjection,
     app_settings: Res<AppSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
-    schemes: Query<&ResolvedColorScheme>,
+    schemes: Query<Ref<ResolvedColorScheme>>,
     mut modals: TuiModals,
 ) {
     let Ok(mut display) = windows.single_mut() else {
@@ -353,11 +353,14 @@ fn sync_events(
     if app_settings.is_changed() {
         *layout_settings = app_settings.layout.clone();
         display.focus_follows_mouse = app_settings.layout.pane.focus_follows_mouse;
-        if let Some(scheme) = schemes.iter().next() {
-            let is_light = scheme.0 == ResolvedScheme::Light;
-            if display.theme.is_light() != is_light && !display.explicit_theme {
-                display.theme = display.theme.for_scheme(is_light);
-            }
+    }
+    if let Some(scheme) = schemes.iter().next()
+        && (scheme.is_changed() || app_settings.is_changed())
+    {
+        let is_light = scheme.0 == ResolvedScheme::Light;
+        if display.theme.is_light() != is_light && !display.explicit_theme {
+            display.theme = display.theme.for_scheme(is_light);
+            display.full_clear = true;
         }
     }
     if let Some(reason) = unavailable.iter().next() {

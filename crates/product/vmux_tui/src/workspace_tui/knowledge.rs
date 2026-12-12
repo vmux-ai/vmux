@@ -84,11 +84,14 @@ fn on_key(
         return;
     };
     let req = &trigger.event().payload;
-    if (req.ctrl && req.key == "c") || (!state.data.filtering && req.key == "q") {
-        exit.write(AppExit::Success);
+    if req.ctrl {
+        if req.key == "c" {
+            exit.write(AppExit::Success);
+        }
         return;
     }
-    if req.ctrl {
+    if !state.data.filtering && req.key == "q" {
+        exit.write(AppExit::Success);
         return;
     }
     if state.data.filtering {

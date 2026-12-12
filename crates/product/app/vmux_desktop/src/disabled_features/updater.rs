@@ -5,7 +5,7 @@ pub(crate) struct UpdaterDisabledPlugin;
 
 impl Plugin for UpdaterDisabledPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, mark_unavailable)
+        app.add_systems(PostStartup, mark_unavailable)
             .add_systems(Update, reject_checks);
     }
 }

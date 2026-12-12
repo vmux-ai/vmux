@@ -58,6 +58,7 @@ impl Plugin for OsMenuPlugin {
                     remember_stack_close_commands.after(DispatchCommandInvocations),
                     remember_page_open.after(DispatchCommandInvocations),
                     hide_window_on_close_request
+                        .in_set(crate::window::CloseWindowSet)
                         .after(remember_selection)
                         .after(remember_stack_close_commands)
                         .after(remember_page_open),
