@@ -9,11 +9,17 @@ use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton};
 
 use self::data::DataViewersSections;
-use self::navigation::NavigationFeedbackSections;
-use self::primitives::PrimitivesFormsSections;
+use self::forms::FormsSections;
+use self::guides::DesignSystemGuidesSections;
+use self::navigation::NavigationLayoutSections;
+use self::overlays::OverlaysFeedbackSections;
+use self::primitives::PrimitivesSections;
 
 mod data;
+mod forms;
+mod guides;
 mod navigation;
+mod overlays;
 mod primitives;
 
 const CODE_THEME_RUST: &str = r#"use dioxus::prelude::*;
@@ -95,92 +101,111 @@ pub(super) fn ShowcaseSection(
     }
 }
 
+const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Guides & Tokens",
+        &[
+            ("quickstart", "Quickstart"),
+            ("theming", "Theming & Tokens"),
+            ("stories", "Stories & Gallery"),
+            ("preset-matrix", "6-Preset Matrix"),
+            ("typography-elevation", "Typography & Elevation"),
+            ("accessibility", "Accessibility & ECS"),
+        ],
+    ),
+    (
+        "Primitives",
+        &[
+            ("button", "Button"),
+            ("icon-button", "IconButton"),
+            ("badge", "Badge"),
+            ("avatar", "Avatar"),
+            ("card", "Card"),
+            ("section-card", "SectionCard"),
+            ("separator", "Separator"),
+            ("kbd", "Kbd & KeySequence"),
+            ("progress", "Progress"),
+            ("task-steps", "TaskSteps"),
+            ("skeleton", "Skeleton"),
+            ("copy-button", "CopyButton"),
+        ],
+    ),
+    (
+        "Forms",
+        &[
+            ("input", "Input"),
+            ("textarea", "Textarea"),
+            ("select", "SelectField"),
+            ("form-field", "FormField"),
+            ("switch", "Switch"),
+            ("checkbox", "Checkbox"),
+            ("radio-group", "RadioGroup"),
+            ("slider", "Slider"),
+            ("segmented-control", "SegmentedControl"),
+            ("inline-edit", "InlineEdit"),
+        ],
+    ),
+    (
+        "Overlays & Feedback",
+        &[
+            ("accordion", "Accordion"),
+            ("popover", "Popover"),
+            ("tooltip", "Tooltip"),
+            ("dialog", "Dialog"),
+            ("alert-dialog", "AlertDialog"),
+            ("action-menu", "ActionMenu"),
+            ("toast", "ToastStack"),
+            ("notice", "Notice"),
+            ("empty-state", "EmptyState"),
+            ("error-state", "ErrorState"),
+        ],
+    ),
+    (
+        "Navigation & Layout",
+        &[
+            ("breadcrumbs", "Breadcrumbs"),
+            ("tabs", "Tabs"),
+            ("tree-view", "TreeView"),
+            ("pagination", "Pagination"),
+            ("split-pane", "SplitPane"),
+            ("command-palette", "CommandPalette"),
+        ],
+    ),
+    (
+        "Data & Viewers",
+        &[
+            ("data-table", "DataTable"),
+            ("property-grid", "PropertyGrid"),
+            ("diff-viewer", "DiffViewer"),
+            ("log-viewer", "LogViewer"),
+            ("kanban", "KanbanBoard"),
+            ("timeline", "Timeline"),
+            ("icons", "Line Icons"),
+        ],
+    ),
+];
+
 fn sidebar_groups() -> Vec<SidebarGroup> {
-    let item = |slug: &str, label: &str| SidebarItem {
-        slug: slug.to_string(),
-        icon_slug: None,
-        label: label.to_string(),
-        nested: false,
-    };
-    vec![
-        SidebarGroup {
-            label: Some("Quickstart".to_string()),
+    SIDEBAR_SECTIONS
+        .iter()
+        .map(|(label, entries)| SidebarGroup {
+            label: Some((*label).to_string()),
             subgroups: vec![SidebarSubgroup {
                 label: None,
                 icon_slug: None,
                 rail: false,
-                items: vec![
-                    item("quickstart", "Quickstart"),
-                    item("theming", "Theming & Tokens"),
-                    item("stories", "Stories & Gallery"),
-                ],
+                items: entries
+                    .iter()
+                    .map(|(slug, name)| SidebarItem {
+                        slug: (*slug).to_string(),
+                        icon_slug: None,
+                        label: (*name).to_string(),
+                        nested: false,
+                    })
+                    .collect(),
             }],
-        },
-        SidebarGroup {
-            label: Some("Primitives".to_string()),
-            subgroups: vec![SidebarSubgroup {
-                label: None,
-                icon_slug: None,
-                rail: false,
-                items: vec![
-                    item("button", "Button"),
-                    item("badge", "Badge"),
-                    item("avatar", "Avatar"),
-                    item("card", "Card"),
-                    item("kbd", "Kbd & Shortcuts"),
-                    item("progress", "Progress & Skeleton"),
-                ],
-            }],
-        },
-        SidebarGroup {
-            label: Some("Forms".to_string()),
-            subgroups: vec![SidebarSubgroup {
-                label: None,
-                icon_slug: None,
-                rail: false,
-                items: vec![
-                    item("input", "Input"),
-                    item("textarea", "Textarea"),
-                    item("switch", "Switch"),
-                    item("checkbox", "Checkbox"),
-                    item("segmented-control", "Segmented Control"),
-                ],
-            }],
-        },
-        SidebarGroup {
-            label: Some("Navigation & Feedback".to_string()),
-            subgroups: vec![SidebarSubgroup {
-                label: None,
-                icon_slug: None,
-                rail: false,
-                items: vec![
-                    item("breadcrumbs", "Breadcrumbs"),
-                    item("tabs", "Tabs"),
-                    item("tree-view", "TreeView"),
-                    item("pagination", "Pagination"),
-                    item("command-palette", "Command Palette"),
-                    item("notice", "Notice & Empty State"),
-                ],
-            }],
-        },
-        SidebarGroup {
-            label: Some("Data & Viewers".to_string()),
-            subgroups: vec![SidebarSubgroup {
-                label: None,
-                icon_slug: None,
-                rail: false,
-                items: vec![
-                    item("data-table", "DataTable"),
-                    item("property-grid", "PropertyGrid"),
-                    item("diff-viewer", "DiffViewer"),
-                    item("log-viewer", "LogViewer"),
-                    item("kanban", "KanbanBoard"),
-                    item("timeline", "Timeline"),
-                    item("icons", "Line Icons"),
-                ],
-            }],
-        },
-    ]
+        })
+        .collect()
 }
 
 #[component]
@@ -427,8 +452,11 @@ pub fn UiCatalog() -> Element {
 
                     div { class: "min-w-0 divide-y divide-border pb-16",
                         GettingStartedSections {}
-                        PrimitivesFormsSections {}
-                        NavigationFeedbackSections {}
+                        DesignSystemGuidesSections {}
+                        PrimitivesSections {}
+                        FormsSections {}
+                        OverlaysFeedbackSections {}
+                        NavigationLayoutSections {}
                         DataViewersSections {}
                     }
                 }
@@ -447,8 +475,11 @@ mod tests {
         let mut dom = VirtualDom::new(|| {
             rsx! {
                 dioxus_primitives::toast::ToastProvider {
-                    PrimitivesFormsSections {}
-                    NavigationFeedbackSections {}
+                    DesignSystemGuidesSections {}
+                    PrimitivesSections {}
+                    FormsSections {}
+                    OverlaysFeedbackSections {}
+                    NavigationLayoutSections {}
                     DataViewersSections {}
                 }
             }

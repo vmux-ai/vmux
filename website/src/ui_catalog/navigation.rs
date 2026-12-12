@@ -1,11 +1,8 @@
 use dioxus::prelude::*;
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-use vmux_ui::components::error_state::{EmptyState, ErrorState};
-use vmux_ui::components::notice::{Notice, NoticeKind};
 use vmux_ui::components::pagination::Pagination;
+use vmux_ui::components::split_pane::{SplitDirection, SplitPane};
 use vmux_ui::components::tabs::{TabSpec, Tabs};
 use vmux_ui::components::tree_view::{TreeNode, TreeView};
-use vmux_ui::icon::LineIcon;
 
 use crate::live_components::LiveFeatureComponent;
 
@@ -24,11 +21,7 @@ rsx! {
 const CODE_TABS: &str = r#"use vmux_ui::components::tabs::{TabSpec, Tabs};
 
 rsx! {
-    Tabs {
-        tabs,
-        active_id: active_tab(),
-        on_activate: move |id| active_tab.set(id),
-    }
+    Tabs { tabs, active_id: active_tab(), on_activate: move |id| active_tab.set(id) }
 }"#;
 
 const CODE_TREE_VIEW: &str = r#"use vmux_ui::components::tree_view::{TreeNode, TreeView};
@@ -46,10 +39,19 @@ rsx! {
 const CODE_PAGINATION: &str = r#"use vmux_ui::components::pagination::Pagination;
 
 rsx! {
-    Pagination {
-        current_page: page(),
-        total_pages: 12,
-        on_page_change: move |next| page.set(next),
+    Pagination { current_page: page(), total_pages: 12, on_page_change: move |next| page.set(next) }
+}"#;
+
+const CODE_SPLIT_PANE: &str = r#"use vmux_ui::components::split_pane::{SplitDirection, SplitPane};
+
+rsx! {
+    SplitPane {
+        ratio: ratio(),
+        direction: SplitDirection::Horizontal,
+        on_ratio_change: move |next| ratio.set(next),
+        on_reset: move |()| ratio.set(0.45),
+        first: rsx! { div { class: "p-4", "Sidebar" } },
+        second: rsx! { div { class: "p-4", "Workspace" } },
     }
 }"#;
 
@@ -66,16 +68,8 @@ rsx! {
     }
 }"#;
 
-const CODE_NOTICE: &str = r#"use vmux_ui::components::notice::{Notice, NoticeKind};
-use vmux_ui::components::error_state::EmptyState;
-
-rsx! {
-    Notice { kind: NoticeKind::Info, message: "Linux VM ready on localhost:8080".into() }
-    EmptyState { title: "No matching notes".into(), detail: "Try a broader filter.".into() }
-}"#;
-
 #[component]
-pub(super) fn NavigationFeedbackSections() -> Element {
+pub(super) fn NavigationLayoutSections() -> Element {
     let mut tabs = use_signal(|| {
         vec![
             TabSpec {
@@ -105,8 +99,7 @@ pub(super) fn NavigationFeedbackSections() -> Element {
     let mut expanded = use_signal(|| vec!["src".to_string(), "tests".to_string()]);
     let mut selected_node = use_signal(|| Some("router".to_string()));
     let mut page = use_signal(|| 2usize);
-    let mut notice_kind = use_signal(|| NoticeKind::Info);
-    let mut retry_count = use_signal(|| 0usize);
+    let mut split_ratio = use_signal(|| 0.38_f32);
 
     let tree = vec![
         TreeNode {
@@ -150,7 +143,7 @@ pub(super) fn NavigationFeedbackSections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "breadcrumbs",
-            category: "Navigation",
+            category: "Navigation & Layout",
             title: "Breadcrumbs",
             description: "Interactive Space › Surface › Page header breadcrumb trail with inline dropdown selectors.",
             code: CODE_BREADCRUMBS,
@@ -161,9 +154,9 @@ pub(super) fn NavigationFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "tabs",
-            category: "Navigation",
+            category: "Navigation & Layout",
             title: "Tabs",
-            description: "Scrollable document and workspace tabs supporting dirty indicators, count badges, and close buttons.",
+            description: "Scrollable document tabs with variable-width sliding active pill, Arrow/Home/End keyboard navigation, dirty indicators, and close buttons.",
             code: CODE_TABS,
             preview: rsx! {
                 div { class: "rounded-2xl border border-border bg-surface/60 p-6",
@@ -193,7 +186,7 @@ pub(super) fn NavigationFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "tree-view",
-            category: "Navigation",
+            category: "Navigation & Layout",
             title: "TreeView",
             description: "Virtualized hierarchical tree for repositories, Knowledge folders, and Bookmarks.",
             code: CODE_TREE_VIEW,
@@ -221,7 +214,7 @@ pub(super) fn NavigationFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "pagination",
-            category: "Navigation",
+            category: "Navigation & Layout",
             title: "Pagination",
             description: "Windowed page controls for tables, commit histories, and query results.",
             code: CODE_PAGINATION,
@@ -238,64 +231,45 @@ pub(super) fn NavigationFeedbackSections() -> Element {
         }
 
         ShowcaseSection {
+            slug: "split-pane",
+            category: "Navigation & Layout",
+            title: "SplitPane",
+            description: "Keyboard-resizable split container backed by `vmux_ecs::SplitPlugin` (focus the divider and press ArrowLeft/ArrowRight or double-click to reset).",
+            code: CODE_SPLIT_PANE,
+            preview: rsx! {
+                div { class: "rounded-2xl border border-border bg-surface/60 p-6",
+                    div { class: "h-40 overflow-hidden rounded-xl border border-border bg-card",
+                        SplitPane {
+                            ratio: split_ratio(),
+                            direction: SplitDirection::Horizontal,
+                            on_ratio_change: move |next| split_ratio.set(next),
+                            on_reset: move |()| split_ratio.set(0.38),
+                            first: rsx! {
+                                div { class: "flex h-full flex-col justify-between bg-surface-subtle p-3.5 text-xs",
+                                    span { class: "font-medium text-foreground", "Sidebar" }
+                                    span { class: "font-mono text-[11px] text-muted-foreground", "{(split_ratio() * 100.0).round() as i32}%" }
+                                }
+                            },
+                            second: rsx! {
+                                div { class: "flex h-full flex-col justify-between p-3.5 text-xs",
+                                    span { class: "font-medium text-foreground", "Workspace" }
+                                    span { class: "font-mono text-[11px] text-muted-foreground", "{((1.0 - split_ratio()) * 100.0).round() as i32}%" }
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+        }
+
+        ShowcaseSection {
             slug: "command-palette",
-            category: "Navigation",
+            category: "Navigation & Layout",
             title: "CommandPalette",
             description: "Keyboard-first fuzzy command bar with highlighted match spans, section labels, and shortcut hints.",
             code: CODE_COMMAND_PALETTE,
             preview: rsx! {
                 LiveFeatureComponent { name: "command-bar".to_string(), active_step: 0 }
-            },
-        }
-
-        ShowcaseSection {
-            slug: "notice",
-            category: "Feedback",
-            title: "Notice, EmptyState & ErrorState",
-            description: "Inline status banners, structured empty states, and retryable error panels.",
-            code: CODE_NOTICE,
-            preview: rsx! {
-                div { class: "space-y-4 rounded-2xl border border-border bg-surface/60 p-6",
-                    Notice {
-                        kind: notice_kind(),
-                        message: match notice_kind() {
-                            NoticeKind::Info => "Linux VM running · Docker ready on localhost:8080".to_string(),
-                            NoticeKind::Warning => "Unstaged changes detected in 2 files before branch switch.".to_string(),
-                            NoticeKind::Error => "Connection to remote relay timed out after 10s.".to_string(),
-                        },
-                    }
-                    div { class: "flex items-center gap-1.5 text-xs",
-                        span { class: "font-mono text-[11px] text-text-faint", "kind" }
-                        for (label, val) in [("info", NoticeKind::Info), ("warning", NoticeKind::Warning), ("error", NoticeKind::Error)] {
-                            Button {
-                                key: "{label}",
-                                variant: if notice_kind() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| notice_kind.set(val),
-                                "{label}"
-                            }
-                        }
-                    }
-                    div { class: "grid gap-4 sm:grid-cols-2",
-                        div { class: "rounded-xl border border-border bg-card",
-                            EmptyState {
-                                title: "No matching notes".to_string(),
-                                detail: "Create a Knowledge note or clear your search query.".to_string(),
-                                icon: Some(LineIcon::Brain),
-                            }
-                        }
-                        div { class: "rounded-xl border border-border bg-card",
-                            ErrorState {
-                                message: if retry_count() == 0 {
-                                    "Could not reach local container socket.".to_string()
-                                } else {
-                                    format!("Retried local container socket ({}x).", retry_count())
-                                },
-                                on_retry: move |_| retry_count.set(retry_count() + 1),
-                            }
-                        }
-                    }
-                }
             },
         }
     }
