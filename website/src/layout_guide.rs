@@ -114,12 +114,31 @@ const STACK_ACTIONS: &[LayerAction] = &[
     },
 ];
 
+const SIDE_SHEET_ACTIONS: &[LayerAction] = &[
+    LayerAction {
+        label_key: "lg-sheet-toggle-label",
+        keys: &["⌘⇧S"],
+        desc_key: "lg-sheet-toggle-desc",
+    },
+    LayerAction {
+        label_key: "lg-sheet-space-label",
+        keys: &["Ctrl+B s"],
+        desc_key: "lg-sheet-space-desc",
+    },
+    LayerAction {
+        label_key: "lg-sheet-stacks-label",
+        keys: &["⌘⇧J/K"],
+        desc_key: "lg-sheet-stacks-desc",
+    },
+];
+
 const LAYER_SETS: &[&[LayerAction]] = &[
     WINDOW_ACTIONS,
     SPACE_ACTIONS,
     TAB_ACTIONS,
     PANE_ACTIONS,
     STACK_ACTIONS,
+    SIDE_SHEET_ACTIONS,
 ];
 
 #[component]
