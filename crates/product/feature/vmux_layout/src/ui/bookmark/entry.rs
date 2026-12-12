@@ -44,9 +44,9 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
         uuid: row.uuid.clone(),
     };
     rsx! {
-        div { style: "{row_style}",
+        div { class: "min-w-0 overflow-hidden", style: "{row_style}",
         if editing {
-            div { class: "flex h-9 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+            div { class: "flex h-9 min-w-0 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
                 div { class: "flex size-6 shrink-0 items-center justify-center",
                     PageIconView {
                         icon: row.metadata.icon.clone(),
@@ -73,7 +73,7 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                 trigger: rsx! {
                     div {
                         "data-bookmark-drag-source": "true",
-                        class: "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+                        class: "flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
                         title: "{title}",
                         onpointerdown: {
                             let item = drag_item.clone();
