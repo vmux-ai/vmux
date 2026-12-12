@@ -189,13 +189,19 @@ pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<KnowledgeTuiUiState>().state.read().clone();
     let needle = state.filter.trim().to_ascii_lowercase();
-    let visible_notes: Vec<(usize, String)> = state
+    let filtered_notes: Vec<(usize, String)> = state
         .notes
         .iter()
         .filter(|note| needle.is_empty() || note.to_ascii_lowercase().contains(&needle))
         .enumerate()
-        .take(28)
         .map(|(idx, note)| (idx, note.clone()))
+        .collect();
+    let filtered_count = filtered_notes.len();
+    let note_start = state.selected.saturating_sub(27);
+    let visible_notes: Vec<(usize, String)> = filtered_notes
+        .into_iter()
+        .skip(note_start)
+        .take(28)
         .collect();
     let content_lines: Vec<(usize, String)> = state
         .content
@@ -226,7 +232,7 @@ pub fn Page() -> Element {
                 bg: BG_SURFACE,
                 Badge { label: "vmux knowledge".to_string(), fg: Color::Rgb(17, 17, 27), bg: FG_ACCENT, bold: true }
                 Text { text: state.status_message.clone(), fg: FG_PRIMARY, flex_grow: 1.0 }
-                Text { text: format!("{} notes", visible_notes.len()), fg: FG_MUTED }
+                Text { text: format!("{filtered_count} notes"), fg: FG_MUTED }
             }
             View {
                 direction: FlexDirection::Row,

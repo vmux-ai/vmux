@@ -183,7 +183,13 @@ pub fn Page() -> Element {
                     bg: BG_SURFACE,
                     padding: EdgeInsets::all(1),
                     Text { text: "WORKFLOWS".to_string(), fg: FG_ACCENT, bold: true }
-                    for (idx, wf) in state.workflows.iter().enumerate().take(26) {
+                    for (idx, wf) in state
+                        .workflows
+                        .iter()
+                        .enumerate()
+                        .skip(state.selected.saturating_sub(25))
+                        .take(26)
+                    {
                         View {
                             key: "{idx}",
                             direction: FlexDirection::Row,
