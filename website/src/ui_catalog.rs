@@ -9,6 +9,7 @@ use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton};
 
 use self::data::DataViewersSections;
+use self::extended::ExtendedParitySections;
 use self::forms::FormsSections;
 use self::guides::DesignSystemGuidesSections;
 use self::navigation::NavigationLayoutSections;
@@ -17,6 +18,7 @@ use self::parity::ParityAdvancedSections;
 use self::primitives::PrimitivesSections;
 
 mod data;
+mod extended;
 mod forms;
 mod guides;
 mod navigation;
@@ -186,6 +188,10 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("meter", "Meter & Spinner"),
             ("context-menu", "ContextMenu"),
             ("markdown-view", "MarkdownView"),
+            ("date-picker", "DatePicker"),
+            ("otp-input", "OtpInput"),
+            ("range-slider", "RangeSlider"),
+            ("menu-items", "Menu Submenu & Items"),
         ],
     ),
     (
@@ -475,6 +481,7 @@ pub fn UiCatalog() -> Element {
                         OverlaysFeedbackSections {}
                         NavigationLayoutSections {}
                         ParityAdvancedSections {}
+                        ExtendedParitySections {}
                         DataViewersSections {}
                     }
                 }
@@ -499,6 +506,7 @@ mod tests {
                     OverlaysFeedbackSections {}
                     NavigationLayoutSections {}
                     ParityAdvancedSections {}
+                    ExtendedParitySections {}
                     DataViewersSections {}
                 }
             }

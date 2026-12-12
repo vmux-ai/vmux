@@ -153,4 +153,36 @@ pub enum Story {
     VideoPreview,
     #[story(metadata = "../../../sdk/vmux_ui/src/components/virtual_list.stories.ron", component = crate::ui::previews::CollectionPreview)]
     VirtualList,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/accordion.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Accordion,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/combobox.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Combobox,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/date_picker.stories.ron", component = crate::ui::previews::ParityPreview)]
+    DatePicker,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/drawer.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Drawer,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/hover_card.stories.ron", component = crate::ui::previews::ParityPreview)]
+    HoverCard,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/menu_items.stories.ron", component = crate::ui::previews::ParityPreview)]
+    MenuItems,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/meter.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Meter,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/number_field.stories.ron", component = crate::ui::previews::ParityPreview)]
+    NumberField,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/otp_input.stories.ron", component = crate::ui::previews::ParityPreview)]
+    OtpInput,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/popover.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Popover,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/radio.stories.ron", component = crate::ui::previews::ParityPreview)]
+    RadioGroup,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/scroll_area.stories.ron", component = crate::ui::previews::ParityPreview)]
+    ScrollArea,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/separator.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Separator,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/slider.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Slider,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/tag.stories.ron", component = crate::ui::previews::ParityPreview)]
+    Tag,
+    #[story(metadata = "../../../sdk/vmux_ui/src/components/toggle_group.stories.ron", component = crate::ui::previews::ParityPreview)]
+    ToggleGroup,
 }

@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "accordion",
+    title: "Accordion",
+    category: "gallery-category-composition",
+    components: ["Accordion"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

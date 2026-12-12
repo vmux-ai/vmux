@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "tag",
+    title: "Tag",
+    category: "gallery-category-primitives",
+    components: ["Tag"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

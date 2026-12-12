@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "number_field",
+    title: "NumberField",
+    category: "gallery-category-forms",
+    components: ["NumberField"],
+    controls: ["disabled", "progress"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

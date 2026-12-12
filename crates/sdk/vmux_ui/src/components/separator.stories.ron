@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "separator",
+    title: "Separator",
+    category: "gallery-category-primitives",
+    components: ["Separator"],
+    controls: ["disabled"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)
