@@ -38,7 +38,9 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
         .filter(|v| v.is_finite())
         .map_or(90.0, |v| v.clamp(0.0, 100.0));
     let sub_checked = state.text != "off";
-    let accordion_expanded: Vec<String> = if state.text.trim().is_empty() {
+    let accordion_expanded: Vec<String> = if state.text.trim() == "-" {
+        Vec::new()
+    } else if state.text.trim().is_empty() {
         if state.checked {
             vec!["a".to_string()]
         } else {
@@ -53,7 +55,9 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
             .map(str::to_string)
             .collect()
     };
-    let combobox_selected: Vec<String> = if state.text.trim().is_empty() {
+    let combobox_selected: Vec<String> = if state.text.trim() == "-" {
+        Vec::new()
+    } else if state.text.trim().is_empty() {
         vec!["rust".to_string()]
     } else {
         state
@@ -96,7 +100,11 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                                 }
                                 let _ = send(&GalleryTextRequest {
                                     revision,
-                                    text: next.join(","),
+                                    text: if next.is_empty() {
+                                        "-".to_string()
+                                    } else {
+                                        next.join(",")
+                                    },
                                 });
                             },
                             items: vec![
@@ -130,7 +138,12 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                                 ComboboxItem::new("dioxus", "Dioxus").with_secondary("UI"),
                             ],
                             on_change: move |next: Vec<String>| {
-                                let _ = send(&GalleryTextRequest { revision, text: next.join(",") });
+                                let text = if next.is_empty() {
+                                    "-".to_string()
+                                } else {
+                                    next.join(",")
+                                };
+                                let _ = send(&GalleryTextRequest { revision, text });
                             },
                         }
                     }
