@@ -198,7 +198,7 @@ pub fn ManagerRow(
         "truncate text-[13px] font-medium text-foreground"
     };
     let actions_class = if reveal_actions_on_hover && !selected {
-        "flex shrink-0 items-center gap-1.5 opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+        "flex shrink-0 items-center gap-1.5 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
     } else {
         "flex shrink-0 items-center gap-1.5"
     };
@@ -299,7 +299,7 @@ pub fn ManagerCard(
         "truncate text-[13px] font-medium text-foreground"
     };
     let actions_class = if reveal_actions_on_hover && !selected {
-        "flex shrink-0 items-center gap-2 opacity-0 pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+        "flex shrink-0 items-center gap-2 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:pointer-events-none transition-opacity duration-150 group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
     } else {
         "flex shrink-0 items-center gap-2"
     };

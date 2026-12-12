@@ -26,7 +26,7 @@ mod linux;
 mod macos;
 mod measurement;
 mod report;
-mod route;
+pub(crate) mod route;
 mod shim;
 #[cfg(target_os = "windows")]
 mod windows;

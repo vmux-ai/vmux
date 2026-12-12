@@ -139,17 +139,16 @@ impl Page {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             self.html_attributes
         );
-        crate::InterpreterShell::new(self.root_id, self.document_url())
-            .with_head(head)
-            .with_html_attributes(html_attributes)
-            .with_body_class(self.body_class)
-            .with_root_class(self.root_class)
-            .with_initial_frame(
-                initial_frame
-                    .map(|frame| frame.script())
-                    .unwrap_or_default(),
-            )
-            .into_response()
+        crate::InterpreterShell::new(
+            self.root_id,
+            &crate::webview::route::PageRoutes::platform_document_url(self),
+        )
+        .with_head(head)
+        .with_html_attributes(html_attributes)
+        .with_body_class(self.body_class)
+        .with_root_class(self.root_class)
+        .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
+        .into_response()
     }
 }
 

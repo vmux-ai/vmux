@@ -179,17 +179,24 @@ impl TuiDomTree {
             if current == ancestor {
                 return true;
             }
-            cursor = self.nodes.get(&current).and_then(|node| node.parent);
+            cursor = self.nodes.get(&current).and_then(|n| n.parent);
         }
         false
     }
 
-    pub fn listener_target(&self, start: ElementId, event_name: &'static str) -> Option<ElementId> {
-        let mut cursor = Some(start);
+    pub fn listener_target_within(
+        &self,
+        mut cursor: Option<ElementId>,
+        boundary: Option<ElementId>,
+        event_name: &'static str,
+    ) -> Option<ElementId> {
         while let Some(current) = cursor {
             let node = self.nodes.get(&current)?;
             if node.listeners.contains(event_name) {
                 return Some(current);
+            }
+            if boundary == Some(current) {
+                return None;
             }
             cursor = node.parent;
         }
@@ -199,9 +206,9 @@ impl TuiDomTree {
     pub fn first_listener(&self, event_name: &'static str) -> Option<ElementId> {
         self.nodes
             .values()
-            .filter(|node| node.listeners.contains(event_name))
-            .max_by_key(|node| node.spec.style.z_index)
-            .map(|node| node.id)
+            .filter(|n| n.listeners.contains(event_name))
+            .max_by_key(|n| n.spec.style.z_index)
+            .map(|n| n.id)
     }
 
     fn resolve_path(&self, root: ElementId, path: &[u8]) -> Option<ElementId> {
