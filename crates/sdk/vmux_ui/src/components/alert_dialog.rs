@@ -1,4 +1,6 @@
+use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
+use crate::focus::FocusTrap;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
@@ -85,16 +87,17 @@ pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
         title_id,
         description_id,
     });
-    if !open() {
+    let presence = use_presence(open(), 150);
+    if !presence.mounted {
         return rsx! {};
     }
     let merged = Attributes::new()
-        .class("group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_cubic-bezier(0.22,1,0.36,1)_forwards] motion-reduce:animate-none")
+        .class("group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_var(--ease-out)_forwards] motion-reduce:animate-none")
         .merge(props.attributes);
     rsx! {
         div {
             id: (props.id)(),
-            "data-state": "open",
+            "data-state": presence.state,
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape {
                     event.prevent_default();
@@ -112,16 +115,13 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let context: AlertDialogContext = use_context();
     let fallback_id =
         use_hook(|| format!("vmux-alert-dialog-{}", dioxus::core::current_scope_id().0));
-    use_drop(move || {
-        crate::transport::Host::run_script(
-            "if(Array.isArray(globalThis.__vmuxFocusStack)){const el=globalThis.__vmuxFocusStack.pop();if(el instanceof HTMLElement&&el.isConnected){el.focus();}}".to_string(),
-        );
-    });
-    if !(context.open)() {
-        return rsx! {};
-    }
     let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let drop_id = resolved_id.clone();
     let mount_id = resolved_id.clone();
+    use_drop(move || {
+        FocusTrap::new(drop_id).deactivate();
+    });
+    let state = if (context.open)() { "open" } else { "closed" };
     let merged = Attributes::new()
         .class("fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] focus:outline-none sm:max-w-lg sm:text-left")
         .merge(props.attributes);
@@ -133,12 +133,9 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
             aria_modal: true,
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
-            "data-state": "open",
+            "data-state": state,
             onmounted: move |_| {
-                let id_json = serde_json::to_string(&mount_id).unwrap_or_default();
-                crate::transport::Host::run_script(format!(
-                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const d=document.getElementById({id_json});if(d instanceof HTMLElement&&!d.contains(document.activeElement)){{d.focus();}}"
-                ));
+                FocusTrap::new(mount_id.clone()).activate();
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,
