@@ -3,7 +3,6 @@ use std::time::SystemTime;
 use bevy::prelude::{
     App, Commands, Entity, IntoScheduleConfigs, MessageReader, On, Plugin, Query, ResMut, Update,
 };
-use bevy_cef::prelude::UiInput;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
@@ -14,6 +13,7 @@ use vmux_api::annotation::{
     VisualRegion,
 };
 use vmux_command::{CommandInvocation, ReadCommandRequests};
+use vmux_ecs::UiEvent;
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -59,7 +59,7 @@ fn read_commands(
 }
 
 fn on_mode_toggle(
-    trigger: On<UiInput<AnnotationModeToggleRequest>>,
+    trigger: On<UiEvent<AnnotationModeToggleRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     let req = &trigger.event().payload;
@@ -78,7 +78,7 @@ fn on_mode_toggle(
 }
 
 fn on_tray_toggle(
-    trigger: On<UiInput<AnnotationTrayToggleRequest>>,
+    trigger: On<UiEvent<AnnotationTrayToggleRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     let next = trigger.event().payload.open.unwrap_or(!state.tray_open);
@@ -87,7 +87,7 @@ fn on_tray_toggle(
 }
 
 fn on_drag_start(
-    trigger: On<UiInput<AnnotationDragStartRequest>>,
+    trigger: On<UiEvent<AnnotationDragStartRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     if !state.mode_active {
@@ -101,7 +101,7 @@ fn on_drag_start(
     state.dirty_ui = true;
 }
 
-fn on_drag_end(trigger: On<UiInput<AnnotationDragEndRequest>>, mut state: ResMut<AnnotationState>) {
+fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut<AnnotationState>) {
     if !state.mode_active {
         return;
     }
@@ -150,7 +150,7 @@ fn on_drag_end(trigger: On<UiInput<AnnotationDragEndRequest>>, mut state: ResMut
 }
 
 fn on_draft_open(
-    trigger: On<UiInput<AnnotationDraftOpenRequest>>,
+    trigger: On<UiEvent<AnnotationDraftOpenRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     state.mode_active = false;
@@ -164,7 +164,7 @@ fn on_draft_open(
 }
 
 fn on_draft_body(
-    trigger: On<UiInput<AnnotationDraftBodyRequest>>,
+    trigger: On<UiEvent<AnnotationDraftBodyRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     if let Some(draft) = state.draft.as_mut() {
@@ -174,7 +174,7 @@ fn on_draft_body(
 }
 
 fn on_draft_commit(
-    _trigger: On<UiInput<AnnotationDraftCommitRequest>>,
+    _trigger: On<UiEvent<AnnotationDraftCommitRequest>>,
     mut records: AnnotationRecords,
 ) {
     let Some(draft) = records.state.draft.take() else {
@@ -191,7 +191,7 @@ fn on_draft_commit(
 }
 
 fn on_draft_cancel(
-    _trigger: On<UiInput<AnnotationDraftCancelRequest>>,
+    _trigger: On<UiEvent<AnnotationDraftCancelRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     state.drag_origin = None;
@@ -200,14 +200,14 @@ fn on_draft_cancel(
 }
 
 fn on_quick_note_body(
-    trigger: On<UiInput<AnnotationQuickNoteBodyRequest>>,
+    trigger: On<UiEvent<AnnotationQuickNoteBodyRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
     state.quick_note_draft = trigger.event().payload.body.clone();
     state.dirty_ui = true;
 }
 
-fn on_create(trigger: On<UiInput<AnnotationCreateRequest>>, mut records: AnnotationRecords) {
+fn on_create(trigger: On<UiEvent<AnnotationCreateRequest>>, mut records: AnnotationRecords) {
     let req = &trigger.event().payload;
     if records
         .create(req.anchor.clone(), req.body.clone())
@@ -218,7 +218,7 @@ fn on_create(trigger: On<UiInput<AnnotationCreateRequest>>, mut records: Annotat
 }
 
 fn on_update(
-    trigger: On<UiInput<AnnotationUpdateRequest>>,
+    trigger: On<UiEvent<AnnotationUpdateRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
 ) {
@@ -239,7 +239,7 @@ fn on_update(
 }
 
 fn on_status(
-    trigger: On<UiInput<AnnotationStatusRequest>>,
+    trigger: On<UiEvent<AnnotationStatusRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
 ) {
@@ -256,7 +256,7 @@ fn on_status(
 }
 
 fn on_delete(
-    trigger: On<UiInput<AnnotationDeleteRequest>>,
+    trigger: On<UiEvent<AnnotationDeleteRequest>>,
     records: Query<(Entity, &AnnotationRecord)>,
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,
@@ -273,7 +273,7 @@ fn on_delete(
 }
 
 fn on_clear_resolved(
-    _trigger: On<UiInput<AnnotationClearResolvedRequest>>,
+    _trigger: On<UiEvent<AnnotationClearResolvedRequest>>,
     records: Query<(Entity, &AnnotationRecord)>,
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,

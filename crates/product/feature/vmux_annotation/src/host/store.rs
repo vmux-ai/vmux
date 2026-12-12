@@ -387,12 +387,12 @@ fn project_ui_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::UiInput;
     use vmux_api::annotation::{
         AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
         AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
         AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
     };
+    use vmux_ecs::UiEvent;
 
     fn test_app(root: PathBuf) -> App {
         let mut app = App::new();
@@ -419,22 +419,22 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationModeToggleRequest {
                 active: Some(true),
                 tool: Some(AnnotationTool::Auto),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationDragStartRequest {
                 x_bp: 1200,
                 y_bp: 2400,
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationDragEndRequest {
                 x_bp: 4200,
                 y_bp: 5400,
@@ -443,14 +443,14 @@ mod tests {
                 page_kind: "image".to_string(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationDraftBodyRequest {
                 body: "Match translucent card radius".to_string(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationDraftCommitRequest,
         });
         app.update();
@@ -488,8 +488,8 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::VisualRegion {
                     url: "https://example.com".into(),
@@ -507,8 +507,8 @@ mod tests {
                 body: "First note".into(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::CodeRange {
                     file_path: "src/main.rs".into(),
@@ -522,15 +522,15 @@ mod tests {
         });
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationStatusRequest {
                 id: "ann-space-pr-1".into(),
                 status: AnnotationStatus::Resolved,
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: AnnotationClearResolvedRequest,
         });
         app.update();
@@ -548,8 +548,8 @@ mod tests {
             .insert_resource(ActiveAnnotationSpace("git-space".to_string()));
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::DiffLine {
                     repo_root: "/work/repo".into(),

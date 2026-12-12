@@ -1,6 +1,6 @@
 use super::{Preview, PreviewMutation};
 use bevy::prelude::{App, On, Plugin, Query};
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 
 use crate::{
     GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest, GalleryCheckedRequest,
@@ -44,8 +44,8 @@ impl Plugin for PreviewInteractionPlugin {
     }
 }
 
-fn disable(event: On<UiInput<GalleryDisabledRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn disable(event: On<UiEvent<GalleryDisabledRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     preview.disabled = event.payload.disabled;
@@ -54,8 +54,8 @@ fn disable(event: On<UiInput<GalleryDisabledRequest>>, mut previews: Query<&mut 
     }
 }
 
-fn edit(event: On<UiInput<GalleryTextRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn edit(event: On<UiEvent<GalleryTextRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -65,8 +65,8 @@ fn edit(event: On<UiInput<GalleryTextRequest>>, mut previews: Query<&mut Preview
     PreviewMutation::record(&mut preview, "GalleryTextRequest");
 }
 
-fn check(event: On<UiInput<GalleryCheckedRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn check(event: On<UiEvent<GalleryCheckedRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -76,8 +76,8 @@ fn check(event: On<UiInput<GalleryCheckedRequest>>, mut previews: Query<&mut Pre
     PreviewMutation::record(&mut preview, "GalleryCheckedRequest");
 }
 
-fn choose(event: On<UiInput<GalleryChoiceRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn choose(event: On<UiEvent<GalleryChoiceRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -93,8 +93,8 @@ fn choose(event: On<UiInput<GalleryChoiceRequest>>, mut previews: Query<&mut Pre
     PreviewMutation::record(&mut preview, "GalleryChoiceRequest");
 }
 
-fn open(event: On<UiInput<GalleryDialogRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn open(event: On<UiEvent<GalleryDialogRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision || (preview.disabled && event.payload.open) {
@@ -104,8 +104,8 @@ fn open(event: On<UiInput<GalleryDialogRequest>>, mut previews: Query<&mut Previ
     PreviewMutation::record(&mut preview, "GalleryDialogRequest");
 }
 
-fn progress(event: On<UiInput<GalleryProgressRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn progress(event: On<UiEvent<GalleryProgressRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision
@@ -118,8 +118,8 @@ fn progress(event: On<UiInput<GalleryProgressRequest>>, mut previews: Query<&mut
     PreviewMutation::record(&mut preview, "GalleryProgressRequest");
 }
 
-fn click(event: On<UiInput<GalleryClickRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn click(event: On<UiEvent<GalleryClickRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -134,16 +134,16 @@ fn click(event: On<UiInput<GalleryClickRequest>>, mut previews: Query<&mut Previ
     );
 }
 
-fn reset(event: On<UiInput<GalleryResetRequest>>, mut previews: PreviewMutation) {
-    let Ok(mut preview) = previews.previews.get_mut(event.webview) else {
+fn reset(event: On<UiEvent<GalleryResetRequest>>, mut previews: PreviewMutation) {
+    let Ok(mut preview) = previews.previews.get_mut(event.page) else {
         return;
     };
     let story = preview.story;
     PreviewMutation::reset(&mut preview, story);
 }
 
-fn menu(event: On<UiInput<GalleryMenuRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn menu(event: On<UiEvent<GalleryMenuRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision
@@ -177,8 +177,8 @@ fn menu(event: On<UiInput<GalleryMenuRequest>>, mut previews: Query<&mut Preview
     preview.cursor = 0;
 }
 
-fn cursor(event: On<UiInput<GalleryCursorRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn cursor(event: On<UiEvent<GalleryCursorRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) || event.payload.cursor > 16 {
@@ -187,8 +187,8 @@ fn cursor(event: On<UiInput<GalleryCursorRequest>>, mut previews: Query<&mut Pre
     preview.cursor = event.payload.cursor;
 }
 
-fn agent(event: On<UiInput<GalleryAgentRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn agent(event: On<UiEvent<GalleryAgentRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -201,8 +201,8 @@ fn agent(event: On<UiInput<GalleryAgentRequest>>, mut previews: Query<&mut Previ
     PreviewMutation::record(&mut preview, "GalleryAgentRequest");
 }
 
-fn model(event: On<UiInput<GalleryModelRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn model(event: On<UiEvent<GalleryModelRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -215,8 +215,8 @@ fn model(event: On<UiInput<GalleryModelRequest>>, mut previews: Query<&mut Previ
     PreviewMutation::record(&mut preview, "GalleryModelRequest");
 }
 
-fn effort(event: On<UiInput<GalleryEffortRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn effort(event: On<UiEvent<GalleryEffortRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -229,8 +229,8 @@ fn effort(event: On<UiInput<GalleryEffortRequest>>, mut previews: Query<&mut Pre
     PreviewMutation::record(&mut preview, "GalleryEffortRequest");
 }
 
-fn permission(event: On<UiInput<GalleryPermissionRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn permission(event: On<UiEvent<GalleryPermissionRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -243,8 +243,8 @@ fn permission(event: On<UiInput<GalleryPermissionRequest>>, mut previews: Query<
     PreviewMutation::record(&mut preview, "GalleryPermissionRequest");
 }
 
-fn project(event: On<UiInput<GalleryProjectRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn project(event: On<UiEvent<GalleryProjectRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -260,8 +260,8 @@ fn project(event: On<UiInput<GalleryProjectRequest>>, mut previews: Query<&mut P
     PreviewMutation::record(&mut preview, "GalleryProjectRequest");
 }
 
-fn branch(event: On<UiInput<GalleryBranchRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn branch(event: On<UiEvent<GalleryBranchRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -274,8 +274,8 @@ fn branch(event: On<UiInput<GalleryBranchRequest>>, mut previews: Query<&mut Pre
     PreviewMutation::record(&mut preview, "GalleryBranchRequest");
 }
 
-fn submit(event: On<UiInput<GallerySubmitRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn submit(event: On<UiEvent<GallerySubmitRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -291,8 +291,8 @@ fn submit(event: On<UiInput<GallerySubmitRequest>>, mut previews: Query<&mut Pre
     PreviewMutation::record(&mut preview, "GallerySubmitRequest");
 }
 
-fn stop(event: On<UiInput<GalleryStopRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn stop(event: On<UiEvent<GalleryStopRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) || !preview.running {
@@ -303,8 +303,8 @@ fn stop(event: On<UiInput<GalleryStopRequest>>, mut previews: Query<&mut Preview
     PreviewMutation::record(&mut preview, "GalleryStopRequest");
 }
 
-fn attach(event: On<UiInput<GalleryAttachRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn attach(event: On<UiEvent<GalleryAttachRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -315,10 +315,10 @@ fn attach(event: On<UiInput<GalleryAttachRequest>>, mut previews: Query<&mut Pre
 }
 
 fn remove_attachment(
-    event: On<UiInput<GalleryRemoveAttachmentRequest>>,
+    event: On<UiEvent<GalleryRemoveAttachmentRequest>>,
     mut previews: Query<&mut Preview>,
 ) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -331,8 +331,8 @@ fn remove_attachment(
     PreviewMutation::record(&mut preview, "GalleryRemoveAttachmentRequest");
 }
 
-fn paste(event: On<UiInput<GalleryPasteRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn paste(event: On<UiEvent<GalleryPasteRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision) {
@@ -342,8 +342,8 @@ fn paste(event: On<UiInput<GalleryPasteRequest>>, mut previews: Query<&mut Previ
     PreviewMutation::record(&mut preview, "GalleryPasteRequest");
 }
 
-fn status(event: On<UiInput<GalleryStatusRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn status(event: On<UiEvent<GalleryStatusRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if !PreviewMutation::accepts(&preview, event.payload.revision)
@@ -358,24 +358,24 @@ fn status(event: On<UiInput<GalleryStatusRequest>>, mut previews: Query<&mut Pre
 }
 
 fn sidebar_filter(
-    event: On<UiInput<GallerySidebarFilterRequest>>,
+    event: On<UiEvent<GallerySidebarFilterRequest>>,
     mut previews: Query<&mut Preview>,
 ) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     preview.sidebar_filter = event.payload.filter.chars().take(256).collect();
 }
 
-fn icon_filter(event: On<UiInput<GalleryIconFilterRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn icon_filter(event: On<UiEvent<GalleryIconFilterRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     preview.icon_filter = event.payload.filter.chars().take(256).collect();
 }
 
-fn icon_size(event: On<UiInput<GalleryIconSizeRequest>>, mut previews: Query<&mut Preview>) {
-    let Ok(mut preview) = previews.get_mut(event.webview) else {
+fn icon_size(event: On<UiEvent<GalleryIconSizeRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     preview.icon_size = event.payload.size.clamp(16, 48);

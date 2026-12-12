@@ -1,7 +1,7 @@
 use super::{Preview, PreviewMutation};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{App, On, Plugin, Query};
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 
 use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest};
 
@@ -94,8 +94,8 @@ impl ArgsAccess<'_, '_> {
     }
 }
 
-fn configure(event: On<UiInput<GalleryConfigureRequest>>, mut access: ArgsAccess) {
-    let Ok(mut preview) = access.previews.get_mut(event.webview) else {
+fn configure(event: On<UiEvent<GalleryConfigureRequest>>, mut access: ArgsAccess) {
+    let Ok(mut preview) = access.previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision || !ArgsAccess::allows_args(&event.payload.args) {
@@ -105,8 +105,8 @@ fn configure(event: On<UiInput<GalleryConfigureRequest>>, mut access: ArgsAccess
     PreviewMutation::record(&mut preview, "GalleryConfigureRequest");
 }
 
-fn preset(event: On<UiInput<GalleryPresetRequest>>, mut access: ArgsAccess) {
-    let Ok(mut preview) = access.previews.get_mut(event.webview) else {
+fn preset(event: On<UiEvent<GalleryPresetRequest>>, mut access: ArgsAccess) {
+    let Ok(mut preview) = access.previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision {

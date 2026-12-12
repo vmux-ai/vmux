@@ -6,7 +6,7 @@ use bevy::prelude::{
     Update,
 };
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
-use vmux_ecs::{PageMetadata, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiIpcSet, UiStatePlugin, UiStateWrite};
 
 use crate::{Examples, GalleryUiState, Story};
 
@@ -20,12 +20,7 @@ impl Plugin for PreviewPlugin {
             PreviewArgsPlugin,
         ))
         .add_observer(initialize)
-        .add_systems(
-            Update,
-            (sync, publish)
-                .chain()
-                .after(bevy_cef::prelude::UiEventSystems::Flush),
-        );
+        .add_systems(Update, (sync, publish).chain().after(UiIpcSet::Dispatch));
     }
 }
 

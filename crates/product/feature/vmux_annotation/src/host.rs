@@ -1,5 +1,4 @@
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
@@ -8,7 +7,7 @@ use vmux_api::annotation::{
     AnnotationQuickNoteBodyRequest, AnnotationStatusRequest, AnnotationTrayToggleRequest,
     AnnotationUiState, AnnotationUpdateRequest,
 };
-use vmux_ecs::UiStatePlugin;
+use vmux_ecs::{UiIpcEventPlugin, UiStatePlugin};
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use capture::AnnotationViewportInset;
@@ -45,7 +44,7 @@ impl Plugin for AnnotationPlugin {
         .add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             UiStatePlugin::<AnnotationUiState>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 AnnotationModeToggleRequest,
                 AnnotationTrayToggleRequest,
                 AnnotationDragStartRequest,
@@ -55,7 +54,7 @@ impl Plugin for AnnotationPlugin {
                 AnnotationDraftCommitRequest,
                 AnnotationDraftCancelRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 AnnotationQuickNoteBodyRequest,
                 AnnotationCreateRequest,
                 AnnotationUpdateRequest,
