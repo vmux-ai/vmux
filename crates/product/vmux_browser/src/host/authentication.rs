@@ -2,10 +2,10 @@ use bevy::{
     ecs::system::{Commands as EcsCommands, SystemParam, SystemState},
     prelude::*,
 };
-use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive, UiEventPlugin, UiInput};
+use bevy_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive, UiInput};
 use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
-use vmux_ecs::{EntityTarget, PageMetadata, UiStateWriter};
+use vmux_ecs::{EntityTarget, PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWriter};
 use vmux_flex::prelude::Visibility;
 use vmux_layout::state::LayoutUiState;
 use vmux_session::host::{SessionView, SessionViews};
@@ -21,7 +21,7 @@ impl bevy::prelude::Plugin for AuthenticationPlugin {
         app.add_message::<Open>()
             .add_message::<crate::WebviewLoadCompleted>()
             .init_resource::<bevy_cef::prelude::IpcEventRawBuffer>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 BrowserModalBoundsRequest,
                 BrowserModalCloseRequest,
             )>::default())
@@ -174,7 +174,7 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
 }
 
 fn bounds(
-    input: On<UiInput<BrowserModalBoundsRequest>>,
+    input: On<UiEvent<BrowserModalBoundsRequest>>,
     popups: Query<(Entity, &AuthenticationPopup, &ChildOf, &HostWindow)>,
     focused: vmux_layout::window::FocusedWindow,
     mut commands: EcsCommands,
@@ -186,7 +186,7 @@ fn bounds(
         return;
     };
     for (entity, popup, parent, host) in &popups {
-        if popup.id == request.id && parent.parent() == input.event().webview {
+        if popup.id == request.id && parent.parent() == input.event_target() {
             commands
                 .entity(entity)
                 .insert((bounds, Visibility::Visible));
@@ -225,12 +225,12 @@ fn sync_focus(
     }
 }
 
-fn close(input: On<UiInput<BrowserModalCloseRequest>>, mut host: AuthenticationHost) {
+fn close(input: On<UiEvent<BrowserModalCloseRequest>>, mut host: AuthenticationHost) {
     let target = host
         .popups
         .iter()
         .find(|(_, popup, parent, ..)| {
-            popup.id == input.event().payload.id && parent.parent() == input.event().webview
+            popup.id == input.event().payload.id && parent.parent() == input.event_target()
         })
         .map(|(entity, _, parent, _, view, _)| {
             (

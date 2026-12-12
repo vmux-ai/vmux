@@ -1,8 +1,7 @@
 use super::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemoteRequest, UiRemote};
 use vmux_ecs::service::ServiceInbound;
-use vmux_ecs::{Active, Ready};
+use vmux_ecs::{Active, Ready, UiEvent};
 use vmux_feature::flag::Decision;
 
 struct Fixture {
@@ -48,8 +47,8 @@ impl Fixture {
 fn unavailable_enable_intent_preserves_the_preference_and_queues_no_native_work() {
     let mut fixture = Fixture::new(false);
     let webview = fixture.app.world_mut().spawn_empty().id();
-    fixture.app.world_mut().trigger(UiInput {
-        webview,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: RemoteRequest { enabled: true },
     });
     let view = fixture.project();
@@ -127,8 +126,8 @@ fn signed_out_enable_intent_is_refused_and_marks_account_required() {
     ));
     fixture.app.world_mut().run_schedule(Update);
     let webview = fixture.app.world_mut().spawn_empty().id();
-    fixture.app.world_mut().trigger(UiInput {
-        webview,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: RemoteRequest { enabled: true },
     });
     let view = fixture.project();
@@ -254,8 +253,8 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
         RemoteAuthorizationStore::current(),
     ));
     let webview = fixture.app.world_mut().spawn_empty().id();
-    fixture.app.world_mut().trigger(UiInput {
-        webview,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: vmux_api::remote::RemotePairingShowRequest,
     });
     assert!(fixture.project().pairing_visible);

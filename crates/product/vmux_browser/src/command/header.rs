@@ -1,7 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache, UiInput};
+use bevy_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
 use vmux_command::CommandInvocation;
-use vmux_ecs::{UiStateWrite, page::PageReady};
+use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};
 use vmux_layout::{
     LayoutCef, ReloadRevision,
     event::{
@@ -30,7 +30,7 @@ impl Plugin for HeaderCommandPlugin {
 }
 
 fn toggle_privacy_mask(
-    trigger: On<UiInput<HeaderPrivacyMaskToggleRequest>>,
+    trigger: On<UiEvent<HeaderPrivacyMaskToggleRequest>>,
     focus: FocusedStack,
     surfaces: StackSurface,
     scope: WindowScope,
@@ -43,7 +43,7 @@ fn toggle_privacy_mask(
     else {
         return;
     };
-    if !scope.contains(trigger.event().webview, owner) {
+    if !scope.contains(trigger.event_target(), owner) {
         return;
     }
     if masked.contains(owner) {
@@ -58,51 +58,51 @@ fn toggle_privacy_mask(
 }
 
 fn back(
-    trigger: On<UiInput<HeaderBackRequest>>,
+    trigger: On<UiEvent<HeaderBackRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     command_invocations.write(CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event_target(),
         "browser_prev_page",
     ));
 }
 
 fn forward(
-    trigger: On<UiInput<HeaderForwardRequest>>,
+    trigger: On<UiEvent<HeaderForwardRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     command_invocations.write(CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event_target(),
         "browser_next_page",
     ));
 }
 
 fn reload(
-    trigger: On<UiInput<HeaderReloadRequest>>,
+    trigger: On<UiEvent<HeaderReloadRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     command_invocations.write(CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event_target(),
         "browser_reload",
     ));
 }
 
 fn stop(
-    trigger: On<UiInput<HeaderStopRequest>>,
+    trigger: On<UiEvent<HeaderStopRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     command_invocations.write(CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event_target(),
         "browser_stop",
     ));
 }
 
 fn focus_address(
-    trigger: On<UiInput<HeaderAddressFocusRequest>>,
+    trigger: On<UiEvent<HeaderAddressFocusRequest>>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     command_invocations.write(CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event_target(),
         "command_bar_edit_page",
     ));
 }

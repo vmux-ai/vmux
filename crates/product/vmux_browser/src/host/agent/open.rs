@@ -1,6 +1,5 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::browser::{AgentOpenBrowser, OpenExternalBrowserRequest, Url};
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
@@ -9,7 +8,7 @@ use vmux_ecs::agent::{
     CommandOrigin,
 };
 use vmux_ecs::browser::BrowserOpenRequest;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
 use vmux_history::LastActivatedAt;
 use vmux_layout::OpenBesideRequest;
@@ -25,7 +24,7 @@ impl Plugin for BrowserOpenPlugin {
             .add_message::<BrowserOpenRequest>()
             .add_message::<OpenBesideRequest>()
             .add_message::<AgentCommandResponse>()
-            .add_plugins(UiEventPlugin::<(OpenExternalBrowserRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(OpenExternalBrowserRequest,)>::default())
             .add_observer(on_external)
             .add_systems(
                 Update,
@@ -344,7 +343,7 @@ impl External {
     }
 }
 
-fn on_external(trigger: On<UiInput<OpenExternalBrowserRequest>>) {
+fn on_external(trigger: On<UiEvent<OpenExternalBrowserRequest>>) {
     let Some(external) = External::parse(&trigger.event().payload.url) else {
         bevy::log::warn!("external browser refused unsupported URL scheme");
         return;

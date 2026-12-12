@@ -1,13 +1,13 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::service::RelaunchRequest;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_window::relaunch::RelaunchProcess;
 
 pub struct RelaunchPlugin;
 
 impl Plugin for RelaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(bevy_cef::prelude::UiEventPlugin::<(RelaunchRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(RelaunchRequest,)>::default())
             .add_message::<RelaunchApplication>()
             .add_message::<LaunchProfile>()
             .add_observer(restart_request)
@@ -55,7 +55,7 @@ fn launch_profiles(mut requests: MessageReader<LaunchProfile>, mut exits: Messag
 }
 
 fn restart_request(
-    _trigger: On<UiInput<RelaunchRequest>>,
+    _trigger: On<UiEvent<RelaunchRequest>>,
     mut requests: MessageWriter<RelaunchApplication>,
 ) {
     requests.write(RelaunchApplication);
