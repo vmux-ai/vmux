@@ -103,47 +103,40 @@ fn spawn_bridge_pages(
         return;
     }
     let conformance = super::broker::ExtensionEnvironment::conformance_enabled();
-    let mut desired = prepared
+    let roles: &[ExtensionBridgeRole] = if conformance {
+        &[
+            ExtensionBridgeRole::Transport,
+            ExtensionBridgeRole::ConformanceEcho,
+        ]
+    } else {
+        &[ExtensionBridgeRole::Transport]
+    };
+    let mut desired: HashSet<_> = prepared
         .0
         .iter()
-        .flat_map(|runtime| {
-            let mut roles = vec![(runtime.extension_id.clone(), ExtensionBridgeRole::Transport)];
-            if conformance {
-                roles.push((
-                    runtime.extension_id.clone(),
-                    ExtensionBridgeRole::ConformanceEcho,
-                ));
-            }
+        .flat_map(|r| {
             roles
+                .iter()
+                .map(move |&role| (r.extension_id.clone(), role))
         })
-        .collect::<HashSet<_>>();
+        .collect();
     for (entity, page) in &world.pages {
-        let key = (page.extension_id.clone(), page.role);
-        if desired.remove(&key) {
-            continue;
+        if !desired.remove(&(page.extension_id.clone(), page.role)) {
+            commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
+            commands.entity(entity).despawn();
         }
-        commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
-        commands.entity(entity).despawn();
     }
+    let bridge = super::bridge::ExtensionBridge(&server);
     for runtime in &prepared.0 {
-        let Some(identity) =
-            super::bridge::ExtensionBridge(&server).identity(&runtime.extension_id)
-        else {
+        let Some(identity) = bridge.identity(&runtime.extension_id) else {
             bevy::log::warn!(
-                "skipping bridge page for extension '{}' with missing bridge identity",
+                "skipping bridge page for '{}' with missing identity",
                 runtime.extension_id
             );
             continue;
         };
-        for role in [
-            ExtensionBridgeRole::Transport,
-            ExtensionBridgeRole::ConformanceEcho,
-        ] {
-            if role == ExtensionBridgeRole::ConformanceEcho && !conformance {
-                continue;
-            }
-            let key = (runtime.extension_id.clone(), role);
-            if !desired.remove(&key) {
+        for &role in roles {
+            if !desired.remove(&(runtime.extension_id.clone(), role)) {
                 continue;
             }
             let mut entity = commands.spawn((
@@ -164,9 +157,7 @@ fn spawn_bridge_pages(
                             runtime.extension_id
                         )),
                         PrivatePreloadScripts::from([super::runtime::BridgeConfig {
-                            endpoint: super::bridge::ExtensionBridge(&server)
-                                .endpoint()
-                                .to_string(),
+                            endpoint: bridge.endpoint().to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),
                             token: identity.token.clone(),
