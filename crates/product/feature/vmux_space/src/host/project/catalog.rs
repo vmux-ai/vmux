@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
 use vmux_ecs::event::space::{ProjectActivateRequest, ProjectPickerRequest};
 use vmux_ecs::profile::Projects;
@@ -24,7 +24,7 @@ impl Plugin for ProjectCatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             NativeDialogPlugin,
-            UiEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
+            UiIpcEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
         ))
         .add_observer(rename)
         .add_observer(remove)
@@ -40,13 +40,13 @@ impl Plugin for ProjectCatalogPlugin {
 }
 
 fn rename(
-    trigger: On<UiInput<ProjectRenameRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectRenameRequest>>,
     scope: WindowScope,
     projects: Projects,
     registrations: Registrations,
     mut commands: Commands,
 ) {
-    if scope.current_space(trigger.event().webview).is_none() {
+    if scope.current_space(trigger.event().page).is_none() {
         return;
     }
     let request = &trigger.event().payload;
@@ -74,13 +74,13 @@ fn rename(
 }
 
 fn remove(
-    trigger: On<UiInput<ProjectRemoveRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectRemoveRequest>>,
     scope: WindowScope,
     projects: Projects,
     registrations: Registrations,
     mut commands: Commands,
 ) {
-    if scope.current_space(trigger.event().webview).is_none() {
+    if scope.current_space(trigger.event().page).is_none() {
         return;
     }
     let Ok(root) = projects.path() else {
@@ -172,22 +172,22 @@ impl PickerDirectory<'_> {
 }
 
 fn pick(
-    trigger: On<UiInput<ProjectPickerRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectPickerRequest>>,
     pending: Query<&PendingProjectPicker>,
     catalog: Projects,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    if pending.iter().any(|picker| picker.webview == event.webview) {
+    if pending.iter().any(|picker| picker.webview == event.page) {
         return;
     }
     let projects = catalog.path().map(PathBuf::from).unwrap_or_default();
     let initial = PickerDirectory(&projects).initial(&event.payload.current_dir);
     commands.spawn((
         OperationBundle::named("space.project_picker"),
-        OperationTarget::new(event.webview),
+        OperationTarget::new(event.page),
         PendingProjectPicker {
-            webview: event.webview,
+            webview: event.page,
             pane_id: event.payload.pane_id,
         },
         FolderPickRequest::default()
@@ -267,8 +267,8 @@ fn finish_picks(
                     saves.write(SettingsSaveRequest);
                 }
             }
-            commands.trigger(UiInput {
-                webview: picker.webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: picker.webview,
                 payload: ProjectActivateRequest {
                     path: path.to_string_lossy().into_owned(),
                     branch: String::new(),

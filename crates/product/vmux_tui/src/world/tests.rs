@@ -90,8 +90,8 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
             .layout_entity()
             .expect("layout webview must exist")
     };
-    first.world_mut().trigger(UiInput {
-        webview,
+    first.world_mut().trigger(UiEvent {
+        page: webview,
         payload: vmux_api::space::SpaceCreateRequest {
             name: "mistral".into(),
         },
@@ -628,8 +628,8 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
             .layout_entity()
             .expect("layout webview must exist")
     };
-    first.world_mut().trigger(UiInput {
-        webview,
+    first.world_mut().trigger(UiEvent {
+        page: webview,
         payload: vmux_api::space::SpaceCreateRequest {
             name: "alpha".into(),
         },
@@ -749,8 +749,8 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
             .layout_entity()
             .expect("layout webview must exist")
     };
-    tui.world_mut().trigger(UiInput {
-        webview,
+    tui.world_mut().trigger(UiEvent {
+        page: webview,
         payload: vmux_api::space::SpaceAttachRequest {
             space_id: "vmux".into(),
         },

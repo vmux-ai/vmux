@@ -1,5 +1,4 @@
 use bevy::prelude::{MessageWriter, ResMut};
-use bevy_cef::prelude::UiInput;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };
@@ -47,8 +46,8 @@ impl TuiModals<'_, '_> {
                     }
                 }
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceCreateRequest { name },
                     });
                 }
@@ -62,8 +61,8 @@ impl TuiModals<'_, '_> {
                     .map(|s| s.id.clone())
                     .ok_or_else(|| "No active space".to_string())?;
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceRenameRequest { space_id, name },
                     });
                 }
@@ -82,8 +81,8 @@ impl TuiModals<'_, '_> {
                 }
                 let space_id = space.id.clone();
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceDeleteRequest { space_id },
                     });
                 }
@@ -99,8 +98,8 @@ impl TuiModals<'_, '_> {
                     .ok_or_else(|| format!("Space not found: {target}"))?;
                 let space_id = space.id.clone();
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceAttachRequest { space_id },
                     });
                 }

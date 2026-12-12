@@ -1,9 +1,9 @@
 use std::env;
 use std::path::PathBuf;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::event::space::ProjectActivateRequest;
 use vmux_ecs::{
     Cwd, Operation, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
@@ -51,7 +51,7 @@ impl Plugin for PageContextPlugin {
         app.init_resource::<ProjectActivations>()
             .init_resource::<ManagedWorktreeRoot>()
             .add_plugins((
-                UiEventPlugin::<(ProjectActivateRequest,)>::default(),
+                UiIpcEventPlugin::<(ProjectActivateRequest,)>::default(),
                 GitPagePlugin,
                 DiscoverPlugin,
                 RepositoryPlugin,
@@ -200,14 +200,14 @@ impl ProjectDirPath<'_> {
 }
 
 fn project_activate(
-    trigger: On<UiInput<ProjectActivateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
     pane_entities: Query<Entity, With<Pane>>,
     scope: WindowScope,
     mut activations: ResMut<ProjectActivations>,
     target_revisions: Query<&CheckoutTargetRevision>,
     mut context: ProjectActivationContext,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let ProjectActivateRequest {
         path,
         branch,

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::RunSystemOnce;
-use bevy_cef::prelude::UiInput;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::event::ProjectTreeToggle;
@@ -60,13 +59,15 @@ impl Fixture {
     }
 
     fn toggle(&mut self, path: &str, pane_id: String) {
-        self.app.world_mut().trigger(UiInput::<ProjectTreeToggle> {
-            webview: Entity::PLACEHOLDER,
-            payload: ProjectTreeToggle {
-                path: path.to_string(),
-                pane_id,
-            },
-        });
+        self.app
+            .world_mut()
+            .trigger(vmux_ecs::UiEvent::<ProjectTreeToggle> {
+                page: Entity::PLACEHOLDER,
+                payload: ProjectTreeToggle {
+                    path: path.to_string(),
+                    pane_id,
+                },
+            });
         self.app.update();
     }
 

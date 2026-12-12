@@ -89,13 +89,13 @@ impl ChatLists<'_, '_> {
                         branch: String::new(),
                         checkout: String::new(),
                     };
-                    commands.trigger(UiInput {
-                        webview: caller,
+                    commands.trigger(vmux_ecs::UiEvent {
+                        page: caller,
                         payload,
                     });
                 } else if selected == context.0.projects.iter().filter(|p| p.depth == 0).count() {
-                    commands.trigger(UiInput {
-                        webview: caller,
+                    commands.trigger(vmux_ecs::UiEvent {
+                        page: caller,
                         payload: ChatSelectWorkspace,
                     });
                 } else {
@@ -114,8 +114,8 @@ impl ChatLists<'_, '_> {
                     branch: branch.branch.clone(),
                     checkout: branch.checkout.clone(),
                 };
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload,
                 });
             }
@@ -280,8 +280,8 @@ fn composer_menu(
         ),
     );
     if menu.menu == Some(ChatComposerMenuKind::Branch) {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatBranchesRequest,
         });
     }

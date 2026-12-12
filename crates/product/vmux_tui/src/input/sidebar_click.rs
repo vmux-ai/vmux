@@ -1,5 +1,4 @@
 use bevy::prelude::MessageWriter;
-use bevy_cef::prelude::UiInput;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_layout::SelectRequest;
 
@@ -41,8 +40,8 @@ impl TuiModals<'_, '_> {
         for (hit_row, path) in &hits.sidebar_project_rows {
             if *hit_row == row {
                 if let Some(webview) = projection.layout_entity() {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: ProjectActivateRequest {
                             path: path.clone(),
                             branch: String::new(),

@@ -59,8 +59,8 @@ impl WorkspaceProbe {
     }
 
     fn request(&mut self, path: &Path, branch: &str, checkout: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.webview,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: self.webview,
             payload: ProjectActivateRequest {
                 path: path.to_string_lossy().into_owned(),
                 branch: branch.into(),
@@ -203,8 +203,8 @@ fn project_activation_updates_the_owning_tab_workspace() {
     let tab = app.world_mut().spawn(Tab::default()).id();
     let webview = app.world_mut().spawn(ChildOf(tab)).id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: ProjectActivateRequest {
             path: project.path().to_string_lossy().into_owned(),
             branch: String::new(),
@@ -249,8 +249,8 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let webview = app.world_mut().spawn_empty().id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: ProjectActivateRequest {
             path: repository.path().to_string_lossy().into_owned(),
             branch: "feature".into(),
@@ -295,8 +295,8 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
     let webview = app.world_mut().spawn_empty().id();
 
     for branch in ["first", "second"] {
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ProjectActivateRequest {
                 path: "/no/such/vmux-project".into(),
                 branch: branch.into(),
@@ -357,8 +357,8 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let webview = app.world_mut().spawn_empty().id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: ProjectActivateRequest {
             path: "/no/such/vmux-project".into(),
             branch: "feature".into(),
@@ -520,8 +520,8 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
         },
     ));
 
-    app.world_mut().trigger(UiInput {
-        webview: requester,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: requester,
         payload: ProjectActivateRequest {
             path: project.path().to_string_lossy().into_owned(),
             branch: String::new(),

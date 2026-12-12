@@ -499,8 +499,8 @@ fn forward(
             branch,
             checkout,
         } => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: webview,
                 payload: vmux_ecs::event::space::ProjectActivateRequest {
                     path: repository.clone(),
                     branch: branch.clone(),

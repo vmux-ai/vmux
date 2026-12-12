@@ -1,6 +1,5 @@
 use bevy::ecs::entity::Entity;
 use bevy::prelude::MessageWriter;
-use bevy_cef::prelude::UiInput;
 use vmux_api::protocol::ClientMessage;
 use vmux_api::space::ProjectActivateRequest;
 use vmux_ecs::UiEvent;
@@ -40,8 +39,8 @@ impl TuiModals<'_, '_> {
             }
             NavigatorAction::ActivateProject(dir) => {
                 if let Some(webview) = projection.layout_entity() {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(UiEvent {
+                        page: webview,
                         payload: ProjectActivateRequest {
                             path: dir.to_string_lossy().into_owned(),
                             branch: String::new(),

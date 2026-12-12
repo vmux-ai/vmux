@@ -1,6 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{HostWindow, UiEventPlugin, UiInput};
+use bevy_cef::prelude::HostWindow;
 use vmux_command::{CommandInvocation, CommandRuntimePlugin, ReadCommandRequests};
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
 use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
 use vmux_ecs::profile::CurrentProfile;
@@ -120,7 +121,7 @@ impl Plugin for SpacePlugin {
             SpaceKeyPlugin,
             SpaceProjectPlugin,
             SnapshotPlugin,
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 SpaceAttachRequest,
                 SpaceCreateRequest,
                 SpaceDeleteRequest,
@@ -132,7 +133,7 @@ impl Plugin for SpacePlugin {
                 SpaceFormRegenerateRequest,
                 SpaceFormCloseRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ProjectActivateRequest,
                 ProjectForgetRequest,
                 ProjectPickerRequest,
@@ -338,8 +339,8 @@ fn update_effective_startup(
 
 fn relay_requests<T: Message + Clone>(mut reader: MessageReader<T>, mut commands: Commands) {
     for request in reader.read() {
-        commands.trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: request.clone(),
         });
     }

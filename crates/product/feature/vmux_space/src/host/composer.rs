@@ -1,5 +1,6 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
+use bevy_cef::prelude::Browsers;
+use vmux_ecs::UiIpcEventPlugin;
 
 use super::project::SpaceProjects;
 use super::{AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktreeOnBranch};
@@ -34,7 +35,7 @@ impl Plugin for SpaceComposerPlugin {
         app.configure_sets(Update, index.after(ServiceMessageSet))
             .add_message::<AgentRequestInput>()
             .init_resource::<GitRuntime>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 ChatSelectWorkspace,
                 ChatBranchesRequest,
                 ChatGoToBranch,
@@ -275,13 +276,13 @@ struct BranchRead {
 }
 
 fn chat_branches_request(
-    trigger: On<UiInput<ChatBranchesRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatBranchesRequest>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     runtime: Res<GitRuntime>,
     mut projections: Query<(&ChatComposerContext, &mut ChatBranchesProjection), With<SessionView>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok((context, mut projection)) = projections.get_mut(webview) else {
         return;
     };
@@ -370,14 +371,14 @@ fn drain_branch_reads(
 }
 
 fn chat_go_to_branch(
-    trigger: On<UiInput<ChatGoToBranch>>,
+    trigger: On<vmux_ecs::UiEvent<ChatGoToBranch>>,
     child_of: Query<&ChildOf>,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<&ProcessAnchor, With<Session>>,
     mut requests: MessageWriter<AgentRequestInput>,
 ) {
     let evt = &trigger.event().payload;
-    let Ok(parent) = child_of.get(trigger.event().webview) else {
+    let Ok(parent) = child_of.get(trigger.event().page) else {
         return;
     };
     let Ok(target) = targets.get(parent.parent()) else {
@@ -416,13 +417,13 @@ fn chat_go_to_branch(
 }
 
 fn chat_select_workspace(
-    trigger: On<UiInput<ChatSelectWorkspace>>,
+    trigger: On<vmux_ecs::UiEvent<ChatSelectWorkspace>>,
     child_of: Query<&ChildOf>,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<&ProcessAnchor, With<Session>>,
     mut requests: MessageWriter<AgentRequestInput>,
 ) {
-    let Ok(parent) = child_of.get(trigger.event().webview) else {
+    let Ok(parent) = child_of.get(trigger.event().page) else {
         return;
     };
     let Ok(target) = targets.get(parent.parent()) else {
@@ -644,8 +645,8 @@ mod tests {
             .id();
         let webview = app.world_mut().spawn(ChildOf(stack)).id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatSelectWorkspace,
         });
         let requests = app
@@ -682,8 +683,8 @@ mod tests {
             .id();
         let webview = app.world_mut().spawn(ChildOf(stack)).id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatGoToBranch {
                 project: "/tmp/elsewhere".into(),
                 branch: "feature/x".into(),

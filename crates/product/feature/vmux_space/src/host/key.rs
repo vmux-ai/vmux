@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 use vmux_ecs::UiStateWrite;
 #[cfg(test)]
@@ -101,8 +100,8 @@ fn attach_selected(
     let Some(space) = snapshot.0.spaces.get(snapshot.0.selected as usize) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: SpaceAttachRequest {
             space_id: space.id.clone(),
         },
@@ -128,8 +127,8 @@ fn delete_selected(
     let Some(space) = snapshot.0.spaces.get(snapshot.0.selected as usize) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: SpaceDeleteRequest {
             space_id: space.id.clone(),
         },

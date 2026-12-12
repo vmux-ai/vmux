@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::page::StartupPageUrl;
 use vmux_ecs::{
@@ -147,7 +146,11 @@ impl SpaceGraph<'_, '_> {
     }
 }
 
-fn rename(trigger: On<UiInput<SpaceRenameRequest>>, graph: SpaceGraph, mut commands: Commands) {
+fn rename(
+    trigger: On<vmux_ecs::UiEvent<SpaceRenameRequest>>,
+    graph: SpaceGraph,
+    mut commands: Commands,
+) {
     let request = &trigger.event().payload;
     for (entity, id, _, _, _) in &graph.spaces {
         if id.0 != request.space_id {
@@ -158,7 +161,7 @@ fn rename(trigger: On<UiInput<SpaceRenameRequest>>, graph: SpaceGraph, mut comma
 }
 
 fn set_offline_mode(
-    trigger: On<UiInput<SpaceOfflineModeRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceOfflineModeRequest>>,
     mut spaces: Query<(&SpaceId, &mut SpaceOfflineMode), With<Space>>,
     settings: Option<ResMut<AppSettings>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
@@ -202,14 +205,14 @@ fn handle_toggle_offline(
 }
 
 fn open_page(
-    trigger: On<UiInput<SpaceOpenPageRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceOpenPageRequest>>,
     space_window: SpaceWindow,
     focus: FocusedStack,
     mut spawn_requests: Option<MessageWriter<PageOpenRequest>>,
     stacks: Query<(Entity, &PageMetadata), With<Stack>>,
     mut commands: Commands,
 ) {
-    let Some((window, _)) = space_window.for_webview(trigger.event().webview) else {
+    let Some((window, _)) = space_window.for_webview(trigger.event().page) else {
         return;
     };
     if let Some((existing, _)) = stacks.iter().find(|(stack, metadata)| {
@@ -241,7 +244,7 @@ fn open_page(
 }
 
 fn delete(
-    trigger: On<UiInput<SpaceDeleteRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceDeleteRequest>>,
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
@@ -250,7 +253,7 @@ fn delete(
     startup_page: StartupPageUrl,
     mut commands: Commands,
 ) {
-    if space_window.for_webview(trigger.event().webview).is_none() {
+    if space_window.for_webview(trigger.event().page).is_none() {
         return;
     }
     let id = trigger.event().payload.space_id.as_str();
@@ -334,7 +337,7 @@ fn delete(
 }
 
 fn attach(
-    trigger: On<UiInput<SpaceAttachRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceAttachRequest>>,
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
@@ -342,7 +345,7 @@ fn attach(
     startup_page: StartupPageUrl,
     mut commands: Commands,
 ) {
-    let Some((window, main)) = space_window.for_webview(trigger.event().webview) else {
+    let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
         return;
     };
     let id = trigger.event().payload.space_id.as_str();
@@ -385,7 +388,7 @@ fn attach(
 }
 
 fn create(
-    trigger: On<UiInput<SpaceCreateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceCreateRequest>>,
     identity: SpaceIdentity,
     graph: SpaceGraph,
     space_window: SpaceWindow,
@@ -393,7 +396,7 @@ fn create(
     settings: Option<Res<AppSettings>>,
     mut commands: Commands,
 ) {
-    let Some((window, main)) = space_window.for_webview(trigger.event().webview) else {
+    let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
         return;
     };
     let requested_name = trigger.event().payload.name.trim();

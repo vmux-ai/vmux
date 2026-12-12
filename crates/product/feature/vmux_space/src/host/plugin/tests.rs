@@ -94,8 +94,8 @@ impl IdentityFixture {
     }
 
     fn request<T: Send + Sync + 'static>(&mut self, payload: T) {
-        self.app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: Entity::PLACEHOLDER,
             payload,
         });
         self.app.world_mut().flush();
@@ -116,8 +116,8 @@ impl IdentityFixture {
     }
 
     fn create(&mut self, name: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.webview,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: self.webview,
             payload: SpaceCreateRequest { name: name.into() },
         });
         self.app.world_mut().flush();

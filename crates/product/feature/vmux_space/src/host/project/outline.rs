@@ -2,7 +2,6 @@ use std::ffi::OsStr;
 use std::path::Path;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use moonshine_save::prelude::Save;
 use vmux_command::{CommandBarProjectRoots, WriteCommandBarSnapshots};
 use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
@@ -35,7 +34,7 @@ impl Plugin for ProjectOutlinePlugin {
 }
 
 fn tree_toggle(
-    trigger: On<UiInput<ProjectTreeToggle>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectTreeToggle>>,
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
     space_ids: Query<&vmux_layout::space::SpaceId>,
@@ -46,8 +45,8 @@ fn tree_toggle(
     let Some(space) = space_of_pane.resolve(&trigger.event().payload.pane_id) else {
         return;
     };
-    if trigger.event().webview != Entity::PLACEHOLDER
-        && scope.current_space(trigger.event().webview) != Some(space)
+    if trigger.event().page != Entity::PLACEHOLDER
+        && scope.current_space(trigger.event().page) != Some(space)
     {
         return;
     }

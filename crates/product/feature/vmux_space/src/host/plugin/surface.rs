@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, UiInput};
+use bevy_cef::prelude::Browsers;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::ui::UiIpcReady;
@@ -50,12 +50,12 @@ pub(crate) struct SpaceForm(pub(super) SpaceFormState);
 pub(super) struct OpenSpaceForm;
 
 fn reset_sent(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     spaces_views: Query<(), With<Spaces>>,
     cef_views: Query<(), With<LayoutCef>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     if spaces_views.get(entity).is_err() && cef_views.get(entity).is_err() {
         return;
     }
@@ -63,7 +63,7 @@ fn reset_sent(
 }
 
 fn open_form(
-    trigger: On<UiInput<SpaceFormOpenRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceFormOpenRequest>>,
     identity: SpaceIdentity,
     mut commands: Commands,
 ) {
@@ -84,69 +84,67 @@ fn open_form(
         suggestion,
     };
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event().page)
         .insert(SpaceForm(form.clone()));
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form,
     ));
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form,
     ));
 }
 
 fn edit_form(
-    trigger: On<UiInput<SpaceFormInputRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceFormInputRequest>>,
     mut forms: Query<&mut SpaceForm>,
     mut commands: Commands,
 ) {
-    let Ok(mut form) = forms.get_mut(trigger.event().webview) else {
+    let Ok(mut form) = forms.get_mut(trigger.event().page) else {
         return;
     };
     form.0.draft.clone_from(&trigger.event().payload.draft);
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form.0,
     ));
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form.0,
     ));
 }
 
 fn regenerate_form(
-    trigger: On<UiInput<SpaceFormRegenerateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SpaceFormRegenerateRequest>>,
     identity: SpaceIdentity,
     mut forms: Query<&mut SpaceForm>,
     mut commands: Commands,
 ) {
-    let Ok(mut form) = forms.get_mut(trigger.event().webview) else {
+    let Ok(mut form) = forms.get_mut(trigger.event().page) else {
         return;
     };
     let suggestion = identity.suggested(&[&form.0.draft, &form.0.suggestion]);
     form.0.draft.clone_from(&suggestion);
     form.0.suggestion = suggestion;
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form.0,
     ));
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &form.0,
     ));
 }
 
-fn close_form(trigger: On<UiInput<SpaceFormCloseRequest>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event().webview)
-        .remove::<SpaceForm>();
+fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut commands: Commands) {
+    commands.entity(trigger.event().page).remove::<SpaceForm>();
     commands.trigger(UiStateWrite::<SpacesUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &SpaceFormState::default(),
     ));
     commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &SpaceFormState::default(),
     ));
 }
@@ -290,7 +288,7 @@ fn broadcast_spaces_to_views(
 }
 
 fn project_activate(
-    trigger: On<UiInput<ProjectActivateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
     active: FocusedSpace,
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
@@ -298,7 +296,7 @@ fn project_activate(
     settings: Option<ResMut<AppSettings>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let pane_id = trigger.event().payload.pane_id;
     let space = if webview == Entity::PLACEHOLDER {
         match pane_id {
@@ -327,14 +325,14 @@ fn project_activate(
 }
 
 fn project_forget(
-    trigger: On<UiInput<ProjectForgetRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ProjectForgetRequest>>,
     active: FocusedSpace,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
     settings: Option<ResMut<AppSettings>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let space = if webview == Entity::PLACEHOLDER {
         active.entity()
     } else {
@@ -363,8 +361,8 @@ fn open_requested_form(
         loop {
             if pending.contains(current) {
                 commands.entity(current).remove::<OpenSpaceForm>();
-                commands.trigger(UiInput {
-                    webview: view,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: view,
                     payload: SpaceFormOpenRequest::default(),
                 });
                 break;

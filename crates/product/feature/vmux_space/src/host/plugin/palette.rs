@@ -172,8 +172,8 @@ fn activate_contribution(
 ) {
     let event = trigger.event();
     if let Ok(space) = spaces.get(event.target) {
-        commands.trigger(UiInput {
-            webview: event.webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: event.webview,
             payload: SpaceAttachRequest {
                 space_id: space.0.clone(),
             },

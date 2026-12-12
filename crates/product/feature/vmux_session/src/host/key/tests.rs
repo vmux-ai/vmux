@@ -75,8 +75,8 @@ impl ComposerMenus {
 struct BranchRequests(Vec<Entity>);
 
 impl BranchRequests {
-    fn record(trigger: On<UiInput<ChatBranchesRequest>>, mut requests: ResMut<Self>) {
-        requests.0.push(trigger.event().webview);
+    fn record(trigger: On<vmux_ecs::UiEvent<ChatBranchesRequest>>, mut requests: ResMut<Self>) {
+        requests.0.push(trigger.event().page);
     }
 }
 
@@ -84,8 +84,8 @@ impl BranchRequests {
 struct WorkspaceRequests(Vec<Entity>);
 
 impl WorkspaceRequests {
-    fn record(trigger: On<UiInput<ChatSelectWorkspace>>, mut requests: ResMut<Self>) {
-        requests.0.push(trigger.event().webview);
+    fn record(trigger: On<vmux_ecs::UiEvent<ChatSelectWorkspace>>, mut requests: ResMut<Self>) {
+        requests.0.push(trigger.event().page);
     }
 }
 
