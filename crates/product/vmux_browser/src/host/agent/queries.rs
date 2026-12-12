@@ -29,13 +29,17 @@ impl Plugin for QueriesPlugin {
                     route_scroll,
                     route_click,
                     route_fill,
-                    answer_working_directory,
                 )
-                    .after(ToolQueryRouteSet),
-                forward_snapshot_responses,
-                forward_scroll_responses,
-                forward_interact_responses,
-                forward_snapshots,
+                    .after(ToolQueryRouteSet)
+                    .before(crate::BrowserSystemSet::Scroll),
+                answer_working_directory.after(ToolQueryRouteSet),
+                (
+                    forward_snapshot_responses,
+                    forward_scroll_responses,
+                    forward_interact_responses,
+                    forward_snapshots,
+                )
+                    .after(crate::BrowserSystemSet::Snapshot),
             ),
         );
     }

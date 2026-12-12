@@ -89,6 +89,7 @@ pub(crate) enum BrowserSystemSet {
     HostFocusApplied,
     Navigate,
     Scroll,
+    Snapshot,
     SpawnPopupStacks,
     SyncCefBackend,
     SyncWindowedCommandBar,

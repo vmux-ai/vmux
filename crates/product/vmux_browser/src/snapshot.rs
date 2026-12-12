@@ -81,6 +81,7 @@ impl Plugin for SnapshotPlugin {
                 Update,
                 (start_snapshots, shape_results, cancel_missing_routes)
                     .chain()
+                    .in_set(crate::BrowserSystemSet::Snapshot)
                     .after(crate::BrowserSystemSet::Scroll)
                     .after(vmux_command::WriteCommandRequests),
             );
