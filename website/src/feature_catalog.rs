@@ -473,6 +473,40 @@ mod tests {
     }
 
     #[test]
+    fn every_feature_crate_is_covered_by_demo_or_explicit_accounting() {
+        const ACCOUNTED_SIBLING_OR_INFRA: &[&str] = &[
+            "vmux_account",
+            "vmux_annotation",
+            "vmux_bookmark",
+            "vmux_cli",
+            "vmux_feature",
+            "vmux_git",
+            "vmux_input",
+            "vmux_layout",
+            "vmux_mcp",
+            "vmux_remote",
+            "vmux_service",
+            "vmux_shortcut",
+            "vmux_space",
+            "vmux_team",
+            "vmux_terminal",
+        ];
+        let mut uncovered = Vec::new();
+        for (crate_name, raw) in crate::generated::FEATURE_RON_ALL_SOURCES {
+            if !crate_name.starts_with("vmux_") {
+                continue;
+            }
+            if !raw.contains("demos:") && !ACCOUNTED_SIBLING_OR_INFRA.contains(crate_name) {
+                uncovered.push(*crate_name);
+            }
+        }
+        assert!(
+            uncovered.is_empty(),
+            "new feature crate(s) missing `demos:` in src/feature.ron: {uncovered:?}"
+        );
+    }
+
+    #[test]
     fn related_links_have_distinct_labels_and_valid_targets_on_all_pages() {
         let feature_slugs: std::collections::BTreeSet<&str> =
             all_features().iter().map(|f| f.slug.as_str()).collect();
