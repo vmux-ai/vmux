@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn open_beside_routes_from_the_layout_feature() {
         let mut fixture = OpenBesideFixture::new();
-        let request_id = fixture.request();
+        let _request_id = fixture.request();
         fixture.app.update();
 
         let requests = fixture
