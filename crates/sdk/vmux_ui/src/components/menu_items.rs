@@ -137,7 +137,14 @@ pub fn MenuSubmenu(
                 if disabled || !open() {
                     return;
                 }
-                if matches!(event.key(), Key::ArrowLeft | Key::Escape) {
+                let is_rtl = crate::i18n::Locale::current().direction()
+                    == unic_langid::CharacterDirection::RTL;
+                let close_key = if is_rtl {
+                    Key::ArrowRight
+                } else {
+                    Key::ArrowLeft
+                };
+                if event.key() == close_key || event.key() == Key::Escape {
                     event.prevent_default();
                     event.stop_propagation();
                     open.set(false);
@@ -165,7 +172,14 @@ pub fn MenuSubmenu(
                     if disabled {
                         return;
                     }
-                    if matches!(event.key(), Key::ArrowRight | Key::Enter) {
+                    let is_rtl = crate::i18n::Locale::current().direction()
+                        == unic_langid::CharacterDirection::RTL;
+                    let open_key = if is_rtl {
+                        Key::ArrowLeft
+                    } else {
+                        Key::ArrowRight
+                    };
+                    if event.key() == open_key || event.key() == Key::Enter {
                         event.prevent_default();
                         event.stop_propagation();
                         open.set(true);

@@ -39,6 +39,13 @@ pub fn Popover(
     let root_id = use_hook(|| format!("vmux-popover-{}", dioxus::core::current_scope_id().0));
     let content_id = format!("{root_id}-content");
     let mount_id = content_id.clone();
+    let effect_id = content_id.clone();
+    use_effect(use_reactive!(|(open, placement)| {
+        let _ = placement;
+        if open {
+            FloatingCollision::new(effect_id.clone()).adjust();
+        }
+    }));
     Dismissal::use_listener(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),

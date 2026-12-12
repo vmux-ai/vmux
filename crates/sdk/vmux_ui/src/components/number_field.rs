@@ -79,7 +79,7 @@ pub fn NumberField(
                 r#type: "button",
                 disabled: disabled || at_min,
                 aria_label: translate("common-decrease"),
-                class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-r border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
+                class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-e border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
                 onclick: move |_| {
                     if !disabled {
                         on_change.call(bounds.clamp_round(current - bounds.step));
@@ -140,7 +140,7 @@ pub fn NumberField(
                 r#type: "button",
                 disabled: disabled || at_max,
                 aria_label: translate("common-increase"),
-                class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-l border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
+                class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-s border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
                 onclick: move |_| {
                     if !disabled {
                         on_change.call(bounds.clamp_round(current + bounds.step));

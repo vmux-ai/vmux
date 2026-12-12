@@ -289,11 +289,11 @@ pub fn Combobox(
                                 let current_sel = selected.clone();
                                 let item_disabled = item.disabled;
                                 let row_class = if item_disabled {
-                                    "flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui-sm text-muted-foreground/50"
+                                    "flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-start text-ui-sm text-muted-foreground/50"
                                 } else if is_highlighted {
-                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-hover px-2.5 py-1.5 text-left text-ui-sm text-foreground"
+                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md bg-surface-hover px-2.5 py-1.5 text-start text-ui-sm text-foreground"
                                 } else {
-                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-ui-sm text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
+                                    "flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-start text-ui-sm text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
                                 };
                                 rsx! {
                                     button {
