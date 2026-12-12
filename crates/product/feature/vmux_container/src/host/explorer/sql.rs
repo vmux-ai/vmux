@@ -1,12 +1,8 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
-
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{JobWake, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{JobWake, TaskPoll, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::driver::explorer::{ExplorerDriver, SqlExplorerOutput};
 use crate::explorer::{
@@ -139,10 +135,9 @@ fn poll_tasks(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut pending) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
+        let Some(result) = poll.poll(&mut pending.task) else {
             continue;
         };
         commands.entity(entity).despawn();

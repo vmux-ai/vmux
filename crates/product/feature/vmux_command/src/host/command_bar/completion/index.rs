@@ -1,10 +1,7 @@
 use bevy::prelude::*;
 use std::collections::HashSet;
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 use std::time::Instant;
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootSnapshotQuery,
@@ -81,10 +78,9 @@ fn poll_walks(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(walk) = Future::poll(Pin::new(&mut task.0), &mut context) else {
+        let Some(walk) = poll.poll(&mut task.0) else {
             continue;
         };
         commands
@@ -97,9 +93,11 @@ fn poll_walks(
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::task::Wake;
+    use std::task::{Context, Poll, Wake, Waker};
     use std::time::Duration;
 
     use super::*;

@@ -1,14 +1,11 @@
 use std::collections::HashSet;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::result::Result;
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task};
-use vmux_ecs::{JobWake, OperationState, Order};
+use vmux_ecs::{JobWake, OperationState, Order, TaskPoll};
 use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
 
@@ -214,10 +211,9 @@ fn poll(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task, owner) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
+        let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
         commands

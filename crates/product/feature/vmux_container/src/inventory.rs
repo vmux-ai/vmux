@@ -1,8 +1,5 @@
 use std::collections::HashMap;
-use std::future::Future;
 use std::io;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
@@ -10,7 +7,7 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
 use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, Revision};
+use vmux_ecs::{JobWake, Revision, TaskPoll};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
 use crate::driver::inventory::Cache;
@@ -276,10 +273,9 @@ fn poll(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut inventory, mut next, mut task, revision) in &mut engines {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).remove::<SnapshotTask>();
@@ -392,10 +388,9 @@ fn poll_save(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut engines {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.0), &mut context) else {
+        let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
         commands.entity(entity).remove::<SaveTask>();

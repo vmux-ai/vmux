@@ -1,12 +1,9 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, KeyboardOwner, Revision};
+use vmux_ecs::{JobWake, KeyboardOwner, Revision, TaskPoll};
 use vmux_vm::{EngineClient, Settings};
 
 use crate::control::{Busy, Ownership, Start, Target};
@@ -55,11 +52,10 @@ fn inspect(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, settings, mut observed, mut next, revision, task) in &mut engines {
         if let Some(mut task) = task {
-            let Poll::Ready(status) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+            let Some(status) = poll.poll(&mut task.task) else {
                 continue;
             };
             if *settings == task.settings && *revision == task.revision {
