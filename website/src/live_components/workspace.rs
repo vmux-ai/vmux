@@ -1,13 +1,8 @@
 use dioxus::prelude::*;
-use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone};
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize};
-use vmux_ui::components::card::Card;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::command_palette::{
     CommandPalette, CommandPaletteItem, PaletteNavigationIntent,
 };
-use vmux_ui::components::icon::Icon;
-use vmux_ui::components::tree_view::{TreeNode, TreeView};
-use vmux_ui::icon::LineIcon;
 
 use crate::lightbox::ExpandableImage;
 
@@ -33,55 +28,6 @@ pub fn MultiWindowStage() -> Element {
             }
         }
     }
-}
-
-fn bookmark_tree() -> Vec<TreeNode> {
-    vec![
-        TreeNode {
-            id: "research".into(),
-            label: "Research".into(),
-            badge: Some("2".into()),
-            children: vec![
-                TreeNode {
-                    id: "kyoto".into(),
-                    label: "Kyoto Historic Districts".into(),
-                    badge: Some("vmux://knowledge".into()),
-                    children: Vec::new(),
-                },
-                TreeNode {
-                    id: "lisbon".into(),
-                    label: "Lisbon Weekend Flights".into(),
-                    badge: Some("wikivoyage.org".into()),
-                    children: Vec::new(),
-                },
-            ],
-        },
-        TreeNode {
-            id: "docs".into(),
-            label: "Docs".into(),
-            badge: Some("2".into()),
-            children: vec![
-                TreeNode {
-                    id: "bevy".into(),
-                    label: "Bevy ECS Reference".into(),
-                    badge: Some("docs.rs".into()),
-                    children: Vec::new(),
-                },
-                TreeNode {
-                    id: "workflows".into(),
-                    label: "Slash Workflows".into(),
-                    badge: Some("vmux://workflows/".into()),
-                    children: Vec::new(),
-                },
-            ],
-        },
-        TreeNode {
-            id: "git".into(),
-            label: "Git Review".into(),
-            badge: Some("vmux://git/".into()),
-            children: Vec::new(),
-        },
-    ]
 }
 
 fn command_palette_items() -> Vec<CommandPaletteItem> {
@@ -129,106 +75,6 @@ fn command_palette_items() -> Vec<CommandPaletteItem> {
             shortcut: None,
         },
     ]
-}
-
-#[component]
-pub(super) fn BookmarksPreview() -> Element {
-    let mut expanded = use_signal(|| vec!["research".to_string(), "docs".to_string()]);
-    let mut selected = use_signal(|| Some("kyoto".to_string()));
-    let mut active_pin = use_signal(|| "Browser".to_string());
-    let mut show_pins = use_signal(|| true);
-
-    let pins = [
-        ("Browser", LineIcon::Globe),
-        ("Sessions", LineIcon::MessagesRound),
-        ("Git Review", LineIcon::GitBranch),
-        ("Terminal", LineIcon::Terminal),
-        ("Knowledge", LineIcon::Brain),
-        ("Projects", LineIcon::Folder),
-        ("History", LineIcon::Clock),
-        ("Tools", LineIcon::Wrench),
-        ("Layout", LineIcon::Layout),
-        ("Vault", LineIcon::Shield),
-    ];
-
-    rsx! {
-        div { class: "rounded-2xl border border-border bg-surface/60",
-            div { class: "flex items-center justify-center px-6 py-8",
-                Card { class: "w-full max-w-sm gap-3 p-4 py-4 shadow-xs",
-                    div { class: "flex items-center justify-between gap-2",
-                        div { class: "flex items-center gap-2",
-                            Icon { class: "size-4 shrink-0 text-muted-foreground",
-                                path { d: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" }
-                            }
-                            span { class: "text-ui font-semibold text-foreground", "Bookmarks" }
-                        }
-                        Badge { tone: BadgeTone::Neutral, size: BadgeSize::Xs, "{active_pin()}" }
-                    }
-
-                    if show_pins() {
-                        div { class: "grid grid-cols-5 gap-1.5",
-                            for (label, icon) in pins {
-                                IconButton {
-                                    key: "{label}",
-                                    icon,
-                                    label: label.to_string(),
-                                    size: IconButtonSize::Md,
-                                    variant: ButtonVariant::Secondary,
-                                    active: active_pin() == label,
-                                    class: "w-full".to_string(),
-                                    onclick: move |_| active_pin.set(label.to_string()),
-                                }
-                            }
-                        }
-                    }
-
-                    TreeView {
-                        nodes: bookmark_tree(),
-                        expanded_ids: expanded(),
-                        selected_id: selected(),
-                        viewport_height: 214.0,
-                        on_toggle_expand: move |id: String| {
-                            let mut next = expanded();
-                            if let Some(pos) = next.iter().position(|item| item == &id) {
-                                next.remove(pos);
-                            } else {
-                                next.push(id);
-                            }
-                            expanded.set(next);
-                        },
-                        on_select: move |id: String| selected.set(Some(id)),
-                    }
-                }
-            }
-
-            div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
-                div { class: "flex items-center gap-1.5",
-                    span { class: "font-mono text-[11px] text-text-faint", "pins" }
-                    Button {
-                        variant: if show_pins() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| show_pins.set(!show_pins()),
-                        if show_pins() { "shown" } else { "hidden" }
-                    }
-                }
-                div { class: "flex items-center gap-1.5",
-                    span { class: "font-mono text-[11px] text-text-faint", "folders" }
-                    Button {
-                        variant: if !expanded().is_empty() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| expanded.set(vec!["research".to_string(), "docs".to_string()]),
-                        "expanded"
-                    }
-                    Button {
-                        variant: if expanded().is_empty() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| expanded.set(Vec::new()),
-                        "collapsed"
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[component]

@@ -1,156 +1,223 @@
+use std::rc::Rc;
+
 use dioxus::prelude::*;
-use vmux_ui::components::badge::Badge;
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_annotation::ui::AnnotationTray;
+use vmux_api::BinEvent;
+use vmux_api::annotation::{
+    AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
+    AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
+    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
+    AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUiState,
+    VisualRegion,
+};
+use vmux_ui::hooks::UiStateBinding;
+use vmux_ui::transport::event_listener::EventListenerError;
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+
+use crate::web_host::WebPageHost;
+
+fn initial_annotation_state() -> AnnotationUiState {
+    let items = vec![
+        AnnotationItem {
+            id: "ann-1".into(),
+            number: 1,
+            space_id: "pr-review".into(),
+            anchor: AnnotationAnchor::BrowserElement {
+                url: "http://127.0.0.1:4173/dashboard".into(),
+                title: "Dashboard".into(),
+                css_selector: "[data-vmux-ref='7']".into(),
+                dom_path: "main > section > button".into(),
+                role: "button".into(),
+                accessible_name: "Deploy now".into(),
+                text_excerpt: "Deploy now".into(),
+                region: VisualRegion {
+                    x_bp: 4200,
+                    y_bp: 5400,
+                    width_bp: 2400,
+                    height_bp: 1100,
+                    crop_path: Some("crops/ann-1.png".into()),
+                    context_path: None,
+                },
+            },
+            body: "Increase CTA contrast on Light theme".into(),
+            status: AnnotationStatus::Open,
+            created_at_secs: 1,
+            updated_at_secs: 1,
+        },
+        AnnotationItem {
+            id: "ann-2".into(),
+            number: 2,
+            space_id: "pr-review".into(),
+            anchor: AnnotationAnchor::DiffLine {
+                repo_root: "/workspace/pulse-api".into(),
+                file_path: "src/router.rs".into(),
+                side: AnnotationDiffSide::Right,
+                start_line: 42,
+                end_line: 42,
+                hunk_header: "@@ -38,6 +38,9 @@".into(),
+                code_excerpt: "let delay = policy.base_backoff_ms << shift;".into(),
+            },
+            body: "Cap exponential backoff at policy.max_backoff_ms".into(),
+            status: AnnotationStatus::Open,
+            created_at_secs: 2,
+            updated_at_secs: 2,
+        },
+    ];
+    AnnotationUiState {
+        mode_active: false,
+        tray_open: true,
+        tool: AnnotationTool::Auto,
+        space_id: "pr-review".into(),
+        open_count: items.len() as u32,
+        items,
+        drag_origin: None,
+        draft: None,
+        quick_note_draft: String::new(),
+        last_error: None,
+    }
+}
+
+fn recount_open(state: &mut AnnotationUiState) {
+    state.open_count = state
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(
+                item.status,
+                AnnotationStatus::Open | AnnotationStatus::Dispatched
+            )
+        })
+        .count() as u32;
+}
+
+struct AnnotationPreviewHost {
+    state: Signal<AnnotationUiState>,
+}
+
+impl PageHost for AnnotationPreviewHost {
+    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+        let mut signal = self.state;
+        let Ok(mut state) = signal.try_write() else {
+            return Ok(());
+        };
+        if id == AnnotationTrayToggleRequest::ID {
+            if let Ok(req) =
+                rkyv::from_bytes::<AnnotationTrayToggleRequest, rkyv::rancor::Error>(bytes)
+            {
+                state.tray_open = req.open.unwrap_or(!state.tray_open);
+            }
+        } else if id == AnnotationModeToggleRequest::ID {
+            if let Ok(req) =
+                rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
+            {
+                state.mode_active = req.active.unwrap_or(!state.mode_active);
+            }
+        } else if id == AnnotationQuickNoteBodyRequest::ID {
+            if let Ok(req) =
+                rkyv::from_bytes::<AnnotationQuickNoteBodyRequest, rkyv::rancor::Error>(bytes)
+            {
+                state.quick_note_draft = req.body;
+            }
+        } else if id == AnnotationCreateRequest::ID {
+            if let Ok(req) = rkyv::from_bytes::<AnnotationCreateRequest, rkyv::rancor::Error>(bytes)
+                && !req.body.trim().is_empty()
+            {
+                let next_num = state.items.iter().map(|i| i.number).max().unwrap_or(0) + 1;
+                let space_id = state.space_id.clone();
+                state.items.push(AnnotationItem {
+                    id: format!("ann-{next_num}"),
+                    number: next_num,
+                    space_id,
+                    anchor: req.anchor,
+                    body: req.body.trim().to_string(),
+                    status: AnnotationStatus::Open,
+                    created_at_secs: u64::from(next_num),
+                    updated_at_secs: u64::from(next_num),
+                });
+                state.quick_note_draft.clear();
+                recount_open(&mut state);
+            }
+        } else if id == AnnotationStatusRequest::ID {
+            if let Ok(req) = rkyv::from_bytes::<AnnotationStatusRequest, rkyv::rancor::Error>(bytes)
+            {
+                if let Some(item) = state.items.iter_mut().find(|item| item.id == req.id) {
+                    item.status = req.status;
+                }
+                recount_open(&mut state);
+            }
+        } else if id == AnnotationDeleteRequest::ID {
+            if let Ok(req) = rkyv::from_bytes::<AnnotationDeleteRequest, rkyv::rancor::Error>(bytes)
+            {
+                state.items.retain(|item| item.id != req.id);
+                recount_open(&mut state);
+            }
+        } else if id == AnnotationClearResolvedRequest::ID {
+            state
+                .items
+                .retain(|item| item.status != AnnotationStatus::Resolved);
+            recount_open(&mut state);
+        } else if id == AnnotationDispatchSessionRequest::ID {
+            for item in &mut state.items {
+                if item.status == AnnotationStatus::Open {
+                    item.status = AnnotationStatus::Dispatched;
+                }
+            }
+            recount_open(&mut state);
+        }
+        Ok(())
+    }
+
+    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
+        WebPageHost.listen(id, on_bytes)
+    }
+
+    fn focus_element(&self, element_id: &str) {
+        WebPageHost.focus_element(element_id);
+    }
+
+    fn show_dropdown_popover(&self, element_id: &str) {
+        WebPageHost.show_dropdown_popover(element_id);
+    }
+
+    fn scroll_element_into_view(&self, element_id: &str) {
+        WebPageHost.scroll_element_into_view(element_id);
+    }
+
+    fn scroll_element_into_view_vertical(&self, element_id: &str) {
+        WebPageHost.scroll_element_into_view_vertical(element_id);
+    }
+
+    fn scroll_element_to(&self, element_id: &str, top: f64) {
+        WebPageHost.scroll_element_to(element_id, top);
+    }
+
+    fn select_element_text(&self, element_id: &str) {
+        WebPageHost.select_element_text(element_id);
+    }
+}
 
 #[component]
 pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
-    let mut tab = use_signal(|| if active_step == 1 { "diff" } else { "visual" });
-    let mut resolved_one = use_signal(|| false);
-    let mut dispatched = use_signal(|| false);
-    let mut sent_count = use_signal(|| 0usize);
-
-    use_effect(use_reactive!(|(active_step)| {
-        if active_step == 1 {
-            tab.set("diff");
-        } else {
-            tab.set("visual");
-        }
-    }));
-
-    let open_count = if dispatched() {
-        0
-    } else if resolved_one() {
-        2
-    } else {
-        3
-    };
+    let _ = active_step;
+    let state = use_signal(initial_annotation_state);
+    let error = use_signal(|| None::<String>);
+    use_context_provider(move || HostBinding(Rc::new(AnnotationPreviewHost { state })));
+    use_context_provider(move || UiStateBinding { state, error });
 
     rsx! {
         div {
             "data-vmux-annotations-preview": "true",
-            class: "overflow-hidden rounded-2xl border border-border bg-surface/70 text-left",
-            div { class: "flex items-center justify-between gap-2 border-b border-border bg-surface-elevated/80 px-4 py-2.5 text-xs",
-                div { class: "flex items-center gap-2",
-                    span { class: "inline-block size-2 rounded-full bg-emerald-500" }
-                    span { class: "font-medium text-text", "PR Review" }
-                    span { class: "font-mono text-[11px] text-text-faint", "⌘⇧A" }
-                }
-                div { class: "flex items-center gap-1.5",
-                    Button {
-                        variant: if tab() == "visual" { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| tab.set("visual"),
-                        "Page Pin / Box"
+            class: "rounded-2xl border border-border bg-surface/60 px-6 py-8",
+            div { class: "mx-auto flex min-h-[22rem] max-w-xl flex-col items-end",
+                div { class: "flex w-full items-center justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2",
+                    span { class: "font-mono text-xs text-muted-foreground",
+                        "vmux://git/ · pulse-api"
                     }
-                    Button {
-                        variant: if tab() == "diff" { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                        size: ButtonSize::Xs,
-                        onclick: move |_| tab.set("diff"),
-                        "Git Diff +"
-                    }
-                    Badge { "{open_count}" }
-                }
-            }
-            div { class: "grid grid-cols-1 divide-y divide-border md:grid-cols-12 md:divide-x md:divide-y-0",
-                div { class: "p-4 md:col-span-7",
-                    if tab() == "visual" {
-                        div { class: "relative rounded-xl border border-border/80 bg-bg p-4",
-                            div { class: "mb-3 flex items-center justify-between text-[11px] text-text-faint",
-                                span { class: "font-mono", "http://127.0.0.1:4173/dashboard" }
-                                span { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-[10px]", "PNG crop" }
-                            }
-                            div { class: "space-y-3 rounded-lg border border-dashed border-primary/60 bg-primary/5 p-3",
-                                div { class: "flex items-center justify-between",
-                                    span { class: "inline-flex items-center gap-1.5 text-xs font-medium text-text",
-                                        span { class: "inline-flex size-4 items-center justify-center rounded-full bg-primary font-mono text-[10px] font-semibold text-primary-foreground", "1" }
-                                        "Deploy now"
-                                    }
-                                    span { class: "rounded bg-surface px-1.5 py-0.5 font-mono text-[10px] text-text-faint", "button · [data-vmux-ref='7']" }
-                                }
-                                p { class: "text-[11px] text-text-muted", "Increase CTA contrast on Light theme" }
-                            }
-                            div { class: "mt-3 flex items-center gap-2 rounded-lg border border-border/70 bg-surface/60 px-3 py-2 text-[11px]",
-                                span { class: "inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-text font-mono text-[10px] font-semibold text-bg", "2" }
-                                span { class: "font-mono text-text-faint", "design/frosted-card.png" }
-                                span { class: "text-text-muted", "Match frosted radius" }
-                            }
-                        }
-                    } else {
-                        div { class: "overflow-hidden rounded-xl border border-border/80 bg-bg font-mono text-[11px]",
-                            div { class: "border-b border-border/70 bg-surface/70 px-3 py-1.5 text-text-faint",
-                                "src/router.rs · @@ -38,6 +38,9 @@"
-                            }
-                            div { class: "divide-y divide-border/40",
-                                div { class: "flex items-center gap-2 px-3 py-1.5 text-text-faint",
-                                    span { class: "w-6 text-right", "41" }
-                                    span { "let shift = attempt.min(6);" }
-                                }
-                                div { class: "flex items-center gap-2 bg-emerald-500/10 px-3 py-1.5 text-text",
-                                    span { class: "inline-flex size-4 items-center justify-center rounded bg-primary/20 text-[10px] font-semibold text-primary", "+" }
-                                    span { class: "w-6 text-right text-emerald-500", "42" }
-                                    span { "let delay = policy.base_backoff_ms << shift;" }
-                                }
-                                div { class: "bg-primary/5 px-3 py-2 font-sans text-[11px] text-text-muted",
-                                    span { class: "mr-1.5 inline-flex size-4 items-center justify-center rounded-full bg-primary font-mono text-[10px] font-semibold text-primary-foreground", "3" }
-                                    "Cap exponential backoff at policy.max_backoff_ms"
-                                }
-                            }
-                        }
-                    }
-                }
-                div { class: "flex flex-col justify-between gap-3 p-4 md:col-span-5",
-                    div { class: "space-y-2",
-                        div { class: "flex items-center justify-between text-xs",
-                            span { class: "font-semibold text-text", "Annotations" }
-                            span { class: "font-mono text-[10px] text-text-faint", "Space · PR Review" }
-                        }
-                        div { class: "space-y-1.5 text-xs",
-                            div { class: "flex items-start justify-between gap-2 rounded-lg border border-border/70 bg-bg/70 p-2",
-                                div { class: "min-w-0",
-                                    div { class: "truncate font-mono text-[10px] text-text-faint", "#1 · [data-vmux-ref='7'] · PNG" }
-                                    p { class: if resolved_one() { "mt-0.5 line-through text-text-faint" } else { "mt-0.5 text-text" },
-                                        "Increase CTA contrast on Light theme"
-                                    }
-                                }
-                                Button {
-                                    variant: ButtonVariant::Ghost,
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| resolved_one.set(!resolved_one()),
-                                    if resolved_one() { "Reopen" } else { "Done" }
-                                }
-                            }
-                            div { class: "rounded-lg border border-border/70 bg-bg/70 p-2",
-                                div { class: "truncate font-mono text-[10px] text-text-faint", "#2 · design/frosted-card.png · PNG" }
-                                p { class: "mt-0.5 text-text", "Match frosted radius" }
-                            }
-                            div { class: "rounded-lg border border-border/70 bg-bg/70 p-2",
-                                div { class: "truncate font-mono text-[10px] text-text-faint", "#3 · src/router.rs:42 (R)" }
-                                p { class: "mt-0.5 text-text", "Cap exponential backoff at max_backoff_ms" }
-                            }
-                        }
-                    }
-                    div { class: "flex items-center justify-between gap-2 border-t border-border/60 pt-2.5",
-                        if dispatched() {
-                            span { class: "font-mono text-[11px] text-emerald-500", "Sent {sent_count()} annotations + PNG crops to Session" }
-                            Button {
-                                variant: ButtonVariant::Ghost,
-                                size: ButtonSize::Xs,
-                                onclick: move |_| dispatched.set(false),
-                                "Reset"
-                            }
-                        } else {
-                            span { class: "font-mono text-[10px] text-text-faint", "MCP: annotation_list" }
-                            Button {
-                                variant: ButtonVariant::Primary,
-                                size: ButtonSize::Xs,
-                                disabled: open_count == 0,
-                                onclick: move |_| {
-                                    sent_count.set(open_count);
-                                    dispatched.set(true);
-                                },
-                                "Send {open_count} to Session"
-                            }
-                        }
+                    AnnotationTray {
+                        active_url: "http://127.0.0.1:4173/dashboard".to_string(),
+                        active_title: "Dashboard".to_string(),
+                        page_kind: "browser".to_string(),
+                        on_overlay_active: move |_| {},
                     }
                 }
             }

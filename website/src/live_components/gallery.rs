@@ -3,8 +3,11 @@ use vmux_ui::components::avatar::Avatar;
 use vmux_ui::components::badge::{Badge, BadgeTone, BadgeVariant};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::checkbox::Checkbox;
+use vmux_ui::components::field::{FieldLayout, FormField};
 use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::components::switch::Switch;
+use vmux_ui::components::theme_picker::ThemePresetPicker;
 use vmux_ui::i18n::Locale as VmuxLocale;
 use vmux_ui::theme::ThemePreset;
 
@@ -137,126 +140,63 @@ pub(super) fn UiGalleryPreview() -> Element {
     }
 }
 
+fn preset_options(locale: &VmuxLocale) -> Vec<SelectOptionItem> {
+    ThemePreset::ALL
+        .iter()
+        .map(|preset| {
+            let id = preset.as_str();
+            let label = locale.translate(&format!("schema-preset-{id}"));
+            SelectOptionItem::new(id, label)
+        })
+        .collect()
+}
+
 #[component]
 pub(super) fn ThemesPreview() -> Element {
-    let mut mode = use_signal(|| "light");
-    let mut preset = use_signal(|| ThemePreset::StudioDusk);
-    let mut switch_on = use_signal(|| true);
-    let mut checked = use_signal(|| true);
-    let mut filter = use_signal(|| "appearance.preset".to_string());
-    let mut status = use_signal(|| "Live tokens".to_string());
-
-    let preset_id = preset().as_str();
+    let mut mode = use_signal(|| "light".to_string());
+    let mut preset = use_signal(|| "studio-dusk".to_string());
+    let locale = VmuxLocale::from(crate::i18n::current_locale().code());
+    let mode_options = vec![
+        SelectOptionItem::new("light", "Light"),
+        SelectOptionItem::new("dark", "Dark"),
+    ];
+    let preset_items = preset_options(&locale);
 
     rsx! {
         div { class: "overflow-hidden rounded-2xl border border-border bg-surface/60",
             div {
                 class: "vmux-theme-scope bg-[var(--background)] px-6 py-8 text-[var(--foreground)] transition-colors",
-                "data-theme": mode(),
-                "data-preset": preset_id,
-                div { class: "mx-auto max-w-xl rounded-xl border border-border bg-card p-5 shadow-xs",
-                    div { class: "flex flex-wrap items-center justify-between gap-3",
-                        div { class: "flex items-center gap-2.5",
-                            Avatar {
-                                src: None,
-                                seed: preset_id.to_string(),
-                                background: String::new(),
-                                alt: preset_id.to_string(),
-                                class: "size-7".to_string(),
-                            }
-                            div {
-                                p { class: "text-sm font-medium text-foreground", "{preset_id}" }
-                                p { class: "font-mono text-[11px] text-muted-foreground", "mode={mode()}" }
-                            }
-                        }
-                        div { class: "flex items-center gap-1.5",
-                            Badge { tone: BadgeTone::Success, dot: true, "{status()}" }
-                            Badge { tone: BadgeTone::Info, "oklch" }
-                        }
+                "data-theme": "{mode()}",
+                "data-preset": "{preset()}",
+                div { class: "mx-auto max-w-2xl rounded-xl border border-border/70 bg-card/60 px-5 py-4 shadow-xs",
+                    p { class: "mb-3 text-xs font-semibold text-foreground",
+                        "{locale.translate(\"schema-appearance\")}"
                     }
-
-                    div { class: "mt-4 flex flex-wrap items-center gap-3",
-                        div { class: "min-w-[12rem] flex-1",
-                            Input {
-                                size: InputSize::Sm,
-                                value: filter(),
-                                placeholder: "Filter tokens...",
-                                oninput: move |e: FormEvent| filter.set(e.value()),
+                    div { class: "divide-y divide-border/60",
+                        FormField {
+                            label: locale.translate("schema-mode"),
+                            description: Some(locale.translate("schema-mode-detail")),
+                            layout: FieldLayout::Inline,
+                            modified: mode() != "light",
+                            on_reset: move |()| mode.set("light".to_string()),
+                            SelectField {
+                                id: "themes-preview-mode".to_string(),
+                                size: SelectSize::Sm,
+                                items: mode_options,
+                                value: Some(mode()),
+                                onselect: move |next| mode.set(next),
                             }
                         }
-                        Switch {
-                            checked: Some(switch_on()),
-                            on_checked_change: move |next| switch_on.set(next),
-                        }
-                        Checkbox {
-                            checked: checked(),
-                            on_checked_change: move |next| checked.set(next),
-                        }
-                    }
-
-                    div { class: "mt-4 flex flex-wrap items-center gap-2",
-                        Button {
-                            variant: ButtonVariant::Primary,
-                            size: ButtonSize::Sm,
-                            onclick: move |_| status.set(format!("Applied {}", preset().as_str())),
-                            "Apply theme"
-                        }
-                        Button {
-                            variant: ButtonVariant::Secondary,
-                            size: ButtonSize::Sm,
-                            onclick: move |_| {
-                                mode.set("light");
-                                preset.set(ThemePreset::StudioDusk);
-                                filter.set("appearance.preset".to_string());
-                                status.set("Reset to defaults".to_string());
-                            },
-                            "Reset"
-                        }
-                        Button {
-                            variant: ButtonVariant::Outline,
-                            size: ButtonSize::Sm,
-                            onclick: move |_| {
-                                let next = if mode() == "light" { "dark" } else { "light" };
-                                mode.set(next);
-                                status.set(format!("Previewing {next}"));
-                            },
-                            "Preview"
-                        }
-                    }
-                }
-            }
-
-            div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
-                div { class: "flex items-center gap-1.5",
-                    span { class: "font-mono text-[11px] text-text-faint", "mode" }
-                    for value in ["light", "dark"] {
-                        Button {
-                            key: "{value}",
-                            variant: if mode() == value { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                            size: ButtonSize::Xs,
-                            onclick: move |_| mode.set(value),
-                            "{value}"
-                        }
-                    }
-                }
-                div { class: "flex flex-wrap items-center gap-1.5",
-                    span { class: "font-mono text-[11px] text-text-faint", "preset" }
-                    for item in ThemePreset::ALL {
-                        {
-                            let swatch = item.swatch();
-                            let [r, g, b] = swatch.accent;
-                            rsx! {
-                                Button {
-                                    key: "{swatch.id}",
-                                    variant: if preset() == item { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| preset.set(item),
-                                    span {
-                                        class: "inline-block size-2 rounded-full",
-                                        style: "background: rgb({r}, {g}, {b})",
-                                    }
-                                    "{swatch.id}"
-                                }
+                        FormField {
+                            label: locale.translate("schema-theme-preset"),
+                            description: Some(locale.translate("schema-theme-preset-detail")),
+                            layout: FieldLayout::Stacked,
+                            modified: preset() != "default",
+                            on_reset: move |()| preset.set("default".to_string()),
+                            ThemePresetPicker {
+                                value: preset(),
+                                options: preset_items,
+                                onselect: move |next| preset.set(next),
                             }
                         }
                     }
@@ -270,15 +210,16 @@ pub(super) fn ThemesPreview() -> Element {
 pub(super) fn LocalizationPreview() -> Element {
     let initial_tag = crate::i18n::current_locale().code().to_string();
     let mut active_tag = use_signal(move || initial_tag.clone());
-    let mut query = use_signal(String::new);
-    let mut saved = use_signal(|| false);
-
     let current_tag = active_tag();
     let locale = VmuxLocale::from(current_tag.as_str());
     let is_rtl =
         crate::i18n::Locale::from_tag(locale.as_str()).is_some_and(crate::i18n::Locale::is_rtl);
     let dir = if is_rtl { "rtl" } else { "ltr" };
     let locales: Vec<VmuxLocale> = VmuxLocale::available().collect();
+    let select_items: Vec<SelectOptionItem> = locales
+        .iter()
+        .map(|item| SelectOptionItem::new(item.as_str(), item.name()))
+        .collect();
     let surface_labels = [
         locale.translate("start-title"),
         locale.translate("spaces-title"),
@@ -294,70 +235,45 @@ pub(super) fn LocalizationPreview() -> Element {
                 div {
                     dir: "{dir}",
                     lang: "{locale.as_str()}",
-                    class: "mx-auto max-w-xl rounded-xl border border-border bg-card p-5 shadow-xs",
-                    div { class: "flex flex-wrap items-center justify-between gap-3",
-                        div {
-                            p { class: "text-xs text-muted-foreground",
-                                "{locale.translate(\"schema-language\")}"
-                            }
-                            p { class: "mt-0.5 text-sm font-semibold text-foreground",
-                                "{locale.name()}"
-                            }
+                    class: "mx-auto max-w-2xl rounded-xl border border-border/70 bg-card/60 px-5 py-4 shadow-xs",
+                    FormField {
+                        label: locale.translate("schema-language"),
+                        description: Some(locale.translate("schema-language-detail")),
+                        layout: FieldLayout::Inline,
+                        modified: current_tag != crate::i18n::current_locale().code(),
+                        on_reset: move |()| {
+                            active_tag.set(crate::i18n::current_locale().code().to_string());
+                        },
+                        SelectField {
+                            id: "localization-preview-select".to_string(),
+                            size: SelectSize::Sm,
+                            items: select_items,
+                            value: Some(current_tag.clone()),
+                            onselect: move |next| active_tag.set(next),
                         }
-                        div { class: "flex items-center gap-1.5",
-                            Badge { tone: BadgeTone::Info, "{locale.as_str()}" }
-                            Badge {
-                                tone: if is_rtl { BadgeTone::Primary } else { BadgeTone::Neutral },
-                                if is_rtl { "RTL" } else { "LTR" }
+                    }
+
+                    div { class: "mt-4 border-t border-border/60 pt-3.5",
+                        div { class: "flex flex-wrap items-center justify-between gap-2",
+                            p { class: "text-xs font-medium text-muted-foreground",
+                                "{locale.translate(\"start-tagline\")}"
                             }
-                            if saved() {
-                                Badge { tone: BadgeTone::Success, dot: true,
-                                    "{locale.translate(\"settings-saved\")}"
+                            div { class: "flex items-center gap-1.5",
+                                Badge { tone: BadgeTone::Info, "{locale.as_str()}" }
+                                Badge {
+                                    tone: if is_rtl { BadgeTone::Primary } else { BadgeTone::Neutral },
+                                    if is_rtl { "RTL" } else { "LTR" }
                                 }
                             }
                         }
-                    }
-
-                    div { class: "mt-4",
-                        Input {
-                            size: InputSize::Sm,
-                            value: query(),
-                            placeholder: locale.translate("command-new-tab-placeholder"),
-                            oninput: move |e: FormEvent| query.set(e.value()),
-                        }
-                    }
-
-                    div { class: "mt-4 flex flex-wrap items-center gap-1.5",
-                        for label in surface_labels {
-                            Badge {
-                                key: "{label}",
-                                tone: BadgeTone::Neutral,
-                                variant: BadgeVariant::Outline,
-                                "{label}"
-                            }
-                        }
-                    }
-
-                    div { class: "mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5",
-                        p { class: "text-xs text-muted-foreground",
-                            "{locale.translate(\"start-tagline\")}"
-                        }
-                        div { class: "flex items-center gap-2",
-                            Button {
-                                variant: ButtonVariant::Primary,
-                                size: ButtonSize::Sm,
-                                onclick: move |_| saved.set(true),
-                                "{locale.translate(\"common-save\")}"
-                            }
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Sm,
-                                onclick: move |_| {
-                                    active_tag.set(crate::i18n::current_locale().code().to_string());
-                                    query.set(String::new());
-                                    saved.set(false);
-                                },
-                                "{locale.translate(\"common-reset\")}"
+                        div { class: "mt-3 flex flex-wrap items-center gap-1.5",
+                            for label in surface_labels {
+                                Badge {
+                                    key: "{label}",
+                                    tone: BadgeTone::Neutral,
+                                    variant: BadgeVariant::Outline,
+                                    "{label}"
+                                }
                             }
                         }
                     }
@@ -376,10 +292,7 @@ pub(super) fn LocalizationPreview() -> Element {
                                 key: "{tag}",
                                 variant: if selected { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                 size: ButtonSize::Xs,
-                                onclick: move |_| {
-                                    active_tag.set(tag.clone());
-                                    saved.set(false);
-                                },
+                                onclick: move |_| active_tag.set(tag.clone()),
                                 "{name}"
                             }
                         }

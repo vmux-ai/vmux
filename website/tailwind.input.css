@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @source "./src/**/*.rs";
 @source "../crates/sdk/vmux_ui/src/**/*.rs";
+@source "../crates/product/feature/vmux_annotation/src/ui/**/*.rs";
 
 @theme inline {
     --color-bg: var(--background);
@@ -408,6 +409,11 @@
         left: 0;
         margin: 0;
         border: 1px solid var(--border);
+    }
+
+    [data-vmux-annotations-preview] [data-vmux-dropdown-root] > [data-vmux-dropdown-popup] {
+        left: auto;
+        right: 0;
     }
 
     .vmux-theme-scope {
