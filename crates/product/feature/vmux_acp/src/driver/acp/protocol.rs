@@ -1,6 +1,4 @@
 use std::collections::VecDeque;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -13,6 +11,7 @@ use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
 use vmux_api::session::RemoteApproval;
 use vmux_ecs::channel::ChannelSender;
+use vmux_path::BoundedFile;
 
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
@@ -158,49 +157,15 @@ impl AcpFsScope {
         let path = self
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        #[cfg(not(unix))]
-        {
-            let pre_meta = std::fs::symlink_metadata(&path)
-                .map_err(|error| format!("read {}: {error}", path.display()))?;
-            if !pre_meta.file_type().is_file() {
-                return Err(format!("read {}: not a regular file", path.display()));
-            }
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options
-            .open(&path)
-            .map_err(|error| format!("read {}: {error}", path.display()))?;
-        let meta = file
-            .metadata()
-            .map_err(|error| format!("read {}: {error}", path.display()))?;
-        if !meta.file_type().is_file() {
-            return Err(format!("read {}: not a regular file", path.display()));
-        }
-        if meta.len() > Self::MAX_READ_BYTES {
-            return Err(format!(
-                "read {}: exceeds maximum size of {} bytes",
-                path.display(),
-                Self::MAX_READ_BYTES
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len().min(Self::MAX_READ_BYTES) as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_READ_BYTES + 1),
-            &mut bytes,
-        )
-        .map_err(|error| format!("read {}: {error}", path.display()))?;
-        if bytes.len() as u64 > Self::MAX_READ_BYTES {
-            return Err(format!(
-                "read {}: exceeds maximum size of {} bytes",
-                path.display(),
-                Self::MAX_READ_BYTES
-            ));
-        }
-        let text = String::from_utf8(bytes)
-            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        let text =
+            BoundedFile::read_regular_to_string(&path, Self::MAX_READ_BYTES).map_err(|error| {
+                match error.kind() {
+                    std::io::ErrorKind::InvalidInput => {
+                        format!("read {}: not a regular file", path.display())
+                    }
+                    _ => format!("read {}: {error}", path.display()),
+                }
+            })?;
         Ok(AcpFileContents(text).slice(request.line, request.limit))
     }
 

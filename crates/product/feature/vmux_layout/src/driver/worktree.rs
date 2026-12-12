@@ -1,11 +1,10 @@
-use std::fs::OpenOptions;
-use std::io::Read;
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use vmux_git::worktree::CheckoutInfo;
+use vmux_path::BoundedFile;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PathFingerprint {
@@ -78,30 +77,7 @@ impl CheckoutFingerprint {
     }
 
     fn read_regular_bytes(path: &Path) -> Option<Vec<u8>> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        if metadata.file_type().is_symlink()
-            || !metadata.file_type().is_file()
-            || metadata.len() > Self::MAX_GIT_META_BYTES
-        {
-            return None;
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options.open(path).ok()?;
-        let opened = file.metadata().ok()?;
-        if !opened.file_type().is_file() || opened.len() > Self::MAX_GIT_META_BYTES {
-            return None;
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(Self::MAX_GIT_META_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > Self::MAX_GIT_META_BYTES {
-            return None;
-        }
-        Some(bytes)
+        BoundedFile::read_regular(path, Self::MAX_GIT_META_BYTES).ok()
     }
 
     fn git_admin_dir(root: &Path) -> Option<PathBuf> {

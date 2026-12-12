@@ -1,8 +1,6 @@
-use std::fs::OpenOptions;
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+use vmux_path::BoundedFile;
 
 pub(crate) struct WorkspaceFs;
 
@@ -10,30 +8,7 @@ impl WorkspaceFs {
     const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
     fn read_bounded_regular(path: &Path) -> Option<String> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
-        if meta.file_type().is_symlink()
-            || !meta.file_type().is_file()
-            || meta.len() > Self::MAX_GIT_POINTER_BYTES
-        {
-            return None;
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options.open(path).ok()?;
-        let opened = file.metadata().ok()?;
-        if !opened.file_type().is_file() || opened.len() > Self::MAX_GIT_POINTER_BYTES {
-            return None;
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(Self::MAX_GIT_POINTER_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() as u64 > Self::MAX_GIT_POINTER_BYTES {
-            return None;
-        }
-        String::from_utf8(bytes).ok()
+        BoundedFile::read_regular_to_string(path, Self::MAX_GIT_POINTER_BYTES).ok()
     }
 
     pub(crate) fn git_common_dir(start: &Path) -> Option<PathBuf> {

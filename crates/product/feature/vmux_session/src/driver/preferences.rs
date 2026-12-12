@@ -1,12 +1,9 @@
 use std::fs::TryLockError;
-use std::io::Read;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vmux_job::Job;
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::preferences::{Content, FilePath, Kind};
 
@@ -52,25 +49,7 @@ impl FileJob {
             .ok_or("preference file has no name")?
             .to_string_lossy();
         let lock_path = parent.join(format!(".{name}.lock"));
-        let mut lock_options = std::fs::OpenOptions::new();
-        lock_options
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true);
-        #[cfg(unix)]
-        lock_options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let lock = lock_options
-            .open(lock_path)
-            .map_err(|error| error.to_string())?;
-        if !lock
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .file_type()
-            .is_file()
-        {
-            return Err("preference lock file must be a regular file".to_string());
-        }
+        let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
         self.acquire(&lock, deadline.min(Instant::now() + Self::LOCK_TIMEOUT))?;
         if vmux_job::BlockingCancellation::canceled() {
             return Err("preference IO canceled before file access".to_string());
@@ -79,33 +58,11 @@ impl FileJob {
             AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
-        let mut read_options = std::fs::OpenOptions::new();
-        read_options.read(true);
-        #[cfg(unix)]
-        read_options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let source = match read_options.open(&self.path) {
-            Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Content::empty(self.kind));
-            }
-            Err(error) => return Err(error.to_string()),
-        };
-        if !source
-            .metadata()
+        let Some(bytes) = BoundedFile::read_optional_regular(&self.path, Content::MAX_BYTES as u64)
             .map_err(|error| error.to_string())?
-            .file_type()
-            .is_file()
-        {
-            return Err("preference file must be a regular file".to_string());
-        }
-        let mut bytes = Vec::new();
-        source
-            .take(Content::MAX_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > Content::MAX_BYTES {
-            return Err("preference file exceeds the 16 MiB decoder limit".to_string());
-        }
+        else {
+            return Ok(Content::empty(self.kind));
+        };
         Content::decode(self.kind, &bytes)
     }
 
@@ -141,34 +98,7 @@ impl OnboardingFile {
     pub(crate) const MAX_BYTES: u64 = 256 * 1024;
 
     pub(crate) fn read_bounded(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        #[cfg(unix)]
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        let file = options.open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.file_type().is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "onboarding file must be a regular file",
-            ));
-        }
-        if metadata.len() > Self::MAX_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "onboarding file exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        file.take(Self::MAX_BYTES.saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_BYTES {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "onboarding file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
+        BoundedFile::read_regular(path, Self::MAX_BYTES)
     }
 }
 
