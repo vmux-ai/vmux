@@ -304,34 +304,25 @@ impl ScreenshotDriver {
 
     fn audit_logs(data_dir: &Path, profile: &str, label: &str) -> Result<()> {
         let mut combined = String::new();
-        for logs_dir in [data_dir.join("logs"), data_dir.join("test/logs")] {
-            if let Ok(entries) = fs::read_dir(&logs_dir) {
+        for dir in [
+            data_dir.join("logs"),
+            data_dir.join("test/logs"),
+            data_dir.join("profiles").join(profile),
+            data_dir.join("test/profiles").join(profile),
+        ] {
+            if let Ok(entries) = fs::read_dir(&dir) {
                 for entry in entries.flatten() {
-                    if let Ok(content) = vmux_path::BoundedFile::read_regular_to_string(
-                        entry.path(),
-                        4 * 1024 * 1024,
-                    ) {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) != Some("log") {
+                        continue;
+                    }
+                    if let Ok(content) =
+                        vmux_path::BoundedFile::read_regular_to_string(&path, 4 * 1024 * 1024)
+                    {
                         combined.push_str(&content);
                         combined.push('\n');
                     }
                 }
-            }
-        }
-        for chrome_log in [
-            data_dir
-                .join("profiles")
-                .join(profile)
-                .join("chrome_debug.log"),
-            data_dir
-                .join("test/profiles")
-                .join(profile)
-                .join("chrome_debug.log"),
-        ] {
-            if let Ok(content) =
-                vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
-            {
-                combined.push_str(&content);
-                combined.push('\n');
             }
         }
         LogAudit(&combined).verify_clean(label)
