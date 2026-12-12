@@ -39,24 +39,25 @@ impl EditCoreItem<'_, '_> {
         if !checkpointed {
             self.checkpoint(Group::Other);
         }
+        if self.mode.value == EditMode::Insert && !was_visual {
+            let (head, text) = (self.primary().head, value.text.repeat(count));
+            self.buf_insert(head, &text);
+            self.set_caret(head + text.chars().count());
+            return true;
+        }
         match value.kind {
             RegisterKind::Charwise => {
                 let head = visual_insert_at.unwrap_or(self.primary().head);
-                let line_end = self.resolve_motion(head, Motion::LineEnd);
                 let at = if before || was_visual {
                     head
                 } else {
-                    BufferOps(&self.buffer).next_grapheme(head).min(line_end)
+                    BufferOps(&self.buffer)
+                        .next_grapheme(head)
+                        .min(self.resolve_motion(head, Motion::LineEnd))
                 };
                 let text = value.text.repeat(count);
                 self.buf_insert(at, &text);
-                let end = at + text.chars().count();
-                let next = if self.mode.value == EditMode::Insert {
-                    end
-                } else {
-                    end.saturating_sub(1).max(at)
-                };
-                self.set_caret(next);
+                self.set_caret((at + text.chars().count()).saturating_sub(1).max(at));
             }
             RegisterKind::Blockwise => {
                 let head = visual_insert_at.unwrap_or(self.primary().head);

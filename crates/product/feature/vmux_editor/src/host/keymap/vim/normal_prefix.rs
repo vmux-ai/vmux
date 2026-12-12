@@ -45,7 +45,9 @@ impl VimInput<'_> {
             }
         }
 
-        if let Some(operator) = self.parser.pending_op.take() {
+        if !self.parser.g_pending
+            && let Some(operator) = self.parser.pending_op.take()
+        {
             return Some(self.operator_pending(operator, key));
         }
 
@@ -53,17 +55,25 @@ impl VimInput<'_> {
     }
 
     pub(super) fn normal_g(&mut self, key: &str) -> Vec<EditCommand> {
-        if let Some((operator, op_key)) = Self::g_operator(key) {
+        if self.parser.pending_op.is_none()
+            && let Some((operator, op_key)) = Self::g_operator(key)
+        {
             self.start_operator(operator, op_key);
             return vec![];
         }
         match key {
             "g" => {
-                let line = self.parser.count.take();
-                vec![match line {
-                    Some(n) => Move(Motion::GotoLine(n.saturating_sub(1) as u32)),
-                    None => Move(Motion::DocStart),
-                }]
+                let motion = if self.parser.count.is_some() || self.parser.op_count.is_some() {
+                    let n = if self.parser.pending_op.is_some() {
+                        self.take_operator_count()
+                    } else {
+                        self.take_count()
+                    };
+                    Motion::GotoLine(n.saturating_sub(1) as u32)
+                } else {
+                    Motion::DocStart
+                };
+                self.motion_command(motion)
             }
             "d" => vec![GotoDefinition],
             "r" => vec![FindReferences],
@@ -75,12 +85,8 @@ impl VimInput<'_> {
             "$" => self.motion_command(Motion::LineEnd),
             "j" => self.motion_command(Motion::Down),
             "k" => self.motion_command(Motion::Up),
-            "-" => vec![UndoTime {
-                forward: false,
-                count: self.take_count(),
-            }],
-            "+" => vec![UndoTime {
-                forward: true,
+            "-" | "+" => vec![UndoTime {
+                forward: key == "+",
                 count: self.take_count(),
             }],
             ";" | "," => vec![ChangeList {
@@ -91,7 +97,14 @@ impl VimInput<'_> {
                 count: self.take_count(),
                 spaces: false,
             }],
-            _ => vec![],
+            _ => {
+                (
+                    self.parser.pending_op,
+                    self.parser.pending_op_key,
+                    self.parser.op_count,
+                ) = (None, None, None);
+                vec![]
+            }
         }
     }
 }

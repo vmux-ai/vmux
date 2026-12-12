@@ -271,17 +271,16 @@ impl VimInput<'_> {
     }
 
     fn reset(&mut self) {
-        self.parser.count = None;
-        self.parser.op_count = None;
-        self.parser.pending_op = None;
-        self.parser.pending_op_key = None;
-        self.parser.pending_object = None;
-        self.parser.pending_find = None;
-        self.parser.register = None;
-        self.parser.register_pending = false;
-        self.parser.replace_pending = false;
-        self.parser.g_pending = false;
-        self.parser.z_pending = false;
+        let p = &mut *self.parser;
+        (p.count, p.op_count, p.pending_op, p.pending_op_key) = (None, None, None, None);
+        (p.pending_object, p.pending_find, p.register, p.block_insert) = (None, None, None, None);
+        (
+            p.register_pending,
+            p.replace_pending,
+            p.g_pending,
+            p.z_pending,
+        ) = (false, false, false, false);
+        p.block_text.clear();
     }
 
     fn is_command_start(&self) -> bool {
