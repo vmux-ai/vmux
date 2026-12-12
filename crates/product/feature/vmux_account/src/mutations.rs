@@ -107,7 +107,7 @@ impl MutationCompleted {
     pub(super) fn failed(root: Entity, id: &Id, failure: Failure, created: bool) -> Self {
         Self {
             root,
-            operation_id: id.0.parse().unwrap(),
+            operation_id: id.0.parse().unwrap_or_else(|_| Uuid::nil()),
             result: Err(failure),
             directory_id: None,
             created,

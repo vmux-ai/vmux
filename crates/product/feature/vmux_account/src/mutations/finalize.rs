@@ -143,22 +143,27 @@ fn initialize(pending: Initializations, catalog: Catalog, mut commands: Commands
         let root = parent.parent();
         let commit = &committed.0;
         let mut confirmations = Vec::new();
-        let selection = &catalog.selections.get(root).unwrap().0;
+        let Ok(selection_component) = catalog.selections.get(root) else {
+            continue;
+        };
+        let selection = &selection_component.0;
         for entity in catalog.entities(root) {
-            if let Ok((_, _, directory, _, _, revision, _)) = catalog.profiles.get(entity) {
+            if let Ok((_, id, directory, _, _, revision, _)) = catalog.profiles.get(entity) {
                 let mut profile = commands.entity(entity);
                 profile.insert(ProfileLabel);
                 if directory.0 == *selection {
                     profile.insert(Active);
                 }
-                confirmations.push((
-                    entity,
-                    Receipt {
-                        operation_id: commit.receipt.operation_id,
-                        entity_id: catalog.profiles.get(entity).unwrap().1.0.parse().unwrap(),
-                        revision: revision.0,
-                    },
-                ));
+                if let Ok(entity_id) = id.0.parse() {
+                    confirmations.push((
+                        entity,
+                        Receipt {
+                            operation_id: commit.receipt.operation_id,
+                            entity_id,
+                            revision: revision.0,
+                        },
+                    ));
+                }
             } else {
                 confirmations.push((entity, commit.receipt.clone()));
             }
@@ -195,7 +200,9 @@ fn apply(
         let commit = &committed.0;
         let mut confirmations = Vec::new();
         let target = if let Some(binding) = binding {
-            let (account, _) = catalog.account(root).unwrap();
+            let Some((account, _)) = catalog.account(root) else {
+                continue;
+            };
             commands
                 .entity(account)
                 .insert((binding.clone(), Revision(commit.receipt.revision)));
@@ -204,8 +211,12 @@ fn apply(
                     if owner.0 != account {
                         continue;
                     }
-                    let profile_id = id.0.parse().unwrap();
-                    let profile = catalog.profile(root, profile_id).unwrap();
+                    let Ok(profile_id) = id.0.parse() else {
+                        continue;
+                    };
+                    let Some(profile) = catalog.profile(root, profile_id) else {
+                        continue;
+                    };
                     let revision = revision.0 + 1;
                     commands
                         .entity(profile)
@@ -243,10 +254,10 @@ fn apply(
                 .insert(Revision(commit.receipt.revision));
             if let Some(sync) = sync {
                 commands.entity(entity).insert(*sync);
-            } else {
+            } else if let Some(name) = name {
                 commands
                     .entity(entity)
-                    .insert(Name::new(name.unwrap().as_str().to_string()));
+                    .insert(Name::new(name.as_str().to_string()));
             }
             entity
         };
@@ -279,8 +290,10 @@ fn replayed(
                 .entity(operation)
                 .insert(Accepted(commit.0.clone()))
                 .remove::<AwaitReload>();
-        } else if let Some(entity) = catalog.profile(root, commit.0.receipt.entity_id) {
-            let directory = catalog.profiles.get(entity).unwrap().2.clone();
+        } else if let Some(entity) = catalog.profile(root, commit.0.receipt.entity_id)
+            && let Ok(profile) = catalog.profiles.get(entity)
+        {
+            let directory = profile.2.clone();
             commands
                 .entity(operation)
                 .insert((directory, Accepted(commit.0.clone())))

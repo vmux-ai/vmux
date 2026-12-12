@@ -99,7 +99,9 @@ fn reconcile(
         let Ok(selection) = catalog.selections.get(root) else {
             continue;
         };
-        let entities = restored.0.as_ref().unwrap();
+        let Ok(entities) = restored.0.as_ref() else {
+            continue;
+        };
         let mut captured = entities.clone();
         let mut changed = fresh;
         let mut selected = catalog.directory(account, &selection.0).is_some();
@@ -165,7 +167,9 @@ fn adopt(
         let Ok((target, scope)) = validated.get(operation) else {
             continue;
         };
-        let entities = restored.0.as_ref().unwrap();
+        let Ok(entities) = restored.0.as_ref() else {
+            continue;
+        };
         let account = vmux_ecs::EntityTargetOps(*target).entity();
         let scope = scope.0;
         let Ok(selection) = catalog.selections.get(root) else {

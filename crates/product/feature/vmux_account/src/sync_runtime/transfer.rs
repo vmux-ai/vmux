@@ -151,6 +151,9 @@ fn seal(
         let Ok(path) = roots.get(root) else {
             continue;
         };
+        let Ok(operation) = id.0.parse() else {
+            continue;
+        };
         commands.entity(entity).insert((
             Busy,
             SentOn {
@@ -160,7 +163,7 @@ fn seal(
             JobRequest(Seal {
                 data: path.0.clone(),
                 origin: origin.clone(),
-                operation: id.0.parse().unwrap(),
+                operation,
                 revision,
             }),
         ));
@@ -186,16 +189,17 @@ fn receive_seal(
             continue;
         };
         if let Ok(Ok(entry)) = value {
-            if context
-                .connection(parent.parent())
-                .is_some_and(|(connection, current, revision)| {
-                    connection == sent.connection
-                        && current == *origin
-                        && revision == sent.binding_revision
-                        && context
-                            .profile(parent.parent(), entry.profile_id, origin)
-                            .is_some()
-                })
+            if let Some(base_revision) = entry.base_revision
+                && context.connection(parent.parent()).is_some_and(
+                    |(connection, current, revision)| {
+                        connection == sent.connection
+                            && current == *origin
+                            && revision == sent.binding_revision
+                            && context
+                                .profile(parent.parent(), entry.profile_id, origin)
+                                .is_some()
+                    },
+                )
             {
                 requests.write(UploadRequest {
                     entity,
@@ -203,7 +207,7 @@ fn receive_seal(
                     change: ProfileChange {
                         operation_id: entry.operation_id,
                         id: entry.profile_id,
-                        base_revision: entry.base_revision.unwrap(),
+                        base_revision,
                         name: entry.name,
                     },
                 });
@@ -284,16 +288,18 @@ fn receive_upload(
                         .insert((request.clone(), JobRequest(request)));
                 }
                 Some(Ok(Response::Conflict { current })) => {
-                    if current.as_ref().is_none_or(|record| {
-                        record.id == target.0
-                            && super::RemoteProfileRecord(record)
-                                .name(origin.account)
-                                .is_ok()
-                    }) {
+                    if let Ok(operation) = id.0.parse()
+                        && current.as_ref().is_none_or(|record| {
+                            record.id == target.0
+                                && super::RemoteProfileRecord(record)
+                                    .name(origin.account)
+                                    .is_ok()
+                        })
+                    {
                         let request = SaveConflict {
                             data: path.0.clone(),
                             origin: origin.clone(),
-                            operation: id.0.parse().unwrap(),
+                            operation,
                             current: current.clone(),
                         };
                         commands.entity(entity).insert((
