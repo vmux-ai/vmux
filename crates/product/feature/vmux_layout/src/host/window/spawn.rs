@@ -115,6 +115,8 @@ fn spawn(
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     spaces: Query<&EffectiveStartupUrl, With<crate::space::Space>>,
     active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
+    projection: crate::presentation::Projection,
+    transitions: Query<&crate::presentation::Transition>,
     mut tabs: TabSpawner,
     mut commands: Commands,
 ) {
@@ -146,7 +148,15 @@ fn spawn(
             name: request.name.clone().unwrap_or_default(),
             startup_dir,
         });
-        if let Some(previous) = previous {
+        if let Some(retired) = request.retire_tab {
+            let visible = projection.retained(retired).unwrap_or(retired);
+            let pending = transitions.get(retired).ok();
+            commands
+                .entity(tab_e)
+                .insert(crate::presentation::Transition::retiring(
+                    visible, retired, pending,
+                ));
+        } else if let Some(previous) = previous {
             commands
                 .entity(tab_e)
                 .insert(crate::presentation::Transition::retain(previous));

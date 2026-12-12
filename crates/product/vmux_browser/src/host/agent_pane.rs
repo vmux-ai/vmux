@@ -21,7 +21,15 @@ pub struct AgentBrowserResolve<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     panes: Query<'w, 's, (), With<Pane>>,
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    stack_q: Query<'w, 's, Entity, With<vmux_layout::stack::Stack>>,
+    stack_q: Query<
+        'w,
+        's,
+        Entity,
+        (
+            With<vmux_layout::stack::Stack>,
+            Without<vmux_layout::presentation::Retiring>,
+        ),
+    >,
     browser_stacks: Query<'w, 's, &'static ChildOf, With<vmux_layout::Browser>>,
     active: vmux_layout::active_pane::ActivePaneQuery<'w, 's>,
     spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
@@ -72,7 +80,11 @@ impl AgentBrowserResolve<'_, '_> {
             .active
             .get(&profile)
             .filter(|active| active.pane == Some(pane))
-            .and_then(|active| active.stack);
+            .and_then(|active| active.stack)
+            .filter(|stack| {
+                self.stack_q.contains(*stack)
+                    && self.child_of.get(*stack).is_ok_and(|co| co.get() == pane)
+            });
         Some(AgentBrowserPaneClaim {
             pane,
             stack,

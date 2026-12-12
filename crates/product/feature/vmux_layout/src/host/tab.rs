@@ -235,6 +235,7 @@ fn open(
             content,
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         });
     }
 }
@@ -261,6 +262,7 @@ fn create(
             content: TabLayoutSpawnContent::startup_url_or_prompt(),
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         });
     }
 }
@@ -389,6 +391,7 @@ fn new(
             ),
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         });
     }
 }

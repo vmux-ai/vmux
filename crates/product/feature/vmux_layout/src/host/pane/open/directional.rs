@@ -95,40 +95,29 @@ fn handle_in(
                 request_id: None,
             });
         } else {
-            match mode {
-                PaneOpenMode::InPlace => {
-                    let active_stack = focus
-                        .stack(target_pane)
-                        .or_else(|| pane_stacks.first(target_pane));
-                    if let Some(stack) = active_stack {
-                        commands.trigger(vmux_ecs::ActivateRequest { entity: stack });
-                        page_open_requests.write(PageOpenRequest {
-                            target: PageOpenTarget::Stack(stack),
-                            url: resolved,
-                            request_id: None,
-                        });
-                    } else {
-                        commands.trigger(vmux_ecs::ActivateRequest {
-                            entity: target_pane,
-                        });
-                    }
-                }
-                PaneOpenMode::NewStack => {
-                    let new_stack = commands
-                        .spawn((
-                            Stack::bundle(),
-                            LastActivatedAt::now(),
-                            ChildOf(target_pane),
-                        ))
-                        .id();
-                    commands.trigger(vmux_ecs::ActivateRequest { entity: new_stack });
-                    page_open_requests.write(PageOpenRequest {
-                        target: PageOpenTarget::Stack(new_stack),
-                        url: resolved,
-                        request_id: None,
-                    });
-                }
-            }
+            let stack = match mode {
+                PaneOpenMode::InPlace => focus
+                    .stack(target_pane)
+                    .or_else(|| pane_stacks.first(target_pane)),
+                PaneOpenMode::NewStack => None,
+            };
+            let target_stack = stack.unwrap_or_else(|| {
+                commands
+                    .spawn((
+                        Stack::bundle(),
+                        LastActivatedAt::now(),
+                        ChildOf(target_pane),
+                    ))
+                    .id()
+            });
+            commands.trigger(vmux_ecs::ActivateRequest {
+                entity: target_stack,
+            });
+            page_open_requests.write(PageOpenRequest {
+                target: PageOpenTarget::Stack(target_stack),
+                url: resolved,
+                request_id: None,
+            });
         }
         commands.entity(target_pane).insert(PendingCursorWarp);
     }

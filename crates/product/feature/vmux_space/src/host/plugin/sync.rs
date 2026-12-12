@@ -184,6 +184,7 @@ impl SpaceActivator<'_, '_> {
                 content,
                 clear_pending_stack: true,
                 focus: true,
+                retire_tab: None,
             });
         }
     }

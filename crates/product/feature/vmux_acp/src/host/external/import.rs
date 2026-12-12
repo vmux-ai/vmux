@@ -61,6 +61,7 @@ impl ResumeOpener<'_> {
                 content: TabLayoutSpawnContent::url(url, None),
                 clear_pending_stack: true,
                 focus: true,
+                retire_tab: None,
             });
             return;
         }

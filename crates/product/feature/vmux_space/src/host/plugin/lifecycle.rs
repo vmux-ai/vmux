@@ -121,6 +121,7 @@ impl SpaceGraph<'_, '_> {
             content,
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         }
     }
 
@@ -429,6 +430,7 @@ fn create(
         content: TabLayoutSpawnContent::url(SpacePlugin::manifest().url, None),
         clear_pending_stack: true,
         focus: true,
+        retire_tab: None,
     });
 }
 
@@ -492,6 +494,7 @@ fn handle_open_in_new(
             content,
             clear_pending_stack: true,
             focus: true,
+            retire_tab: None,
         });
     }
 }

@@ -262,6 +262,7 @@ impl WorkspaceSpawner<'_> {
                 .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
             clear_pending_stack: false,
             focus: true,
+            retire_tab: None,
         });
         commands.entity(window).remove::<NewWindowWorkspace>();
     }

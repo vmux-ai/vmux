@@ -150,6 +150,7 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
                 else {
                     continue;
                 };
+                deferred = layout.has_surface(request.tab);
                 layout.layout_requests.write(TabLayoutSpawnRequest {
                     space: tab_space,
                     primary_window: window,
@@ -158,9 +159,9 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
                     content: TabLayoutSpawnContent::startup_url_or_prompt(),
                     clear_pending_stack: true,
                     focus: true,
+                    retire_tab: deferred.then_some(request.tab),
                 });
                 replacement_spaces.insert(tab_space);
-                deferred = layout.has_surface(request.tab);
             }
         } else if active && let Some(next) = layout.next(request.tab, &siblings, &closing) {
             deferred = layout.has_surface(request.tab);

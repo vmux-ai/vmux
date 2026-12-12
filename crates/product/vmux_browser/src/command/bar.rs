@@ -113,7 +113,12 @@ impl OpenPageTargetOps<'_> {
         if query.is_data_uri() || (value.contains("://") && query.looks_like_url()) {
             value.to_string()
         } else if query.looks_like_url() {
-            format!("https://{value}")
+            let before_slash = value.split('/').next().unwrap_or(value);
+            if vmux_path::NavigationText::is_loopback_host(before_slash) {
+                format!("http://{value}")
+            } else {
+                format!("https://{value}")
+            }
         } else if let Some(search_engine) = search_engine {
             search_engine.query_url(value)
         } else {

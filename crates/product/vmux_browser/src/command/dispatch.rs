@@ -308,14 +308,14 @@ fn handle_zoom_requests(
                 if is_text_grid {
                     font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::increase());
                 } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
-                    zoom.0 += 0.5;
+                    zoom.0 = (zoom.0 + 0.5).clamp(-5.0, 5.0);
                 }
             }
             ZoomChange::Out => {
                 if is_text_grid {
                     font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::decrease());
                 } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
-                    zoom.0 -= 0.5;
+                    zoom.0 = (zoom.0 - 0.5).clamp(-5.0, 5.0);
                 }
             }
             ZoomChange::Reset => {
