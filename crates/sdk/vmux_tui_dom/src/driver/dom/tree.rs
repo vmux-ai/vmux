@@ -226,17 +226,14 @@ impl TuiDomTree {
     ) -> Option<ElementId> {
         let mut cursor = Some(start);
         while let Some(id) = cursor {
-            if let Some(node) = self.nodes.get(&id) {
-                if node.spec.focusable {
-                    return Some(id);
-                }
-                if boundary == Some(id) {
-                    return None;
-                }
-                cursor = node.parent;
-            } else {
+            let node = self.nodes.get(&id)?;
+            if node.spec.focusable {
+                return Some(id);
+            }
+            if boundary == Some(id) {
                 return None;
             }
+            cursor = node.parent;
         }
         None
     }
