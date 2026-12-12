@@ -100,9 +100,12 @@ fn forward_model_events(
     mut events: MessageReader<ExtensionModelEvent>,
     mut virtual_events: MessageReader<super::super::model::VirtualWindowModelEvent>,
     subscriptions: Query<(&crate::Id, &BridgeSubscription)>,
-    server: Single<&ExtensionBridgeServer>,
+    server: Option<Single<&ExtensionBridgeServer>>,
     mut pending: PendingEventDispatch,
 ) {
+    let Some(server) = server else {
+        return;
+    };
     let mut queued = HashMap::new();
     let scoped: Vec<(Option<&str>, &ExtensionModelEvent)> = events
         .read()
@@ -166,9 +169,12 @@ fn forward_model_events(
 fn fire_conformance_wake_timer(
     mut wakes: Query<(&crate::Id, &mut ConformanceWake)>,
     model: Single<&ExtensionModel>,
-    server: Single<&ExtensionBridgeServer>,
+    server: Option<Single<&ExtensionBridgeServer>>,
     mut pending: PendingEventDispatch,
 ) {
+    let Some(server) = server else {
+        return;
+    };
     let now = Instant::now();
     let mut queued = HashMap::new();
     for (id, mut wake) in &mut wakes {

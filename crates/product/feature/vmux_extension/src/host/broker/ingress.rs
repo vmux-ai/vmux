@@ -81,7 +81,7 @@ fn revoke_bridge_state(
 }
 
 fn drain_bridge_requests(
-    server: Single<&ExtensionBridgeServer>,
+    server: Option<Single<&ExtensionBridgeServer>>,
     broker: Single<(
         &mut SequenceCounter<BridgeOrder>,
         &CapabilityMatrix,
@@ -92,6 +92,9 @@ fn drain_bridge_requests(
     mut virtual_windows: VirtualWindows,
     mut records: BrokerRecords,
 ) {
+    let Some(server) = server else {
+        return;
+    };
     let (mut order_sequence, matrix, mut wake_timer) = broker.into_inner();
     let bridge = ExtensionBridge(&server);
     for _ in 0..BridgeOrder::MAX_MESSAGES_PER_UPDATE {
