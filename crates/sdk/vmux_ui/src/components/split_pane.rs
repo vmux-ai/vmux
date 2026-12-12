@@ -65,9 +65,9 @@ pub fn SplitPane(
         "flex h-full w-full flex-col overflow-hidden"
     };
     let handle_class = if is_horizontal {
-        "w-1.5 shrink-0 cursor-col-resize bg-border/60 transition-colors hover:bg-primary/60 focus-visible:bg-primary"
+        "w-1.5 shrink-0 cursor-col-resize bg-border transition-colors hover:bg-primary/60 focus-visible:bg-primary"
     } else {
-        "h-1.5 shrink-0 cursor-row-resize bg-border/60 transition-colors hover:bg-primary/60 focus-visible:bg-primary"
+        "h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/60 focus-visible:bg-primary"
     };
 
     rsx! {

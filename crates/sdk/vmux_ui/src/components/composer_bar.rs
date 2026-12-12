@@ -16,9 +16,8 @@ mod types;
 
 const COMPOSER_CHIP: &str = "flex h-7 max-w-44 shrink-0 items-center gap-1 rounded-lg px-1.5 text-ui-xs text-muted-foreground";
 const COMPOSER_CHIP_LABEL_TIGHT: &str = "@max-[34rem]:hidden";
-const COMPOSER_CHIP_INTERACTIVE: &str =
-    "transition hover:bg-foreground/[0.08] hover:text-foreground";
-const COMPOSER_CHIP_OPEN: &str = "transition bg-foreground/[0.12] text-foreground";
+const COMPOSER_CHIP_INTERACTIVE: &str = "transition hover:bg-surface-hover hover:text-foreground";
+const COMPOSER_CHIP_OPEN: &str = "transition bg-surface-active text-foreground";
 const COMPOSER_CHIP_SKELETON: &str = "h-2.5 rounded bg-muted-foreground/15";
 
 #[derive(Clone, PartialEq, Props)]
@@ -98,7 +97,7 @@ pub fn ComposerStatus(
             }
             if active_subagents > 0 {
                 span {
-                    class: "flex h-7 items-center gap-1 rounded-lg bg-foreground/[0.06] px-2 text-foreground/75",
+                    class: "flex h-7 items-center gap-1 rounded-lg bg-surface-hover px-2 text-foreground-secondary",
                     title: translate("composer-status-subagents"),
                     svg {
                         class: "h-3.5 w-3.5",

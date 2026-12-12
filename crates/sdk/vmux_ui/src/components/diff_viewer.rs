@@ -111,7 +111,7 @@ pub fn DiffViewer(
     };
 
     let header = rsx! {
-        div { class: "flex items-center justify-between border-b border-border/70 bg-card/95 px-3 py-1.5 text-ui-xs backdrop-blur-xs",
+        div { class: "flex items-center justify-between border-b border-border-subtle bg-card/95 px-3 py-1.5 text-ui-xs backdrop-blur-xs",
             div { class: "flex min-w-0 items-center gap-2",
                 if !title.is_empty() {
                     span { class: "truncate font-mono font-medium text-foreground", "{title}" }
@@ -120,7 +120,7 @@ pub fn DiffViewer(
                 span { class: "font-mono text-destructive", "-{deleted_count}" }
             }
             if let Some(handler) = on_mode_change {
-                div { class: "inline-flex items-center gap-1 rounded-md bg-foreground/[0.05] p-0.5",
+                div { class: "inline-flex items-center gap-1 rounded-md bg-surface-subtle p-0.5",
                     button {
                         r#type: "button",
                         class: if mode == DiffViewMode::Unified {
@@ -156,7 +156,7 @@ pub fn DiffViewer(
         div {
             "data-vmux-diff-viewer": "",
             "data-vmux-diff-mode": if mode == DiffViewMode::Split { "split" } else { "unified" },
-            class: cn(["overflow-hidden rounded-lg bg-card font-mono ring-1 ring-border/70", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card font-mono ring-1 ring-border-subtle", class.as_str()]),
             VirtualList {
                 item_count,
                 item_height: row_height,
@@ -172,7 +172,7 @@ pub fn DiffViewer(
                         return rsx! {
                             div {
                                 style: "height: {vrow.height}px;",
-                                class: "grid grid-cols-2 divide-x divide-border/50 text-[11px]",
+                                class: "grid grid-cols-2 divide-x divide-border-subtle text-[11px]",
                                 DiffSideCell { line: pair.left.clone(), show_new: false }
                                 DiffSideCell { line: pair.right.clone(), show_new: true }
                             }
@@ -193,7 +193,7 @@ pub fn DiffViewer(
                             DiffTone::Deleted.sign(),
                         ),
                         DiffLineKind::HunkHeader => {
-                            ("bg-primary/[0.06] text-primary/90", "text-primary", "@")
+                            ("bg-primary-subtle text-primary", "text-primary", "@")
                         }
                         DiffLineKind::Context => ("", "text-muted-foreground/40", " "),
                     };
@@ -218,7 +218,7 @@ pub fn DiffViewer(
 #[component]
 fn DiffSideCell(line: Option<DiffLine>, show_new: bool) -> Element {
     let Some(line) = line else {
-        return rsx! { div { class: "bg-foreground/[0.02]" } };
+        return rsx! { div { class: "bg-surface-subtle" } };
     };
     let (row_class, sign_class, sign) = match line.kind {
         DiffLineKind::Added => (
@@ -231,7 +231,7 @@ fn DiffSideCell(line: Option<DiffLine>, show_new: bool) -> Element {
             DiffTone::Deleted.text_class(),
             DiffTone::Deleted.sign(),
         ),
-        DiffLineKind::HunkHeader => ("bg-primary/[0.06] text-primary/90", "text-primary", "@"),
+        DiffLineKind::HunkHeader => ("bg-primary-subtle text-primary", "text-primary", "@"),
         DiffLineKind::Context => ("", "text-muted-foreground/40", " "),
     };
     let num = if show_new {

@@ -10,9 +10,9 @@ pub fn FilterTrigger(active: bool, label: String, onclick: EventHandler<MouseEve
             "data-vmux-dropdown-trigger": "",
             onmousedown: move |event: MouseEvent| event.prevent_default(),
             class: if active {
-                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-foreground bg-foreground/[0.09]"
+                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-foreground bg-surface-active"
             } else {
-                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-muted-foreground/65 hover:bg-foreground/[0.06] hover:text-foreground"
+                "flex size-5 shrink-0 items-center justify-center rounded text-ui-xs font-medium text-muted-foreground/65 hover:bg-surface-hover hover:text-foreground"
             },
             title: label.clone(),
             aria_label: label,
@@ -31,7 +31,7 @@ pub fn FilterPill(
     onclear: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        span { class: "flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-md bg-foreground/[0.07] pl-1.5 pr-0.5 text-ui-xxs text-foreground ring-1 ring-inset ring-foreground/[0.09]",
+        span { class: "flex h-5 max-w-56 shrink-0 items-center gap-1.5 rounded-md bg-surface-hover pl-1.5 pr-0.5 text-ui-xxs text-foreground ring-1 ring-inset ring-border",
             span { class: "text-muted-foreground", "#" }
             if !dot.is_empty() {
                 span { class: "size-1.5 shrink-0 rounded-full {dot}" }
@@ -39,7 +39,7 @@ pub fn FilterPill(
             span { class: "truncate", "{label}" }
             button {
                 r#type: "button",
-                class: "flex size-4 shrink-0 items-center justify-center rounded text-xs text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground",
+                class: "flex size-4 shrink-0 items-center justify-center rounded text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                 title: clear_label.clone(),
                 aria_label: clear_label,
                 onclick: move |event| onclear.call(event),
@@ -58,11 +58,11 @@ pub fn FilterMenu(
     rsx! {
         div { class: "flex min-w-0 flex-col overflow-hidden",
             if !title.is_empty() {
-                header { class: "flex h-8 items-center gap-1 border-b border-foreground/[0.07] px-1.5",
+                header { class: "flex h-8 items-center gap-1 border-b border-border-subtle px-1.5",
                     if let Some(onback) = onback {
                         button {
                             r#type: "button",
-                            class: "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                            class: "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                             onclick: move |event| onback.call(event),
                             LineIconView {
                                 icon: LineIcon::ChevronDown,
@@ -92,7 +92,7 @@ pub fn FilterOption(
         button {
             r#type: "button",
             "data-vmux-dropdown-option": "",
-            class: "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-xs text-muted-foreground outline-none hover:bg-foreground/[0.05] hover:text-foreground focus:bg-foreground/[0.05] focus:text-foreground data-[vmux-dropdown-active=true]:bg-foreground/[0.08] data-[vmux-dropdown-active=true]:text-foreground",
+            class: "flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui-xs text-muted-foreground outline-none hover:bg-surface-subtle hover:text-foreground focus:bg-surface-subtle focus:text-foreground data-[vmux-dropdown-active=true]:bg-surface-hover data-[vmux-dropdown-active=true]:text-foreground",
             onclick: move |event| onclick.call(event),
             if !prefix.is_empty() {
                 span { class: "w-3.5 shrink-0 text-center text-muted-foreground/60", "{prefix}" }

@@ -186,6 +186,108 @@ mod tests {
         assert_eq!(original, recovered);
     }
 
+    fn oklch_luminance(l: f64, c: f64, h_deg: f64) -> f64 {
+        let h_rad = h_deg.to_radians();
+        let a = c * h_rad.cos();
+        let b = c * h_rad.sin();
+        let l_ = l + 0.396_337_777_4 * a + 0.215_803_757_3 * b;
+        let m_ = l - 0.105_561_345_8 * a - 0.063_854_172_8 * b;
+        let s_ = l - 0.089_484_177_5 * a - 1.291_485_548_0 * b;
+        let l3 = l_.powi(3);
+        let m3 = m_.powi(3);
+        let s3 = s_.powi(3);
+        let r =
+            (4.076_741_662_1 * l3 - 3.307_711_591_3 * m3 + 0.230_969_929_2 * s3).clamp(0.0, 1.0);
+        let g =
+            (-1.268_438_004_6 * l3 + 2.609_757_401_1 * m3 - 0.341_319_396_5 * s3).clamp(0.0, 1.0);
+        let bl =
+            (-0.004_196_086_3 * l3 - 0.703_418_614_7 * m3 + 1.707_614_701_0 * s3).clamp(0.0, 1.0);
+        0.2126 * r + 0.7152 * g + 0.0722 * bl
+    }
+
+    fn oklch_contrast(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+        let la = oklch_luminance(a.0, a.1, a.2);
+        let lb = oklch_luminance(b.0, b.1, b.2);
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn oklch_scale_and_semantic_tokens_meet_wcag_aa_for_all_presets() {
+        let presets: [(&str, f64, f64, f64); 6] = [
+            ("default", 255.0, 0.003, 0.003),
+            ("paper", 78.0, 0.012, 0.010),
+            ("latte", 62.0, 0.018, 0.014),
+            ("sakura", 12.0, 0.014, 0.015),
+            ("ocean", 235.0, 0.015, 0.018),
+            ("studio-dusk", 280.0, 0.015, 0.018),
+        ];
+        for (name, hue, light_c, dark_c) in presets {
+            let light_canvas = (0.996, light_c, hue);
+            let light_card = (0.974, light_c, hue);
+            let light_fg = (0.145, light_c, hue);
+            let light_sec = (0.30, light_c, hue);
+            let light_muted = (0.47, light_c, hue);
+            assert!(
+                oklch_contrast(light_fg, light_card) >= 7.0,
+                "{name} light fg"
+            );
+            assert!(
+                oklch_contrast(light_sec, light_card) >= 7.0,
+                "{name} light secondary"
+            );
+            assert!(
+                oklch_contrast(light_muted, light_canvas) >= 4.5,
+                "{name} light muted on canvas"
+            );
+            assert!(
+                oklch_contrast(light_muted, light_card) >= 4.5,
+                "{name} light muted on card"
+            );
+
+            let dark_canvas = (0.175, dark_c, hue);
+            let dark_card = (0.215, dark_c, hue);
+            let dark_fg = (0.945, dark_c, hue);
+            let dark_sec = (0.84, dark_c, hue);
+            let dark_muted = (0.70, dark_c, hue);
+            assert!(oklch_contrast(dark_fg, dark_card) >= 7.0, "{name} dark fg");
+            assert!(
+                oklch_contrast(dark_sec, dark_card) >= 7.0,
+                "{name} dark secondary"
+            );
+            assert!(
+                oklch_contrast(dark_muted, dark_canvas) >= 4.5,
+                "{name} dark muted on canvas"
+            );
+            assert!(
+                oklch_contrast(dark_muted, dark_card) >= 4.5,
+                "{name} dark muted on card"
+            );
+        }
+
+        let light_card = (0.974, 0.003, 255.0);
+        for (label, fg) in [
+            ("light success", (0.50, 0.115, 162.0)),
+            ("light info", (0.52, 0.125, 258.0)),
+            ("light destructive", (0.55, 0.165, 18.0)),
+            ("light warning", (0.54, 0.13, 62.0)),
+        ] {
+            let ratio = oklch_contrast(fg, light_card);
+            assert!(ratio >= 4.5, "{label} contrast {ratio:.2} < 4.5");
+        }
+
+        let dark_card = (0.215, 0.003, 255.0);
+        for (label, fg) in [
+            ("dark success", (0.72, 0.125, 162.0)),
+            ("dark info", (0.73, 0.12, 256.0)),
+            ("dark destructive", (0.66, 0.155, 18.0)),
+            ("dark warning", (0.78, 0.125, 72.0)),
+        ] {
+            let ratio = oklch_contrast(fg, dark_card);
+            assert!(ratio >= 4.5, "{label} contrast {ratio:.2} < 4.5");
+        }
+    }
+
     #[test]
     fn every_theme_preset_meets_wcag_aa_contrast_in_light_and_dark() {
         for preset in ThemePreset::ALL {

@@ -7,7 +7,7 @@ pub fn ColumnResizeHandle(
     #[props(default = "group absolute inset-y-0 right-0 z-30 flex w-1.5 cursor-col-resize items-center justify-center".to_string())]
     class: String,
     #[props(default)] style: String,
-    #[props(default = "pointer-events-none h-9 w-1 rounded-full bg-foreground/20 opacity-0 transition-opacity group-hover:opacity-100".to_string())]
+    #[props(default = "pointer-events-none h-9 w-1 rounded-full bg-surface-selected opacity-0 transition-opacity group-hover:opacity-100".to_string())]
     indicator_class: String,
     #[props(default)] active_indicator_class: String,
     on_start: EventHandler<f64>,

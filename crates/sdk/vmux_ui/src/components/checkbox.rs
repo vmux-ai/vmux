@@ -18,10 +18,10 @@ impl CheckboxTone {
     fn classes(self) -> &'static str {
         match self {
             Self::Primary => {
-                "border-control-border bg-control-bg text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)]"
+                "border-control-border bg-control-bg text-primary-foreground shadow-xs hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)]"
             }
             Self::Neutral => {
-                "border-control-border bg-control-bg text-background shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80"
+                "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80"
             }
         }
     }

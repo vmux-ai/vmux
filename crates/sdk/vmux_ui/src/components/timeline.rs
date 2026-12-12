@@ -37,7 +37,7 @@ pub struct TimelineEntry {
 pub fn Timeline(entries: Vec<TimelineEntry>, #[props(default)] class: String) -> Element {
     if entries.is_empty() {
         return rsx! {
-            div { class: cn(["rounded-lg bg-card px-4 py-8 text-center text-ui-xs text-muted-foreground ring-1 ring-border/70", class.as_str()]),
+            div { class: cn(["rounded-lg bg-card px-4 py-8 text-center text-ui-xs text-muted-foreground ring-1 ring-border-subtle", class.as_str()]),
                 {translate("timeline-empty")}
             }
         };
@@ -45,7 +45,7 @@ pub fn Timeline(entries: Vec<TimelineEntry>, #[props(default)] class: String) ->
     rsx! {
         ol {
             "data-vmux-timeline": "",
-            class: cn(["relative space-y-4 border-l border-border/70 pl-5", class.as_str()]),
+            class: cn(["relative space-y-4 border-l border-border-subtle pl-5", class.as_str()]),
             for entry in entries {
                 li {
                     key: "tl-{entry.id}",

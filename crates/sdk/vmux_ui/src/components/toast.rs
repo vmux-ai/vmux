@@ -56,7 +56,7 @@ pub fn ToastStack(
                         div {
                             key: "toast-{item.id}",
                             role: "status",
-                            class: "flex items-start gap-2.5 rounded-lg bg-card p-3 text-ui-xs text-foreground shadow-sm ring-1 ring-border/70",
+                            class: "flex items-start gap-2.5 rounded-lg bg-card p-3 text-ui-xs text-foreground shadow-sm ring-1 ring-border-subtle",
                             span { class: cn(["mt-1 size-2 shrink-0 rounded-full", item.tone.accent_class()]) }
                             div { class: "min-w-0 flex-1 space-y-0.5",
                                 p { class: "font-medium text-foreground", "{item.title}" }
@@ -67,7 +67,7 @@ pub fn ToastStack(
                             if let (Some(label), Some(handler)) = (&item.action_label, on_action) {
                                 button {
                                     r#type: "button",
-                                    class: "shrink-0 cursor-pointer rounded-md bg-foreground/[0.06] px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-foreground/[0.10]",
+                                    class: "shrink-0 cursor-pointer rounded-md bg-surface-hover px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-surface-active",
                                     onclick: move |_| handler.call(action_id.clone()),
                                     "{label}"
                                 }
@@ -75,7 +75,7 @@ pub fn ToastStack(
                             button {
                                 r#type: "button",
                                 aria_label: translate("toast-dismiss"),
-                                class: "shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
+                                class: "shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground",
                                 onclick: move |_| on_dismiss.call(dismiss_id.clone()),
                                 "×"
                             }

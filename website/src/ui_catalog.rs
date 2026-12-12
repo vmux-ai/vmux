@@ -251,56 +251,52 @@ fn GettingStartedSections() -> Element {
                 SectionAnchorButton { id: "theming".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads a parametric 10-step `oklch` neutral ramp plus muted semantic tokens across Light, Dark, and 6 presets—switch the Theme Picker in the top bar to inspect live tokens below.".to_string() }
+                InlineText { text: "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads a parametric 12-step `oklch` neutral ramp plus 3-step semantic accent ramps across Light, Dark, and 6 presets—switch the Theme Picker in the top bar to inspect live tokens below.".to_string() }
             }
             div { class: "mt-5 space-y-4 rounded-2xl border border-border bg-surface/60 p-5",
                 div {
                     div { class: "mb-2 flex items-center justify-between text-xs",
                         span { class: "font-medium text-text", "Neutral ramp (OKLCH)" }
-                        span { class: "font-mono text-[11px] text-text-faint", "--gray-1 .. --gray-10" }
+                        span { class: "font-mono text-[11px] text-text-faint", "--gray-1 .. --gray-12" }
                     }
-                    div { class: "grid grid-cols-5 gap-2 sm:grid-cols-10",
-                        for (step, var_expr) in [
-                            ("1", "var(--background)"),
-                            ("2", "var(--card)"),
-                            ("3", "var(--secondary)"),
-                            ("4", "var(--accent)"),
-                            ("5", "var(--muted)"),
-                            ("6", "var(--border)"),
-                            ("7", "var(--control-border)"),
-                            ("8", "var(--control-border-hover)"),
-                            ("9", "var(--muted-foreground)"),
-                            ("10", "var(--foreground)"),
-                        ] {
+                    div { class: "grid grid-cols-6 gap-2 sm:grid-cols-12",
+                        for step in 1..=12 {
                             div { key: "gray-{step}", class: "flex flex-col items-center gap-1.5",
                                 div {
                                     class: "h-9 w-full rounded-lg ring-1 ring-inset ring-border",
-                                    style: "background:{var_expr};",
+                                    style: "background:var(--gray-{step});",
                                 }
                                 span { class: "font-mono text-[10px] text-text-faint", "{step}" }
                             }
                         }
                     }
                 }
-                div { class: "border-t border-border/70 pt-4",
+                div { class: "border-t border-border-subtle pt-4",
                     div { class: "mb-2 flex items-center justify-between text-xs",
-                        span { class: "font-medium text-text", "Semantic accents" }
-                        span { class: "font-mono text-[11px] text-text-faint", "Restrained status roles" }
+                        span { class: "font-medium text-text", "Semantic accent ramps" }
+                        span { class: "font-mono text-[11px] text-text-faint", "bg / border / fg" }
                     }
                     div { class: "grid grid-cols-2 gap-2 sm:grid-cols-5",
-                        for (name, var_expr) in [
-                            ("primary", "var(--primary)"),
-                            ("success", "var(--success)"),
-                            ("info", "var(--info)"),
-                            ("warning", "var(--warning)"),
-                            ("destructive", "var(--destructive)"),
+                        for (name, bg_var, border_var, fg_var) in [
+                            ("primary", "var(--primary-bg)", "var(--primary-border)", "var(--primary)"),
+                            ("success", "var(--success-bg)", "var(--success-border)", "var(--success)"),
+                            ("info", "var(--info-bg)", "var(--info-border)", "var(--info)"),
+                            ("warning", "var(--warning-bg)", "var(--warning-border)", "var(--warning)"),
+                            ("destructive", "var(--destructive-bg)", "var(--destructive-border)", "var(--destructive)"),
                         ] {
-                            div { key: "sem-{name}", class: "flex items-center gap-2 rounded-lg border border-border/70 bg-bg/80 px-2.5 py-2",
+                            div {
+                                key: "sem-{name}",
+                                class: "flex items-center gap-2 rounded-lg border px-2.5 py-2",
+                                style: "background:{bg_var};border-color:{border_var};",
                                 span {
-                                    class: "size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10",
-                                    style: "background:{var_expr};",
+                                    class: "size-3 shrink-0 rounded-full",
+                                    style: "background:{fg_var};",
                                 }
-                                span { class: "truncate font-mono text-[11px] text-text", "{name}" }
+                                span {
+                                    class: "truncate font-mono text-[11px] font-medium",
+                                    style: "color:{fg_var};",
+                                    "{name}"
+                                }
                             }
                         }
                     }

@@ -70,7 +70,7 @@ pub fn FormField(
                             r#type: "button",
                             title: reset_title.clone(),
                             aria_label: reset_title,
-                            class: "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                            class: "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                             onclick: move |_| handler.call(()),
                             LineIconView {
                                 icon: LineIcon::RotateCcw,

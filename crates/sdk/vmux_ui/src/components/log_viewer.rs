@@ -28,10 +28,10 @@ impl LogLevel {
     pub const fn badge_class(self) -> &'static str {
         match self {
             Self::Trace => "bg-muted text-muted-foreground",
-            Self::Debug => "bg-foreground/[0.06] text-muted-foreground",
-            Self::Info => "bg-primary/10 text-primary",
-            Self::Warn => "bg-warning/15 text-warning",
-            Self::Error => "bg-destructive/15 text-destructive",
+            Self::Debug => "bg-surface-hover text-muted-foreground",
+            Self::Info => "bg-primary-subtle text-primary",
+            Self::Warn => "bg-warning-subtle text-warning",
+            Self::Error => "bg-destructive-subtle text-destructive",
         }
     }
 }
@@ -188,7 +188,7 @@ pub fn LogViewer(
         .join("\n");
 
     let header = rsx! {
-        div { class: "flex items-center justify-between border-b border-border/70 bg-card/95 px-3 py-1.5 text-ui-xs text-muted-foreground backdrop-blur-xs",
+        div { class: "flex items-center justify-between border-b border-border-subtle bg-card/95 px-3 py-1.5 text-ui-xs text-muted-foreground backdrop-blur-xs",
             span { class: "font-mono", "{visible_len} / {total_len}" }
             div { class: "flex items-center gap-2",
                 if let Some(handler) = on_toggle_follow {
@@ -196,9 +196,9 @@ pub fn LogViewer(
                         r#type: "button",
                         aria_pressed: follow_tail,
                         class: if follow_tail {
-                            "cursor-pointer rounded-md bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary"
+                            "cursor-pointer rounded-md bg-primary-subtle px-2 py-0.5 text-[11px] font-medium text-primary"
                         } else {
-                            "cursor-pointer rounded-md bg-foreground/[0.05] px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                            "cursor-pointer rounded-md bg-surface-subtle px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
                         },
                         onclick: move |_| handler.call(!follow_tail),
                         {translate("log-viewer-follow")}
@@ -219,7 +219,7 @@ pub fn LogViewer(
         div {
             "data-vmux-log-viewer": "",
             "data-vmux-log-rows": "{visible_len}",
-            class: cn(["overflow-hidden rounded-lg bg-card font-mono ring-1 ring-border/70", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card font-mono ring-1 ring-border-subtle", class.as_str()]),
             VirtualList {
                 item_count: visible_len,
                 item_height: row_height,
@@ -240,7 +240,7 @@ pub fn LogViewer(
                     rsx! {
                         div {
                             style: "height: {vrow.height}px;",
-                            class: "flex items-center gap-2 border-b border-border/30 px-3 text-[11px] leading-none hover:bg-foreground/[0.03]",
+                            class: "flex items-center gap-2 border-b border-border-subtle px-3 text-[11px] leading-none hover:bg-surface-subtle",
                             span { class: "w-10 shrink-0 text-right text-muted-foreground/60 select-none", "{entry.line}" }
                             if !entry.timestamp.is_empty() {
                                 span { class: "shrink-0 text-muted-foreground/75", "{entry.timestamp}" }

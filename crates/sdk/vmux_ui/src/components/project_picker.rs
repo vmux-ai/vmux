@@ -105,7 +105,7 @@ pub fn ProjectSelectPopup(
                 }
             }
             if has_projects {
-                div { class: "mx-1 my-1 h-px bg-foreground/[0.08]" }
+                div { class: "mx-1 my-1 h-px bg-surface-hover" }
             }
             if let (Some(handler), Some(project)) = (on_rename_selected, selected_project.clone()) {
                 DropdownOption {
@@ -146,7 +146,7 @@ pub fn ProjectSelectPopup(
                 leading: rsx! { LineIconView { icon: LineIcon::Plus, class: "size-4 shrink-0" } },
             }
             if let (Some(handler), Some(project)) = (on_remove_selected, selected_project) {
-                div { class: "mx-1 my-1 h-px bg-foreground/[0.08]" }
+                div { class: "mx-1 my-1 h-px bg-surface-hover" }
                 DropdownOption {
                     label: translate("project-remove"),
                     title: translate("project-remove-description"),
@@ -205,7 +205,7 @@ pub fn ProjectPicker(props: ProjectPickerProps) -> Element {
     let choose_another_row = PromptMenuRow::class(cursor == roots.len());
     let choose_another_class = cn([
         choose_another_row.as_str(),
-        "border-t border-foreground/10 text-muted-foreground hover:text-foreground",
+        "border-t border-border text-muted-foreground hover:text-foreground",
     ]);
     rsx! {
         PromptPopup {
@@ -298,7 +298,7 @@ fn PromptMenuSkeleton(rows: usize) -> Element {
             for (row, width) in WIDTHS.iter().take(rows).enumerate() {
                 Skeleton {
                     key: "skeleton-{row}",
-                    class: cn(["h-5 bg-foreground/[0.06]", width]),
+                    class: cn(["h-5 bg-surface-hover", width]),
                 }
             }
         }
@@ -374,7 +374,7 @@ fn ProjectBranchRow(
                     deletions: branch.deletions,
                 }
                 if held {
-                    span { class: "shrink-0 truncate rounded bg-foreground/[0.06] px-1.5 py-0.5 text-ui-xxs text-muted-foreground", "{branch.label}" }
+                    span { class: "shrink-0 truncate rounded bg-surface-hover px-1.5 py-0.5 text-ui-xxs text-muted-foreground", "{branch.label}" }
                 } else {
                     span { class: "shrink-0 text-ui-xxs text-muted-foreground/70", "+" }
                 }

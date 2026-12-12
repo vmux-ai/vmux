@@ -249,7 +249,7 @@ fn AddressMenu(
                             let intent = tab.intent.clone();
                             let selected = intent == crumb.selected_tab;
                             rsx! { button {
-                                r#type: "button", class: if selected { "rounded-md bg-foreground/10 px-2 py-1 text-xs text-foreground" } else { "rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-foreground/5 hover:text-foreground" },
+                                r#type: "button", class: if selected { "rounded-md bg-surface-active px-2 py-1 text-xs text-foreground" } else { "rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-surface-subtle hover:text-foreground" },
                                 onclick: move |_| { if let Some(intent) = &intent { requests.send(intent.clone()); } },
                                 {AddressLabel(&tab).text()}
                             } }
@@ -266,7 +266,7 @@ fn AddressMenu(
                     }
                 },
             if crumb.pending {
-                div { class: "space-y-2 px-3 py-2", for index in 0..3 { div { key: "{index}", class: "h-3 w-32 animate-pulse rounded bg-foreground/10" } } }
+                div { class: "space-y-2 px-3 py-2", for index in 0..3 { div { key: "{index}", class: "h-3 w-32 animate-pulse rounded bg-surface-active" } } }
             } else if crumb.options.is_empty() {
                 div { class: "px-3 py-2 text-muted-foreground", {translate("editor-breadcrumb-empty")} }
             }

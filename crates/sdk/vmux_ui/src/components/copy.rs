@@ -40,7 +40,7 @@ pub fn CopyButton(
         class
     } else {
         cn([
-            "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/60 transition hover:bg-foreground/[0.08] hover:text-foreground",
+            "flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/60 transition hover:bg-surface-hover hover:text-foreground",
             class.as_str(),
         ])
     };

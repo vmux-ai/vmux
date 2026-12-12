@@ -24,9 +24,9 @@ pub fn PromptMediaOptions(
         };
     }
 
-    let selected_class = "flex cursor-pointer items-center gap-3 bg-foreground/10 px-3.5 py-2";
+    let selected_class = "flex cursor-pointer items-center gap-3 bg-surface-active px-3.5 py-2";
     let item_class = "flex cursor-pointer items-center gap-3 px-3.5 py-2";
-    let preview_class = "flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-foreground/[0.06] text-muted-foreground ring-1 ring-inset ring-foreground/10";
+    let preview_class = "flex h-12 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-hover text-muted-foreground ring-1 ring-inset ring-border";
 
     rsx! {
         for (index, item) in items.iter().cloned().enumerate() {

@@ -79,7 +79,7 @@ pub fn DropdownTrigger(
             r#type: "button",
             "data-vmux-dropdown-trigger": "",
             class: cn([
-                "group flex h-7 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-foreground/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
+                "group flex h-7 w-fit max-w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30",
                 tone,
                 class.as_str(),
             ]),

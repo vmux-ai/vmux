@@ -43,7 +43,7 @@ fn MarkdownBlockView(
             }
         }
         Block::Paragraph { inlines } => rsx! {
-            p { class: "text-sm leading-relaxed text-foreground/95",
+            p { class: "text-sm leading-relaxed text-foreground-secondary",
                 MarkdownInlinesView { inlines, on_link_click }
             }
         },
@@ -74,8 +74,8 @@ fn MarkdownBlockView(
             }
         }
         Block::CodeBlock(code_block) => rsx! {
-            div { class: "overflow-hidden rounded-lg bg-foreground/[0.04] ring-1 ring-border/70",
-                div { class: "flex items-center justify-between border-b border-border/50 px-3 py-1 text-[11px] text-muted-foreground",
+            div { class: "overflow-hidden rounded-lg bg-surface-subtle ring-1 ring-border-subtle",
+                div { class: "flex items-center justify-between border-b border-border-subtle px-3 py-1 text-[11px] text-muted-foreground",
                     span { class: "font-mono", "{code_block.lang}" }
                     CopyButton { text: code_block.code.clone() }
                 }
@@ -85,7 +85,7 @@ fn MarkdownBlockView(
             }
         },
         Block::BlockQuote { blocks } => rsx! {
-            blockquote { class: "space-y-2 border-l-2 border-primary/50 pl-3 text-muted-foreground",
+            blockquote { class: "space-y-2 border-l-2 border-primary-border pl-3 text-muted-foreground",
                 for (idx, child) in blocks.into_iter().enumerate() {
                     MarkdownBlockView { key: "md-bq-{idx}", block: child, on_link_click }
                 }
@@ -96,9 +96,9 @@ fn MarkdownBlockView(
             header,
             rows,
         } => rsx! {
-            div { class: "overflow-x-auto rounded-lg ring-1 ring-border/70",
+            div { class: "overflow-x-auto rounded-lg ring-1 ring-border-subtle",
                 table { class: "w-full border-collapse text-left text-ui-xs",
-                    thead { class: "border-b border-border/70 bg-foreground/[0.03] font-medium text-muted-foreground",
+                    thead { class: "border-b border-border-subtle bg-surface-subtle font-medium text-muted-foreground",
                         tr {
                             for (col_idx, cell) in header.into_iter().enumerate() {
                                 {
@@ -118,7 +118,7 @@ fn MarkdownBlockView(
                     }
                     tbody {
                         for (row_idx, row) in rows.into_iter().enumerate() {
-                            tr { key: "md-tr-{row_idx}", class: "border-b border-border/40 last:border-b-0",
+                            tr { key: "md-tr-{row_idx}", class: "border-b border-border-subtle last:border-b-0",
                                 for (col_idx, cell) in row.into_iter().enumerate() {
                                     td { key: "md-td-{row_idx}-{col_idx}", class: "px-3 py-2 text-foreground",
                                         MarkdownInlinesView { inlines: cell, on_link_click }
@@ -131,10 +131,10 @@ fn MarkdownBlockView(
             }
         },
         Block::ThematicBreak => rsx! {
-            hr { class: "border-border/70" }
+            hr { class: "border-border-subtle" }
         },
         Block::Html { raw } => rsx! {
-            pre { class: "overflow-x-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-ui-xs text-muted-foreground", "{raw}" }
+            pre { class: "overflow-x-auto rounded-md bg-surface-subtle p-2 font-mono text-ui-xs text-muted-foreground", "{raw}" }
         },
     }
 }
@@ -149,7 +149,7 @@ fn MarkdownInlinesView(
             match inline {
                 Inline::Text(text) => rsx! { span { key: "in-{idx}", "{text}" } },
                 Inline::Code(code) => rsx! {
-                    code { key: "in-{idx}", class: "rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[0.85em] text-foreground", "{code}" }
+                    code { key: "in-{idx}", class: "rounded bg-surface-hover px-1 py-0.5 font-mono text-[0.85em] text-foreground", "{code}" }
                 },
                 Inline::Strong(children) => rsx! {
                     strong { key: "in-{idx}", class: "font-semibold",

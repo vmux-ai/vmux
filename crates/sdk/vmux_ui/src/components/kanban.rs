@@ -44,13 +44,13 @@ pub fn KanbanBoard(
                         section {
                             key: "col-{column.id}",
                             "data-vmux-kanban-column": "{column.id}",
-                            class: "flex w-64 shrink-0 flex-col gap-2 rounded-lg bg-foreground/[0.03] p-2.5 ring-1 ring-border/60",
+                            class: "flex w-64 shrink-0 flex-col gap-2 rounded-lg bg-surface-subtle p-2.5 ring-1 ring-border-subtle",
                             div { class: "flex items-center justify-between px-1",
                                 h3 { class: "truncate text-ui-xs font-semibold text-foreground", "{column.title}" }
-                                span { class: "rounded-full bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{column.cards.len()}" }
+                                span { class: "rounded-full bg-surface-hover px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{column.cards.len()}" }
                             }
                             if column.cards.is_empty() {
-                                div { class: "rounded-md border border-dashed border-border/60 px-3 py-6 text-center text-[11px] text-muted-foreground",
+                                div { class: "rounded-md border border-dashed border-border-subtle px-3 py-6 text-center text-[11px] text-muted-foreground",
                                     {translate("kanban-empty-column")}
                                 }
                             } else {
@@ -65,7 +65,7 @@ pub fn KanbanBoard(
                                             rsx! {
                                                 article {
                                                     key: "card-{card.id}",
-                                                    class: "rounded-lg bg-card p-2.5 text-ui-xs text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] ring-1 ring-border/65 transition-[box-shadow,transform,border-color] duration-150 ease-out hover:shadow-xs hover:ring-border",
+                                                    class: "rounded-lg bg-card p-2.5 text-ui-xs text-foreground shadow-xs ring-1 ring-border-subtle transition-[box-shadow,transform,border-color] duration-150 ease-out hover:shadow-xs hover:ring-border",
                                                     onclick: move |_| {
                                                         if let Some(handler) = on_card_click {
                                                             handler.call(click_id.clone());
@@ -74,7 +74,7 @@ pub fn KanbanBoard(
                                                     div { class: "flex items-start justify-between gap-2",
                                                         p { class: "font-medium text-foreground", "{card.title}" }
                                                         if let Some(badge) = &card.badge {
-                                                            span { class: "shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary", "{badge}" }
+                                                            span { class: "shrink-0 rounded bg-primary-subtle px-1.5 py-0.5 text-[10px] font-medium text-primary", "{badge}" }
                                                         }
                                                     }
                                                     if let Some(subtitle) = &card.subtitle {
@@ -88,7 +88,7 @@ pub fn KanbanBoard(
                                                                 button {
                                                                     r#type: "button",
                                                                     aria_label: translate("kanban-move-prev"),
-                                                                    class: "cursor-pointer rounded bg-foreground/[0.05] px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.09] hover:text-foreground",
+                                                                    class: "cursor-pointer rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-surface-active hover:text-foreground",
                                                                     onclick: move |_| {
                                                                         handler.call(KanbanMoveIntent {
                                                                             card_id: prev_id.clone(),
@@ -103,7 +103,7 @@ pub fn KanbanBoard(
                                                                 button {
                                                                     r#type: "button",
                                                                     aria_label: translate("kanban-move-next"),
-                                                                    class: "cursor-pointer rounded bg-foreground/[0.05] px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.09] hover:text-foreground",
+                                                                    class: "cursor-pointer rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-surface-active hover:text-foreground",
                                                                     onclick: move |_| {
                                                                         handler.call(KanbanMoveIntent {
                                                                             card_id: next_id.clone(),

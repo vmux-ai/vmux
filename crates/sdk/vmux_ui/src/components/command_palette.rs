@@ -136,8 +136,8 @@ pub fn CommandPalette(
             role: "dialog",
             aria_label: translate("command-palette-label"),
             "data-vmux-command-palette": "",
-            class: cn(["w-full max-w-xl overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-border/70", class.as_str()]),
-            div { class: "border-b border-border/70 px-3 py-2",
+            class: cn(["w-full max-w-xl overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-border-subtle", class.as_str()]),
+            div { class: "border-b border-border-subtle px-3 py-2",
                 input {
                     r#type: "text",
                     value: "{query}",
@@ -196,9 +196,9 @@ pub fn CommandPalette(
                             aria_selected: is_selected,
                             style: "height: {vrow.height}px;",
                             class: if is_selected {
-                                "flex w-full cursor-pointer items-center justify-between bg-primary/10 px-3 text-left text-ui-xs text-foreground"
+                                "flex w-full cursor-pointer items-center justify-between bg-primary-subtle px-3 text-left text-ui-xs text-foreground"
                             } else {
-                                "flex w-full cursor-pointer items-center justify-between px-3 text-left text-ui-xs text-foreground transition-colors hover:bg-foreground/[0.04]"
+                                "flex w-full cursor-pointer items-center justify-between px-3 text-left text-ui-xs text-foreground transition-colors hover:bg-surface-subtle"
                             },
                             onclick: move |_| on_select.call(item_id.clone()),
                             div { class: "flex min-w-0 items-center gap-2",
@@ -216,7 +216,7 @@ pub fn CommandPalette(
                                 }
                             }
                             if let Some(shortcut) = &item.shortcut {
-                                kbd { class: "shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{shortcut}" }
+                                kbd { class: "shrink-0 rounded bg-surface-hover px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{shortcut}" }
                             }
                         }
                     }

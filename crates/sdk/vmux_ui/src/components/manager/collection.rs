@@ -81,7 +81,7 @@ pub fn ManagerViewToggle(
                 class: if view == ManagerView::List {
                     "flex size-6 items-center justify-center rounded text-foreground"
                 } else {
-                    "flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                    "flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-surface-subtle hover:text-foreground"
                 },
                 onclick: move |_| onchange.call(ManagerView::List),
                 LineIconView { icon: LineIcon::List, class: "size-3.5" }
@@ -94,7 +94,7 @@ pub fn ManagerViewToggle(
                 class: if view == ManagerView::Grid {
                     "flex size-6 items-center justify-center rounded text-foreground"
                 } else {
-                    "flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                    "flex size-6 items-center justify-center rounded text-muted-foreground/60 transition-colors hover:bg-surface-subtle hover:text-foreground"
                 },
                 onclick: move |_| onchange.call(ManagerView::Grid),
                 LineIconView { icon: grid_icon, class: "size-3.5" }
@@ -142,7 +142,7 @@ pub fn ManagerCollection(
             "grid grid-cols-[repeat(auto-fill,minmax(min(16rem,100%),1fr))] gap-2.5"
         }
         (ManagerView::List, _) => {
-            "flex flex-col divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card/65"
+            "flex flex-col divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-card"
         }
     };
     rsx! {
@@ -178,13 +178,13 @@ pub fn ManagerRow(
     let interactive = onselect.is_some();
     let class = match (interactive, selected) {
         (_, true) => {
-            "group flex items-center gap-3 bg-foreground/[0.055] px-3.5 py-2.5 transition-colors sm:px-4"
+            "group flex items-center gap-3 bg-surface-hover px-3.5 py-2.5 transition-colors sm:px-4"
         }
         (true, false) => {
-            "group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.03] sm:px-4"
+            "group flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface-subtle sm:px-4"
         }
         (false, false) => {
-            "group flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-foreground/[0.025] sm:px-4"
+            "group flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-surface-subtle sm:px-4"
         }
     };
     let icon_class = if muted {
@@ -193,7 +193,7 @@ pub fn ManagerRow(
         "flex size-7 shrink-0 items-center justify-center text-muted-foreground/85"
     };
     let title_class = if muted {
-        "truncate text-[13px] font-medium text-foreground/60 transition-colors group-hover:text-foreground"
+        "truncate text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground"
     } else {
         "truncate text-[13px] font-medium text-foreground"
     };
@@ -279,13 +279,13 @@ pub fn ManagerCard(
     let interactive = onselect.is_some();
     let class = match (interactive, selected) {
         (_, true) => {
-            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-foreground/30 bg-card p-3.5 ring-1 ring-foreground/15 transition-colors"
+            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border-strong bg-card p-3.5 ring-1 ring-border-strong transition-colors"
         }
         (true, false) => {
-            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors hover:border-foreground/20 hover:bg-card"
+            "group flex min-h-28 min-w-0 cursor-pointer flex-col rounded-xl border border-border-subtle bg-card p-3.5 transition-colors hover:border-border-strong hover:bg-card"
         }
         (false, false) => {
-            "group flex min-h-28 min-w-0 flex-col rounded-xl border border-border/70 bg-card/70 p-3.5 transition-colors"
+            "group flex min-h-28 min-w-0 flex-col rounded-xl border border-border-subtle bg-card p-3.5 transition-colors"
         }
     };
     let icon_class = if muted {
@@ -294,7 +294,7 @@ pub fn ManagerCard(
         "flex size-8 shrink-0 items-center justify-center text-muted-foreground/85"
     };
     let title_class = if muted {
-        "truncate text-[13px] font-medium text-foreground/60 transition-colors group-hover:text-foreground"
+        "truncate text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground"
     } else {
         "truncate text-[13px] font-medium text-foreground"
     };
@@ -391,8 +391,8 @@ pub fn ManagerDetails(
     onclose: EventHandler<MouseEvent>,
 ) -> Element {
     rsx! {
-        aside { class: "flex min-h-0 w-full shrink-0 flex-col border-l border-border/70 bg-card/55 max-md:absolute max-md:inset-0 max-md:z-20 md:w-[min(21rem,45%)]",
-            header { class: "flex shrink-0 items-start gap-3 border-b border-border/60 p-4",
+        aside { class: "flex min-h-0 w-full shrink-0 flex-col border-l border-border-subtle bg-card max-md:absolute max-md:inset-0 max-md:z-20 md:w-[min(21rem,45%)]",
+            header { class: "flex shrink-0 items-start gap-3 border-b border-border-subtle p-4",
                 if show_icon {
                     div { class: "flex size-9 shrink-0 items-center justify-center", {icon} }
                 }
@@ -404,7 +404,7 @@ pub fn ManagerDetails(
                 }
                 button {
                     r#type: "button",
-                    class: "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground",
+                    class: "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                     aria_label: translate("common-close"),
                     onclick: move |event| onclose.call(event),
                     LineIconView { icon: LineIcon::X, class: "size-3.5" }

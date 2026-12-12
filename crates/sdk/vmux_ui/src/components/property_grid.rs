@@ -19,9 +19,9 @@ pub fn PropertyGrid(
     rsx! {
         section {
             "data-vmux-property-grid": "",
-            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border/70", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
             if !title.is_empty() {
-                header { class: "border-b border-border/70 px-3 py-2 text-ui-xs font-semibold text-foreground",
+                header { class: "border-b border-border-subtle px-3 py-2 text-ui-xs font-semibold text-foreground",
                     "{title}"
                 }
             }
@@ -30,7 +30,7 @@ pub fn PropertyGrid(
                     {translate("property-grid-empty")}
                 }
             } else {
-                dl { class: "divide-y divide-border/50 text-ui-xs",
+                dl { class: "divide-y divide-border-subtle text-ui-xs",
                     for entry in entries {
                         div {
                             key: "prop-{entry.key}",

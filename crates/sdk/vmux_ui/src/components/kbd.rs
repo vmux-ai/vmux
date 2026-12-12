@@ -4,7 +4,7 @@ use crate::cn::cn;
 
 const KBD_BASE: &str =
     "inline-flex select-none items-center justify-center rounded-[5px] font-mono leading-none";
-const KBD_DEFAULT: &str = "border border-border/80 bg-card px-1.5 py-0.5 text-ui-xxs font-medium text-foreground/85 shadow-[0_1px_0_rgba(0,0,0,0.06)]";
+const KBD_DEFAULT: &str = "border border-border bg-card px-1.5 py-0.5 text-ui-xxs font-medium text-foreground-secondary shadow-[0_1px_0_rgba(0,0,0,0.06)]";
 const KBD_EMPHASIZED: &str = "border border-border bg-card px-1.5 py-1 text-ui-xs font-semibold text-foreground shadow-[0_1px_0_rgba(0,0,0,0.08)]";
 
 #[component]

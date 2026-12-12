@@ -34,7 +34,7 @@ pub fn McpMenu(
             heading: Some(translate("connectors-title")),
             on_dismiss: move |()| on_dismiss.call(()),
             if !error.is_empty() {
-                div { class: "mx-3 mb-2 whitespace-pre-wrap rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-inset ring-destructive/20",
+                div { class: "mx-3 mb-2 whitespace-pre-wrap rounded-lg bg-destructive-subtle px-3 py-2 text-xs text-destructive ring-1 ring-inset ring-destructive-border",
                     "{error}"
                 }
             }
@@ -83,9 +83,9 @@ pub fn McpMenu(
                                 if scopeable && let Some(toggle) = on_toggle_session {
                                     span {
                                         class: if session_enabled {
-                                            "shrink-0 rounded-full bg-success/15 px-2 py-0.5 text-ui-xs font-medium text-success hover:bg-success/25"
+                                            "shrink-0 rounded-full bg-success-subtle px-2 py-0.5 text-ui-xs font-medium text-success hover:bg-success/25"
                                         } else {
-                                            "shrink-0 rounded-full bg-foreground/8 px-2 py-0.5 text-ui-xs font-medium text-muted-foreground hover:bg-foreground/15"
+                                            "shrink-0 rounded-full bg-surface-hover px-2 py-0.5 text-ui-xs font-medium text-muted-foreground hover:bg-surface-selected"
                                         },
                                         title: translate("mcp-session-toggle-tooltip"),
                                         onclick: move |event| {

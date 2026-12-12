@@ -55,7 +55,7 @@ pub fn DropIndicator(
     } else {
         match placement {
             DropPlacement::Before => "border-t-2 border-t-primary",
-            DropPlacement::Inside => "bg-primary/10 ring-1 ring-primary/60",
+            DropPlacement::Inside => "bg-primary-subtle ring-1 ring-primary-border",
             DropPlacement::After => "border-b-2 border-b-primary",
         }
     };

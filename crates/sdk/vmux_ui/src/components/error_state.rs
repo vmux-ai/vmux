@@ -52,7 +52,7 @@ pub fn EmptyState(
             if let Some(icon) = icon {
                 LineIconView { icon, class: "size-5 text-muted-foreground/70".to_string() }
             }
-            div { class: "text-ui font-medium text-foreground/90", "{title}" }
+            div { class: "text-ui font-medium text-foreground-secondary", "{title}" }
             if !detail.is_empty() {
                 div { class: "max-w-sm text-ui-sm text-muted-foreground/75", "{detail}" }
             }

@@ -158,7 +158,7 @@ pub fn DataTable(
     let header = rsx! {
         div {
             role: "row",
-            class: "flex items-center border-b border-border/70 bg-card/95 px-3 py-2 text-ui-xs font-medium text-muted-foreground backdrop-blur-xs",
+            class: "flex items-center border-b border-border-subtle bg-card/95 px-3 py-2 text-ui-xs font-medium text-muted-foreground backdrop-blur-xs",
             if selectable {
                 div { class: "w-8 shrink-0" }
             }
@@ -215,7 +215,7 @@ pub fn DataTable(
             div {
                 role: "table",
                 "data-vmux-data-table": "loading",
-                class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border/70", class.as_str()]),
+                class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
                 {header}
                 div { class: "space-y-2 p-3",
                     for index in 0..5 {
@@ -239,7 +239,7 @@ pub fn DataTable(
             role: "table",
             "data-vmux-data-table": "",
             "data-vmux-data-table-rows": "{total_visible}",
-            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border/70", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
             VirtualList {
                 item_count: total_visible,
                 item_height: row_height,
@@ -266,9 +266,9 @@ pub fn DataTable(
                             aria_selected: is_selected,
                             style: "height: {vrow.height}px;",
                             class: if is_selected {
-                                "flex items-center border-b border-border/40 bg-primary/8 px-3 text-ui-xs text-foreground"
+                                "flex items-center border-b border-border-subtle bg-primary-subtle px-3 text-ui-xs text-foreground"
                             } else {
-                                "flex items-center border-b border-border/40 px-3 text-ui-xs text-foreground transition-colors hover:bg-foreground/[0.035]"
+                                "flex items-center border-b border-border-subtle px-3 text-ui-xs text-foreground transition-colors hover:bg-surface-subtle"
                             },
                             onclick: move |_| {
                                 if let Some(handler) = on_row_click {

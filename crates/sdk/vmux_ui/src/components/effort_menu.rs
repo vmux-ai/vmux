@@ -64,7 +64,7 @@ fn EffortOption(
     let level = level.unwrap_or_default();
     let text = match current {
         true => "text-foreground",
-        false => "text-foreground/75 hover:text-foreground",
+        false => "text-foreground-secondary hover:text-foreground",
     };
     let row_class = PromptMenuRow::class(at_cursor);
     rsx! {
