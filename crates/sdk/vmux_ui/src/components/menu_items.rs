@@ -26,7 +26,7 @@ pub fn MenuCheckboxItem(
             aria_checked: checked,
             "data-state": if checked { "checked" } else { "unchecked" },
             class: cn([
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors focus:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
+                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start text-[11px] transition-colors focus:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
                 tone,
                 class.as_str(),
             ]),
@@ -70,7 +70,7 @@ pub fn MenuRadioItem(
             aria_checked: checked,
             "data-state": if checked { "checked" } else { "unchecked" },
             class: cn([
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors focus:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
+                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-start text-[11px] transition-colors focus:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
                 tone,
                 class.as_str(),
             ]),

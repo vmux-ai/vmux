@@ -31,7 +31,7 @@ pub fn DropdownOption(
             aria_label: label.clone(),
             "data-vmux-dropdown-selected": if selected { "true" } else { "false" },
             class: cn([
-                "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 data-[vmux-dropdown-active=true]:bg-surface-hover data-[vmux-dropdown-active=true]:text-foreground",
+                "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-start text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 data-[vmux-dropdown-active=true]:bg-surface-hover data-[vmux-dropdown-active=true]:text-foreground",
                 tone,
                 class.as_str(),
             ]),

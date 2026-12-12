@@ -168,7 +168,7 @@ impl Locale {
         }
     }
 
-    fn source(self) -> &'static str {
+    pub(crate) fn source(self) -> &'static str {
         match self {
             Self::EnUs => include_str!("../locales/en-US.ftl"),
             Self::Ja => include_str!("../locales/ja.ftl"),

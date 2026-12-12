@@ -171,3 +171,74 @@ pub(super) fn ExtendedParitySections() -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dioxus::core::{AttributeValue, Event, Mutation, VirtualDom};
+    use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+
+    #[test]
+    fn extended_parity_sections_toggle_menu_checkbox_and_radio_items() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                dioxus_primitives::toast::ToastProvider {
+                    ExtendedParitySections {}
+                }
+            }
+        });
+        let initial = dom.rebuild_to_vec();
+        let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("wrap=true · theme=dark · ansi=true"));
+        assert!(html0.contains("selected: 2026-12-12"));
+
+        let checked_ids: Vec<_> = initial
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "data-state",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if v == "checked" => Some(*id),
+                _ => None,
+            })
+            .collect();
+        let unchecked_ids: Vec<_> = initial
+            .edits
+            .iter()
+            .filter_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "data-state",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if v == "unchecked" => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked_ids.len(), 2, "expected Word wrap + Dark checked");
+        assert_eq!(unchecked_ids.len(), 2, "expected Minimap + Light unchecked");
+        let click_all = |dom: &mut VirtualDom, id| {
+            dom.runtime().handle_event(
+                "click",
+                Event::new(
+                    EventData::Mouse(SerializedMouseData::default()).into_any(),
+                    true,
+                ),
+                id,
+            );
+            dom.render_immediate_to_vec();
+        };
+        click_all(&mut dom, checked_ids[1]);
+        click_all(&mut dom, unchecked_ids[0]);
+
+        let html1 = dioxus_ssr::render(&dom);
+        assert!(
+            html1.contains("wrap=false · theme=light · ansi=true"),
+            "clicking Word wrap checkbox and Light radio must update live state: {html1}"
+        );
+    }
+}

@@ -400,4 +400,42 @@ mod tests {
         assert!(ar_html.contains("lang=\"ar\""), "{ar_html}");
         assert!(!ar_html.contains(">Reset<"), "{ar_html}");
     }
+
+    #[test]
+    fn ui_gallery_preview_toggles_switch_state() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(UiGalleryPreview);
+        let initial = dom.rebuild_to_vec();
+        let html0 = dioxus_ssr::render(&dom);
+        assert!(html0.contains("role=\"switch\""));
+        assert!(html0.contains("aria-checked=\"true\""));
+
+        let switch_id = initial
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::SetAttribute {
+                    name: "aria-checked",
+                    value: AttributeValue::Text(v),
+                    id,
+                    ..
+                } if v == "true" => Some(*id),
+                _ => None,
+            })
+            .expect("switch button must exist");
+        dom.runtime().handle_event(
+            "click",
+            Event::new(
+                EventData::Mouse(SerializedMouseData::default()).into_any(),
+                true,
+            ),
+            switch_id,
+        );
+        dom.render_immediate_to_vec();
+        let html1 = dioxus_ssr::render(&dom);
+        assert!(
+            html1.contains("aria-checked=\"false\""),
+            "clicking Switch in UiGalleryPreview must toggle aria-checked to false: {html1}"
+        );
+    }
 }
