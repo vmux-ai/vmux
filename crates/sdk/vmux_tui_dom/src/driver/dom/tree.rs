@@ -145,15 +145,45 @@ impl TuiDomTree {
     }
 
     pub fn topmost_modal(&self) -> Option<ElementId> {
-        self.nodes
-            .values()
-            .filter(|node| matches!(node.spec.kind, NodeKind::Modal { .. }))
-            .max_by_key(|node| node.spec.style.z_index)
-            .map(|node| node.id)
+        let mut best: Option<(i32, ElementId)> = None;
+        let mut stack = vec![(ElementId(0), 0i32)];
+        while let Some((id, base_z)) = stack.pop() {
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
+            }
+            let z = base_z.saturating_add(node.spec.style.z_index);
+            if matches!(node.spec.kind, NodeKind::Modal { .. })
+                && best.is_none_or(|(best_z, _)| z >= best_z)
+            {
+                best = Some((z, id));
+            }
+            let mut ordered: Vec<(i32, ElementId)> = node
+                .children
+                .iter()
+                .filter_map(|&child_id| {
+                    let child = self.nodes.get(&child_id)?;
+                    Some((child.spec.style.z_index, child_id))
+                })
+                .collect();
+            ordered.sort_by_key(|&(child_z, _)| child_z);
+            for (_, child_id) in ordered.into_iter().rev() {
+                stack.push((child_id, z));
+            }
+        }
+        best.map(|(_, id)| id)
     }
 
-    pub fn active_text_input(&self, focused: Option<ElementId>) -> Option<ElementId> {
+    pub fn active_text_input(
+        &self,
+        focused: Option<ElementId>,
+        modal: Option<ElementId>,
+    ) -> Option<ElementId> {
+        let in_scope = |id: ElementId| modal.is_none_or(|m| self.is_descendant(id, m));
         if let Some(id) = focused
+            && in_scope(id)
             && self
                 .nodes
                 .get(&id)
@@ -163,8 +193,52 @@ impl TuiDomTree {
         }
         self.nodes
             .values()
-            .find(|node| matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }))
+            .find(|node| {
+                matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. })
+                    && in_scope(node.id)
+            })
             .map(|node| node.id)
+    }
+
+    pub fn first_listener_within(&self, root: ElementId, event_name: &str) -> Option<ElementId> {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
+            }
+            if node.listeners.contains(event_name) {
+                return Some(id);
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        None
+    }
+
+    pub fn focusable_ancestor(
+        &self,
+        start: ElementId,
+        boundary: Option<ElementId>,
+    ) -> Option<ElementId> {
+        let mut cursor = Some(start);
+        while let Some(id) = cursor {
+            if let Some(node) = self.nodes.get(&id) {
+                if node.spec.focusable {
+                    return Some(id);
+                }
+                if boundary == Some(id) {
+                    return None;
+                }
+                cursor = node.parent;
+            } else {
+                return None;
+            }
+        }
+        None
     }
 
     pub fn has_animation(&self) -> bool {

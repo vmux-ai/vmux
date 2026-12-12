@@ -29,13 +29,13 @@ impl FrameRenderer<'_> {
         let by = ws.y + ws.h.saturating_sub(box_h) / 2;
         let inner = usize::from(box_w.saturating_sub(2));
         let p = theme.palette();
-        let title = " Spaces ";
-        let fill = inner.saturating_sub(1 + title.len());
+        let title = Theme::truncate_ellipsis(" Spaces ", inner.saturating_sub(1));
+        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
         let _ = write!(
             out,
             "\x1b[{by};{bx}H{}{}{}",
             theme.fg_bg(p.primary, p.header, "╭─"),
-            theme.fg_bg_bold(p.fg, p.header, title),
+            theme.fg_bg_bold(p.fg, p.header, &title),
             theme.fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
         );
         let max_items = usize::from(box_h.saturating_sub(4)).max(1);

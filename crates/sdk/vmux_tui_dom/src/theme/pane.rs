@@ -38,7 +38,10 @@ impl Theme {
         height: usize,
         rows: &[String],
     ) -> Vec<String> {
-        let w = width.max(18);
+        if width == 0 || height == 0 {
+            return Vec::new();
+        }
+        let w = width;
         let inner = w.saturating_sub(2);
         let p = self.palette();
         let border = if focused {
@@ -46,37 +49,51 @@ impl Theme {
         } else {
             p.bg.lift(p.fg, 24)
         };
-        let title_s = if focused {
-            self.fg_bold(p.fg, title)
+        let header_budget = w.saturating_sub(3);
+        let raw_header = if badge.is_empty() {
+            format!(" {title} ")
         } else {
-            self.muted(title)
+            format!(" {badge} {title} ")
         };
-        let badge_s = if focused {
-            self.fg(p.primary, badge)
+        let fitted_header = Self::truncate_ellipsis(&raw_header, header_budget);
+        let header = if focused {
+            self.fg_bold(p.fg, &fitted_header)
         } else {
-            self.muted(badge)
+            self.muted(&fitted_header)
         };
-        let header = if badge.is_empty() {
-            format!(" {title_s} ")
+        let fill = header_budget.saturating_sub(Self::display_width(&fitted_header));
+        let top_raw = if w >= 3 {
+            format!(
+                "{}{header}{}",
+                self.fg(border, "╭─"),
+                self.fg(border, &format!("{}╮", "─".repeat(fill)))
+            )
         } else {
-            format!(" {badge_s} {title_s} ")
+            self.fg(border, &"─".repeat(w))
         };
-        let fill = w.saturating_sub(3 + Self::display_width(&header));
-        let top_raw = format!(
-            "{}{header}{}",
-            self.fg(border, "╭─"),
-            self.fg(border, &format!("{}╮", "─".repeat(fill)))
-        );
         let mut out = Vec::with_capacity(height);
         out.push(self.canvas_row(&top_raw, w));
+        if height == 1 {
+            return out;
+        }
         let side = self.fg(border, "│");
         for index in 0..height.saturating_sub(2) {
             let line = rows.get(index).map(String::as_str).unwrap_or("");
             let fitted = Self::truncate_ellipsis(line, inner);
             let pad = inner.saturating_sub(Self::display_width(&fitted));
-            out.push(self.canvas_row(&format!("{side}{fitted}{}{side}", " ".repeat(pad)), w));
+            let row = if w >= 2 {
+                format!("{side}{fitted}{}{side}", " ".repeat(pad))
+            } else {
+                side.clone()
+            };
+            out.push(self.canvas_row(&row, w));
         }
-        out.push(self.canvas_row(&self.fg(border, &format!("╰{}╯", "─".repeat(inner))), w));
+        let bottom = if w >= 2 {
+            self.fg(border, &format!("╰{}╯", "─".repeat(inner)))
+        } else {
+            self.fg(border, "─")
+        };
+        out.push(self.canvas_row(&bottom, w));
         out
     }
 }

@@ -132,17 +132,12 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_key(self, key: TuiKeyEvent) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
-        if let Some(input_id) = self.0.tree.active_text_input(self.0.focused) {
-            let blocked_by_modal = self
-                .0
-                .tree
-                .topmost_modal()
-                .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal));
-            if !blocked_by_modal && TuiDomMut(&mut *self.0).handle_text_input_key(input_id, key) {
-                return true;
-            }
-        }
         let modal = self.0.tree.topmost_modal();
+        if let Some(input_id) = self.0.tree.active_text_input(self.0.focused, modal)
+            && TuiDomMut(&mut *self.0).handle_text_input_key(input_id, key)
+        {
+            return true;
+        }
         let modal_open = modal.is_some();
         let target = if let Some(modal) = modal {
             self.0
@@ -158,6 +153,7 @@ impl<'a> TuiDomMut<'a> {
                         .tree
                         .listener_target_within(Some(modal), Some(modal), KEY_EVENT)
                 })
+                .or_else(|| self.0.tree.first_listener_within(modal, KEY_EVENT))
         } else {
             self.0
                 .focused
@@ -178,17 +174,10 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_paste(self, pasted: &str) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
-        let Some(input_id) = self.0.tree.active_text_input(self.0.focused) else {
+        let modal = self.0.tree.topmost_modal();
+        let Some(input_id) = self.0.tree.active_text_input(self.0.focused, modal) else {
             return false;
         };
-        if self
-            .0
-            .tree
-            .topmost_modal()
-            .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal))
-        {
-            return false;
-        }
         let Some(node) = self.0.tree.node(input_id) else {
             return false;
         };

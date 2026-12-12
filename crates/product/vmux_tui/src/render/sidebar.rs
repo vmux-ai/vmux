@@ -53,7 +53,7 @@ impl FrameRenderer<'_> {
                     .map(String::as_str)
                     .unwrap_or("")
             };
-            let line = theme.panel_row(raw, usize::from(rect.w));
+            let line = theme.panel_row(raw, inner);
             let _ = write!(out, "\x1b[{y};{}H{line}", rect.x);
             let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
