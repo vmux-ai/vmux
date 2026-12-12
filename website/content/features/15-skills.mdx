@@ -1,0 +1,24 @@
+---
+order: 140
+slug: skills
+icon: workflows
+group: agents
+subgroup: features-sub-agents-tools
+title: Skills
+lead: Reuse portable SKILL.md playbooks and one-click /slash skills (like /note, /review-file, or /compare-sessions) across Claude Code, Codex, Gemini CLI, and Mistral Vibe—with explicit tool permissions for Browser, Knowledge, Code, and Terminal.
+try_url: vmux://workflows/
+---
+
+<Step title="Cross-agent /slash skills & tool permissions" shortcut="vmux://workflows/" screenshot="/screenshots/feature-workflows.png" alt="Vmux Skills & Workflows runner at vmux://workflows/ showing /note, /review-file, /compare-sessions, and /container-logs with explicit tool allowlists and Run buttons">
+Write a skill once (`SKILL.md` or `/slash` entry) and run it with any ACP agent—acting directly on live Chromium tabs, Knowledge notes, Code, Git, or Terminal with explicit tool allowlists, alongside local YAML CI pipelines.
+</Step>
+
+```ron label="feature.ron — declare a portable /note skill" toast="toast-code-copied"
+(
+    slash: "note",
+    title: "Take note from page",
+    surfaces: [PaneAgentMenu, SlashCommand, CommandBar],
+    default_tools: ["browser_read_page", "write_knowledge"],
+    prompt: "Read the active browser page with browser_read_page and save key takeaways with source links via write_knowledge.",
+)
+```
