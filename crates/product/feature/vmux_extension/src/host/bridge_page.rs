@@ -76,10 +76,13 @@ fn stop_bridge_pages(
 fn spawn_bridge_pages(
     mut commands: Commands,
     prepared: Single<Ref<PreparedExtensions>>,
-    server: Single<&ExtensionBridgeServer>,
+    server: Option<Single<&ExtensionBridgeServer>>,
     mut world: BridgePages,
     shutdown: Option<Res<CefShutdownState>>,
 ) {
+    let Some(server) = server else {
+        return;
+    };
     let page_removed = world.removed_pages.read().count() > 0;
     let first_run = world.initialized.is_empty();
     let should_reconcile = first_run
@@ -100,41 +103,40 @@ fn spawn_bridge_pages(
         return;
     }
     let conformance = super::broker::ExtensionEnvironment::conformance_enabled();
-    let mut desired = prepared
-        .0
-        .iter()
-        .flat_map(|runtime| {
-            let mut roles = vec![(runtime.extension_id.clone(), ExtensionBridgeRole::Transport)];
-            if conformance {
-                roles.push((
-                    runtime.extension_id.clone(),
-                    ExtensionBridgeRole::ConformanceEcho,
-                ));
-            }
-            roles
-        })
-        .collect::<HashSet<_>>();
-    for (entity, page) in &world.pages {
-        let key = (page.extension_id.clone(), page.role);
-        if desired.remove(&key) {
-            continue;
-        }
-        commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
-        commands.entity(entity).despawn();
-    }
-    for runtime in &prepared.0 {
-        let identity = super::bridge::ExtensionBridge(&server)
-            .identity(&runtime.extension_id)
-            .unwrap_or_else(|| panic!("missing bridge identity for {}", runtime.extension_id));
-        for role in [
+    let roles: &[ExtensionBridgeRole] = if conformance {
+        &[
             ExtensionBridgeRole::Transport,
             ExtensionBridgeRole::ConformanceEcho,
-        ] {
-            if role == ExtensionBridgeRole::ConformanceEcho && !conformance {
-                continue;
-            }
-            let key = (runtime.extension_id.clone(), role);
-            if !desired.remove(&key) {
+        ]
+    } else {
+        &[ExtensionBridgeRole::Transport]
+    };
+    let mut desired: HashSet<_> = prepared
+        .0
+        .iter()
+        .flat_map(|r| {
+            roles
+                .iter()
+                .map(move |&role| (r.extension_id.clone(), role))
+        })
+        .collect();
+    for (entity, page) in &world.pages {
+        if !desired.remove(&(page.extension_id.clone(), page.role)) {
+            commands.spawn(vmux_browser::RetiredInfrastructureWebview::new(entity));
+            commands.entity(entity).despawn();
+        }
+    }
+    let bridge = super::bridge::ExtensionBridge(&server);
+    for runtime in &prepared.0 {
+        let Some(identity) = bridge.identity(&runtime.extension_id) else {
+            bevy::log::warn!(
+                "skipping bridge page for '{}' with missing identity",
+                runtime.extension_id
+            );
+            continue;
+        };
+        for &role in roles {
+            if !desired.remove(&(runtime.extension_id.clone(), role)) {
                 continue;
             }
             let mut entity = commands.spawn((
@@ -155,9 +157,7 @@ fn spawn_bridge_pages(
                             runtime.extension_id
                         )),
                         PrivatePreloadScripts::from([super::runtime::BridgeConfig {
-                            endpoint: super::bridge::ExtensionBridge(&server)
-                                .endpoint()
-                                .to_string(),
+                            endpoint: bridge.endpoint().to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),
                             token: identity.token.clone(),
@@ -306,6 +306,48 @@ mod tests {
                     |retired| vmux_browser::RetiredInfrastructureWebviewOps(retired)
                         .contains(entity)
                 )
+        );
+    }
+
+    #[test]
+    fn missing_bridge_identity_and_missing_server_do_not_panic() {
+        let mut app = App::new();
+        let runtime = PreparedRuntime {
+            extension_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
+            dir: std::path::PathBuf::from("runtime"),
+            runtime_hash: "runtime-hash".into(),
+            source_hash: "source-hash".into(),
+            permissions: Vec::new(),
+            optional_permissions: Vec::new(),
+            host_permissions: Vec::new(),
+            optional_host_permissions: Vec::new(),
+            granted_permissions: Vec::new(),
+            granted_host_permissions: Vec::new(),
+        };
+        app.world_mut().spawn(PrimaryWindow);
+        app.world_mut().spawn(PreparedExtensions(vec![runtime]));
+        app.add_message::<AppExit>()
+            .add_plugins(ExtensionBridgePagePlugin);
+
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&ExtensionBridgeWebview>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+
+        let server = ExtensionBridgeServer::start("personal", ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+            .expect("bridge server");
+        app.world_mut().spawn(server);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&ExtensionBridgeWebview>()
+                .iter(app.world())
+                .count(),
+            0
         );
     }
 }

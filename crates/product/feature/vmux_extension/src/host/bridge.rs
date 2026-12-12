@@ -197,12 +197,15 @@ fn start(
     startup: bevy::prelude::Single<(bevy::prelude::Entity, &ExtensionBridgeStartup)>,
 ) {
     let (entity, startup) = startup.into_inner();
-    let server = ExtensionBridgeServer::new(&startup.profile, startup.registrations.clone())
-        .unwrap_or_else(|error| panic!("failed to start extension bridge: {error}"));
-    commands
-        .entity(entity)
-        .remove::<ExtensionBridgeStartup>()
-        .insert(server);
+    commands.entity(entity).remove::<ExtensionBridgeStartup>();
+    match ExtensionBridgeServer::new(&startup.profile, startup.registrations.clone()) {
+        Ok(server) => {
+            commands.entity(entity).insert(server);
+        }
+        Err(error) => {
+            bevy::log::error!("failed to start extension bridge: {error}");
+        }
+    }
 }
 
 impl ExtensionBridgeServer {
