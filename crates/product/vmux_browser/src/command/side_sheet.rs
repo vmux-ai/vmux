@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::UiInput;
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_history::LastActivatedAt;
 use vmux_layout::event::{
     SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
@@ -32,7 +32,7 @@ impl Plugin for SideSheetCommandPlugin {
 }
 
 fn resize(
-    trigger: On<UiInput<SideSheetResizeEvent>>,
+    trigger: On<UiEvent<SideSheetResizeEvent>>,
     mut sheets: Query<(Entity, &SideSheetPosition, &mut vmux_flex::prelude::Node), With<SideSheet>>,
     scope: WindowScope,
     settings: Option<ResMut<vmux_setting::AppSettings>>,
@@ -42,7 +42,7 @@ fn resize(
     let next = resize.clamped();
     let mut accepted = false;
     for (entity, position, mut node) in &mut sheets {
-        if scope.contains(trigger.event().webview, entity) && *position == SideSheetPosition::Left {
+        if scope.contains(trigger.event_target(), entity) && *position == SideSheetPosition::Left {
             accepted = true;
             if node.width != vmux_flex::prelude::Val::Px(next) {
                 node.width = vmux_flex::prelude::Val::Px(next);
@@ -98,7 +98,7 @@ fn activate_stack(
 }
 
 fn close_stack(
-    trigger: On<UiInput<SideSheetStackCloseRequest>>,
+    trigger: On<UiEvent<SideSheetStackCloseRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     pane_children: Query<&Children, With<Pane>>,
     stack_q: Query<Entity, (With<Stack>, Without<Retiring>)>,
@@ -109,7 +109,7 @@ fn close_stack(
     let request = &trigger.event().payload;
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == request.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event_target(), *entity)
     }) else {
         return;
     };
@@ -129,7 +129,7 @@ fn close_stack(
 }
 
 fn create_stack(
-    trigger: On<UiInput<SideSheetStackCreateRequest>>,
+    trigger: On<UiEvent<SideSheetStackCreateRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     spaces: SpaceHierarchy,
     startup_urls: Query<&vmux_ecs::EffectiveStartupUrl, With<Space>>,
@@ -139,7 +139,7 @@ fn create_stack(
 ) {
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == trigger.event().payload.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event_target(), *entity)
     }) else {
         return;
     };
@@ -159,7 +159,7 @@ fn create_stack(
 }
 
 fn open_project(
-    trigger: On<UiInput<SideSheetProjectOpenRequest>>,
+    trigger: On<UiEvent<SideSheetProjectOpenRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     scope: WindowScope,
     mut requests: MessageWriter<PageOpenRequest>,
@@ -167,7 +167,7 @@ fn open_project(
     let request = &trigger.event().payload;
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == request.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event_target(), *entity)
     }) else {
         return;
     };
@@ -182,7 +182,7 @@ fn open_project(
 }
 
 fn open_project_page(
-    trigger: On<UiInput<SideSheetProjectPageOpenRequest>>,
+    trigger: On<UiEvent<SideSheetProjectPageOpenRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,
@@ -192,7 +192,7 @@ fn open_project_page(
     let request = &trigger.event().payload;
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == request.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event_target(), *entity)
     }) else {
         return;
     };
@@ -218,7 +218,7 @@ fn open_project_page(
 }
 
 fn toggle_section(
-    trigger: On<UiInput<SideSheetSectionRequest>>,
+    trigger: On<UiEvent<SideSheetSectionRequest>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     sections_of: vmux_layout::side_sheet::SideSheetSections,
     scope: WindowScope,
@@ -227,7 +227,7 @@ fn toggle_section(
     let request = &trigger.event().payload;
     let Some(target_pane) = leaf_panes.iter().find(|entity| {
         entity.to_bits() == request.pane_id
-            && scope.contains_current_space(trigger.event().webview, *entity)
+            && scope.contains_current_space(trigger.event_target(), *entity)
     }) else {
         return;
     };

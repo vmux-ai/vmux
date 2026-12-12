@@ -8,10 +8,9 @@ use super::{
 };
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, TaskPoll};
+use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
@@ -116,7 +115,7 @@ fn reconcile(
 }
 
 fn request(
-    trigger: On<UiInput<RemoteRequest>>,
+    trigger: On<UiEvent<RemoteRequest>>,
     mut states: Query<(
         Entity,
         &mut RemoteState,

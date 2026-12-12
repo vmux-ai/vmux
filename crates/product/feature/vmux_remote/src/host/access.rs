@@ -4,13 +4,12 @@ use super::observe::AccountRelayAccess;
 use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{CreatedAt, Order};
+use vmux_ecs::{CreatedAt, Order, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::{DeviceId, RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
@@ -81,7 +80,7 @@ impl Devices<'_, '_> {
     }
 }
 
-fn copy(_trigger: On<UiInput<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
+fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
     let Ok((state, pairing)) = state.single() else {
         return;
     };
@@ -91,7 +90,7 @@ fn copy(_trigger: On<UiInput<RemoteCopyEvent>>, state: Query<(&RemoteState, &Rem
 }
 
 fn revoke(
-    trigger: On<UiInput<RemoteRevokeRequest>>,
+    trigger: On<UiEvent<RemoteRevokeRequest>>,
     mut states: Query<(Entity, &mut RemoteState, &RemoteAuthorizationStore)>,
     devices: Query<(Entity, &Name, &ChildOf), With<Authorized>>,
     mut commands: Commands,
@@ -170,7 +169,7 @@ fn reconcile_devices(
 }
 
 fn show_pairing(
-    _trigger: On<UiInput<RemotePairingShowRequest>>,
+    _trigger: On<UiEvent<RemotePairingShowRequest>>,
     mut states: Query<(
         Entity,
         &RemoteState,
@@ -198,7 +197,7 @@ fn show_pairing(
 }
 
 fn dismiss_pairing(
-    _trigger: On<UiInput<RemotePairingDismissRequest>>,
+    _trigger: On<UiEvent<RemotePairingDismissRequest>>,
     mut visibility: Single<(Entity, &mut PairingVisibility)>,
     mut commands: Commands,
 ) {

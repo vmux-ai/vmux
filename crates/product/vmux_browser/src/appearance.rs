@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{UiStatePlugin, UiStateWrite};
+use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::LayoutCef;
 
 use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
@@ -103,7 +103,7 @@ fn reassert_color_scheme(
 }
 
 fn webview_ready_send_theme(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     browsers: NonSend<Browsers>,
     settings: Res<AppSettings>,
     resolved: Option<Single<&ResolvedColorScheme>>,
@@ -112,7 +112,7 @@ fn webview_ready_send_theme(
     mut zoom_q: Query<&mut bevy_cef::prelude::ZoomLevel>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     commands.trigger(UiStateWrite::<ThemeUiState>::from_event(
         entity,
         &BrowserAppearance(&settings).theme(resolved.as_ref().map(|resolved| resolved.0)),

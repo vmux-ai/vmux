@@ -25,7 +25,7 @@ pub use popup::{
 pub use tool::BrowserToolPlugin;
 use vmux_command::{PendingCommandBarReveal, ReadCommandRequests};
 use vmux_ecs::{
-    PageOpenSet,
+    PageOpenSet, UiIpcEventPlugin, UiIpcSet,
     page::{PageManifest, PageReady},
 };
 use vmux_layout::PendingWebviewReveal;
@@ -225,6 +225,12 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .map(|origin| origin.0.to_string())
             .collect();
         Self::configure_schedule(app)
+            .configure_sets(
+                Update,
+                UiIpcSet::Dispatch
+                    .before(ReadCommandRequests)
+                    .before(PageOpenSet::ResolveTarget),
+            )
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
@@ -243,20 +249,19 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     os_crypt_key_provider: host::CefStartup::os_crypt_key_provider(),
                     ..default()
                 },
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     HeaderBackRequest,
                     HeaderForwardRequest,
                     HeaderReloadRequest,
                     HeaderStopRequest,
                     HeaderAddressFocusRequest,
                     HeaderPrivacyMaskToggleRequest,
-                    SideSheetStackActivateRequest,
                     SideSheetStackCloseRequest,
                     SideSheetStackCreateRequest,
                     SideSheetProjectOpenRequest,
                     SideSheetProjectPageOpenRequest,
                 )>::default(),
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     SideSheetSectionRequest,
                     SideSheetResizeEvent,
                     WindowDragRegionEvent,
@@ -266,6 +271,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                     RemoteCopyEvent,
                     RemoteRevokeRequest,
                 )>::default(),
+                UiEventPlugin::<(SideSheetStackActivateRequest,)>::default(),
                 vmux_layout::LayoutCefPlugin,
             ))
             .add_plugins((

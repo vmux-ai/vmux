@@ -1,8 +1,9 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::Window;
-use bevy_cef::prelude::{HostWindow, UiInput};
+use bevy_cef::prelude::HostWindow;
 use std::sync::{LazyLock, Mutex};
+use vmux_ecs::UiEvent;
 use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::page::HostsPage;
 use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
@@ -131,10 +132,10 @@ fn initialize_regions(
 }
 
 fn region(
-    trigger: On<UiInput<WindowDragRegionEvent>>,
+    trigger: On<UiEvent<WindowDragRegionEvent>>,
     mut reported: Query<&mut ReportedWindowDragRegions>,
 ) {
-    let Ok(mut reported) = reported.get_mut(trigger.event().webview) else {
+    let Ok(mut reported) = reported.get_mut(trigger.event_target()) else {
         return;
     };
     ReportedWindowDragRegionsMut(&mut reported).update(trigger.event().payload.clone());

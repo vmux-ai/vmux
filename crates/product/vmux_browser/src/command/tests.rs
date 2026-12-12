@@ -6,7 +6,7 @@ use bevy_cef::prelude::*;
 use vmux_command::CommandInvocation;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
-use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_feature::manifest::FeatureManifestOps;
 use vmux_flex::prelude::{Node, Val};
 use vmux_history::LastActivatedAt;
@@ -218,8 +218,8 @@ impl NavArrow {
     }
 
     fn pressed_back(&mut self) {
-        self.app.world_mut().trigger(UiInput::<HeaderBackRequest> {
-            webview: Entity::PLACEHOLDER,
+        self.app.world_mut().trigger(UiEvent::<HeaderBackRequest> {
+            page: Entity::PLACEHOLDER,
             payload: HeaderBackRequest,
         });
         self.app.update();
@@ -329,8 +329,8 @@ fn toolbar_navigation_bypasses_the_gesture_cooldown() {
     arrow
         .app
         .world_mut()
-        .trigger(UiInput::<HeaderForwardRequest> {
-            webview: Entity::PLACEHOLDER,
+        .trigger(UiEvent::<HeaderForwardRequest> {
+            page: Entity::PLACEHOLDER,
             payload: HeaderForwardRequest,
         });
     arrow.app.update();
@@ -698,8 +698,8 @@ fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
         .get_cursor();
 
     app.world_mut()
-        .trigger(UiInput::<SideSheetStackCloseRequest> {
-            webview: Entity::PLACEHOLDER,
+        .trigger(UiEvent::<SideSheetStackCloseRequest> {
+            page: Entity::PLACEHOLDER,
             payload: SideSheetStackCloseRequest {
                 pane_id: pane.to_bits(),
                 stack_id: middle.to_bits(),
@@ -738,8 +738,8 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         .resource::<Messages<vmux_setting::SettingsSaveRequest>>()
         .get_cursor();
 
-    app.world_mut().trigger(UiInput::<SideSheetResizeEvent> {
-        webview: Entity::PLACEHOLDER,
+    app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
+        page: Entity::PLACEHOLDER,
         payload: SideSheetResizeEvent::live(320.0),
     });
     app.world_mut().flush();
@@ -766,8 +766,8 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         0,
     );
 
-    app.world_mut().trigger(UiInput::<SideSheetResizeEvent> {
-        webview: Entity::PLACEHOLDER,
+    app.world_mut().trigger(UiEvent::<SideSheetResizeEvent> {
+        page: Entity::PLACEHOLDER,
         payload: SideSheetResizeEvent::settled(320.0),
     });
     app.world_mut().flush();
@@ -838,8 +838,8 @@ impl SideSheetSpaces {
     fn set(&mut self, section: &str, expanded: bool) {
         self.app
             .world_mut()
-            .trigger(UiInput::<SideSheetSectionRequest> {
-                webview: Entity::PLACEHOLDER,
+            .trigger(UiEvent::<SideSheetSectionRequest> {
+                page: Entity::PLACEHOLDER,
                 payload: SideSheetSectionRequest {
                     pane_id: self.pane_in_first_tab.to_bits(),
                     path: section.to_string(),

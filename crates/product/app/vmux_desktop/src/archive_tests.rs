@@ -161,14 +161,15 @@ impl ArchiveEditorFixture {
                     vmux_layout::hosted_page::SurfacePaintReady,
                     vmux_layout::hosted_page::SurfacePresentationReady,
                 ));
-                self.input(
-                    view,
-                    FileResizeEvent {
+                self.app.world_mut().trigger(vmux_ecs::UiEvent {
+                    page: view,
+                    payload: FileResizeEvent {
                         char_height: 16.0,
                         viewport_height,
                         wrap_columns: 80,
                     },
-                );
+                });
+                self.app.update();
                 viewport_height = if viewport_height == 320.0 {
                     336.0
                 } else {

@@ -1,8 +1,8 @@
 use super::*;
-#[cfg(target_os = "macos")]
-use bevy_cef::prelude::UiInput;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
+#[cfg(target_os = "macos")]
+use vmux_ecs::UiEvent;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
 use vmux_history::LastActivatedAt;
@@ -177,8 +177,8 @@ fn authentication_keyboard_ownership_tracks_its_window_and_preserves_the_popup()
         .entity_mut(fixture.window)
         .insert(vmux_ecs::Active);
     let popup = fixture.open("https://example.test/auth");
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.owner,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.owner,
         payload: vmux_api::browser::BrowserModalBoundsRequest {
             id: fixture.request_id.clone(),
             left: 10.0,
@@ -371,15 +371,15 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
     let id = fixture.request_id.clone();
     let popup = fixture.open("https://example.test/auth?attempt=2");
     assert!(fixture.app.world().get_entity(old).is_err());
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.owner,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.owner,
         payload: vmux_api::browser::BrowserModalCloseRequest { id },
     });
     fixture.app.world_mut().flush();
     assert!(fixture.app.world().get_entity(popup).is_ok());
     let current = fixture.request_id.clone();
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.view,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.view,
         payload: vmux_api::browser::BrowserModalBoundsRequest {
             id: current.clone(),
             left: 10.0,
@@ -396,8 +396,8 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
             .get::<crate::PopupBounds>(popup)
             .is_none()
     );
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.owner,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: fixture.owner,
         payload: vmux_api::browser::BrowserModalBoundsRequest {
             id: current.clone(),
             left: 10.0,
