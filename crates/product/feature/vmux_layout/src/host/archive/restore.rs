@@ -162,10 +162,13 @@ fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>)
             Some("archive restore was canceled".into())
         };
         if let Some(error) = error {
-            world.entity_mut(operation).remove::<Pending>().insert((
-                vmux_ecs::OperationState::Failed,
-                vmux_ecs::OperationError::new(error).unwrap(),
-            ));
+            let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
+                vmux_ecs::OperationError::new("archive restore failed").unwrap()
+            });
+            world
+                .entity_mut(operation)
+                .remove::<Pending>()
+                .insert((vmux_ecs::OperationState::Failed, op_error));
             if world
                 .get::<Claimed>(intent.root)
                 .is_some_and(|claim| claim.0 == operation)
@@ -320,13 +323,12 @@ impl Topology<'_, '_> {
     }
 
     fn refuse(world: &mut World, operation: Entity, error: String) {
+        let op_error = vmux_ecs::OperationError::new(error)
+            .unwrap_or_else(|_| vmux_ecs::OperationError::new("archive restore failed").unwrap());
         world
             .entity_mut(operation)
             .remove::<(Pending, Prepared, Allocated)>()
-            .insert((
-                vmux_ecs::OperationState::Failed,
-                vmux_ecs::OperationError::new(error).unwrap(),
-            ));
+            .insert((vmux_ecs::OperationState::Failed, op_error));
     }
 
     fn pages(root: Entity, world: &World) -> Vec<Entity> {
