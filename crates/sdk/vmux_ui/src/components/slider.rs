@@ -127,6 +127,114 @@ pub fn Slider(
     }
 }
 
+#[component]
+pub fn RangeSlider(
+    start: f64,
+    end: f64,
+    #[props(default = 0.0)] min: f64,
+    #[props(default = 100.0)] max: f64,
+    #[props(default = 1.0)] step: f64,
+    #[props(default)] disabled: bool,
+    #[props(default)] show_value: bool,
+    #[props(default)] unit: String,
+    on_start_change: EventHandler<f64>,
+    on_end_change: EventHandler<f64>,
+    #[props(default)] class: String,
+) -> Element {
+    let safe_min = if min.is_finite() { min } else { 0.0 };
+    let safe_max = if max.is_finite() { max } else { 100.0 };
+    let (lo, hi) = if safe_min <= safe_max {
+        (safe_min, safe_max)
+    } else {
+        (safe_max, safe_min)
+    };
+    let step_size = if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        1.0
+    };
+    let scale = SliderScale {
+        min: lo,
+        max: hi,
+        step: step_size,
+    };
+    let span = (hi - lo).max(f64::EPSILON);
+    let raw_start = scale.clamp_snap(start);
+    let raw_end = scale.clamp_snap(end);
+    let (cur_start, cur_end) = if raw_start <= raw_end {
+        (raw_start, raw_end)
+    } else {
+        (raw_end, raw_start)
+    };
+    let start_pct = ((cur_start - lo) / span * 100.0).clamp(0.0, 100.0);
+    let end_pct = ((cur_end - lo) / span * 100.0).clamp(0.0, 100.0);
+    let width_pct = (end_pct - start_pct).max(0.0);
+    let readout = if step_size.fract() == 0.0 {
+        format!("{:.0}–{:.0}{unit}", cur_start, cur_end)
+    } else {
+        format!("{:.1}–{:.1}{unit}", cur_start, cur_end)
+    };
+
+    rsx! {
+        div {
+            "data-slot": "range-slider",
+            "data-disabled": disabled.then_some("true"),
+            class: cn(["flex w-full items-center gap-3", class.as_str()]),
+            div { class: "relative flex h-6 min-w-0 flex-1 items-center",
+                div { class: "pointer-events-none relative h-1.5 w-full overflow-hidden rounded-full bg-surface-active",
+                    div {
+                        class: "absolute inset-y-0 rounded-full bg-primary transition-[left,width] duration-75 ease-out motion-reduce:transition-none",
+                        style: "left:{start_pct:.2}%;width:{width_pct:.2}%;",
+                    }
+                }
+                input {
+                    r#type: "range",
+                    min: "{lo}",
+                    max: "{hi}",
+                    step: "{step_size}",
+                    value: "{cur_start}",
+                    disabled,
+                    aria_valuemin: "{lo}",
+                    aria_valuemax: "{cur_end}",
+                    aria_valuenow: "{cur_start}",
+                    class: "pointer-events-none absolute inset-0 z-10 h-full w-full appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong [&::-webkit-slider-thumb]:bg-popover [&::-webkit-slider-thumb]:shadow-sm focus:outline-none focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring/50",
+                    oninput: move |event: FormEvent| {
+                        if !disabled
+                            && let Ok(parsed) = event.value().parse::<f64>()
+                            && parsed.is_finite()
+                        {
+                            on_start_change.call(scale.clamp_snap(parsed).min(cur_end));
+                        }
+                    },
+                }
+                input {
+                    r#type: "range",
+                    min: "{lo}",
+                    max: "{hi}",
+                    step: "{step_size}",
+                    value: "{cur_end}",
+                    disabled,
+                    aria_valuemin: "{cur_start}",
+                    aria_valuemax: "{hi}",
+                    aria_valuenow: "{cur_end}",
+                    class: "pointer-events-none absolute inset-0 z-20 h-full w-full appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong [&::-webkit-slider-thumb]:bg-popover [&::-webkit-slider-thumb]:shadow-sm focus:outline-none focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring/50",
+                    oninput: move |event: FormEvent| {
+                        if !disabled
+                            && let Ok(parsed) = event.value().parse::<f64>()
+                            && parsed.is_finite()
+                        {
+                            on_end_change.call(scale.clamp_snap(parsed).max(cur_start));
+                        }
+                    },
+                }
+            }
+            if show_value {
+                span { class: "w-16 shrink-0 text-right font-mono text-ui-xs tabular-nums text-muted-foreground", "{readout}" }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -31,6 +31,7 @@ pub mod context_menu;
 pub mod conversation;
 pub mod copy;
 pub mod data_table;
+pub mod date_picker;
 pub mod dialog;
 pub mod diff_viewer;
 pub mod drawer;
@@ -51,6 +52,7 @@ pub mod manager;
 pub mod markdown_view;
 #[cfg(feature = "product")]
 pub mod mcp_menu;
+pub mod menu_items;
 #[cfg(feature = "product")]
 pub mod message;
 pub mod meter;
@@ -59,6 +61,7 @@ pub mod model_menu;
 pub mod motion;
 pub mod notice;
 pub mod number_field;
+pub mod otp_input;
 pub mod page;
 pub mod page_address;
 pub mod pagination;

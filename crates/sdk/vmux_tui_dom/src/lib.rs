@@ -55,6 +55,8 @@ pub mod parser;
 #[cfg(feature = "dom")]
 pub mod plugin;
 #[cfg(feature = "dom")]
+pub mod primitives;
+#[cfg(feature = "dom")]
 pub mod render;
 #[cfg(feature = "dom")]
 pub mod runner;
@@ -81,6 +83,10 @@ pub mod prelude {
         TuiTerminalInput,
     };
     pub use crate::plugin::TuiPlugin;
+    pub use crate::primitives::{
+        TuiAccordion, TuiAccordionSection, TuiProgress, TuiRadioGroup, TuiRadioOption,
+        TuiSeparator, TuiTabItem, TuiTabs, TuiToastItem, TuiToastStack,
+    };
     pub use crate::runner::TuiRunner;
     pub use crate::style::{
         BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
