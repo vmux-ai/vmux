@@ -166,7 +166,7 @@ mod tests {
     use crate::host::explorer::ExplorerPanelDefaults;
     use crate::host::explorer::panel::StackExplorerVisibility;
     use bevy::ecs::message::Messages;
-    use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
+    use bevy_cef::prelude::Browsers;
     use vmux_ecs::event::ExplorerSearchRequest;
 
     use crate::lsp::manager::LspGoto;
@@ -179,8 +179,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin))
-            .init_resource::<BinIpcEventRawBuffer>();
+        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let first_stack = app
             .world_mut()
@@ -254,8 +253,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin))
-            .init_resource::<BinIpcEventRawBuffer>();
+        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/later.rs");
         app.world_mut()
@@ -308,8 +306,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin))
-            .init_resource::<BinIpcEventRawBuffer>();
+        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let view = app
             .world_mut()
@@ -387,8 +384,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin))
-            .init_resource::<BinIpcEventRawBuffer>();
+        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/a.rs");
         let view = app

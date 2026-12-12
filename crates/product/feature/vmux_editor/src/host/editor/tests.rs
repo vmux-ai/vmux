@@ -1,5 +1,5 @@
 use super::*;
-use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
+use bevy_cef::prelude::Browsers;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
@@ -60,8 +60,7 @@ impl Session {
         app.add_plugins(MinimalPlugins)
             .add_plugins(NavigationPlugin)
             .add_plugins(FileLifecyclePlugin)
-            .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin))
-            .init_resource::<BinIpcEventRawBuffer>();
+            .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         app.world_mut().insert_non_send(ClipboardHandle(None));
 

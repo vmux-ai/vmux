@@ -216,8 +216,7 @@ mod input_lifecycle_tests {
                     crate::host::navigation::NavigationPlugin,
                     EditorPlugin,
                     crate::encoding::EncodingPlugin,
-                ))
-                .init_resource::<BinIpcEventRawBuffer>();
+                ));
             app.world_mut().insert_non_send(Browsers::default());
             app.world_mut().insert_non_send(ClipboardHandle(None));
             app.world_mut()

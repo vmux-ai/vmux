@@ -10,7 +10,7 @@ use bevy::prelude::{
     Plugin, Query, Res, With,
 };
 #[cfg(test)]
-use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
+use bevy_cef::prelude::Browsers;
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;

@@ -396,7 +396,6 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
                 .add_plugins(KeyPlugin)
-                .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<FileFindOpenRequest>| {
                     find_sink.lock().unwrap().push(trigger.event_target());
@@ -451,7 +450,6 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
                 .add_plugins(KeyPlugin)
-                .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {
                     sink.lock()
