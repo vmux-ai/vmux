@@ -191,7 +191,7 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
         return rsx! {};
     };
     rsx! {
-        aside { class: "relative z-20 flex min-h-0 flex-col overflow-hidden bg-transparent",
+        aside { class: "relative z-20 flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent",
             div { class: "flex min-h-0 flex-1 flex-col overflow-hidden",
                 if list.panel == GitPanel::Files {
                     ChangesCard {

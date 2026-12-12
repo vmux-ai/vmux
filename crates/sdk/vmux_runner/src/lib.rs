@@ -172,11 +172,11 @@ impl HeadlessTokioRunner {
             loop {
                 sub_app.update();
                 if let Some(exit) = Self::sub_app_should_exit(&sub_app) {
-                    return self.finish_sub_app_async(&mut sub_app, exit).await;
+                    return self.finish_sub_app_async(&mut sub_app, exit, false).await;
                 }
                 if self.park_async(self.housekeeping_floor).await == ParkOutcome::Shutdown {
                     return self
-                        .finish_sub_app_async(&mut sub_app, AppExit::Success)
+                        .finish_sub_app_async(&mut sub_app, AppExit::Success, true)
                         .await;
                 }
             }
@@ -190,10 +190,10 @@ impl HeadlessTokioRunner {
         loop {
             app.update();
             if let Some(exit) = app.should_exit() {
-                return self.finish(app, exit);
+                return self.finish(app, exit, false);
             }
             if self.park(self.housekeeping_floor) == ParkOutcome::Shutdown {
-                return self.finish(app, AppExit::Success);
+                return self.finish(app, AppExit::Success, true);
             }
         }
     }
@@ -205,10 +205,10 @@ impl HeadlessTokioRunner {
         loop {
             app.update();
             if let Some(exit) = app.should_exit() {
-                return self.finish_async(app, exit).await;
+                return self.finish_async(app, exit, false).await;
             }
             if self.park_async(self.housekeeping_floor).await == ParkOutcome::Shutdown {
-                return self.finish_async(app, AppExit::Success).await;
+                return self.finish_async(app, AppExit::Success, true).await;
             }
         }
     }
@@ -341,18 +341,20 @@ impl HeadlessTokioRunner {
         let mut reader = MessageCursor::default();
         let messages = sub_app.world().get_resource::<Messages<AppExit>>()?;
         let mut messages = reader.read(messages);
-        if messages.len() != 0 {
-            return Some(
-                messages
-                    .find(|exit| exit.is_error())
-                    .cloned()
-                    .unwrap_or(AppExit::Success),
-            );
-        }
-        None
+        (messages.len() != 0).then(|| {
+            messages
+                .find(|exit| exit.is_error())
+                .cloned()
+                .unwrap_or(AppExit::Success)
+        })
     }
 
-    fn begin_shutdown(&self, sub_app: &mut SubApp, exit: AppExit) -> (AppExit, Duration) {
+    fn begin_shutdown(
+        &self,
+        sub_app: &mut SubApp,
+        exit: AppExit,
+        emit_exit: bool,
+    ) -> (AppExit, Duration) {
         let world = sub_app.world_mut();
         let exit = if let Some(mut state) = world.get_resource_mut::<ShutdownState>() {
             vmux_ecs::ShutdownStateMut(&mut state).begin(exit.clone());
@@ -360,25 +362,20 @@ impl HeadlessTokioRunner {
         } else {
             exit
         };
-        if let Some(mut exits) = world.get_resource_mut::<Messages<AppExit>>() {
+        if emit_exit && let Some(mut exits) = world.get_resource_mut::<Messages<AppExit>>() {
             exits.write(exit.clone());
         }
         let _ = world.try_run_schedule(bevy_app::Last);
-        if let Err(error) = world.try_run_schedule(Shutdown) {
-            tracing::debug!(%error, "no shutdown schedule participants");
-        }
-        let timeout = world
-            .get_resource::<ShutdownTimeout>()
-            .map(|timeout| timeout.0);
+        let _ = world.try_run_schedule(Shutdown);
         let timeout = self
             .shutdown_timeout
-            .or(timeout)
+            .or_else(|| world.get_resource::<ShutdownTimeout>().map(|t| t.0))
             .unwrap_or(ShutdownTimeout::DEFAULT);
         (exit, timeout)
     }
 
-    fn finish(&mut self, app: &mut App, exit: AppExit) -> AppExit {
-        let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
+    fn finish(&mut self, app: &mut App, exit: AppExit, emit_exit: bool) -> AppExit {
+        let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit, emit_exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
         while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
             app.update();
@@ -394,25 +391,18 @@ impl HeadlessTokioRunner {
         exit
     }
 
-    async fn finish_async(&mut self, app: &mut App, exit: AppExit) -> AppExit {
-        let (exit, timeout) = self.begin_shutdown(app.main_mut(), exit);
-        let deadline = DrainDeadline(Instant::now().checked_add(timeout));
-        while DrainDeadline::has_pending_shutdown(app.main_mut()) && !deadline.expired() {
-            app.update();
-            if !DrainDeadline::has_pending_shutdown(app.main_mut()) {
-                break;
-            }
-            let Some(wait) = deadline.next_wait(Self::DRAIN_POLL_INTERVAL) else {
-                break;
-            };
-            self.park_drain_async(wait).await;
-        }
-        DrainDeadline::complete_shutdown(app.main_mut());
-        exit
+    async fn finish_async(&mut self, app: &mut App, exit: AppExit, emit_exit: bool) -> AppExit {
+        self.finish_sub_app_async(app.main_mut(), exit, emit_exit)
+            .await
     }
 
-    async fn finish_sub_app_async(&mut self, sub_app: &mut SubApp, exit: AppExit) -> AppExit {
-        let (exit, timeout) = self.begin_shutdown(sub_app, exit);
+    async fn finish_sub_app_async(
+        &mut self,
+        sub_app: &mut SubApp,
+        exit: AppExit,
+        emit_exit: bool,
+    ) -> AppExit {
+        let (exit, timeout) = self.begin_shutdown(sub_app, exit, emit_exit);
         let deadline = DrainDeadline(Instant::now().checked_add(timeout));
         while DrainDeadline::has_pending_shutdown(sub_app) && !deadline.expired() {
             sub_app.update();
@@ -429,8 +419,7 @@ impl HeadlessTokioRunner {
     }
 
     fn park_drain(&mut self, wait: Duration) {
-        let runtime = self.runtime.clone();
-        runtime.block_on(self.park_drain_async(wait));
+        self.runtime.clone().block_on(self.park_drain_async(wait));
     }
 
     async fn park_drain_async(&mut self, wait: Duration) {

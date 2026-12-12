@@ -19,8 +19,12 @@ impl SwitchSize {
 
     fn thumb(self) -> &'static str {
         match self {
-            Self::Sm => "size-4 group-data-[state=checked]:translate-x-4",
-            Self::Md => "size-5 group-data-[state=checked]:translate-x-5",
+            Self::Sm => {
+                "size-4 group-data-[state=checked]:translate-x-4 rtl:group-data-[state=checked]:-translate-x-4"
+            }
+            Self::Md => {
+                "size-5 group-data-[state=checked]:translate-x-5 rtl:group-data-[state=checked]:-translate-x-5"
+            }
         }
     }
 }
