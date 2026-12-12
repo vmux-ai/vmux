@@ -24,14 +24,6 @@ impl VscodeKeymap {
         }
     }
 
-    fn delete_word_forward() -> EditCommand {
-        EditCommand::Op {
-            operator: Operator::Delete,
-            target: Target::Motion(Motion::WordNext, 1),
-            register: None,
-        }
-    }
-
     fn move_or_select(motion: Motion, select: bool) -> Vec<EditCommand> {
         if select {
             vec![Select(motion)]
@@ -134,7 +126,11 @@ impl VscodeKeymap {
             "PageDown" => Self::move_or_select(Motion::PageDown, sel),
             "Backspace" if m.word() => vec![DeleteWordBack],
             "Backspace" => vec![DeleteBack],
-            "Delete" if m.word() => vec![Self::delete_word_forward()],
+            "Delete" if m.word() => vec![EditCommand::Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::WordNext, 1),
+                register: None,
+            }],
             "Delete" => vec![DeleteForward],
             "Enter" => vec![InsertNewline],
             "Tab" => vec![InsertTab],
@@ -292,61 +288,53 @@ mod tests {
     }
 
     #[test]
-    fn word_backspace() {
+    fn word_backspace_and_delete_forward() {
         let mut km = VscodeKeymap;
-        let alt = Mods {
-            alt: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("Backspace", alt)),
-            vec![EditCommand::DeleteWordBack]
-        );
-    }
-
-    #[test]
-    fn word_delete_forward() {
-        let mut km = VscodeKeymap;
-        let word_mod = Mods {
+        let word = Mods {
             alt: cfg!(target_os = "macos"),
             ctrl: !cfg!(target_os = "macos"),
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("Delete", word_mod)),
-            vec![VscodeKeymap::delete_word_forward()]
-        );
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn ctrl_home_and_end_navigate_document_on_non_macos() {
-        let mut km = VscodeKeymap;
-        let ctrl = Mods {
-            ctrl: true,
-            ..Default::default()
-        };
-        let ctrl_shift = Mods {
-            ctrl: true,
-            shift: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("Home", ctrl)),
-            vec![EditCommand::Move(Motion::DocStart)]
+            km.handle(&VscodeKeymap::key("Backspace", word)),
+            vec![EditCommand::DeleteWordBack]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("End", ctrl)),
-            vec![EditCommand::Move(Motion::DocEnd)]
+            km.handle(&VscodeKeymap::key("Delete", word)),
+            vec![EditCommand::Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::WordNext, 1),
+                register: None,
+            }]
         );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("Home", ctrl_shift)),
-            vec![EditCommand::Select(Motion::DocStart)]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("End", ctrl_shift)),
-            vec![EditCommand::Select(Motion::DocEnd)]
-        );
+        #[cfg(not(target_os = "macos"))]
+        {
+            let ctrl = Mods {
+                ctrl: true,
+                ..Default::default()
+            };
+            let cs = Mods {
+                ctrl: true,
+                shift: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                km.handle(&VscodeKeymap::key("Home", ctrl)),
+                vec![EditCommand::Move(Motion::DocStart)]
+            );
+            assert_eq!(
+                km.handle(&VscodeKeymap::key("End", ctrl)),
+                vec![EditCommand::Move(Motion::DocEnd)]
+            );
+            assert_eq!(
+                km.handle(&VscodeKeymap::key("Home", cs)),
+                vec![EditCommand::Select(Motion::DocStart)]
+            );
+            assert_eq!(
+                km.handle(&VscodeKeymap::key("End", cs)),
+                vec![EditCommand::Select(Motion::DocEnd)]
+            );
+        }
     }
 
     #[cfg(target_os = "macos")]
