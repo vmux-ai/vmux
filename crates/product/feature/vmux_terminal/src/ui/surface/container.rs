@@ -456,8 +456,8 @@ fn TerminalLoadingOverlay(
                     div {
                         class: "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground/[0.06] ring-1 ring-inset ring-foreground/10",
                         Favicon {
-                            favicon_url: "".to_string(),
-                            url: favicon_url,
+                            favicon_url,
+                            url: "".to_string(),
                             class: "h-5 w-5 shrink-0 rounded object-contain".to_string(),
                             globe_class: "h-5 w-5 text-muted-foreground".to_string(),
                         }

@@ -38,6 +38,7 @@ struct Recording;
 fn committed(
     mut events: MessageReader<WebviewCommittedNavigationEvent>,
     orders: Query<&Order, With<Recording>>,
+    browsers: Query<&PageMetadata, Without<Url>>,
     mut commands: Commands,
 ) {
     let mut next = 0;
@@ -47,6 +48,20 @@ fn committed(
     for event in events.read() {
         if !event.is_main_frame || event.url.is_empty() || VmuxRoute::parse(&event.url).is_some() {
             continue;
+        }
+        let mut metadata = PageMetadata {
+            url: event.url.clone(),
+            ..Default::default()
+        };
+        if let Ok(browser) = browsers.get(event.webview)
+            && browser.url == event.url
+        {
+            if !browser.title.is_empty() {
+                metadata.title.clone_from(&browser.title);
+            }
+            if !browser.icon.is_none() {
+                metadata.icon.clone_from(&browser.icon);
+            }
         }
         let transition = if event.qualifiers.forward_back {
             TransitionType::BackForward
@@ -70,10 +85,7 @@ fn committed(
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(UnixMillis::now().0),
-            PageMetadata {
-                url: event.url.clone(),
-                ..Default::default()
-            },
+            metadata,
             transition,
             Recording,
         ));
@@ -212,7 +224,15 @@ fn apply(
         ),
         With<Recording>,
     >,
-    mut urls: Query<(Entity, &PageMetadata, &mut VisitCount, &mut LastVisitedAt), With<Url>>,
+    mut urls: Query<
+        (
+            Entity,
+            &mut PageMetadata,
+            &mut VisitCount,
+            &mut LastVisitedAt,
+        ),
+        (With<Url>, Without<Recording>),
+    >,
     mut commands: Commands,
 ) {
     let operation = request.entity;
@@ -234,9 +254,15 @@ fn apply(
     }
     let url = match existing {
         Some(entity) => {
-            let (_, _, mut count, mut last) = urls.get_mut(entity).unwrap();
+            let (_, mut current, mut count, mut last) = urls.get_mut(entity).unwrap();
             count.0 = count.0.saturating_add(1);
             last.0 = created.0;
+            if !metadata.title.is_empty() && current.title != metadata.title {
+                current.title.clone_from(&metadata.title);
+            }
+            if !metadata.icon.is_none() && current.icon != metadata.icon {
+                current.icon.clone_from(&metadata.icon);
+            }
             entity
         }
         None => commands

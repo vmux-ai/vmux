@@ -257,14 +257,19 @@ fn open_request(
 }
 
 fn broadcast_changed(
-    changed: Query<(), (Changed<LastVisitedAt>, With<Url>)>,
+    changed_visits: Query<(), (Changed<LastVisitedAt>, With<Url>)>,
+    changed_metadata: Query<(), (Changed<PageMetadata>, With<Url>)>,
     mut removed_urls: RemovedComponents<Url>,
     mut removed_visits: RemovedComponents<Visit>,
     mut pages: Query<&mut HistoryPageState>,
 ) {
     let urls_removed = removed_urls.read().count() > 0;
     let visits_removed = removed_visits.read().count() > 0;
-    if changed.iter().next().is_none() && !urls_removed && !visits_removed {
+    if changed_visits.iter().next().is_none()
+        && changed_metadata.iter().next().is_none()
+        && !urls_removed
+        && !visits_removed
+    {
         return;
     }
     for mut page in &mut pages {
@@ -537,5 +542,31 @@ mod handler_tests {
         let state = fixture.state();
         assert!(fixture.app.world().get_entity(url).is_err());
         assert!(state.entries.is_empty());
+    }
+
+    #[test]
+    fn url_metadata_icon_and_title_update_refreshes_open_history_page() {
+        let mut fixture = Fixture::new(50);
+        let url = fixture.url("https://en.wikipedia.org/wiki/Kyoto", "", 1, 100);
+        fixture.visit(url, 100);
+        let initial = fixture.state();
+        assert_eq!(initial.entries.len(), 1);
+        assert!(initial.entries[0].favicon_url.is_empty());
+
+        let mut meta = fixture
+            .app
+            .world_mut()
+            .get_mut::<PageMetadata>(url)
+            .unwrap();
+        meta.title = "Kyoto - Wikipedia".into();
+        meta.icon =
+            vmux_api::PageIcon::favicon("https://en.wikipedia.org/static/favicon/wikipedia.ico");
+
+        let updated = fixture.state();
+        assert_eq!(updated.entries[0].title, "Kyoto - Wikipedia");
+        assert_eq!(
+            updated.entries[0].favicon_url,
+            "https://en.wikipedia.org/static/favicon/wikipedia.ico"
+        );
     }
 }
