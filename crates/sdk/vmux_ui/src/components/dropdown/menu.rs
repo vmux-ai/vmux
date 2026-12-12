@@ -84,6 +84,7 @@ pub fn ActionMenu(
             on_dismiss: move |_| on_open_change.call(false),
             button {
                 r#type: "button",
+                "data-vmux-dropdown-trigger": "",
                 aria_haspopup: "menu",
                 aria_expanded: open,
                 title: label.clone(),
@@ -143,6 +144,7 @@ mod tests {
         dom.rebuild_in_place();
         dom.render_immediate_to_vec();
         let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-vmux-dropdown-trigger"), "{html}");
         assert!(html.contains("role=\"menuitem\""), "{html}");
         assert!(html.contains("role=\"separator\""), "{html}");
         assert!(html.contains("Rename"), "{html}");

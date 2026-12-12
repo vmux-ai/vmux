@@ -60,6 +60,7 @@ pub fn Tabs(
         });
     }));
 
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
     let tab_ids: Vec<String> = tabs.iter().map(|tab| tab.id.clone()).collect();
     let measured = indicator();
     let indicator_class = if animate_indicator() {
@@ -97,6 +98,7 @@ pub fn Tabs(
                         let activate_id = tab.id.clone();
                         let key_id = tab.id.clone();
                         let nav_ids = tab_ids.clone();
+                        let tab_button_id = format!("vmux-tab-{scope_id}-{}", tab.id);
                         let close_id = tab.id.clone();
                         let tab_class = if is_active && measured.is_none() {
                             "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md bg-popover px-2.5 text-ui-xs font-medium text-foreground shadow-xs ring-1 ring-inset ring-border transition-colors duration-150 ease-out dark:bg-card"
@@ -115,6 +117,7 @@ pub fn Tabs(
                                     tab_refs.write().insert(mount_id.clone(), event.data());
                                 },
                                 button {
+                                    id: "{tab_button_id}",
                                     r#type: "button",
                                     tabindex: if is_active { "0" } else { "-1" },
                                     class: "inline-flex cursor-pointer items-center gap-1.5 truncate rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
@@ -139,7 +142,10 @@ pub fn Tabs(
                                         };
                                         if let Some(target_idx) = next_idx {
                                             event.prevent_default();
-                                            on_activate.call(nav_ids[target_idx].clone());
+                                            let target = nav_ids[target_idx].clone();
+                                            let target_id = format!("vmux-tab-{scope_id}-{target}");
+                                            on_activate.call(target);
+                                            crate::transport::Host::focus_element(&target_id);
                                         }
                                     },
                                     if tab.dirty {

@@ -92,6 +92,7 @@ export function cefTransport(cef = globalThis?.cef) {
     throw new Error("window.cef bridge is unavailable in this environment");
   }
   const listenersById = new Map();
+  let disposed = false;
   return {
     name: "cef",
     ready() {
@@ -103,11 +104,17 @@ export function cefTransport(cef = globalThis?.cef) {
       return Promise.resolve();
     },
     subscribe(id, onEnvelope) {
+      if (disposed) {
+        return () => {};
+      }
       let bucket = listenersById.get(id);
       if (!bucket) {
         bucket = new Set();
         listenersById.set(id, bucket);
         cef.listen(id, (raw) => {
+          if (disposed) {
+            return;
+          }
           const envelope = parseEnvelope(raw, id);
           if (!envelope) {
             return;
@@ -123,6 +130,10 @@ export function cefTransport(cef = globalThis?.cef) {
       };
     },
     dispose() {
+      disposed = true;
+      for (const bucket of listenersById.values()) {
+        bucket.clear();
+      }
       listenersById.clear();
     },
   };
@@ -245,7 +256,11 @@ export function httpTransport(options = {}) {
           const hasCursor = typeof data.cursor === "number";
           const cursorRegressed = hasCursor && data.cursor < sentCursor;
           if (epochChanged || data.reset === true || cursorRegressed) {
-            cursor = 0;
+            cachedById.clear();
+            cursor =
+              data.reset === true && !epochChanged && !cursorRegressed && hasCursor
+                ? data.cursor
+                : 0;
             shouldResync = !resyncing;
           } else if (hasCursor && data.cursor > cursor) {
             const delta = data.cursor - cursor;

@@ -59,6 +59,7 @@ pub fn RadioGroup(
         .filter(|opt| !opt.disabled)
         .map(|opt| opt.value.clone())
         .collect();
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
     let has_checked_enabled = enabled_values.iter().any(|candidate| candidate == &value);
     let fallback_focus = enabled_values.first().cloned();
 
@@ -77,6 +78,7 @@ pub fn RadioGroup(
                         && (checked
                             || (!has_checked_enabled
                                 && fallback_focus.as_deref() == Some(option.value.as_str())));
+                    let radio_id = format!("vmux-radio-{scope_id}-{}", option.value);
                     let click_value = option.value.clone();
                     let key_value = option.value.clone();
                     let nav_values = enabled_values.clone();
@@ -93,6 +95,7 @@ pub fn RadioGroup(
                     rsx! {
                         button {
                             key: "radio-{option.value}",
+                            id: "{radio_id}",
                             r#type: "button",
                             role: "radio",
                             tabindex: if is_tab_stop { "0" } else { "-1" },
@@ -128,7 +131,10 @@ pub fn RadioGroup(
                                 };
                                 if let Some(target_idx) = next_idx {
                                     event.prevent_default();
-                                    on_change.call(nav_values[target_idx].clone());
+                                    let target = nav_values[target_idx].clone();
+                                    let target_id = format!("vmux-radio-{scope_id}-{target}");
+                                    on_change.call(target);
+                                    crate::transport::Host::focus_element(&target_id);
                                 }
                             },
                             span { "aria-hidden": "true", class: indicator_box,

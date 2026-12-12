@@ -136,6 +136,7 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
             "data-state": state,
             onmounted: move |_| {
                 FocusTrap::new(mount_id.clone()).activate();
+                crate::transport::Host::focus_element(&mount_id);
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,
