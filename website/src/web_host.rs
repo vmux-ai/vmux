@@ -79,9 +79,36 @@ impl PageHost for WebPageHost {
                 && let Ok(Some(trigger)) = parent.query_selector("[data-vmux-dropdown-trigger]")
             {
                 let rect = trigger.get_bounding_client_rect();
+                let popup_rect = html.get_bounding_client_rect();
+                let vw = window
+                    .inner_width()
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(1280.0);
+                let vh = window
+                    .inner_height()
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(800.0);
+                let align_end = el.get_attribute("data-vmux-popup-align").as_deref() == Some("end");
+                let raw_left = if align_end {
+                    rect.right() - popup_rect.width()
+                } else {
+                    rect.left()
+                };
+                let max_left = (vw - popup_rect.width() - 8.0).max(8.0);
+                let left = raw_left.clamp(8.0, max_left);
+                let below_top = rect.bottom() + 6.0;
+                let top = if below_top + popup_rect.height() > vh - 8.0
+                    && rect.top() - 6.0 - popup_rect.height() >= 8.0
+                {
+                    rect.top() - 6.0 - popup_rect.height()
+                } else {
+                    below_top
+                };
                 let style = html.style();
-                let _ = style.set_property("left", &format!("{:.1}px", rect.left().max(8.0)));
-                let _ = style.set_property("top", &format!("{:.1}px", rect.bottom() + 6.0));
+                let _ = style.set_property("left", &format!("{:.1}px", left));
+                let _ = style.set_property("top", &format!("{:.1}px", top));
             }
         }
         #[cfg(not(target_arch = "wasm32"))]

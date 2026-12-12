@@ -4282,6 +4282,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom 0.3.4",
+ "once_cell",
+ "rustix",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4933,6 +4946,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_path"
+version = "0.0.35"
+dependencies = [
+ "libc",
+ "percent-encoding",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "vmux_profile"
 version = "0.0.35"
 dependencies = [
@@ -4945,6 +4968,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "vmux_path",
  "zeroize",
 ]
 
