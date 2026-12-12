@@ -612,6 +612,41 @@
   ::before {
     border-color: var(--border);
   }
+
+  :where(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="treeitem"],
+    [role="gridcell"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  :where(
+    button,
+    a[href],
+    summary,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="treeitem"],
+    [role="gridcell"],
+    [tabindex]:not([tabindex="-1"])
+  ):focus-visible {
+    outline: 2px solid color-mix(in oklch, var(--ring) 55%, transparent);
+    outline-offset: 2px;
+  }
 }
 
 .glass {

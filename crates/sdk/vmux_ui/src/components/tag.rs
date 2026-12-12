@@ -51,7 +51,7 @@ pub fn Tag(
                 button {
                     r#type: "button",
                     aria_label: translate("common-remove"),
-                    class: "-mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+                    class: "-me-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                     onclick: move |_| handler.call(()),
                     LineIconView { icon: LineIcon::X, class: "size-3".to_string() }
                 }

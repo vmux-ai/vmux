@@ -103,7 +103,7 @@ pub fn RadioGroup(
                             aria_checked: checked,
                             "data-slot": "radio-item",
                             "data-state": if checked { "checked" } else { "unchecked" },
-                            class: "group/radio flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
+                            class: "group/radio flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 text-start transition-colors duration-150 hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
                             onclick: move |_| {
                                 if !disabled {
                                     on_change.call(click_value.clone());

@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::platform::Platform;
 use dioxus::core::Task;
@@ -36,6 +37,8 @@ pub fn HoverCard(
 ) -> Element {
     let mut open = use_signal(|| false);
     let mut timer = use_signal(|| None::<Task>);
+    let content_id = use_hook(|| format!("vmux-hover-card-{}", dioxus::core::current_scope_id().0));
+    let mount_id = content_id.clone();
     let presence = use_presence(open(), 140);
 
     use_drop(move || {
@@ -95,10 +98,12 @@ pub fn HoverCard(
             {trigger}
             if presence.mounted {
                 div {
+                    id: content_id,
                     "data-slot": "hover-card-content",
                     "data-state": presence.state,
+                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
                     class: cn([
-                        "absolute z-[90] w-64 rounded-xl border border-border bg-popover p-3.5 text-ui-xs text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
+                        "absolute z-[90] w-64 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-xs text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                         placement.position_class(),
                         content_class.as_str(),
                     ]),

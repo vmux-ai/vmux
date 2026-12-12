@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::i18n::translate;
@@ -265,14 +266,18 @@ pub fn Combobox(
                 }
             }
             if presence.mounted {
-                div {
-                    id: "{listbox_id}",
-                    role: "listbox",
-                    aria_multiselectable: multiple.then_some("true"),
-                    "data-slot": "combobox-list",
-                    "data-state": presence.state,
-                    onclick: move |event: MouseEvent| event.stop_propagation(),
-                    class: "vmux-scroll-area absolute left-0 right-0 top-full z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
+                {
+                    let list_mount_id = listbox_id.clone();
+                    rsx! {
+                        div {
+                            id: "{listbox_id}",
+                            role: "listbox",
+                            aria_multiselectable: multiple.then_some("true"),
+                            "data-slot": "combobox-list",
+                            "data-state": presence.state,
+                            onmounted: move |_| FloatingCollision::new(list_mount_id.clone()).adjust(),
+                            onclick: move |event: MouseEvent| event.stop_propagation(),
+                            class: "vmux-scroll-area absolute inset-x-0 top-full z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-start shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                     if filtered.is_empty() || enabled_count == 0 {
                         div { class: "px-2.5 py-4 text-center text-ui-xs text-muted-foreground", "{resolved_empty}" }
                     } else {
@@ -331,6 +336,8 @@ pub fn Combobox(
                                 }
                             }
                         }
+                    }
+                }
                     }
                 }
             }
