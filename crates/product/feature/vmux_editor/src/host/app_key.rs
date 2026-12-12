@@ -4,7 +4,6 @@ use bevy::prelude::{
     App, Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Plugin, Query, Res,
     With,
 };
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_command::{
     CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
@@ -42,7 +41,7 @@ impl Plugin for KeyPlugin {
         }
         app.add_plugins((
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
-            UiEventPlugin::<(PickRequest,)>::default(),
+            UiIpcEventPlugin::<(PickRequest,)>::default(),
         ))
         .add_message::<CommandBarOpenRequest>()
         .add_message::<FileStatusPicked>()
@@ -250,14 +249,14 @@ fn open_status_picker(
 }
 
 fn pick_status(
-    trigger: On<UiInput<PickRequest>>,
+    trigger: On<UiEvent<PickRequest>>,
     focus: vmux_layout::stack::FocusedStack,
     locale: Option<Res<ResolvedLocale>>,
     mut picked: MessageWriter<FileStatusPicked>,
     mut open: MessageWriter<CommandBarOpenRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     match &trigger.event().payload.pick {
         CommandBarPick::Picker(next) => {
             let locale = locale

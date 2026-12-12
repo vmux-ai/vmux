@@ -1,7 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{ChildOf, Commands, Entity, On, Query, With};
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
 use vmux_api::mcp::{McpServerEntry, McpServerRequest, McpServerStatus};
 use vmux_ecs::{
@@ -116,9 +115,9 @@ mod tests {
     #[derive(Component)]
     struct Opened(OpenRequest);
 
-    fn capture(trigger: On<UiInput<OpenRequest>>, mut commands: Commands) {
+    fn capture(trigger: On<UiEvent<OpenRequest>>, mut commands: Commands) {
         commands
-            .entity(trigger.event().webview)
+            .entity(trigger.event().page)
             .insert(Opened(trigger.event().payload.clone()));
     }
 
@@ -258,8 +257,8 @@ fn open_route(
     let Ok(route) = routes.get(event.target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: event.webview,
+    commands.trigger(UiEvent {
+        page: event.webview,
         payload: OpenRequest {
             value: route.value.clone(),
             open: event.open,

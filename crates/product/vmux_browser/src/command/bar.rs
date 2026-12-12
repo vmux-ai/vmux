@@ -1,7 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::VmuxRoute;
 use vmux_api::command_bar::{
     InvokeRequest, OpenRequest as CommandBarPageOpenRequest, SearchEngine,
@@ -23,7 +22,10 @@ pub(super) struct CommandBarInputPlugin;
 impl Plugin for CommandBarInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<OpenPageTarget>()
-            .add_plugins(UiEventPlugin::<(CommandBarPageOpenRequest, InvokeRequest)>::default())
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+                CommandBarPageOpenRequest,
+                InvokeRequest,
+            )>::default())
             .add_observer(open)
             .add_observer(invoke)
             .add_systems(Update, dispatch_open_target.before(ReadCommandRequests));
@@ -152,7 +154,7 @@ impl SearchEngines<'_, '_> {
 }
 
 fn open(
-    trigger: On<UiInput<CommandBarPageOpenRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
     search_engine: Option<Single<&SearchEngineSetting>>,
     search_engines: SearchEngines,
     child_of: Query<&ChildOf>,
@@ -168,7 +170,7 @@ fn open(
     mut commands: Commands,
 ) {
     let focus = &*workspace;
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let mut custom_keyboard_restore = false;
     let inline_stack = launcher_hosts
@@ -245,7 +247,7 @@ fn open(
 }
 
 fn invoke(
-    trigger: On<UiInput<InvokeRequest>>,
+    trigger: On<vmux_ecs::UiEvent<InvokeRequest>>,
     contributed_pages: ContributedPages,
     contributed_commands: Query<&ContributedCommand>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
@@ -255,7 +257,7 @@ fn invoke(
     mut invocations: MessageWriter<CommandInvocation>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let caller = users.single().unwrap_or(Entity::PLACEHOLDER);
     let mut custom_keyboard_restore = false;

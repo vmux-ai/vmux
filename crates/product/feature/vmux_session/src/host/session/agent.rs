@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::json;
@@ -495,13 +494,13 @@ impl<'a> ConversationTitle<'a> {
 }
 
 fn resume_choice(
-    trigger: On<UiInput<crate::event::ChatChoiceSelected>>,
+    trigger: On<vmux_ecs::UiEvent<crate::event::ChatChoiceSelected>>,
     choices: Query<&PendingAgentChoice, With<ResumeAgentChoice>>,
     mut continuations: MessageWriter<AgentContinuationRequest>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let Ok(choice) = choices.get(event.webview) else {
+    let Ok(choice) = choices.get(event.page) else {
         return;
     };
     let Some(selected) = choice.options.get(event.payload.index as usize) else {
@@ -515,6 +514,6 @@ fn resume_choice(
         ),
     });
     commands
-        .entity(event.webview)
+        .entity(event.page)
         .remove::<(PendingAgentChoice, ResumeAgentChoice, ChatSynced)>();
 }

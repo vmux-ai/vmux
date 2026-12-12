@@ -1,5 +1,4 @@
 use bevy_app::{App, PostUpdate};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::{PageOpenTarget, UiStatePlugin};
@@ -347,12 +346,12 @@ fn request_key(
 }
 
 fn cancelled(
-    input: On<UiInput<crate::onboarding::ChatCancelSetup>>,
+    input: On<UiEvent<crate::onboarding::ChatCancelSetup>>,
     views: super::SessionViews,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
     mut drafts: Query<&mut Draft>,
 ) {
-    let Some(session) = views.session(input.event().webview) else {
+    let Some(session) = views.session(input.event().page) else {
         return;
     };
     let Ok(id) = sessions.get(session) else {
@@ -414,8 +413,8 @@ fn choose_agent(
     }
     draft.paused = true;
     draft.dirty = true;
-    commands.trigger(UiInput {
-        webview: view,
+    commands.trigger(UiEvent {
+        page: view,
         payload: crate::onboarding::ChatCancelSetup,
     });
     commands

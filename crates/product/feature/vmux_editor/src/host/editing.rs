@@ -9,7 +9,8 @@ use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, Message, MessageReader, MessageWriter, On,
     Plugin, Query, Res, With,
 };
-use bevy_cef::prelude::*;
+#[cfg(test)]
+use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
@@ -59,7 +60,7 @@ impl Plugin for EditorPlugin {
                 DocumentPropertyInput,
                 DocumentFindInput,
             )>::default())
-            .add_plugins(UiEventPlugin::<(ExRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(ExRequest,)>::default())
             .add_message::<ExLineSubmitted>()
             .add_message::<OpenExRequest>()
             .add_systems(Update, open_ex.in_set(WriteCommandBarRequests))
@@ -112,12 +113,12 @@ fn open_ex(
 }
 
 fn submit_ex(
-    trigger: On<UiInput<ExRequest>>,
+    trigger: On<UiEvent<ExRequest>>,
     focus: vmux_layout::stack::FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     submitted.write(ExLineSubmitted {
         stack: focus.stack,
         line: trigger.event().payload.line.clone(),

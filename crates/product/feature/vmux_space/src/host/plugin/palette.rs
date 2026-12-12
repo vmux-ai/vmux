@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarResultItem, OpenRequest as CommandBarOpenUrlRequest,
 };
@@ -182,8 +181,8 @@ fn activate_contribution(
         return;
     }
     if manage.contains(event.target) {
-        commands.trigger(UiInput {
-            webview: event.webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: event.webview,
             payload: CommandBarOpenUrlRequest {
                 value: SpacePlugin::url().to_string(),
                 open: event.open,

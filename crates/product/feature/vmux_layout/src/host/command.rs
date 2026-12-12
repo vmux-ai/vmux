@@ -1,6 +1,5 @@
 use bevy::ecs::system::Commands;
 use bevy::{ecs::relationship::Relationship, prelude::*};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_command::CommandBarDismiss;
 use vmux_command::ReadCommandRequests;
@@ -32,13 +31,13 @@ impl Plugin for LayoutRequestPlugin {
                 .chain()
                 .in_set(ReadCommandRequests),
         )
-        .add_plugins(UiEventPlugin::<(SwitchTabRequest,)>::default())
+        .add_plugins(vmux_ecs::UiIpcEventPlugin::<(SwitchTabRequest,)>::default())
         .add_observer(switch_tab);
     }
 }
 
 fn switch_tab(
-    trigger: On<UiInput<SwitchTabRequest>>,
+    trigger: On<vmux_ecs::UiEvent<SwitchTabRequest>>,
     child_of: Query<&ChildOf>,
     launcher_hosts: Query<(), With<HostsLauncher>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
@@ -49,7 +48,7 @@ fn switch_tab(
     mut close: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let target = leaf_panes
         .iter()
@@ -101,13 +100,14 @@ mod tests {
             .spawn((HostsLauncher, ChildOf(launcher)))
             .id();
 
-        app.world_mut().trigger(UiInput::<SwitchTabRequest> {
-            webview,
-            payload: SwitchTabRequest {
-                pane: pane.to_bits(),
-                index: 1,
-            },
-        });
+        app.world_mut()
+            .trigger(vmux_ecs::UiEvent::<SwitchTabRequest> {
+                page: webview,
+                payload: SwitchTabRequest {
+                    pane: pane.to_bits(),
+                    index: 1,
+                },
+            });
 
         let requests = app
             .world_mut()

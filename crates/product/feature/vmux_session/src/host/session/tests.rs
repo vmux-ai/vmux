@@ -3,7 +3,6 @@ use super::*;
 use crate::event::ChatItem;
 use crate::state::ChatUiState;
 #[cfg(host)]
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{AgentRequest, AgentRequestId};
 use vmux_ecs::PendingPromptAttachments;
@@ -785,8 +784,8 @@ fn agent_choice_request_and_selection_emit_a_continuation() {
     assert!(app.world().get::<PendingAgentChoice>(webview).is_some());
     assert!(app.world().get::<ChatSynced>(webview).is_none());
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: crate::event::ChatChoiceSelected { index: 1 },
     });
     app.world_mut().flush();

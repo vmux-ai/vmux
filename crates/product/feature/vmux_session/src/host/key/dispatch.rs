@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
@@ -212,8 +211,8 @@ fn choose(
             });
         }
         ChatListKind::Choice => {
-            commands.trigger(UiInput {
-                webview: caller,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: caller,
                 payload: ChatChoiceSelected {
                     index: selected as u32,
                 },
@@ -289,8 +288,8 @@ fn choose_number(
     if binding.0 as usize >= choice.options.len() {
         return;
     }
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: ChatChoiceSelected { index: binding.0 },
     });
 }

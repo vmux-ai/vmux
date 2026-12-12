@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
@@ -45,8 +44,8 @@ impl Plugin for ChatPromptInputPlugin {
                 ChatClearQueue,
                 ChatCancelQueuedPrompt,
                 ChatApproval,
+                ChatChoiceSelected,
             )>::default())
-            .add_plugins(UiEventPlugin::<(ChatChoiceSelected,)>::default())
             .add_observer(submit)
             .add_observer(cancel)
             .add_observer(stop)
@@ -229,8 +228,8 @@ fn stop(
     if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
-        commands.trigger(UiInput {
-            webview: trigger.event().page,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: trigger.event().page,
             payload: crate::onboarding::ChatCancelSetup,
         });
         return;
@@ -274,8 +273,8 @@ fn cancel(
     if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
-        commands.trigger(UiInput {
-            webview: trigger.event().page,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: trigger.event().page,
             payload: crate::onboarding::ChatCancelSetup,
         });
         return;
@@ -311,8 +310,8 @@ fn escape(
     if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: crate::onboarding::ChatCancelSetup,
         });
         return;
