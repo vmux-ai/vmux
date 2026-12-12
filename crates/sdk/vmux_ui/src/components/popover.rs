@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use dioxus::prelude::*;
@@ -36,6 +37,8 @@ pub fn Popover(
 ) -> Element {
     let presence = use_presence(open, 140);
     let root_id = use_hook(|| format!("vmux-popover-{}", dioxus::core::current_scope_id().0));
+    let content_id = format!("{root_id}-content");
+    let mount_id = content_id.clone();
     Dismissal::use_listener(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
@@ -70,13 +73,15 @@ pub fn Popover(
             }
             if presence.mounted {
                 div {
+                    id: content_id,
                     role: "dialog",
                     aria_label: (!aria_label.is_empty()).then_some(aria_label),
                     "data-slot": "popover-content",
                     "data-state": presence.state,
+                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
                     onclick: move |event: MouseEvent| event.stop_propagation(),
                     class: cn([
-                        "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-ui-sm text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
+                        "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-sm text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                         placement.position_class(),
                         content_class.as_str(),
                     ]),

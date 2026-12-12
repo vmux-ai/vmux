@@ -67,7 +67,7 @@ pub fn Accordion(
                                     disabled,
                                     aria_expanded: is_open,
                                     aria_controls: "{panel_id}",
-                                    class: "flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-ui font-medium text-foreground transition-colors duration-150 hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
+                                    class: "flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-start text-ui font-medium text-foreground transition-colors duration-150 hover:bg-surface-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
                                     onclick: move |_| {
                                         if !disabled {
                                             on_toggle.call(click_id.clone());

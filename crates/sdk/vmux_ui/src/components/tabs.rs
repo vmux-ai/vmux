@@ -162,7 +162,7 @@ pub fn Tabs(
                                     button {
                                         r#type: "button",
                                         aria_label: translate("tabs-close"),
-                                        class: "ml-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+                                        class: "ms-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                                         onclick: move |_| handler.call(close_id.clone()),
                                         "×"
                                     }

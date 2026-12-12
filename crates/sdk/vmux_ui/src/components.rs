@@ -40,6 +40,7 @@ pub mod effort_menu;
 pub mod error_state;
 pub mod field;
 pub mod filter;
+pub mod floating;
 pub mod hover_card;
 pub mod icon;
 pub mod inline_edit;

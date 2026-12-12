@@ -159,11 +159,11 @@ pub fn TreeView(
                             role: "treeitem",
                             aria_expanded: if row.has_children { Some(row.expanded) } else { None },
                             aria_selected: is_selected,
-                            style: "height: {vrow.height}px; padding-left: {indent_px}px;",
+                            style: "height: {vrow.height}px; padding-inline-start: {indent_px}px;",
                             class: if is_selected {
-                                "flex cursor-pointer select-none items-center gap-1.5 bg-surface-hover pr-3 text-ui-xs font-medium text-foreground transition-colors duration-150"
+                                "flex cursor-pointer select-none items-center gap-1.5 bg-surface-hover pe-3 text-ui-xs font-medium text-foreground transition-colors duration-150"
                             } else {
-                                "flex cursor-pointer select-none items-center gap-1.5 pr-3 text-ui-xs text-foreground-secondary transition-colors duration-150 hover:bg-surface-subtle"
+                                "flex cursor-pointer select-none items-center gap-1.5 pe-3 text-ui-xs text-foreground-secondary transition-colors duration-150 hover:bg-surface-subtle"
                             },
                             onclick: move |_| {
                                 if let Some(handler) = on_select {
@@ -184,7 +184,7 @@ pub fn TreeView(
                                         class: if row.expanded {
                                             "size-3 rotate-90 transition-transform duration-150 ease-out motion-reduce:transition-none".to_string()
                                         } else {
-                                            "size-3 transition-transform duration-150 ease-out motion-reduce:transition-none".to_string()
+                                            "size-3 transition-transform duration-150 ease-out rtl:rotate-180 motion-reduce:transition-none".to_string()
                                         },
                                     }
                                 }

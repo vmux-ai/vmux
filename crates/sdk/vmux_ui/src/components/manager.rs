@@ -323,7 +323,7 @@ pub fn ManagerHeader(
                 }
                 input {
                     r#type: "search",
-                    class: "mt-3 w-full rounded-lg bg-surface-subtle px-4 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-surface-hover",
+                    class: "mt-3 w-full rounded-lg bg-surface-subtle px-4 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring/45",
                     placeholder: "{search_placeholder}",
                     value: "{search_value}",
                     oninput: move |event| onsearch.call(event),

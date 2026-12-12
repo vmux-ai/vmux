@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::i18n::translate;
@@ -88,6 +89,8 @@ pub fn DatePicker(
     let mut open = use_signal(|| false);
     let mut view_year = use_signal(|| initial.year);
     let mut view_month = use_signal(|| initial.month);
+    let popover_id = use_hook(|| format!("vmux-datepicker-{}", dioxus::core::current_scope_id().0));
+    let mount_id = popover_id.clone();
     let presence = use_presence(open(), 140);
 
     Dismissal::use_listener(open(), EventHandler::new(move |()| open.set(false)));
@@ -134,11 +137,13 @@ pub fn DatePicker(
             }
             if presence.mounted {
                 div {
+                    id: popover_id,
                     role: "dialog",
                     "data-slot": "date-picker-popover",
                     "data-state": presence.state,
+                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
                     onclick: move |event: MouseEvent| event.stop_propagation(),
-                    class: "absolute left-0 top-full z-[90] mt-2 w-64 rounded-xl border border-border bg-popover p-3 text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
+                    class: "absolute start-0 top-full z-[90] mt-2 w-64 rounded-xl border border-border bg-popover p-3 text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                     div { class: "mb-2 flex items-center justify-between gap-2",
                         button {
                             r#type: "button",
@@ -149,7 +154,7 @@ pub fn DatePicker(
                                 view_year.set(y);
                                 view_month.set(m);
                             },
-                            LineIconView { icon: LineIcon::ChevronLeft, class: "size-3.5".to_string() }
+                            LineIconView { icon: LineIcon::ChevronLeft, class: "size-3.5 rtl:rotate-180".to_string() }
                         }
                         span { class: "text-ui-sm font-semibold tabular-nums", "{grid.month_label()} {grid.year}" }
                         button {
@@ -161,7 +166,7 @@ pub fn DatePicker(
                                 view_year.set(y);
                                 view_month.set(m);
                             },
-                            LineIconView { icon: LineIcon::ChevronRight, class: "size-3.5".to_string() }
+                            LineIconView { icon: LineIcon::ChevronRight, class: "size-3.5 rtl:rotate-180".to_string() }
                         }
                     }
                     div { class: "mb-1 grid grid-cols-7 text-center font-mono text-[10px] text-muted-foreground",
