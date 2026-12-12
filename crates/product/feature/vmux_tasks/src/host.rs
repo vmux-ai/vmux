@@ -1,5 +1,5 @@
 use bevy::prelude::{App, Plugin};
-use bevy_cef::prelude::UiEventPlugin;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
@@ -21,7 +21,7 @@ impl Plugin for TasksPagePlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             HostedUiPlugin::<board::TasksBoard>::new(Self::manifest()),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 TasksRefreshRequest,
                 TasksViewModeRequest,
                 TasksSelectRequest,
@@ -30,7 +30,7 @@ impl Plugin for TasksPagePlugin {
                 TasksUpdateStatusRequest,
                 TasksUpdatePriorityRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 TasksFormOpenRequest,
                 TasksFormUpdateRequest,
                 TasksFormCloseRequest,

@@ -182,7 +182,7 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
 mod tests {
     use super::*;
     use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
-    use bevy_cef::prelude::UiInput;
+    use vmux_ecs::UiEvent;
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
@@ -225,8 +225,8 @@ mod tests {
             RunState::Idle,
         ));
 
-        app.world_mut().trigger(UiInput {
-            webview: board,
+        app.world_mut().trigger(UiEvent {
+            page: board,
             payload: TasksLaunchSessionRequest {
                 task_id: "TSK-1".into(),
             },

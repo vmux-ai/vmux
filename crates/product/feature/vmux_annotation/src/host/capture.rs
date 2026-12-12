@@ -182,9 +182,9 @@ mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
     use bevy::prelude::MinimalPlugins;
-    use bevy_cef::prelude::UiInput;
     use vmux_api::annotation::AnnotationCreateRequest;
     use vmux_capture::screenshots::CapturedScreenshot;
+    use vmux_ecs::UiEvent;
 
     #[test]
     fn region_crop_expands_pins_and_clamps_boxes() {
@@ -236,8 +236,8 @@ mod tests {
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::VisualRegion {
                     url: "file:///tmp/mockup.png".into(),

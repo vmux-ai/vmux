@@ -8,6 +8,7 @@ use vmux_api::annotation::{
 };
 use vmux_api::command_bar::{OpenRequest, PromptRequest};
 use vmux_api::prompt_media::ChatSubmitAttachment;
+use vmux_ecs::UiEvent;
 
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
 
@@ -180,7 +181,7 @@ impl RegionLabel<'_> {
 }
 
 fn on_session(
-    trigger: On<UiInput<AnnotationDispatchSessionRequest>>,
+    trigger: On<UiEvent<AnnotationDispatchSessionRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,
@@ -251,7 +252,7 @@ fn on_session(
     state.dirty_store = true;
     state.dirty_ui = true;
     commands.trigger(UiInput {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         payload: PromptRequest {
             text: prompt,
             target_url,
@@ -261,7 +262,7 @@ fn on_session(
 }
 
 fn on_jump(
-    trigger: On<UiInput<AnnotationJumpRequest>>,
+    trigger: On<UiEvent<AnnotationJumpRequest>>,
     records: Query<&AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
     mut commands: Commands,
@@ -279,7 +280,7 @@ fn on_jump(
     state.tray_open = false;
     state.dirty_ui = true;
     commands.trigger(UiInput {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         payload: OpenRequest {
             value: target,
             open: None,
@@ -378,8 +379,8 @@ mod tests {
             .insert_resource(ActiveAnnotationSpace("pr-space".to_string()));
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::VisualRegion {
                     url: "http://127.0.0.1:4173/".into(),
@@ -397,8 +398,8 @@ mod tests {
                 body: "Increase button contrast".into(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::DiffLine {
                     repo_root: "/repo".into(),
@@ -414,8 +415,8 @@ mod tests {
         });
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationDispatchSessionRequest {
                 ids: Vec::new(),
                 extra_instruction: Some("Run tests after fixing".into()),
@@ -464,8 +465,8 @@ mod tests {
             .insert_resource(ActiveAnnotationSpace("jump-space".to_string()));
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::CodeRange {
                     file_path: "/work/src/router.rs".into(),
@@ -477,8 +478,8 @@ mod tests {
                 body: "Simplify backoff".into(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::DiffLine {
                     repo_root: "/work".into(),
@@ -504,8 +505,8 @@ mod tests {
             list.into_iter().map(|(_, id)| id).collect()
         };
         for id in ids {
-            app.world_mut().trigger(UiInput {
-                webview: Entity::PLACEHOLDER,
+            app.world_mut().trigger(UiEvent {
+                page: Entity::PLACEHOLDER,
                 payload: AnnotationJumpRequest { id },
             });
         }

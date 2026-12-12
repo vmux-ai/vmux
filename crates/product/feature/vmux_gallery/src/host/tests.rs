@@ -1,7 +1,6 @@
 use super::*;
 use crate::ArgsPatch;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::PageMetadata;
+use vmux_ecs::{PageMetadata, UiEvent};
 
 #[test]
 fn registered_ron_definitions_decode_and_accept_every_named_preset() {
@@ -27,8 +26,8 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
         );
         for (index, preset) in definition.presets.iter().enumerate() {
             let revision = app.world().get::<Preview>(page).unwrap().revision;
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(UiEvent {
+                page,
                 payload: GalleryPresetRequest { revision, index },
             });
             app.update();
@@ -50,8 +49,8 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
     let mut app = App::new();
     app.add_plugins(PreviewPlugin);
     let page = app.world_mut().spawn(Preview::default()).id();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryConfigureRequest {
             revision: 0,
             args: ArgsPatch {
@@ -66,8 +65,8 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
         .iter()
         .position(|preset| preset.name == "DisabledOutline")
         .expect("required Button preset");
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryPresetRequest { revision: 0, index },
     });
     app.update();
@@ -76,8 +75,8 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
     assert_eq!(preview.text, "Disabled preview");
     assert_eq!(preview.button_variant, "outline");
     assert_eq!(preview.button_size, "md");
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryPresetRequest {
             revision: 1,
             index: 0,
@@ -94,8 +93,8 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
     let mut app = App::new();
     app.add_plugins(PreviewPlugin);
     let page = app.world_mut().spawn(Preview::default()).id();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryConfigureRequest {
             revision: 0,
             args: ArgsPatch {
@@ -112,8 +111,8 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
     assert!(preview.disabled && preview.has_attachment);
     assert_eq!(preview.text, "Disabled preview");
     assert_eq!(preview.model, "fast");
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryTextRequest {
             revision: 0,
             text: "interactive input".into(),
@@ -124,8 +123,8 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
         app.world().get::<Preview>(page).unwrap().text,
         "Disabled preview"
     );
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryConfigureRequest {
             revision: 0,
             args: ArgsPatch {
@@ -140,8 +139,8 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
         app.world().get::<Preview>(page).unwrap().text,
         "Disabled preview"
     );
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryConfigureRequest {
             revision: 0,
             args: ArgsPatch {
@@ -191,8 +190,8 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
         })
         .id();
     app.world_mut().entity_mut(page).insert(Preview::default());
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryTextRequest {
             revision: 1,
             text: "hello".into(),
@@ -205,8 +204,8 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
     let preview = app.world().get::<Preview>(page).unwrap();
     assert_eq!(preview.story, Story::PromptComposer);
     assert!(preview.text.is_empty());
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryTextRequest {
             revision: 1,
             text: "stale".into(),
@@ -239,19 +238,19 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     app.add_plugins(PreviewPlugin);
     let first = app.world_mut().spawn(Preview::default()).id();
     let second = app.world_mut().spawn(Preview::default()).id();
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: GalleryTextRequest {
             revision: 0,
             text: "Explain this component".into(),
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: GalleryAttachRequest { revision: 0 },
     });
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: GallerySubmitRequest { revision: 0 },
     });
     app.update();
@@ -261,12 +260,12 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     assert!(preview.text.is_empty());
     assert_eq!(crate::Examples::from(preview).attachments.len(), 1);
     assert!(!app.world().get::<Preview>(second).unwrap().running);
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: GalleryStopRequest { revision: 0 },
     });
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: GalleryRemoveAttachmentRequest {
             revision: 0,
             index: 0,
@@ -283,16 +282,16 @@ fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
     let mut app = App::new();
     app.add_plugins(PreviewPlugin);
     let page = app.world_mut().spawn(Preview::default()).id();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryDisabledRequest { disabled: true },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryAttachRequest { revision: 0 },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryTextRequest {
             revision: 0,
             text: "ignored".into(),
@@ -304,13 +303,13 @@ fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
         app.world().get::<Preview>(page).unwrap().interaction_count,
         0
     );
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryResetRequest,
     });
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: GalleryTextRequest {
             revision: 1,
             text: "accepted".into(),
@@ -331,8 +330,8 @@ fn progress_refuses_non_finite_values_and_clamps_finite_input() {
         (f64::INFINITY, 100.0),
         (-10.0, 0.0),
     ] {
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: GalleryProgressRequest { revision: 0, value },
         });
         app.update();

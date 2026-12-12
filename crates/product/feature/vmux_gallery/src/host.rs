@@ -1,8 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::{App, Component, Plugin, Query};
-use bevy_cef::prelude::UiEventPlugin;
 use preview::PreviewPlugin;
-use vmux_ecs::UiState;
+use vmux_ecs::{UiIpcEventPlugin, UiState};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
@@ -32,7 +31,7 @@ impl Plugin for GalleryPlugin {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             HostedUiPlugin::<Preview>::new(Self::manifest()),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 GalleryDisabledRequest,
                 GalleryTextRequest,
                 GalleryCheckedRequest,
@@ -42,7 +41,7 @@ impl Plugin for GalleryPlugin {
                 GalleryClickRequest,
                 GalleryResetRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 GalleryMenuRequest,
                 GalleryCursorRequest,
                 GalleryAgentRequest,
@@ -52,7 +51,7 @@ impl Plugin for GalleryPlugin {
                 GalleryProjectRequest,
                 GalleryBranchRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 GallerySubmitRequest,
                 GalleryStopRequest,
                 GalleryAttachRequest,
@@ -62,7 +61,7 @@ impl Plugin for GalleryPlugin {
                 GalleryConfigureRequest,
                 GalleryPresetRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 GallerySidebarFilterRequest,
                 GalleryIconFilterRequest,
                 GalleryIconSizeRequest,

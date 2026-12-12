@@ -5,7 +5,7 @@ use bevy::prelude::{Add, App, Commands, Component, Entity, EntityEvent, On, Plug
 use bevy::time::Time;
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::PromptRequest;
-use vmux_ecs::{UiState, UiStatePlugin};
+use vmux_ecs::{UiEvent, UiState, UiStatePlugin};
 
 use crate::driver::TasksIo;
 use crate::{
@@ -76,8 +76,8 @@ fn on_add(trigger: On<Add<TasksBoard>>, mut boards: Query<&mut TasksBoard>) {
     board.dirty = true;
 }
 
-fn on_refresh(trigger: On<UiInput<TasksRefreshRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_refresh(trigger: On<UiEvent<TasksRefreshRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     if let Some(root) = &trigger.event().payload.root
@@ -97,16 +97,16 @@ fn on_refresh(trigger: On<UiInput<TasksRefreshRequest>>, mut boards: Query<&mut 
     board.dirty = true;
 }
 
-fn on_view_mode(trigger: On<UiInput<TasksViewModeRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_view_mode(trigger: On<UiEvent<TasksViewModeRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     board.view_mode = trigger.event().payload.mode;
     board.dirty = true;
 }
 
-fn on_select(trigger: On<UiInput<TasksSelectRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_select(trigger: On<UiEvent<TasksSelectRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     board
@@ -116,10 +116,10 @@ fn on_select(trigger: On<UiInput<TasksSelectRequest>>, mut boards: Query<&mut Ta
 }
 
 fn on_filter_cycle(
-    trigger: On<UiInput<TasksFilterCycleRequest>>,
+    trigger: On<UiEvent<TasksFilterCycleRequest>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     board
@@ -128,8 +128,8 @@ fn on_filter_cycle(
     board.dirty = true;
 }
 
-fn on_form_open(trigger: On<UiInput<TasksFormOpenRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_form_open(trigger: On<UiEvent<TasksFormOpenRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     board.form.open = !board.form.open;
@@ -142,10 +142,10 @@ fn on_form_open(trigger: On<UiInput<TasksFormOpenRequest>>, mut boards: Query<&m
 }
 
 fn on_form_update(
-    trigger: On<UiInput<TasksFormUpdateRequest>>,
+    trigger: On<UiEvent<TasksFormUpdateRequest>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let req = &trigger.event().payload;
@@ -156,8 +156,8 @@ fn on_form_update(
     board.dirty = true;
 }
 
-fn on_form_close(trigger: On<UiInput<TasksFormCloseRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_form_close(trigger: On<UiEvent<TasksFormCloseRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     board.form.open = false;
@@ -165,11 +165,11 @@ fn on_form_close(trigger: On<UiInput<TasksFormCloseRequest>>, mut boards: Query<
 }
 
 fn on_form_submit(
-    trigger: On<UiInput<TasksFormSubmitRequest>>,
+    trigger: On<UiEvent<TasksFormSubmitRequest>>,
     mut boards: Query<&mut TasksBoard>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let Ok(mut board) = boards.get_mut(entity) else {
         return;
     };
@@ -185,14 +185,14 @@ fn on_form_submit(
     };
     board.form = TaskFormState::default();
     board.dirty = true;
-    commands.trigger(UiInput {
-        webview: entity,
+    commands.trigger(UiEvent {
+        page: entity,
         payload: req,
     });
 }
 
-fn on_create(trigger: On<UiInput<TasksCreateRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_create(trigger: On<UiEvent<TasksCreateRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let req = &trigger.event().payload;
@@ -253,10 +253,10 @@ fn on_create(trigger: On<UiInput<TasksCreateRequest>>, mut boards: Query<&mut Ta
 }
 
 fn on_update_status(
-    trigger: On<UiInput<TasksUpdateStatusRequest>>,
+    trigger: On<UiEvent<TasksUpdateStatusRequest>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let req = &trigger.event().payload;
@@ -275,10 +275,10 @@ fn on_update_status(
 }
 
 fn on_update_priority(
-    trigger: On<UiInput<TasksUpdatePriorityRequest>>,
+    trigger: On<UiEvent<TasksUpdatePriorityRequest>>,
     mut boards: Query<&mut TasksBoard>,
 ) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let req = &trigger.event().payload;
@@ -296,8 +296,8 @@ fn on_update_priority(
     board.dirty = true;
 }
 
-fn on_delete(trigger: On<UiInput<TasksDeleteRequest>>, mut boards: Query<&mut TasksBoard>) {
-    let Ok(mut board) = boards.get_mut(trigger.event().webview) else {
+fn on_delete(trigger: On<UiEvent<TasksDeleteRequest>>, mut boards: Query<&mut TasksBoard>) {
+    let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let id = &trigger.event().payload.task_id;
@@ -320,12 +320,12 @@ fn on_delete(trigger: On<UiInput<TasksDeleteRequest>>, mut boards: Query<&mut Ta
 }
 
 fn on_launch_session(
-    trigger: On<UiInput<TasksLaunchSessionRequest>>,
+    trigger: On<UiEvent<TasksLaunchSessionRequest>>,
     mut boards: Query<&mut TasksBoard>,
     time: Option<Res<Time>>,
     mut commands: Commands,
 ) {
-    let entity: Entity = trigger.event().webview;
+    let entity: Entity = trigger.event_target();
     let Ok(mut board) = boards.get_mut(entity) else {
         return;
     };
@@ -385,8 +385,8 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: TasksCreateRequest {
                 title: "Ship vmux://tasks/".into(),
                 priority: TaskPriority::High,
@@ -401,8 +401,8 @@ mod tests {
         assert_eq!(board.tasks[0].id, "TSK-1");
         assert_eq!(board.tasks[0].status, TaskStatus::Backlog);
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: TasksLaunchSessionRequest {
                 task_id: "TSK-1".into(),
             },
@@ -418,8 +418,8 @@ mod tests {
         assert_eq!(reloaded[0].status, TaskStatus::InProgress);
         assert_eq!(reloaded[0].branch, "tsk-1");
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: TasksDeleteRequest {
                 task_id: "TSK-1".into(),
             },

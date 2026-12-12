@@ -195,8 +195,8 @@ mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
     use bevy::prelude::MinimalPlugins;
-    use bevy_cef::prelude::UiInput;
     use vmux_api::annotation::{AnnotationCreateRequest, VisualRegion};
+    use vmux_ecs::UiEvent;
 
     #[test]
     fn browser_snapshot_hit_test_upgrades_visual_region_to_innermost_element() {
@@ -209,8 +209,8 @@ mod tests {
             .insert_resource(ActiveAnnotationSpace("dom-space".to_string()));
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
             payload: AnnotationCreateRequest {
                 anchor: AnnotationAnchor::VisualRegion {
                     url: "http://127.0.0.1:4173/dashboard".into(),
