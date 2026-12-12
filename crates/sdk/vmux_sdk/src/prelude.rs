@@ -2,6 +2,8 @@
 pub use crate::DefaultPlugins;
 #[cfg(feature = "ecs")]
 pub use crate::MinimalPlugins;
+#[cfg(feature = "mobile")]
+pub use crate::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use crate::ServerPlugins;
 pub use bevy_app::{
@@ -182,3 +184,5 @@ pub use vmux_window::{
 };
 #[cfg(feature = "window-diagnostics")]
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};
+#[cfg(feature = "mobile")]
+pub use vmux_window::{MobileHostConfig, MobileHostPlugin, MobileRuntime};

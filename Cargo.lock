@@ -12419,6 +12419,7 @@ dependencies = [
  "block2 0.6.2",
  "cargo-packager-updater",
  "dioxus",
+ "dioxus-ssr",
  "gtk",
  "image",
  "objc2 0.6.4",
@@ -12428,6 +12429,7 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "raw-window-handle 0.6.2",
  "rfd",
+ "rkyv",
  "semver",
  "serde",
  "tempfile",
@@ -12446,6 +12448,7 @@ dependencies = [
  "vmux_runner",
  "vmux_task",
  "vmux_test",
+ "vmux_ui",
 ]
 
 [[package]]

@@ -64,7 +64,7 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         name: "mobile",
         release_cmd: "vmux bundle --platform ios",
         summary_key: "dx-ex-mobile",
-        code: "App::new()\n    .add_plugins((\n        MinimalPlugins,\n        TodoPlugin,\n    ))\n    .run();",
+        code: "let config = MobileHostConfig::new(\"Todo Mobile\")\n    .page_of::<TodoPageView>();\nApp::new()\n    .add_plugins((\n        MobilePlugins.set(MobileHostPlugin::new(config)),\n        TodoPlugin,\n    ))\n    .run();",
     },
     CuratedExample {
         target: "Service",

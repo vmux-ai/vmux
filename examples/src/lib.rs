@@ -1,3 +1,6 @@
+#[cfg(any(feature = "window", feature = "mobile"))]
+pub mod counter;
+
 pub const STYLESHEET: &str = include_str!(concat!(env!("OUT_DIR"), "/tailwind.css"));
 
 pub const EXAMPLES: &[&str] = &["tui"];

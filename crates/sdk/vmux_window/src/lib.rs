@@ -18,6 +18,8 @@ pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin, DiagnosticsSetup};
 pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "relaunch")]
 pub use driver::relaunch;
+#[cfg(feature = "mobile")]
+pub use mobile::{MobileHostConfig, MobileHostPlugin, MobileRuntime};
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
@@ -40,6 +42,8 @@ mod display;
     all(target_os = "macos", feature = "macos-glass"),
 ))]
 mod driver;
+#[cfg(feature = "mobile")]
+pub mod mobile;
 #[cfg(feature = "notify")]
 pub mod notify;
 #[cfg(feature = "shutdown-signal")]

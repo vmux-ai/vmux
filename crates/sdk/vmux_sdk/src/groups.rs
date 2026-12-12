@@ -1,6 +1,7 @@
 #[cfg(any(
     feature = "ecs",
     feature = "window",
+    feature = "mobile",
     feature = "http-server",
     feature = "quic-server"
 ))]
@@ -40,6 +41,22 @@ impl PluginGroup for DefaultPlugins {
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
         builder.add(vmux_window::WindowHostPlugin::default())
+    }
+}
+
+#[cfg(feature = "mobile")]
+pub struct MobilePlugins;
+
+#[cfg(feature = "mobile")]
+impl PluginGroup for MobilePlugins {
+    fn build(self) -> PluginGroupBuilder {
+        PluginGroupBuilder::start::<Self>()
+            .add(vmux_ecs::ScheduleExecutorPlugin::default())
+            .add(vmux_ecs::time::TimePlugin)
+            .add(vmux_ecs::PrimitivesPlugin)
+            .add(vmux_ecs::OperationPlugin)
+            .add(vmux_ecs::ShutdownPlugin)
+            .add(vmux_window::MobileHostPlugin::default())
     }
 }
 

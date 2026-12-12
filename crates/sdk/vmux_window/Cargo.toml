@@ -13,6 +13,8 @@ categories = ["gui", "os"]
 default = []
 winit = ["dep:bevy_winit"]
 native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_runner/winit", "vmux_page/native"]
+mobile = ["dep:dioxus", "dep:vmux_ui", "vmux_page/host"]
+mobile-native = ["mobile", "dioxus/mobile"]
 menu = ["dep:vmux_menu"]
 menu-native = ["menu", "vmux_menu/native"]
 notify = ["dep:bevy_tasks", "dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
@@ -40,6 +42,7 @@ bevy_math = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
 cargo-packager-updater = { version = "0.2", optional = true }
+dioxus = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 semver = { version = "1", optional = true }
 tokio = { workspace = true, optional = true }
@@ -55,6 +58,7 @@ vmux_page = { version = "=0.0.35", path = "../vmux_page", features = ["host"] }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
 vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
+vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_input = { workspace = true, optional = true }
@@ -124,6 +128,8 @@ raw-window-handle = { version = "0.6", optional = true }
 [dev-dependencies]
 bevy_tasks = { workspace = true }
 dioxus = { workspace = true }
+dioxus-ssr = "=0.7.9"
+rkyv = { workspace = true }
 serde = { workspace = true }
 tempfile = "3"
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
