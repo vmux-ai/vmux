@@ -1007,5 +1007,15 @@ mod tests {
         let sitemap = include_str!("../public/sitemap.xml");
         assert!(sitemap.contains("<loc>https://vmux.ai/ui</loc>"));
         assert!(sitemap.contains("<loc>https://vmux.ai/ja/ui</loc>"));
+        assert!(
+            ui_html.contains("tabindex=\"0\"") && ui_html.contains("@vmux-ai/vmux"),
+            "/ui HoverCard trigger must be keyboard-focusable"
+        );
+        let features_html = render_route("/features");
+        assert!(
+            features_html.contains("Command Bar")
+                && !features_html.contains("Address-bar Agent Toolbar"),
+            "/features must reflect #1908 updated workflows lead and removed Agent Toolbar"
+        );
     }
 }

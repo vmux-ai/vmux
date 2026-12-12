@@ -92,6 +92,26 @@ impl PageHost for WebPageHost {
         let _ = element_id;
     }
 
+    fn show_element_popover(&self, element_id: &str) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Some(el) = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.get_element_by_id(element_id))
+                .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+            else {
+                return;
+            };
+            if let Ok(method) = js_sys::Reflect::get(&el, &"showPopover".into())
+                && let Ok(func) = method.dyn_into::<js_sys::Function>()
+            {
+                let _ = func.call0(&el);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = element_id;
+    }
+
     fn show_dropdown_popover(&self, element_id: &str) {
         #[cfg(target_arch = "wasm32")]
         {

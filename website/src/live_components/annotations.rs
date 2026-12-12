@@ -216,25 +216,40 @@ impl PageHost for AnnotationPreviewHost {
 
 #[component]
 pub(super) fn AnnotationsPreview(active_step: usize) -> Element {
-    let _ = active_step;
     let state = use_signal(initial_annotation_state);
     let error = use_signal(|| None::<String>);
     use_context_provider(move || HostBinding(Rc::new(AnnotationPreviewHost { state })));
     use_context_provider(move || UiStateBinding { state, error });
+    let (header_label, active_url, active_title, page_kind) = match active_step {
+        1 => ("vmux://git/ · pulse-api", "vmux://git/", "pulse-api", "git"),
+        2 => (
+            "vmux://session/ · /address-annotations",
+            "vmux://session/",
+            "Batch dispatch",
+            "session",
+        ),
+        _ => (
+            "http://127.0.0.1:4173/dashboard · Browser",
+            "http://127.0.0.1:4173/dashboard",
+            "Dashboard",
+            "browser",
+        ),
+    };
 
     rsx! {
         div {
             "data-vmux-annotations-preview": "true",
+            "data-active-step": "{active_step}",
             class: "rounded-2xl border border-border bg-surface/60 px-6 py-8",
             div { class: "mx-auto flex min-h-[22rem] max-w-xl flex-col items-end",
                 div { class: "flex w-full items-center justify-between rounded-xl border border-border/70 bg-card/80 px-3.5 py-2",
                     span { class: "font-mono text-xs text-muted-foreground",
-                        "vmux://git/ · pulse-api"
+                        "{header_label}"
                     }
                     AnnotationTray {
-                        active_url: "http://127.0.0.1:4173/dashboard".to_string(),
-                        active_title: "Dashboard".to_string(),
-                        page_kind: "browser".to_string(),
+                        active_url: active_url.to_string(),
+                        active_title: active_title.to_string(),
+                        page_kind: page_kind.to_string(),
                         on_overlay_active: move |_| {},
                     }
                 }

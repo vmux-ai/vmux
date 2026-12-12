@@ -71,7 +71,7 @@ const CODE_HOVER_CARD: &str = r#"use vmux_ui::components::hover_card::{HoverCard
 rsx! {
     HoverCard {
         placement: HoverCardPlacement::Top,
-        trigger: rsx! { span { class: "underline", "@vmux-ai" } },
+        trigger: rsx! { span { tabindex: "0", class: "underline", "@vmux-ai" } },
         "Rich preview card that stays open while hovered."
     }
 }"#;
@@ -287,7 +287,9 @@ pub(super) fn ParityAdvancedSections() -> Element {
                     HoverCard {
                         placement: HoverCardPlacement::Top,
                         trigger: rsx! {
-                            span { class: "cursor-pointer rounded-md border border-border bg-card px-3 py-1.5 font-mono text-xs font-medium text-foreground underline decoration-border-strong underline-offset-4",
+                            span {
+                                tabindex: "0",
+                                class: "cursor-pointer rounded-md border border-border bg-card px-3 py-1.5 font-mono text-xs font-medium text-foreground underline decoration-border-strong underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                                 "@vmux-ai/vmux"
                             }
                         },
