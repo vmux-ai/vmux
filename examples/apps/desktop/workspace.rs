@@ -61,12 +61,15 @@ fn RightPaneView() -> Element {
     }
 }
 
+#[derive(Component)]
+struct WorkspaceRoot;
+
 // Spawns a side-by-side flex container hosting two independent pages.
 fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Commands) {
     let Ok(window) = windows.single() else {
         return;
     };
-    let root = commands.spawn(Name::new("Workspace")).id();
+    let root = commands.spawn((Name::new("Workspace"), WorkspaceRoot)).id();
     let flex_root = commands
         .spawn((
             Node {
@@ -114,12 +117,12 @@ fn setup_workspace(windows: Query<Entity, With<HostWindow>>, mut commands: Comma
 fn handle_menu_actions(
     mut selected: MessageReader<MenuActionSelected<WorkspaceMenuAction>>,
     items: Query<&WorkspaceMenuAction>,
-    roots: Query<Entity, With<Name>>,
+    roots: Query<Entity, With<WorkspaceRoot>>,
     left: Query<Entity, With<LeftPane>>,
     right: Query<Entity, With<RightPane>>,
     mut requests: MessageWriter<PaneSelectRequest>,
 ) {
-    let Some(root) = roots.iter().next() else {
+    let Ok(root) = roots.single() else {
         return;
     };
     if items.is_empty() {

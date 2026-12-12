@@ -79,10 +79,7 @@ impl Plugin for OsMenuPlugin {
             .init_resource::<EditMenuEnabled>()
             .add_systems(Update, sync_edit_items.after(ReadCommandRequests));
         #[cfg(target_os = "windows")]
-        app.add_systems(
-            PostUpdate,
-            attach_windows_menu_bar.before(vmux_menu::NativeMenuSet),
-        );
+        app.add_systems(Update, attach_windows_menu_bar);
     }
 }
 

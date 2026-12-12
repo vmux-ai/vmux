@@ -99,8 +99,9 @@ impl ProcessGroup {
             if let Some(group) = &group {
                 let _ = group.terminate();
             }
-            let deadline = Instant::now().checked_add(grace);
-            while deadline.is_none_or(|limit| Instant::now() < limit) {
+            let bounded = grace.min(Duration::from_secs(3600));
+            let deadline = Instant::now().checked_add(bounded);
+            while deadline.is_some_and(|limit| Instant::now() < limit) {
                 if let Some(status) = child.try_wait()? {
                     if let Some(group) = &group {
                         let _ = group.kill();

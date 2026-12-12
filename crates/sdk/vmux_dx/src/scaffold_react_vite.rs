@@ -71,7 +71,7 @@ fn on_ready(
 fn on_increment(
     trigger: On<UiEvent<IncrementEvent>>,
     mut counter: ResMut<Counter>,
-    surfaces: Query<Entity, With<UiSurface>>,
+    surfaces: Query<Entity, With<UiIpcReady>>,
     mut writer: UiStateWriter<CounterUiState>,
 ) {
     counter.0 += trigger.event().delta;

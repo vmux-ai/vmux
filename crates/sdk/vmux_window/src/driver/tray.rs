@@ -125,7 +125,12 @@ impl TrayRuntime {
         }
         #[cfg(target_os = "linux")]
         {
-            gtk::is_initialized() || gtk::init().is_ok()
+            if gtk::is_initialized() {
+                true
+            } else {
+                gtk::gdk::set_allowed_backends("x11");
+                gtk::init().is_ok()
+            }
         }
         #[cfg(not(any(target_os = "macos", target_os = "linux")))]
         {
