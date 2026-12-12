@@ -49,9 +49,9 @@ pub fn Page() -> Element {
                             button {
                                 r#type: "button",
                                 class: if offline_only {
-                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-foreground/[0.08] px-2.5 py-1 text-ui-xs font-medium text-foreground transition-colors hover:bg-foreground/[0.12]"
+                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-popover px-2.5 py-1 text-ui-xs font-medium text-foreground shadow-xs transition-colors hover:bg-card"
                                 } else {
-                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-card/60 px-2.5 py-1 text-ui-xs font-medium text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-ui-xs font-medium text-muted-foreground shadow-xs transition-colors hover:border-control-border-hover hover:bg-popover hover:text-foreground"
                                 },
                                 title: translate("space-offline-hint"),
                                 aria_pressed: offline_only,

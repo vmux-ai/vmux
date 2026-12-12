@@ -351,7 +351,7 @@ fn GettingStartedSections() -> Element {
                 }
                 div { class: "grid gap-2.5 border-t border-border/70 pt-4 sm:grid-cols-2",
                     for (title, detail) in [
-                        ("Surface hierarchy", "Bright canvas (`--background`), translucent frosted chrome (`--shell-surface`), and calm nested cards (`--card`)."),
+                        ("Surface hierarchy", "Lighter = forward in both Light and Dark: recessed canvas (`--background`), elevated forward cards (`--card`), pure floating overlays (`--popover`), and frosted chrome (`--shell-surface`)."),
                         ("Alpha hairlines", "Use translucent `--border` and `--control-border` tokens instead of opaque grey strokes."),
                         ("Zero-shift motion", "Keep font weight constant across active states and slide indicators with `cubic-bezier(0.22, 1, 0.36, 1)`."),
                         ("Keyboard-first focus", "Show rings only on `:focus-visible` so pointer clicks stay clean without losing keyboard accessibility."),
