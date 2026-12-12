@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_api::protocol::AgentCommandResult;
@@ -25,7 +25,7 @@ pub(crate) struct CompareSessionsPlugin;
 
 impl Plugin for CompareSessionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(SessionsCompare,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(SessionsCompare,)>::default())
             .add_agent_request::<AgentCompareSessions>()
             .add_observer(on_ui)
             .add_systems(Update, on_agent.after(AgentRequestRouteSet));
@@ -95,7 +95,7 @@ impl ComparePlan {
 }
 
 fn on_ui(
-    trigger: On<UiInput<SessionsCompare>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsCompare>>,
     workspace: Option<Single<&vmux_command::CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
 ) {
@@ -232,8 +232,8 @@ mod tests {
             .add_message::<AgentCommandResponse>()
             .add_plugins(CompareSessionsPlugin);
         let page = app.world_mut().spawn_empty().id();
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: SessionsCompare {
                 prompt: "Audit this diff".to_string(),
                 agents: vec!["claude".into(), "codex".into(), "mistral-vibe".into()],

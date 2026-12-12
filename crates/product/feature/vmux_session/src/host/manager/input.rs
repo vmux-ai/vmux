@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
 
@@ -73,37 +72,35 @@ impl ManagerFilterOps<'_> {
 }
 
 fn query(
-    event: On<UiInput<ManagerQueryChanged>>,
+    event: On<vmux_ecs::UiEvent<ManagerQueryChanged>>,
     mut queries: Query<&mut ManagerQuery, With<SessionManagerView>>,
     mut commands: Commands,
 ) {
-    let Ok(mut query) = queries.get_mut(event.webview) else {
+    let Ok(mut query) = queries.get_mut(event.page) else {
         return;
     };
     query.0.clone_from(&event.payload.query);
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn add_filter(
-    event: On<UiInput<ManagerFilterAdded>>,
+    event: On<vmux_ecs::UiEvent<ManagerFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
     records: FilterReads,
     mut commands: Commands,
 ) {
-    if !views.contains(event.webview) || matches!(event.payload.filter, SessionFilter::Updated(_)) {
+    if !views.contains(event.page) || matches!(event.payload.filter, SessionFilter::Updated(_)) {
         return;
     }
-    let previous = records.matching(event.webview, &event.payload.filter);
+    let previous = records.matching(event.page, &event.payload.filter);
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.webview));
+        .unwrap_or_else(|| records.next_order(event.page));
     for (entity, _) in previous {
         commands.entity(entity).despawn();
     }
-    let mut filter = commands.spawn((Filter, ChildOf(event.webview), Order(order)));
+    let mut filter = commands.spawn((Filter, ChildOf(event.page), Order(order)));
     match &event.payload.filter {
         SessionFilter::Current => {
             filter.insert(CurrentFilter);
@@ -122,13 +119,11 @@ fn add_filter(
         }
         SessionFilter::Updated(_) => return,
     }
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn remove_filter(
-    event: On<UiInput<ManagerFilterRemoved>>,
+    event: On<vmux_ecs::UiEvent<ManagerFilterRemoved>>,
     records: FilterReads,
     mut commands: Commands,
 ) {
@@ -138,65 +133,59 @@ fn remove_filter(
     let Ok((_, parent, ..)) = records.records.get(entity) else {
         return;
     };
-    if parent.parent() != event.webview {
+    if parent.parent() != event.page {
         return;
     }
     commands.entity(entity).despawn();
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn category(
-    event: On<UiInput<ManagerCategorySelected>>,
+    event: On<vmux_ecs::UiEvent<ManagerCategorySelected>>,
     mut queries: Query<&mut ManagerQuery, With<SessionManagerView>>,
     records: FilterReads,
     mut commands: Commands,
 ) {
-    let Ok(mut query) = queries.get_mut(event.webview) else {
+    let Ok(mut query) = queries.get_mut(event.page) else {
         return;
     };
     query.0.clear();
-    for (entity, _) in records.matching(event.webview, &SessionFilter::Current) {
+    for (entity, _) in records.matching(event.page, &SessionFilter::Current) {
         commands.entity(entity).despawn();
     }
     if event.payload.archived {
-        commands.spawn((Filter, ChildOf(event.webview), Order(0), ArchivedFilter));
+        commands.spawn((Filter, ChildOf(event.page), Order(0), ArchivedFilter));
     } else if let Some(stage) = &event.payload.stage {
         commands.spawn((
             Filter,
-            ChildOf(event.webview),
+            ChildOf(event.page),
             Order(0),
             StageFilter(crate::StageId(stage.clone())),
         ));
     }
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn mode(
-    event: On<UiInput<ManagerModeChanged>>,
+    event: On<vmux_ecs::UiEvent<ManagerModeChanged>>,
     mut modes: Query<&mut ManagerDisplayMode, With<SessionManagerView>>,
     mut commands: Commands,
 ) {
-    let Ok(mut mode) = modes.get_mut(event.webview) else {
+    let Ok(mut mode) = modes.get_mut(event.page) else {
         return;
     };
     mode.0 = event.payload.grid;
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn select(
-    event: On<UiInput<ManagerSelectionChanged>>,
+    event: On<vmux_ecs::UiEvent<ManagerSelectionChanged>>,
     members: Query<(Entity, &ChildOf, &Membership), With<Membership>>,
     sources: crate::catalog::CatalogSources,
     mut commands: Commands,
 ) {
     for (entity, parent, member) in &members {
-        if parent.parent() != event.webview
+        if parent.parent() != event.page
             || sources.id(member.target).as_deref() != Some(event.payload.id.as_str())
         {
             continue;
@@ -207,77 +196,69 @@ fn select(
             commands.entity(entity).remove::<Selected>();
         }
     }
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn clear(
-    event: On<UiInput<ManagerSelectionCleared>>,
+    event: On<vmux_ecs::UiEvent<ManagerSelectionCleared>>,
     members: Query<(Entity, &ChildOf), (With<Membership>, With<Selected>)>,
     mut commands: Commands,
 ) {
     for (entity, parent) in &members {
-        if parent.parent() == event.webview {
+        if parent.parent() == event.page {
             commands.entity(entity).remove::<Selected>();
         }
     }
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.trigger(Project { entity: event.page });
 }
 
 fn date(
-    event: On<UiInput<ManagerDateFilterAdded>>,
+    event: On<vmux_ecs::UiEvent<ManagerDateFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
     records: FilterReads,
     mut commands: Commands,
 ) {
-    if !views.contains(event.webview) {
+    if !views.contains(event.page) {
         return;
     }
     let Some(filter) = UpdatedFilter::from_date(event.payload.comparison, &event.payload.value)
     else {
         return;
     };
-    let previous = records.matching(event.webview, &SessionFilter::Updated(filter.clone()));
+    let previous = records.matching(event.page, &SessionFilter::Updated(filter.clone()));
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.webview));
+        .unwrap_or_else(|| records.next_order(event.page));
     for (entity, _) in previous {
         commands.entity(entity).despawn();
     }
-    commands.spawn((Filter, ChildOf(event.webview), Order(order), filter));
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.spawn((Filter, ChildOf(event.page), Order(order), filter));
+    commands.trigger(Project { entity: event.page });
 }
 
 fn within(
-    event: On<UiInput<ManagerWithinFilterAdded>>,
+    event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
     records: FilterReads,
     mut commands: Commands,
 ) {
-    if !views.contains(event.webview) {
+    if !views.contains(event.page) {
         return;
     }
     let Some(filter) = UpdatedFilter::within(event.payload.days) else {
         return;
     };
-    let previous = records.matching(event.webview, &SessionFilter::Updated(filter.clone()));
+    let previous = records.matching(event.page, &SessionFilter::Updated(filter.clone()));
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.webview));
+        .unwrap_or_else(|| records.next_order(event.page));
     for (entity, _) in previous {
         commands.entity(entity).despawn();
     }
-    commands.spawn((Filter, ChildOf(event.webview), Order(order), filter));
-    commands.trigger(Project {
-        entity: event.webview,
-    });
+    commands.spawn((Filter, ChildOf(event.page), Order(order), filter));
+    commands.trigger(Project { entity: event.page });
 }
 
 #[derive(bevy_ecs::system::SystemParam)]

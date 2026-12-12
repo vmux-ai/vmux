@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::{App, Plugin, Update};
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
-use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget, PageTransition, UiStateWrite};
 use vmux_session::{DescriptionUpdateRequest, RenameRequest, Route};
 
@@ -34,13 +34,13 @@ impl Plugin for ActionsPlugin {
 }
 
 fn open(
-    trigger: On<UiInput<SessionsOpen>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsOpen>>,
     views: Query<&ChildOf, With<SessionView>>,
     entities: CatalogEntities,
     mut opens: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(parent) = views.get(webview) else {
         return;
     };
@@ -75,8 +75,8 @@ fn address_request(
         return;
     }
     if let vmux_api::address::AddressIntent::Session { id } = &event.intent {
-        commands.trigger(UiInput {
-            webview: event.entity,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: event.entity,
             payload: SessionsOpen { id: id.clone() },
         });
     }
@@ -161,7 +161,7 @@ fn sync_manager_views(
 }
 
 fn rename(
-    trigger: On<UiInput<SessionsRename>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsRename>>,
     views: CatalogViews,
     entities: CatalogEntities,
     mut requests: MessageWriter<RenameRequest>,
@@ -171,7 +171,7 @@ fn rename(
         return;
     };
     let id = target.id;
-    if !views.can_mutate(trigger.event().webview, Some(id), &target.cwd.0) {
+    if !views.can_mutate(trigger.event().page, Some(id), &target.cwd.0) {
         return;
     }
     requests.write(RenameRequest {
@@ -181,7 +181,7 @@ fn rename(
 }
 
 fn update_description(
-    trigger: On<UiInput<SessionsDescriptionUpdate>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsDescriptionUpdate>>,
     views: CatalogViews,
     entities: CatalogEntities,
     mut requests: MessageWriter<DescriptionUpdateRequest>,
@@ -191,7 +191,7 @@ fn update_description(
         return;
     };
     let id = target.id;
-    if !views.can_mutate(trigger.event().webview, Some(id), &target.cwd.0) {
+    if !views.can_mutate(trigger.event().page, Some(id), &target.cwd.0) {
         return;
     }
     requests.write(DescriptionUpdateRequest {
@@ -201,7 +201,7 @@ fn update_description(
 }
 
 fn ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     content: CatalogContent,
     spares: Query<(), With<vmux_ecs::page::PrewarmedPage>>,
     views: CatalogViews,
@@ -209,7 +209,7 @@ fn ready(
     scopes: Query<&SessionScopeView>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     if spares.contains(target) {
         return;
     }

@@ -1,5 +1,6 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiInput;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
 use super::presentation::ChatPresentation;
@@ -51,7 +52,7 @@ impl bevy::prelude::Plugin for TranscriptPlugin {
             app.add_plugins(DeadlinePlugin::<StreamFlush>::default());
         }
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ChatHistoryMoreRequest,
                 ChatViewportChanged,
                 crate::event::ChatToolFileOpen,
@@ -168,12 +169,12 @@ fn retire_handoff_events(
 }
 
 fn open_file(
-    event: On<UiInput<crate::event::ChatToolFileOpen>>,
+    event: On<UiEvent<crate::event::ChatToolFileOpen>>,
     views: Query<&PageMetadata, With<SessionView>>,
     mut commands: Commands,
 ) {
     let request = &event.payload;
-    let Ok(metadata) = views.get(event.webview) else {
+    let Ok(metadata) = views.get(event.page) else {
         return;
     };
     if !matches!(Route::parse(&metadata.url), Some(Route::Session(_))) {
@@ -195,7 +196,7 @@ fn open_file(
         _ => OpenTarget::InNewStack,
     };
     commands.trigger(UiInput {
-        webview: event.webview,
+        webview: event.page,
         payload: vmux_api::command_bar::OpenRequest {
             value: request.url.clone(),
             open: Some(target),

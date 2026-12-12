@@ -1,8 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::Activity;
 use vmux_ecs::{
@@ -55,7 +55,7 @@ impl Plugin for CatalogPlugin {
             .add_plugins(UiStatePlugin::<SessionCatalogUiState>::default())
             .add_plugins(UiStatePlugin::<SessionDetailUiState>::default())
             .add_plugins(UiStatePlugin::<SessionScopeUiState>::default())
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 SessionsCreate,
                 SessionsOpen,
                 SessionsChooseDirectory,
@@ -211,16 +211,16 @@ impl SessionProject {
 }
 
 fn create(
-    trigger: On<UiInput<SessionsCreate>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsCreate>>,
     parents: Query<&ChildOf>,
     views: CatalogViews,
     mut pending: ResMut<PendingOpens>,
     mut requests: MessageWriter<CreateRequest>,
 ) {
-    if !views.manager_contains(trigger.event().webview) {
+    if !views.manager_contains(trigger.event().page) {
         return;
     }
-    let Ok(parent) = parents.get(trigger.event().webview) else {
+    let Ok(parent) = parents.get(trigger.event().page) else {
         return;
     };
     let request = &trigger.event().payload;
@@ -234,20 +234,20 @@ fn create(
         request.name.clone(),
         request.description.clone(),
         cwd,
-        views.agent(trigger.event().webview),
+        views.agent(trigger.event().page),
     );
     pending.0.insert(request.id.clone(), parent.parent());
     requests.write(request);
 }
 
 fn choose_directory(
-    trigger: On<UiInput<SessionsChooseDirectory>>,
+    trigger: On<vmux_ecs::UiEvent<SessionsChooseDirectory>>,
     views: CatalogViews,
     pending: Query<&PendingDirectoryPicker>,
     projects: vmux_ecs::profile::Projects,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if !views.manager_contains(webview) || pending.iter().any(|picker| picker.webview == webview) {
         return;
     }

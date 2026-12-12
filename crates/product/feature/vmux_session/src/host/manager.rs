@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::{EntityTarget, PageMetadata, UiState, UiStatePlugin};
 
 use input::InputPlugin;
@@ -36,7 +36,7 @@ impl Plugin for ManagerPlugin {
             ProjectionPlugin,
         ))
         .add_plugins(UiStatePlugin::<ManagerUiState>::default())
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             ManagerQueryChanged,
             ManagerFilterAdded,
             ManagerFilterRemoved,
@@ -122,8 +122,8 @@ fn attach(
         ));
     }
     for filter in filters {
-        commands.trigger(UiInput {
-            webview: entity,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: entity,
             payload: ManagerFilterAdded { filter },
         });
     }

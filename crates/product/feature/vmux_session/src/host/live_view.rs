@@ -1,8 +1,6 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
-use vmux_ecs::page::PageReady;
-use vmux_ecs::{EntityTarget, UiStateWrite};
+use vmux_ecs::{EntityTarget, UiIpcEventPlugin, UiStateWrite};
 
 use crate::event::{LiveViewState, SetLiveViewPolicy};
 use crate::host::session::{SessionView, SessionViews};
@@ -13,15 +11,19 @@ pub(super) struct LiveViewPlugin;
 
 impl Plugin for LiveViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(SetLiveViewPolicy, PageReady)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(SetLiveViewPolicy,)>::default())
             .add_observer(apply)
             .add_observer(sync_ready)
             .add_systems(Update, project);
     }
 }
 
-fn apply(trigger: On<UiInput<SetLiveViewPolicy>>, targets: SessionViews, mut commands: Commands) {
-    let webview = trigger.event().webview;
+fn apply(
+    trigger: On<vmux_ecs::UiEvent<SetLiveViewPolicy>>,
+    targets: SessionViews,
+    mut commands: Commands,
+) {
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };
@@ -34,12 +36,12 @@ fn apply(trigger: On<UiInput<SetLiveViewPolicy>>, targets: SessionViews, mut com
 }
 
 fn sync_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     targets: SessionViews,
     policies: Query<&LiveViewPolicy>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };
@@ -99,18 +101,16 @@ mod tests {
             .id();
         let webview = app.world_mut().spawn((SessionView, ChildOf(stack))).id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
-            payload: PageReady,
-        });
+        app.world_mut()
+            .trigger(vmux_ecs::UiPageReady { page: webview });
         app.update();
         assert_eq!(
             app.world().resource::<Recorded>().0,
             vec![(webview, LiveViewState::default())]
         );
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: SetLiveViewPolicy {
                 terminal: true,
                 editor: false,

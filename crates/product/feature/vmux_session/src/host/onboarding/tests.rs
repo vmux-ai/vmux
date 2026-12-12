@@ -171,16 +171,16 @@ fn confirmed_choices_are_persisted_once_and_reject_another_session() {
             ChildOf(stack),
         ))
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: ChatKeyEntryChanged { requested: true },
     });
     app.world_mut()
         .get_mut::<crate::Authentication>(session)
         .unwrap()
         .pending = true;
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: ChatKeyEntryChanged { requested: true },
     });
     let directory = tempfile::tempdir().unwrap();
@@ -341,8 +341,8 @@ fn prewarmed_setup_pages_cannot_choose_an_agent() {
         .world_mut()
         .spawn((SetupView, vmux_ecs::page::PrewarmedPage, ChildOf(parent)))
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: warm,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: warm,
         payload: OnboardingConnect {
             agent_id: "mistral-vibe".into(),
         },
@@ -396,8 +396,8 @@ fn stopping_setup_keeps_its_explicit_conversation_and_retry_target() {
 #[test]
 fn choosing_another_agent_returns_to_selection_without_rebinding_the_paused_session() {
     let mut setup = Setup::new();
-    setup.app.world_mut().trigger(UiInput {
-        webview: setup.view,
+    setup.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: setup.view,
         payload: OnboardingChooseAgent,
     });
     setup.app.update();
@@ -766,8 +766,8 @@ fn agent_selection_starts_once_without_task_or_project_input() {
             ..Default::default()
         }]));
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: unrelated,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: unrelated,
         payload: OnboardingConnect {
             agent_id: "agent".into(),
         },
@@ -778,8 +778,8 @@ fn agent_selection_starts_once_without_task_or_project_input() {
         .get_mut::<crate::onboarding::KeyPending>(view)
         .unwrap()
         .0 = true;
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: OnboardingConnect {
             agent_id: "agent".into(),
         },
@@ -791,8 +791,8 @@ fn agent_selection_starts_once_without_task_or_project_input() {
         .unwrap()
         .0 = false;
     for _ in 0..2 {
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: view,
             payload: OnboardingConnect {
                 agent_id: "agent".into(),
             },
@@ -844,8 +844,8 @@ fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
     app.update();
     let stack = app.world_mut().spawn_empty().id();
     let view = app.world_mut().spawn((SetupView, ChildOf(stack))).id();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: OnboardingConnect {
             agent_id: "agent".into(),
         },
@@ -938,8 +938,8 @@ fn cancellation_keeps_start_and_preserves_the_session_for_explicit_retry() {
         .collect();
     assert!(opens.is_empty());
     app.world_mut().entity_mut(view).insert(SetupView);
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: view,
         payload: OnboardingConnect {
             agent_id: "agent".into(),
         },

@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{
@@ -31,7 +30,7 @@ impl Plugin for IntakePlugin {
 }
 
 fn stage_local(
-    event: On<UiInput<SessionsStageChange>>,
+    event: On<vmux_ecs::UiEvent<SessionsStageChange>>,
     views: CatalogViews,
     entities: CatalogEntities,
     pending: StageReads,
@@ -47,7 +46,7 @@ fn stage_local(
     let Some(local) = entities.local(&event.payload.id) else {
         return;
     };
-    if !views.can_mutate(event.webview, Some(local.id), &local.cwd.0) {
+    if !views.can_mutate(event.page, Some(local.id), &local.cwd.0) {
         return;
     }
     let current = pending
@@ -76,7 +75,7 @@ fn stage_local(
 }
 
 fn stage_provider(
-    event: On<UiInput<SessionsStageChange>>,
+    event: On<vmux_ecs::UiEvent<SessionsStageChange>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
@@ -96,7 +95,7 @@ fn stage_provider(
     let Some(provider) = entities.provider(&event.payload.id) else {
         return;
     };
-    if !views.can_mutate(event.webview, None, &provider.cwd.0) {
+    if !views.can_mutate(event.page, None, &provider.cwd.0) {
         return;
     }
     let current = snapshot.snapshot();
@@ -138,7 +137,7 @@ fn stage_provider(
 
 #[allow(clippy::too_many_arguments)]
 fn archive_local(
-    event: On<UiInput<SessionsArchive>>,
+    event: On<vmux_ecs::UiEvent<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
@@ -175,7 +174,7 @@ fn archive_local(
         let Some(local) = entities.local(id) else {
             continue;
         };
-        if !views.can_mutate(event.webview, Some(local.id), &local.cwd.0) {
+        if !views.can_mutate(event.page, Some(local.id), &local.cwd.0) {
             continue;
         }
         let Some(&archived) = current_archived.get(id.as_str()) else {
@@ -193,7 +192,7 @@ fn archive_local(
         };
         let mut operation = commands.spawn((
             ArchiveOperation {
-                requester: event.webview,
+                requester: event.page,
                 archived: event.payload.archived,
                 accepted_at,
                 native,
@@ -217,15 +216,13 @@ fn archive_local(
         spawned = true;
     }
     if spawned {
-        commands.trigger(super::super::manager::Project {
-            entity: event.webview,
-        });
+        commands.trigger(super::super::manager::Project { entity: event.page });
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn archive_provider(
-    event: On<UiInput<SessionsArchive>>,
+    event: On<vmux_ecs::UiEvent<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
@@ -262,7 +259,7 @@ fn archive_provider(
         let Some(provider) = entities.provider(id) else {
             continue;
         };
-        if !views.can_mutate(event.webview, None, &provider.cwd.0) {
+        if !views.can_mutate(event.page, None, &provider.cwd.0) {
             continue;
         }
         let Some(&archived) = current_archived.get(id.as_str()) else {
@@ -276,7 +273,7 @@ fn archive_provider(
         };
         let mut operation = commands.spawn((
             ArchiveOperation {
-                requester: event.webview,
+                requester: event.page,
                 archived: event.payload.archived,
                 accepted_at,
                 native: provider.archive_observed_at.is_some(),
@@ -299,14 +296,12 @@ fn archive_provider(
         spawned = true;
     }
     if spawned {
-        commands.trigger(super::super::manager::Project {
-            entity: event.webview,
-        });
+        commands.trigger(super::super::manager::Project { entity: event.page });
     }
 }
 
 fn cleanup_local(
-    event: On<UiInput<SessionsCleanup>>,
+    event: On<vmux_ecs::UiEvent<SessionsCleanup>>,
     views: CatalogViews,
     entities: CatalogEntities,
     pending: Query<(&OperationTarget, &OperationState), With<CleanupOperation>>,
@@ -324,7 +319,7 @@ fn cleanup_local(
         let Some(local) = entities.local(id) else {
             continue;
         };
-        if !views.can_mutate(event.webview, Some(local.id), &local.cwd.0)
+        if !views.can_mutate(event.page, Some(local.id), &local.cwd.0)
             || pending.iter().any(|(target, state)| {
                 target.entity() == local.entity
                     && matches!(state, OperationState::Pending | OperationState::Running)
@@ -337,7 +332,7 @@ fn cleanup_local(
         };
         let mut operation = commands.spawn((
             CleanupOperation {
-                requester: event.webview,
+                requester: event.page,
             },
             Operation::bundle("session.cleanup").unwrap(),
             OperationRetained,
@@ -355,7 +350,7 @@ fn cleanup_local(
 }
 
 fn cleanup_provider(
-    event: On<UiInput<SessionsCleanup>>,
+    event: On<vmux_ecs::UiEvent<SessionsCleanup>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
@@ -376,7 +371,7 @@ fn cleanup_provider(
             continue;
         };
         if !current.sessions.iter().any(|row| row.id == *id)
-            || !views.can_mutate(event.webview, None, &provider.cwd.0)
+            || !views.can_mutate(event.page, None, &provider.cwd.0)
             || pending.iter().any(|(target, state)| {
                 target.entity() == provider.entity
                     && matches!(state, OperationState::Pending | OperationState::Running)
@@ -389,7 +384,7 @@ fn cleanup_provider(
         };
         commands.spawn((
             CleanupOperation {
-                requester: event.webview,
+                requester: event.page,
             },
             Operation::bundle("session.cleanup").unwrap(),
             OperationRetained,
@@ -406,7 +401,7 @@ fn cleanup_provider(
 }
 
 fn restore(
-    event: On<UiInput<SessionsRestoreDeleted>>,
+    event: On<vmux_ecs::UiEvent<SessionsRestoreDeleted>>,
     views: CatalogViews,
     tombstones: Query<
         (Entity, &ProviderKind, &ProviderSessionId),
@@ -415,8 +410,8 @@ fn restore(
     pending: Query<&EntityTarget<crate::ProviderSessionTombstone>, With<RestoreOperation>>,
     mut commands: Commands,
 ) {
-    if !views.manager_contains(event.webview)
-        || !views.can_mutate(event.webview, None, std::path::Path::new(""))
+    if !views.manager_contains(event.page)
+        || !views.can_mutate(event.page, None, std::path::Path::new(""))
     {
         return;
     }

@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::UiStateWrite;
 
 use crate::state::ManagerUiState;
@@ -92,8 +91,8 @@ impl ManagerFixture {
     }
 
     pub fn input<T: vmux_api::BinEvent + Send + Sync>(&mut self, payload: T) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.view,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: self.view,
             payload,
         });
         self.app.world_mut().flush();
