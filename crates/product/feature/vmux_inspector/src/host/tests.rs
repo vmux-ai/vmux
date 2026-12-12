@@ -2,7 +2,6 @@
 use std::io::{BufRead, BufReader, Write};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::BinEvent;
 use vmux_api::inspect::{
     AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, PluginGraphSnapshot,
@@ -16,7 +15,8 @@ use vmux_api::inspect::{
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
-    PageMetadata, PageOpenRequest, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiState,
+    PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiState,
 };
 use vmux_inspect::{
     InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
@@ -131,15 +131,15 @@ fn open_source_and_agent_actions_emit_expected_requests() {
         .id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorOpenSourceRequest {
             file: "crates/sdk/vmux_inspect/src/lib.rs".to_string(),
             line: Some(12),
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorAgentActionRequest {
             kind: AgentPromptKind::Explain,
             target_label: "Layout".to_string(),
@@ -178,8 +178,8 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotCaptureRequest {
             label: "baseline".to_string(),
         },
@@ -196,8 +196,8 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
         .id
         .clone();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotDiffRequest {
             before_id: snap_id.clone(),
             after_id: None,
@@ -235,8 +235,8 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorAgentActionRequest {
             kind: AgentPromptKind::ModifyPlugin,
             target_label: "InspectorPlugin".to_string(),
@@ -255,8 +255,8 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
     assert!(prompt.contains("approval"));
     assert!(prompt.contains("rollback"));
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorMutationUnlockRequest { unlocked: true },
     });
     app.update();
@@ -267,8 +267,8 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
             .mutation_unlocked
     );
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorMutateComponentRequest {
             entity: page.to_bits(),
             component_name: "NonExistent".to_string(),
@@ -277,8 +277,8 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
             actor: vmux_api::inspect::MutationActor::Human,
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorRollbackMutationRequest {
             mutation_id: "mut-missing".to_string(),
             actor: vmux_api::inspect::MutationActor::Human,
@@ -313,8 +313,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         .id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorMutationUnlockRequest { unlocked: true },
     });
     app.update();
@@ -371,8 +371,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     });
     crate::driver::InspectSocketIo::save_post_mortem(&path, &archive).unwrap();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorLoadSnapshotFileRequest {
             path: path.to_string_lossy().into_owned(),
         },
@@ -407,8 +407,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         .expect("projected ui state");
     assert!(!projected.mutation_unlocked);
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorSelectEntityRequest { entity: Some(77) },
     });
     app.update();
@@ -422,8 +422,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
     assert_eq!(entity_detail.name, "OfflineEntity");
     assert_eq!(entity_detail.components[0].short_name, "Counter");
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorSelectResourceRequest {
             resource_name: Some("my_crate::Settings".into()),
         },
@@ -438,8 +438,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         .expect("offline resource detail should populate");
     assert_eq!(resource_detail.short_name, "Settings");
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorMutateComponentRequest {
             entity: page.to_bits(),
             component_name: "Name".into(),
@@ -448,19 +448,19 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
             actor: vmux_api::inspect::MutationActor::Human,
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorRollbackMutationRequest {
             mutation_id: "mut-1".into(),
             actor: vmux_api::inspect::MutationActor::Human,
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorTraceToggleRequest { recording: true },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotCaptureRequest {
             label: "should-not-capture".into(),
         },
@@ -566,14 +566,14 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorSelectRuntimeRequest {
             runtime_id: "cli-live".into(),
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::InspectorSelectEntityRequest { entity: Some(88) },
     });
 
@@ -599,8 +599,8 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         "RemoteCliEntity"
     );
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorMutateComponentRequest {
             entity: 88,
             component_name: "Name".into(),
@@ -654,8 +654,8 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotCaptureRequest {
             label: "ui-capture".into(),
         },
@@ -684,8 +684,8 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         ..Default::default()
     });
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotDiffRequest {
             before_id: "snap-before".into(),
             after_id: Some("snap-after".into()),
@@ -824,16 +824,16 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
         .id();
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotDiffRequest {
             before_id: "snap-1".into(),
             after_id: Some("snap-2".into()),
             live: false,
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: InspectorSnapshotDiffRequest {
             before_id: "snap-2".into(),
             after_id: Some("snap-3".into()),

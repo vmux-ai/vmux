@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_ecs::UiStateWrite;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite};
 
 use crate::state::{
     VaultConnectionProvider, VaultDestinationSelectRequest, VaultNotice, VaultOperation,
@@ -25,7 +23,7 @@ mod selection;
 impl Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 VaultProviderSelectRequest,
                 VaultDestinationSelectRequest,
                 VaultOwnerSelectRequest,
@@ -269,13 +267,13 @@ impl WorkflowHelpers<'_> {
 }
 
 fn page_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<&vmux_ecs::PageMetadata>,
     mut registry: Query<&mut VaultRegistry>,
     mut subscribers: Query<&mut VaultWorkflow, With<VaultSubscriber>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(page) = pages.get(webview) else {
         return;
     };
@@ -302,7 +300,7 @@ fn page_ready(
 }
 
 fn refresh(
-    trigger: On<UiInput<VaultRefreshRequest>>,
+    trigger: On<UiEvent<VaultRefreshRequest>>,
     mut registry: Query<&mut VaultRegistry>,
     pages: Query<&vmux_ecs::PageMetadata>,
     mut subscribers: Query<&mut VaultWorkflow, With<VaultSubscriber>>,
@@ -311,7 +309,7 @@ fn refresh(
     let Ok(mut state) = registry.single_mut() else {
         return;
     };
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let requested = pages
         .get(webview)
         .map(|page| VaultWorkflow::for_url(&page.url))
@@ -381,10 +379,7 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
-            payload: PageReady {},
-        });
+        app.world_mut().trigger(UiPageReady { page: webview });
         app.update();
 
         assert!(app.world().get::<VaultSubscriber>(webview).is_some());

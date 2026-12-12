@@ -4,9 +4,8 @@ use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
     MessageWriter, On, Plugin, Query, ResMut, Update, With,
 };
-use bevy_cef::prelude::UiInput;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
-use vmux_ecs::{Operation, OperationTarget};
+use vmux_ecs::{Operation, OperationTarget, UiEvent};
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
@@ -99,7 +98,7 @@ impl Job for SnapshotDiffJob {
 }
 
 fn on_capture(
-    event: On<UiInput<UiSnapshotCaptureRequest>>,
+    event: On<UiEvent<UiSnapshotCaptureRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
@@ -131,7 +130,7 @@ fn on_capture(
 }
 
 fn on_delete(
-    event: On<UiInput<UiSnapshotDeleteRequest>>,
+    event: On<UiEvent<UiSnapshotDeleteRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
@@ -163,7 +162,7 @@ fn on_delete(
 }
 
 fn on_pin(
-    event: On<UiInput<UiSnapshotPinRequest>>,
+    event: On<UiEvent<UiSnapshotPinRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,
@@ -196,7 +195,7 @@ fn on_pin(
 }
 
 fn on_diff(
-    event: On<UiInput<UiSnapshotDiffRequest>>,
+    event: On<UiEvent<UiSnapshotDiffRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut seq: ResMut<InspectCorrelationSeq>,

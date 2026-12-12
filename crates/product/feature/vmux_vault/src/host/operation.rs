@@ -1,8 +1,9 @@
 use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
+use vmux_ecs::{
+    Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll, UiIpcEventPlugin,
+};
 
 use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
@@ -32,7 +33,7 @@ enum OperationPhase {
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 VaultCreateRequest,
                 VaultConnectRequest,
                 VaultSyncRequest,

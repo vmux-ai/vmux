@@ -2,13 +2,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventSystems, UiInput};
 use vmux_api::inspect::{
     ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
     PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, RuntimeKind, RuntimeTargetRow,
     TracePage, TraceQuery, WorldInspectQuery, WorldPage,
 };
-use vmux_ecs::{Operation, OperationTarget};
+use vmux_ecs::{Operation, OperationTarget, UiEvent, UiIpcSet};
 use vmux_inspect::InspectWatchers;
 use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
 use vmux_profile::ServicePaths;
@@ -33,7 +32,7 @@ impl Plugin for SocketInspectPlugin {
                 Update,
                 (discover_local_sockets, sync_external_sessions)
                     .chain()
-                    .after(UiEventSystems::Flush)
+                    .after(UiIpcSet::Dispatch)
                     .before(JobSet::Submit),
             )
             .add_systems(
@@ -236,7 +235,7 @@ fn apply_socket_discovery(
 }
 
 fn on_load_snapshot_file(
-    event: On<UiInput<InspectorLoadSnapshotFileRequest>>,
+    event: On<UiEvent<InspectorLoadSnapshotFileRequest>>,
     sessions: Query<&InspectorSession>,
     mut commands: Commands,
 ) {

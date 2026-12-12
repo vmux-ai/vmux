@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectRequest, VaultConnectionProvider,
@@ -22,11 +22,11 @@ impl Plugin for ActionsPlugin {
 }
 
 fn create(
-    trigger: On<UiInput<VaultWorkflowCreateRequest>>,
+    trigger: On<UiEvent<VaultWorkflowCreateRequest>>,
     workflows: Query<(&VaultSubscriber, &VaultWorkflow)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((subscriber, workflow)) = workflows.get(webview) else {
         return;
     };
@@ -44,8 +44,8 @@ fn create(
     }
     match workflow.state.provider {
         Some(VaultConnectionProvider::Github) if !workflow.state.selected_owner.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(UiEvent {
+                page: webview,
                 payload: VaultCreateRequest {
                     repository: format!("{}/{}", workflow.state.selected_owner, name),
                     private: workflow.state.private,
@@ -53,8 +53,8 @@ fn create(
             });
         }
         Some(_) if !subscriber.state.cloud_root.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(UiEvent {
+                page: webview,
                 payload: VaultCreateCloudFolderRequest {
                     root: subscriber.state.cloud_root.clone(),
                     folder_name: name.to_string(),
@@ -66,11 +66,11 @@ fn create(
 }
 
 fn connect(
-    trigger: On<UiInput<VaultWorkflowConnectRequest>>,
+    trigger: On<UiEvent<VaultWorkflowConnectRequest>>,
     workflows: Query<(&VaultSubscriber, &VaultWorkflow)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((subscriber, workflow)) = workflows.get(webview) else {
         return;
     };
@@ -84,16 +84,16 @@ fn connect(
     }
     match workflow.state.provider {
         Some(VaultConnectionProvider::Github) if !workflow.state.selected_repository.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(UiEvent {
+                page: webview,
                 payload: VaultConnectRequest {
                     repository: workflow.state.selected_repository.clone(),
                 },
             });
         }
         Some(_) if !subscriber.state.cloud_root.is_empty() => {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(UiEvent {
+                page: webview,
                 payload: VaultChooseCloudFolderRequest {
                     root: subscriber.state.cloud_root.clone(),
                 },
@@ -104,11 +104,11 @@ fn connect(
 }
 
 fn confirm_recovery(
-    trigger: On<UiInput<VaultRecoveryConfirmationRequest>>,
+    trigger: On<UiEvent<VaultRecoveryConfirmationRequest>>,
     mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
         return;
     };
@@ -127,19 +127,19 @@ fn confirm_recovery(
         .as_ref()
         .is_some_and(VaultOperation::is_pending);
     if !pending && workflow.state.recovery_confirmation_matches {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(UiEvent {
+            page: webview,
             payload: VaultCreateRecoveryKeyRequest,
         });
     }
 }
 
 fn set_recovery_input(
-    trigger: On<UiInput<VaultRecoveryInputRequest>>,
+    trigger: On<UiEvent<VaultRecoveryInputRequest>>,
     mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
         return;
     };
@@ -155,8 +155,8 @@ fn set_recovery_input(
         .as_ref()
         .is_some_and(VaultOperation::is_pending);
     if !pending && workflow.state.recovery_input_complete {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(UiEvent {
+            page: webview,
             payload: VaultUnlockRecoveryKeyRequest {
                 recovery_key: workflow.state.recovery_input.clone(),
             },

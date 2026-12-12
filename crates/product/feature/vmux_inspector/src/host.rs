@@ -1,6 +1,6 @@
 use bevy::prelude::{App, Plugin, Resource};
-use bevy_cef::prelude::UiEventPlugin;
 pub(crate) use session::InspectorSession;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
 
@@ -42,7 +42,7 @@ impl Plugin for InspectorPlugin {
         app.init_resource::<InspectCorrelationSeq>().add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 InspectorSelectViewRequest,
                 InspectorSelectSectionRequest,
                 InspectorFilterRequest,
@@ -51,7 +51,7 @@ impl Plugin for InspectorPlugin {
                 InspectorSelectResourceRequest,
                 InspectorRefreshRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 InspectorSnapshotCaptureRequest,
                 InspectorSnapshotDeleteRequest,
                 InspectorSnapshotPinRequest,
@@ -60,7 +60,7 @@ impl Plugin for InspectorPlugin {
                 InspectorAgentActionRequest,
                 InspectorSelectRuntimeRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 InspectorTraceToggleRequest,
                 InspectorTraceClearRequest,
                 InspectorTraceFilterRequest,
@@ -77,7 +77,7 @@ impl Plugin for InspectorPlugin {
             tool::InspectToolPlugin,
         ));
         #[cfg(debug_assertions)]
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             InspectorMutationUnlockRequest,
             InspectorMutateComponentRequest,
             InspectorRollbackMutationRequest,

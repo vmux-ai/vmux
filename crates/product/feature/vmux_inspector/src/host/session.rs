@@ -3,14 +3,16 @@ use bevy::prelude::{
     Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
     Plugin, Query, Remove, ResMut, Update,
 };
-use bevy_cef::prelude::UiInput;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
     EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView, MutationRecord,
     PluginGraphSnapshot, ResourceDetail, RuntimeTargetRow, SnapshotDiff, SnapshotSummary,
     TraceBoundary, TracePage, TraceQuery, WorldInspectQuery, WorldPage,
 };
-use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite, UnixMillis};
+use vmux_ecs::{
+    PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
+    UnixMillis,
+};
 use vmux_inspect::{
     InspectProbeSet, InspectProjection, InspectSubscription, InspectWatchers,
     MUTATION_BUILD_ENABLED,
@@ -39,10 +41,7 @@ impl Plugin for SessionPlugin {
             .add_observer(on_select_entity)
             .add_observer(on_select_resource)
             .add_observer(on_refresh)
-            .add_systems(
-                Update,
-                sync_url.after(bevy_cef::prelude::UiEventSystems::Flush),
-            )
+            .add_systems(Update, sync_url.after(UiIpcSet::Dispatch))
             .add_systems(Last, sync_subscriptions.before(InspectProbeSet::Collect))
             .add_systems(
                 Last,
@@ -246,7 +245,7 @@ fn on_remove(_event: On<Remove<InspectorSession>>, mut watchers: ResMut<InspectW
 }
 
 fn on_select_view(
-    event: On<UiInput<InspectorSelectViewRequest>>,
+    event: On<UiEvent<InspectorSelectViewRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
@@ -256,7 +255,7 @@ fn on_select_view(
 }
 
 fn on_select_section(
-    event: On<UiInput<InspectorSelectSectionRequest>>,
+    event: On<UiEvent<InspectorSelectSectionRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
@@ -266,7 +265,7 @@ fn on_select_section(
 }
 
 fn on_select_runtime(
-    event: On<UiInput<InspectorSelectRuntimeRequest>>,
+    event: On<UiEvent<InspectorSelectRuntimeRequest>>,
     mut sessions: InspectorSessions,
 ) {
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
@@ -296,7 +295,7 @@ fn on_select_runtime(
     }
 }
 
-fn on_filter(event: On<UiInput<InspectorFilterRequest>>, mut sessions: InspectorSessions) {
+fn on_filter(event: On<UiEvent<InspectorFilterRequest>>, mut sessions: InspectorSessions) {
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.search = event.payload.search.clone();
         session.component_filter = event.payload.component_filter.clone();
@@ -309,7 +308,7 @@ fn on_filter(event: On<UiInput<InspectorFilterRequest>>, mut sessions: Inspector
 }
 
 fn on_select_node(
-    event: On<UiInput<InspectorSelectPluginRequest>>,
+    event: On<UiEvent<InspectorSelectPluginRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
@@ -319,7 +318,7 @@ fn on_select_node(
 }
 
 fn on_select_entity(
-    event: On<UiInput<InspectorSelectEntityRequest>>,
+    event: On<UiEvent<InspectorSelectEntityRequest>>,
     mut sessions: InspectorSessions,
 ) {
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
@@ -333,7 +332,7 @@ fn on_select_entity(
 }
 
 fn on_select_resource(
-    event: On<UiInput<InspectorSelectResourceRequest>>,
+    event: On<UiEvent<InspectorSelectResourceRequest>>,
     mut sessions: InspectorSessions,
 ) {
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
@@ -346,7 +345,7 @@ fn on_select_resource(
     }
 }
 
-fn on_refresh(event: On<UiInput<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
+fn on_refresh(event: On<UiEvent<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
     sessions.service.probed = false;
     sessions.external.probed = false;
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {

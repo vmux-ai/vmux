@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 
 use crate::state::{
     VaultConnectCloudRequest, VaultConnectGithubRequest, VaultDestination,
@@ -23,11 +23,11 @@ impl Plugin for SelectionPlugin {
 }
 
 fn select_provider(
-    trigger: On<UiInput<VaultProviderSelectRequest>>,
+    trigger: On<UiEvent<VaultProviderSelectRequest>>,
     mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let provider = trigger.event().payload.provider;
     let Ok((subscriber, mut workflow)) = subscribers.get_mut(webview) else {
         return;
@@ -37,16 +37,16 @@ fn select_provider(
     workflow.state.selected_repository.clear();
     if provider.is_github() {
         if subscriber.state.vault.github_owner.is_empty() {
-            commands.trigger(UiInput {
-                webview,
+            commands.trigger(UiEvent {
+                page: webview,
                 payload: VaultConnectGithubRequest,
             });
         }
         return;
     }
     workflow.state.repository_name = "vmux-vault".to_string();
-    commands.trigger(UiInput {
-        webview,
+    commands.trigger(UiEvent {
+        page: webview,
         payload: VaultConnectCloudRequest {
             provider: provider.name().to_string(),
         },
@@ -54,20 +54,20 @@ fn select_provider(
 }
 
 fn select_destination(
-    trigger: On<UiInput<VaultDestinationSelectRequest>>,
+    trigger: On<UiEvent<VaultDestinationSelectRequest>>,
     mut workflows: Query<&mut VaultWorkflow>,
 ) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event_target()) else {
         return;
     };
     workflow.state.destination = trigger.event().payload.destination;
 }
 
 fn select_owner(
-    trigger: On<UiInput<VaultOwnerSelectRequest>>,
+    trigger: On<UiEvent<VaultOwnerSelectRequest>>,
     mut subscribers: Query<(&VaultSubscriber, &mut VaultWorkflow)>,
 ) {
-    let Ok((subscriber, mut workflow)) = subscribers.get_mut(trigger.event().webview) else {
+    let Ok((subscriber, mut workflow)) = subscribers.get_mut(trigger.event_target()) else {
         return;
     };
     let owner = &trigger.event().payload.owner;
@@ -81,10 +81,10 @@ fn select_owner(
 }
 
 fn set_repository_name(
-    trigger: On<UiInput<VaultRepositoryNameRequest>>,
+    trigger: On<UiEvent<VaultRepositoryNameRequest>>,
     mut workflows: Query<&mut VaultWorkflow>,
 ) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event_target()) else {
         return;
     };
     workflow
@@ -94,10 +94,10 @@ fn set_repository_name(
 }
 
 fn select_repository(
-    trigger: On<UiInput<VaultRepositorySelectRequest>>,
+    trigger: On<UiEvent<VaultRepositorySelectRequest>>,
     mut workflows: Query<&mut VaultWorkflow>,
 ) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event_target()) else {
         return;
     };
     workflow
@@ -107,10 +107,10 @@ fn select_repository(
 }
 
 fn set_privacy(
-    trigger: On<UiInput<VaultPrivacyRequest>>,
+    trigger: On<UiEvent<VaultPrivacyRequest>>,
     mut workflows: Query<&mut VaultWorkflow>,
 ) {
-    let Ok(mut workflow) = workflows.get_mut(trigger.event().webview) else {
+    let Ok(mut workflow) = workflows.get_mut(trigger.event_target()) else {
         return;
     };
     workflow.state.private = trigger.event().payload.private;
