@@ -35,11 +35,17 @@ impl Plugin for AnnotationPlugin {
         app.configure_sets(
             Update,
             (
-                AnnotationSet::Sync,
+                AnnotationSet::Sync.after(vmux_ecs::UiIpcSet::Dispatch),
                 AnnotationSet::Persist,
                 AnnotationSet::Project,
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            bevy::ecs::schedule::ApplyDeferred
+                .after(AnnotationSet::Sync)
+                .before(AnnotationSet::Persist),
         )
         .add_plugins((
             FeaturePlugin::<crate::Feature>::default(),

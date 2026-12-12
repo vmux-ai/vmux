@@ -72,6 +72,7 @@ fn select(
     mut reader: MessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,
     focus_query: LayoutFocus,
+    pane_hierarchy: crate::pane::PaneHierarchy,
     pane_activity: Query<(Entity, &LastActivatedAt), With<Pane>>,
     pane_layout: Query<&ComputedNode, With<Pane>>,
     mut commands: Commands,
@@ -95,41 +96,42 @@ fn select(
                 };
                 panes[(index + 1) % panes.len()]
             }
-            Some(direction) => {
-                let direction = match direction {
+            Some(pane_dir) => {
+                let direction = match pane_dir {
                     vmux_api::open_target::PaneDirection::Left => Vec2::new(-1.0, 0.0),
                     vmux_api::open_target::PaneDirection::Right => Vec2::new(1.0, 0.0),
                     vmux_api::open_target::PaneDirection::Top => Vec2::new(0.0, -1.0),
                     vmux_api::open_target::PaneDirection::Bottom => Vec2::new(0.0, 1.0),
                 };
-                let Ok(&current_layout) = pane_layout.get(current) else {
-                    continue;
-                };
                 let mut candidates = Vec::new();
-                for pane in &panes {
-                    if *pane == current {
-                        continue;
-                    }
-                    let Ok(&candidate_layout) = pane_layout.get(*pane) else {
-                        continue;
-                    };
-                    let delta = (candidate_layout.center - current_layout.center).dot(direction);
-                    if delta <= 0.0 {
-                        continue;
-                    }
-                    let overlaps = if direction.x.abs() > 0.5 {
-                        vmux_flex::ComputedNodeOps(&current_layout).overlaps_rows(candidate_layout)
-                    } else {
-                        vmux_flex::ComputedNodeOps(&current_layout)
-                            .overlaps_columns(candidate_layout)
-                    };
-                    if overlaps {
-                        let gap = (delta
-                            - 0.5
-                                * (candidate_layout.size + current_layout.size)
-                                    .dot(direction.abs()))
-                        .max(0.0);
-                        candidates.push((*pane, gap));
+                if let Ok(&current_layout) = pane_layout.get(current) {
+                    for pane in &panes {
+                        if *pane == current {
+                            continue;
+                        }
+                        let Ok(&candidate_layout) = pane_layout.get(*pane) else {
+                            continue;
+                        };
+                        let delta =
+                            (candidate_layout.center - current_layout.center).dot(direction);
+                        if delta <= 0.0 {
+                            continue;
+                        }
+                        let overlaps = if direction.x.abs() > 0.5 {
+                            vmux_flex::ComputedNodeOps(&current_layout)
+                                .overlaps_rows(candidate_layout)
+                        } else {
+                            vmux_flex::ComputedNodeOps(&current_layout)
+                                .overlaps_columns(candidate_layout)
+                        };
+                        if overlaps {
+                            let gap = (delta
+                                - 0.5
+                                    * (candidate_layout.size + current_layout.size)
+                                        .dot(direction.abs()))
+                            .max(0.0);
+                            candidates.push((*pane, gap));
+                        }
                     }
                 }
                 let min_gap = candidates
@@ -142,7 +144,8 @@ fn select(
                         .filter(|(_, gap)| *gap <= min_gap + 1.0)
                         .filter_map(|&(entity, _)| pane_activity.get(entity).ok())
                         .map(|(entity, activated_at)| (entity, *activated_at)),
-                ) else {
+                )
+                .or_else(|| pane_hierarchy.sibling(current, pane_dir)) else {
                     continue;
                 };
                 target

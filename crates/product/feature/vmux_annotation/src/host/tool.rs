@@ -38,7 +38,9 @@ impl Plugin for AnnotationToolPlugin {
             .add_systems(Update, route_queries.in_set(ToolQueryRouteSet))
             .add_systems(
                 Update,
-                (answer_list, answer_add, answer_resolve).after(ToolQueryRouteSet),
+                (answer_list, answer_add, answer_resolve)
+                    .after(ToolQueryRouteSet)
+                    .in_set(super::AnnotationSet::Sync),
             );
     }
 }

@@ -286,6 +286,8 @@ fn TerminalSurfaceBody(
             div {
                 class: "sticky right-2 top-2 z-20 ml-auto mr-2 flex w-fit max-w-full flex-wrap items-center gap-1.5 rounded-md border border-border bg-surface-elevated/95 px-2 py-1 font-sans text-xs text-foreground shadow-sm",
                 onmousedown: move |event: MouseEvent| event.stop_propagation(),
+                onmouseup: move |event: MouseEvent| event.stop_propagation(),
+                onmousemove: move |event: MouseEvent| event.stop_propagation(),
                 onkeydown: move |event: KeyboardEvent| {
                     event.stop_propagation();
                     if ime.swallows(&event) {

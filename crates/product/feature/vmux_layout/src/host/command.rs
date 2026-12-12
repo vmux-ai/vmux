@@ -42,7 +42,7 @@ fn switch_tab(
     launcher_hosts: Query<(), With<HostsLauncher>>,
     leaf_panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     pane_children: Query<&Children, With<Pane>>,
-    stacks: Query<(), With<Stack>>,
+    stacks: Query<(), (With<Stack>, Without<crate::presentation::Retiring>)>,
     scope: crate::window::WindowScope,
     mut chosen: MessageWriter<StackInPaneChosen>,
     mut close: MessageWriter<CloseStackRequest>,
