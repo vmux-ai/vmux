@@ -639,7 +639,7 @@ mod tests {
         let demos_raw = std::fs::read_to_string(root.join("website/demos.ron")).expect("demos");
         let catalog: ScenarioCatalog = ron::from_str(&spec_raw).expect("parse scenarios");
         let manifest = ManifestSummary::parse_ron(&demos_raw);
-        assert_eq!(manifest.chapter_counts.get("layout"), Some(&5));
+        assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));
         catalog.validate(&manifest).expect("gate 1 validation");
     }
 }
