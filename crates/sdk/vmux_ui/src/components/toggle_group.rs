@@ -83,6 +83,13 @@ pub fn ToggleGroup(
         .map(|item| item.value.clone())
         .collect();
 
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let active_tab_stop = enabled_values
+        .iter()
+        .find(|val| pressed_values.iter().any(|p| p == *val))
+        .or_else(|| enabled_values.first())
+        .cloned();
+
     rsx! {
         div {
             role: "group",
@@ -96,6 +103,9 @@ pub fn ToggleGroup(
                 {
                     let is_pressed = pressed_values.iter().any(|v| v == &item.value);
                     let disabled = item.disabled;
+                    let is_tab_stop = !disabled
+                        && active_tab_stop.as_deref() == Some(item.value.as_str());
+                    let button_id = format!("vmux-toggle-{scope_id}-{}", item.value);
                     let val = item.value.clone();
                     let key_val = item.value.clone();
                     let current = pressed_values.clone();
@@ -108,7 +118,9 @@ pub fn ToggleGroup(
                     rsx! {
                         button {
                             key: "tg-{item.value}",
+                            id: "{button_id}",
                             r#type: "button",
+                            tabindex: if is_tab_stop { "0" } else { "-1" },
                             disabled,
                             aria_pressed: is_pressed,
                             "data-state": if is_pressed { "on" } else { "off" },
@@ -152,9 +164,11 @@ pub fn ToggleGroup(
                                 if let Some(target_idx) = next_idx {
                                     event.prevent_default();
                                     let chosen = nav_vals[target_idx].clone();
+                                    let target_id = format!("vmux-toggle-{scope_id}-{chosen}");
                                     if !multiple {
                                         on_change.call(vec![chosen]);
                                     }
+                                    crate::transport::Host::focus_element(&target_id);
                                 }
                             },
                             if let Some(icon) = item.icon {

@@ -48,8 +48,10 @@ pub fn Combobox(
     let mut open = use_signal(|| false);
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
-    let listbox_id =
-        use_hook(|| format!("vmux-combobox-list-{}", dioxus::core::current_scope_id().0));
+    let ime = crate::ime::use_ime_guard();
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let root_id = format!("vmux-combobox-{scope_id}");
+    let listbox_id = format!("vmux-combobox-list-{scope_id}");
     let presence = use_presence(open(), 140);
 
     Dismissal::use_listener(open(), EventHandler::new(move |()| open.set(false)));
@@ -64,11 +66,16 @@ pub fn Combobox(
         })
         .cloned()
         .collect();
-    let enabled_count = filtered.iter().filter(|item| !item.disabled).count();
-    let safe_idx = if filtered.is_empty() {
-        0
+    let enabled_indices: Vec<usize> = filtered
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| (!item.disabled).then_some(idx))
+        .collect();
+    let enabled_count = enabled_indices.len();
+    let safe_idx = if enabled_indices.contains(&active_idx()) {
+        active_idx()
     } else {
-        active_idx().min(filtered.len() - 1)
+        enabled_indices.first().copied().unwrap_or(0)
     };
     let resolved_placeholder = if placeholder.is_empty() {
         translate("common-select")
@@ -102,13 +109,27 @@ pub fn Combobox(
     };
 
     let filtered_for_keys = filtered.clone();
+    let enabled_for_keys = enabled_indices.clone();
     let selected_for_keys = selected.clone();
 
     rsx! {
         div {
+            id: "{root_id}",
             "data-slot": "combobox",
             "data-state": presence.state,
             class: cn(["relative w-full", class.as_str()]),
+            onkeydown: move |event: KeyboardEvent| {
+                if open() && event.key() == Key::Escape {
+                    event.prevent_default();
+                    open.set(false);
+                }
+            },
+            if open() {
+                ComboboxOutsideDismiss {
+                    root_id: root_id.clone(),
+                    ondismiss: move |()| open.set(false),
+                }
+            }
             div {
                 class: "flex min-h-8 w-full flex-wrap items-center gap-1 rounded-lg border border-control-border bg-control-bg px-2 py-1 text-ui text-foreground shadow-xs transition-[border-color,box-shadow] duration-150 focus-within:border-control-border-focus focus-within:ring-1 focus-within:ring-border-strong",
                 if multiple {
@@ -153,33 +174,44 @@ pub fn Combobox(
                             open.set(true);
                         }
                     },
+                    oncompositionstart: move |_| ime.start(),
+                    oncompositionend: move |_| ime.commit(),
                     oninput: move |event: FormEvent| {
                         query.set(event.value());
                         active_idx.set(0);
                         open.set(true);
                     },
                     onkeydown: move |event: KeyboardEvent| {
-                        if disabled {
+                        if disabled || ime.swallows(&event) {
                             return;
                         }
                         match event.key() {
                             Key::ArrowDown => {
                                 event.prevent_default();
                                 open.set(true);
-                                if !filtered_for_keys.is_empty() {
-                                    active_idx.set((safe_idx + 1) % filtered_for_keys.len());
+                                if !enabled_for_keys.is_empty() {
+                                    let pos = enabled_for_keys
+                                        .iter()
+                                        .position(|&idx| idx == safe_idx)
+                                        .map_or(0, |p| (p + 1) % enabled_for_keys.len());
+                                    active_idx.set(enabled_for_keys[pos]);
                                 }
                             }
                             Key::ArrowUp => {
                                 event.prevent_default();
                                 open.set(true);
-                                if !filtered_for_keys.is_empty() {
-                                    let prev = if safe_idx == 0 {
-                                        filtered_for_keys.len() - 1
-                                    } else {
-                                        safe_idx - 1
-                                    };
-                                    active_idx.set(prev);
+                                if !enabled_for_keys.is_empty() {
+                                    let pos = enabled_for_keys
+                                        .iter()
+                                        .position(|&idx| idx == safe_idx)
+                                        .map_or(enabled_for_keys.len() - 1, |p| {
+                                            if p == 0 {
+                                                enabled_for_keys.len() - 1
+                                            } else {
+                                                p - 1
+                                            }
+                                        });
+                                    active_idx.set(enabled_for_keys[pos]);
                                 }
                             }
                             Key::Enter => {
@@ -304,6 +336,19 @@ pub fn Combobox(
             }
         }
     }
+}
+
+#[component]
+fn ComboboxOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
+    use_future(move || {
+        let root_id = root_id.clone();
+        async move {
+            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+                ondismiss.call(());
+            }
+        }
+    });
+    rsx! {}
 }
 
 #[cfg(test)]

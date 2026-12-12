@@ -49,6 +49,11 @@ pub fn Drawer(
     let title_id = format!("{panel_id}-title");
     let desc_id = format!("{panel_id}-desc");
 
+    crate::components::popup::Dismissal::use_listener(
+        open,
+        EventHandler::new(move |()| on_open_change.call(false)),
+    );
+
     if !presence.mounted {
         return rsx! {};
     }
@@ -118,6 +123,8 @@ fn DrawerPanel(
             "data-state": state,
             onmounted: move |_| {
                 FocusTrap::new(mount_id.clone()).activate();
+                #[cfg(target_arch = "wasm32")]
+                crate::transport::Host::focus_element(&mount_id);
             },
             onclick: move |event: MouseEvent| event.stop_propagation(),
             class: cn([

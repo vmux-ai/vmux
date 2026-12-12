@@ -89,7 +89,13 @@ fn set_value(
             } else {
                 1.0
             };
-            let upper = slider.range_end.map_or(max, |end| end.clamp(min, max));
+            let upper = slider.range_end.map_or(max, |end| {
+                if end.is_finite() {
+                    end.clamp(min, max)
+                } else {
+                    max
+                }
+            });
             let clamped = request.value.clamp(min, upper);
             let steps = ((clamped - min) / step).round();
             slider.value = (min + steps * step).clamp(min, upper);
@@ -124,7 +130,11 @@ fn set_range_end(
             } else {
                 1.0
             };
-            let lower = slider.value.clamp(min, max);
+            let lower = if slider.value.is_finite() {
+                slider.value.clamp(min, max)
+            } else {
+                min
+            };
             let clamped = request.range_end.clamp(lower, max);
             let steps = ((clamped - lower) / step).round();
             slider.range_end = Some((lower + steps * step).clamp(lower, max));
@@ -156,16 +166,31 @@ fn step_value(
                 1.0
             };
             let delta = f64::from(request.steps) * step;
+            let safe_value = if slider.value.is_finite() {
+                slider.value.clamp(min, max)
+            } else {
+                min
+            };
             if request.adjust_end {
                 if let Some(end) = slider.range_end {
-                    let lower = slider.value.clamp(min, max);
-                    let clamped = (end + delta).clamp(lower, max);
-                    let steps = ((clamped - lower) / step).round();
-                    slider.range_end = Some((lower + steps * step).clamp(lower, max));
+                    let safe_end = if end.is_finite() {
+                        end.clamp(safe_value, max)
+                    } else {
+                        max
+                    };
+                    let clamped = (safe_end + delta).clamp(safe_value, max);
+                    let steps = ((clamped - safe_value) / step).round();
+                    slider.range_end = Some((safe_value + steps * step).clamp(safe_value, max));
                 }
             } else {
-                let upper = slider.range_end.map_or(max, |end| end.clamp(min, max));
-                let clamped = (slider.value + delta).clamp(min, upper);
+                let upper = slider.range_end.map_or(max, |end| {
+                    if end.is_finite() {
+                        end.clamp(min, max)
+                    } else {
+                        max
+                    }
+                });
+                let clamped = (safe_value + delta).clamp(min, upper);
                 let steps = ((clamped - min) / step).round();
                 slider.value = (min + steps * step).clamp(min, upper);
             }
@@ -193,11 +218,21 @@ fn set_bounds(
             };
             if request.adjust_end {
                 if slider.range_end.is_some() {
-                    let lower = slider.value.clamp(min, max);
+                    let lower = if slider.value.is_finite() {
+                        slider.value.clamp(min, max)
+                    } else {
+                        min
+                    };
                     slider.range_end = Some(if request.to_max { max } else { lower });
                 }
             } else {
-                let upper = slider.range_end.map_or(max, |end| end.clamp(min, max));
+                let upper = slider.range_end.map_or(max, |end| {
+                    if end.is_finite() {
+                        end.clamp(min, max)
+                    } else {
+                        max
+                    }
+                });
                 slider.value = if request.to_max { upper } else { min };
             }
         }

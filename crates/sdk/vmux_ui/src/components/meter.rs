@@ -74,9 +74,21 @@ pub fn Meter(
     #[props(default)] danger_threshold: Option<f64>,
     #[props(default)] class: String,
 ) -> Element {
-    let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
-    let clamped = value.clamp(lo, hi);
-    let pct = ((clamped - lo) / (hi - lo).max(f64::EPSILON) * 100.0).clamp(0.0, 100.0);
+    let safe_min = if min.is_finite() { min } else { 0.0 };
+    let safe_max = if max.is_finite() { max } else { 100.0 };
+    let (lo, hi) = if safe_min <= safe_max {
+        (safe_min, safe_max)
+    } else {
+        (safe_max, safe_min)
+    };
+    let safe_value = if value.is_finite() { value } else { lo };
+    let clamped = safe_value.clamp(lo, hi);
+    let span = hi - lo;
+    let pct = if span.is_finite() && span > 0.0 {
+        ((clamped - lo) / span * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
     let fill_tone = if danger_threshold.is_some_and(|limit| clamped >= limit) {
         "bg-destructive"
     } else if warning_threshold.is_some_and(|limit| clamped >= limit) {

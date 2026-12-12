@@ -110,9 +110,13 @@ impl DataTableQuery {
                     .and_then(|row| row.cells.get(col_idx))
                     .map(String::as_str)
                     .unwrap_or("");
-                let ord = match (left.trim().parse::<f64>(), right.trim().parse::<f64>()) {
-                    (Ok(l), Ok(r)) if l.is_finite() && r.is_finite() => l.total_cmp(&r),
-                    _ => left.cmp(right),
+                let left_num = left.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                let right_num = right.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                let ord = match (left_num, right_num) {
+                    (Some(l), Some(r)) => l.total_cmp(&r),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => left.cmp(right),
                 };
                 match spec.direction {
                     SortDirection::Ascending => ord,

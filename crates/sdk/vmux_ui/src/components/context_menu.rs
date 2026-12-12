@@ -213,6 +213,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
         return rsx! {};
     }
 
+    let mount_id = overlay_id.clone();
     rsx! {
         div {
             id: overlay_id,
@@ -226,6 +227,8 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             tabindex: "-1",
             onmounted: move |_| {
                 crate::transport::Host::run_script(Surface::runtime());
+                crate::transport::Host::show_element_popover(&mount_id);
+                crate::transport::Host::focus_element(&mount_id);
             },
             onpointerdown: move |event| {
                 event.prevent_default();

@@ -83,6 +83,15 @@ pub fn HoverCard(
                 }
                 open.set(false);
             },
+            onkeydown: move |event: KeyboardEvent| {
+                if open() && event.key() == Key::Escape {
+                    if let Some(task) = timer.write().take() {
+                        task.cancel();
+                    }
+                    event.prevent_default();
+                    open.set(false);
+                }
+            },
             {trigger}
             if presence.mounted {
                 div {
