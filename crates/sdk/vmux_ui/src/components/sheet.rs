@@ -5,7 +5,7 @@ use crate::components::dropdown::{DropdownOpenMode, DropdownToggleIndicator, Dro
 use crate::components::tree_row::{SIDEBAR_CARD_CHEVRON_CLOSED, SIDEBAR_CARD_CHEVRON_OPEN};
 use crate::icon::{LineIcon, LineIconView};
 
-pub const SHEET_SECTION: &str = "flex min-w-0 shrink-0 flex-col border-b border-border/70 p-1.5 last:border-b-0 @max-[12rem]:p-0.5";
+pub const SHEET_SECTION: &str = "flex min-w-0 shrink-0 flex-col border-b border-border-subtle p-1.5 last:border-b-0 @max-[12rem]:p-0.5";
 
 #[component]
 pub fn SheetHeaderAction(
@@ -17,7 +17,7 @@ pub fn SheetHeaderAction(
 ) -> Element {
     let class = match (active, subtle) {
         (true, _) => {
-            "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground/[0.055] text-foreground"
+            "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-surface-hover text-foreground"
         }
         (false, true) => {
             "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground opacity-0 transition-[color,opacity] group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground"
@@ -65,11 +65,11 @@ pub fn SheetToggleRow(
     #[props(default = rsx! {})] leading: Element,
 ) -> Element {
     let row_class = cn([
-        "group flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors hover:bg-foreground/[0.04] @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+        "group flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors hover:bg-surface-subtle @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
         class.as_str(),
     ]);
     let text_class = cn([
-        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground/85",
+        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground-secondary",
         label_class.as_str(),
     ]);
     rsx! {
@@ -85,7 +85,7 @@ pub fn SheetToggleRow(
                 class: if expanded {
                     "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground"
                 } else {
-                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground/[0.055] text-foreground"
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-hover text-foreground"
                 },
                 LineIconView {
                     icon: LineIcon::ChevronRight,
@@ -109,11 +109,11 @@ pub fn SheetSelectorRow(
     #[props(default = rsx! {})] leading: Element,
 ) -> Element {
     let row_class = cn([
-        "group flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors hover:bg-foreground/[0.04] @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
+        "group flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left transition-colors hover:bg-surface-subtle @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
         class.as_str(),
     ]);
     let text_class = cn([
-        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground/85",
+        "truncate-fade min-w-0 flex-1 text-ui-xxs font-medium text-foreground-secondary",
         label_class.as_str(),
     ]);
     rsx! {

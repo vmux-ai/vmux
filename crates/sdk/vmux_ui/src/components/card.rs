@@ -16,7 +16,7 @@ impl CardVariant {
                 "flex flex-col gap-6 rounded-xl border border-border bg-card py-6 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
             }
             Self::Panel => {
-                "flex min-h-0 flex-col overflow-hidden rounded-lg bg-foreground/[0.03] text-foreground transition-colors duration-150 hover:bg-foreground/[0.045]"
+                "flex min-h-0 flex-col overflow-hidden rounded-lg bg-surface-subtle text-foreground transition-colors duration-150 hover:bg-surface-subtle"
             }
         }
     }
@@ -68,7 +68,7 @@ pub fn SectionCard(
                 }
                 {actions}
             }
-            div { class: cn(["divide-y divide-border rounded-xl border border-border/70 bg-card/55", body_class.as_str()]),
+            div { class: cn(["divide-y divide-border rounded-xl border border-border-subtle bg-card", body_class.as_str()]),
                 {children}
             }
         }

@@ -25,7 +25,7 @@ pub fn AgentMenu(
             on_dismiss,
             id: "start-agent-selector",
             if offline_only {
-                div { class: "flex items-center gap-1.5 border-b border-border/50 px-3 py-1.5 text-[10px] text-muted-foreground",
+                div { class: "flex items-center gap-1.5 border-b border-border-subtle px-3 py-1.5 text-[10px] text-muted-foreground",
                     LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0 text-foreground".to_string() }
                     span { class: "font-medium text-foreground", {translate("space-offline-badge")} }
                     span { class: "truncate", {translate("space-offline-local-only-note")} }
@@ -68,7 +68,7 @@ fn AgentMenuRow(
     } else if current {
         "text-foreground"
     } else {
-        "text-foreground/75 hover:text-foreground"
+        "text-foreground-secondary hover:text-foreground"
     };
     let row_class = PromptMenuRow::class(at_cursor && !blocked);
     let health_dot = match option.health {
@@ -106,7 +106,7 @@ fn AgentMenuRow(
                 div { class: "flex items-center gap-1.5",
                     span { class: "min-w-0 truncate", "{option.title}" }
                     if option.is_local {
-                        span { class: "inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-foreground/[0.04] px-1.5 py-0.25 text-[9px] font-medium text-muted-foreground",
+                        span { class: "inline-flex shrink-0 items-center gap-1 rounded-full border border-border-subtle bg-surface-subtle px-1.5 py-0.25 text-[9px] font-medium text-muted-foreground",
                             if let Some((tone, label)) = health_dot {
                                 span {
                                     class: cn(["size-1.5 rounded-full", tone]),

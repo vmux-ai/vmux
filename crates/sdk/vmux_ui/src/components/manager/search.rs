@@ -61,7 +61,7 @@ pub fn ManagerSearch(
             task.cancel();
         }
     });
-    let class = "group/manager-search relative z-30 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent px-1.5 transition-colors duration-100 hover:border-border/60 hover:bg-foreground/[0.025] focus-within:border-border focus-within:bg-card motion-reduce:transition-none";
+    let class = "group/manager-search relative z-30 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent px-1.5 transition-colors duration-100 hover:border-border-subtle hover:bg-surface-subtle focus-within:border-border focus-within:bg-card motion-reduce:transition-none";
     let input_class = if inherit_color {
         "h-full w-full min-w-0 flex-1 bg-transparent text-ui text-inherit outline-none placeholder:text-current placeholder:opacity-60"
     } else {
@@ -150,9 +150,9 @@ pub fn ManagerIconButton(
     children: Element,
 ) -> Element {
     let class = if active {
-        "flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground/[0.08] text-foreground"
+        "flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-hover text-foreground"
     } else {
-        "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+        "flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
     };
     rsx! {
         Tooltip { label: label.clone(),
@@ -373,7 +373,7 @@ pub fn ManagerSelect(
             disabled,
             always_show_indicator: true,
             class: "min-w-0".to_string(),
-            trigger_class: "w-full min-w-28 justify-between border border-control-border bg-control-bg px-2.5 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25".to_string(),
+            trigger_class: "w-full min-w-28 justify-between border border-control-border bg-control-bg px-2.5 text-foreground shadow-xs hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25".to_string(),
             popup_class: "max-h-80 min-w-40 overflow-y-auto p-1".to_string(),
             on_open_change: move |next| open.set(next),
             on_dismiss: move |_| open.set(false),

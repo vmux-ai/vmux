@@ -252,7 +252,7 @@ enum ShellTone {
 impl ShellTone {
     fn class(self) -> &'static str {
         match self {
-            Self::Plain => "text-foreground/72",
+            Self::Plain => "text-foreground-secondary",
             Self::Command => "font-medium text-[var(--syntax-shell-command)]",
             Self::Keyword => "text-[var(--syntax-shell-keyword)]",
             Self::Option => "text-[var(--syntax-shell-option)]",

@@ -22,16 +22,16 @@ impl ButtonVariant {
         match self {
             ButtonVariant::Primary => "vmux-primary-action",
             ButtonVariant::Secondary => {
-                "bg-foreground/[0.065] text-foreground hover:bg-foreground/[0.11] active:bg-foreground/[0.14]"
+                "bg-surface-hover text-foreground hover:bg-surface-active active:bg-surface-selected"
             }
             ButtonVariant::Destructive => {
                 "bg-destructive text-destructive-foreground shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.14)] hover:bg-destructive/90"
             }
             ButtonVariant::Outline => {
-                "border border-border bg-card/85 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] hover:border-control-border-hover hover:bg-surface-subtle"
+                "border border-border bg-card text-foreground shadow-xs hover:border-control-border-hover hover:bg-surface-subtle"
             }
             ButtonVariant::Ghost => {
-                "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                "text-muted-foreground hover:bg-surface-hover hover:text-foreground"
             }
         }
     }
@@ -145,9 +145,9 @@ pub fn IconButton(
     onmouseup: Option<EventHandler<MouseEvent>>,
 ) -> Element {
     let tone = if destructive {
-        "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        "text-muted-foreground hover:bg-destructive-subtle hover:text-destructive"
     } else if active {
-        "bg-foreground/[0.08] text-foreground"
+        "bg-surface-hover text-foreground"
     } else {
         ""
     };

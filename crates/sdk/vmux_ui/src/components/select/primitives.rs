@@ -229,7 +229,7 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
     let is_open = (state.open)();
     let is_disabled = (state.disabled)();
     let merged = Attributes::new()
-        .class("relative box-border flex cursor-pointer flex-row items-center justify-between gap-1.5 rounded-md border border-control-border bg-control-bg px-2.5 py-1.5 text-ui text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-[background-color,border-color,box-shadow] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 data-[state=open]:border-control-border-focus data-[state=open]:ring-2 data-[state=open]:ring-ring/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50")
+        .class("relative box-border flex cursor-pointer flex-row items-center justify-between gap-1.5 rounded-md border border-control-border bg-control-bg px-2.5 py-1.5 text-ui text-foreground shadow-xs transition-[background-color,border-color,box-shadow] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 data-[state=open]:border-control-border-focus data-[state=open]:ring-2 data-[state=open]:ring-ring/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50")
         .merge(props.attributes);
     rsx! {
         button {
@@ -409,7 +409,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
         }
     });
     let merged = Attributes::new()
-        .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-foreground/[0.08] data-[state=checked]:text-foreground data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground")
+        .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-surface-hover data-[state=checked]:text-foreground data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground")
         .merge(props.attributes);
     rsx! {
         div {

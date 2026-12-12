@@ -13,8 +13,7 @@ pub const FILE_TREE_LIST_GROUP: &str = "group/list";
 
 pub const FILE_TREE_ROW_BASE: &str = "relative flex h-[22px] items-center gap-1 rounded-md px-1 cursor-default outline-none transition-colors duration-100";
 
-pub const FILE_TREE_STICKY_SURFACE: &str =
-    "border-b border-foreground/10 bg-background/95 backdrop-blur";
+pub const FILE_TREE_STICKY_SURFACE: &str = "border-b border-border bg-background/95 backdrop-blur";
 
 pub const FILE_TREE_SCROLLER: &str = "min-h-0 overflow-x-hidden overflow-y-auto";
 
@@ -56,15 +55,15 @@ impl TreeRowAccent {
 
     pub fn classes(self) -> &'static str {
         match self {
-            Self::Plain => "text-foreground/80 hover:bg-foreground/[0.08]",
+            Self::Plain => "text-foreground-secondary hover:bg-surface-hover",
             Self::Active => {
                 "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground"
             }
             Self::Focus => {
-                "text-foreground/80 ring-1 ring-inset ring-foreground/40 group-focus-within/list:bg-foreground/[0.16] group-focus-within/list:text-foreground group-focus-within/list:ring-0"
+                "text-foreground-secondary ring-1 ring-inset ring-border-strong group-focus-within/list:bg-surface-selected group-focus-within/list:text-foreground group-focus-within/list:ring-0"
             }
             Self::ActiveFocus => {
-                "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground ring-1 ring-inset ring-foreground/40 group-focus-within/list:ring-0"
+                "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground ring-1 ring-inset ring-border-strong group-focus-within/list:ring-0"
             }
         }
     }
@@ -89,7 +88,7 @@ pub fn FileTreeSkeleton(
                 div { class: "flex h-[22px] min-w-0 items-center gap-1 px-2",
                     span { class: "w-3 shrink-0" }
                     LineIconView { icon: LineIcon::File, class: "size-3.5 shrink-0 text-muted-foreground/40" }
-                    Skeleton { class: "h-2 max-w-[60%] rounded-sm bg-foreground/[0.035] {widths[index % widths.len()]}" }
+                    Skeleton { class: "h-2 max-w-[60%] rounded-sm bg-surface-subtle {widths[index % widths.len()]}" }
                 }
             }
         }
@@ -174,7 +173,7 @@ pub fn FileTreeRow(
             r#type: "button",
             title: "{hint}",
             class: if active {
-                "flex h-[22px] w-full min-w-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-foreground/[0.085] px-1 text-left text-foreground"
+                "flex h-[22px] w-full min-w-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-surface-active px-1 text-left text-foreground"
             } else {
                 FILE_TREE_ROW
             },

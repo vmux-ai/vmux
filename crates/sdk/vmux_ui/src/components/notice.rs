@@ -62,9 +62,9 @@ pub enum NoticeKind {
 impl NoticeKind {
     fn surface(self) -> &'static str {
         match self {
-            Self::Info => "border-border bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]",
-            Self::Warning => "border-warning/25 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]",
-            Self::Error => "border-destructive/25 bg-card shadow-[0_1px_2px_rgba(0,0,0,0.03)]",
+            Self::Info => "border-border bg-card shadow-xs",
+            Self::Warning => "border-warning-border bg-card shadow-xs",
+            Self::Error => "border-destructive-border bg-card shadow-xs",
         }
     }
 

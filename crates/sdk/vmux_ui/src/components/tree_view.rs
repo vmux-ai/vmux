@@ -74,7 +74,7 @@ pub fn TreeView(
             role: "tree",
             "data-vmux-tree-view": "",
             "data-vmux-tree-rows": "{row_count}",
-            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border/70", class.as_str()]),
+            class: cn(["overflow-hidden rounded-lg bg-card ring-1 ring-border-subtle", class.as_str()]),
             VirtualList {
                 item_count: row_count,
                 item_height: row_height,
@@ -95,9 +95,9 @@ pub fn TreeView(
                             aria_selected: is_selected,
                             style: "height: {vrow.height}px; padding-left: {indent_px}px;",
                             class: if is_selected {
-                                "flex cursor-pointer select-none items-center gap-1.5 bg-foreground/[0.07] pr-3 text-ui-xs font-medium text-foreground transition-colors duration-150"
+                                "flex cursor-pointer select-none items-center gap-1.5 bg-surface-hover pr-3 text-ui-xs font-medium text-foreground transition-colors duration-150"
                             } else {
-                                "flex cursor-pointer select-none items-center gap-1.5 pr-3 text-ui-xs text-foreground/90 transition-colors duration-150 hover:bg-foreground/[0.04]"
+                                "flex cursor-pointer select-none items-center gap-1.5 pr-3 text-ui-xs text-foreground-secondary transition-colors duration-150 hover:bg-surface-subtle"
                             },
                             onclick: move |_| {
                                 if let Some(handler) = on_select {
@@ -108,7 +108,7 @@ pub fn TreeView(
                                 button {
                                     r#type: "button",
                                     aria_label: translate("tree-view-toggle"),
-                                    class: "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.08] hover:text-foreground",
+                                    class: "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors duration-150 hover:bg-surface-hover hover:text-foreground",
                                     onclick: move |event: MouseEvent| {
                                         event.stop_propagation();
                                         on_toggle_expand.call(toggle_id.clone());
@@ -127,7 +127,7 @@ pub fn TreeView(
                             }
                             span { class: "min-w-0 flex-1 truncate", "{row.label}" }
                             if let Some(badge) = &row.badge {
-                                span { class: "shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{badge}" }
+                                span { class: "shrink-0 rounded bg-surface-hover px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground", "{badge}" }
                             }
                         }
                     }

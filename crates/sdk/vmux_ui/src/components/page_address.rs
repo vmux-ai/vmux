@@ -85,7 +85,7 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
                     variant: if description.danger { crate::components::button::ButtonVariant::Destructive } else if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
                     size: crate::components::button::ButtonSize::Xs,
                     r#type: "button", disabled: description.disabled,
-                    class: if description.active { "h-7 whitespace-nowrap bg-foreground/10" } else { "h-7 whitespace-nowrap" },
+                    class: if description.active { "h-7 whitespace-nowrap bg-surface-active" } else { "h-7 whitespace-nowrap" },
                     title: description.label.clone(), aria_label: description.label.clone(),
                     onclick: move |_| { if let Some(callback) = control.callback { callback.call(String::new()); } },
                     if let Some(icon) = icon { crate::icon::LineIconView { icon, class: "size-3.5" } }
@@ -298,7 +298,7 @@ pub fn AddressSurface(url: String, onactivate: EventHandler<()>, children: Eleme
             button {
                 r#type: "button",
                 "data-vmux-url-edit": "",
-                class: "absolute inset-0 appearance-none rounded-md border-0 bg-transparent outline-none cursor-text focus-visible:bg-foreground/[0.04]",
+                class: "absolute inset-0 appearance-none rounded-md border-0 bg-transparent outline-none cursor-text focus-visible:bg-surface-subtle",
                 title: url.clone(),
                 aria_label: url,
                 onclick: move |_| onactivate.call(()),
@@ -310,7 +310,7 @@ pub fn AddressSurface(url: String, onactivate: EventHandler<()>, children: Eleme
             if !copy_url.is_empty() {
                 button {
                     r#type: "button",
-                    class: "relative z-10 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/address:opacity-100 focus-visible:opacity-100 hover:bg-foreground/[0.05] hover:text-foreground",
+                    class: "relative z-10 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/address:opacity-100 focus-visible:opacity-100 hover:bg-surface-subtle hover:text-foreground",
                     title: translate("common-copy-url"),
                     aria_label: translate("common-copy-url"),
                     onclick: move |event: MouseEvent| {

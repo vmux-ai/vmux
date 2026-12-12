@@ -49,7 +49,7 @@ pub fn Input(
     #[props(default = rsx! {})] children: Element,
 ) -> Element {
     let base = cn([
-        "relative box-border flex w-full cursor-text items-center rounded-lg border border-control-border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-1 focus:ring-foreground/15 aria-invalid:border-destructive/65 aria-invalid:bg-destructive/[0.04] aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive/25 disabled:cursor-not-allowed disabled:opacity-45",
+        "relative box-border flex w-full cursor-text items-center rounded-lg border border-control-border bg-control-bg text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45",
         size.class(),
     ]);
     let merged = Attributes::new().class(base).merge(attributes);
@@ -96,9 +96,9 @@ pub fn InputGroup(
         InputSize::Md => "h-8 text-ui",
     };
     let border = if invalid {
-        "border-destructive/65 bg-destructive/[0.04] focus-within:border-destructive focus-within:ring-1 focus-within:ring-destructive/25"
+        "border-destructive-border bg-destructive-subtle focus-within:border-destructive focus-within:ring-1 focus-within:ring-destructive-border"
     } else {
-        "border-control-border hover:border-control-border-hover focus-within:border-control-border-focus focus-within:ring-1 focus-within:ring-foreground/15"
+        "border-control-border hover:border-control-border-hover focus-within:border-control-border-focus focus-within:ring-1 focus-within:ring-border-strong"
     };
     let disabled_class = if disabled {
         "cursor-not-allowed opacity-45"
@@ -110,7 +110,7 @@ pub fn InputGroup(
             "data-slot": "input-group",
             aria_invalid: invalid.then_some("true"),
             class: cn([
-                "flex w-full min-w-0 items-center overflow-hidden rounded-lg border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-control-bg-hover focus-within:bg-control-bg-focus",
+                "flex w-full min-w-0 items-center overflow-hidden rounded-lg border bg-control-bg text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-out hover:bg-control-bg-hover focus-within:bg-control-bg-focus",
                 height,
                 border,
                 disabled_class,
@@ -204,7 +204,7 @@ pub fn ActionInput(
             button {
                 r#type: "button",
                 tabindex: "-1",
-                class: "mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground",
+                class: "mr-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground",
                 title: action_label.clone(),
                 aria_label: action_label,
                 onpointerdown: move |event| {

@@ -14,14 +14,14 @@ const PROMPT_POPUP_HEADING: &str = "mr-auto truncate px-3 text-ui-xxs font-mediu
 
 pub const PROMPT_MENU_ROW: &str = "flex w-full min-h-9 items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors duration-150";
 pub const PROMPT_MENU_ROW_IDLE: &str =
-    "text-foreground/85 hover:bg-foreground/[0.045] hover:text-foreground";
+    "text-foreground-secondary hover:bg-surface-subtle hover:text-foreground";
 pub const PROMPT_MENU_INDENT: &str = "pl-8";
 
 pub struct PromptMenuRow;
 
 impl PromptMenuRow {
     const CURSOR: &'static str =
-        "bg-foreground/[0.08] text-foreground shadow-[inset_2px_0_0_0_var(--foreground)]";
+        "bg-surface-hover text-foreground shadow-[inset_2px_0_0_0_var(--foreground)]";
 
     pub fn class(at_cursor: bool) -> String {
         match at_cursor {
@@ -112,7 +112,7 @@ pub fn PromptPopup(
                     }
                     if let Some(on_dismiss) = on_dismiss {
                         IconButton {
-                            class: "pointer-events-auto m-1 bg-foreground/[0.05]",
+                            class: "pointer-events-auto m-1 bg-surface-subtle",
                             label: crate::i18n::translate("common-close"),
                             icon: LineIcon::X,
                             onmousedown: move |event: MouseEvent| event.prevent_default(),

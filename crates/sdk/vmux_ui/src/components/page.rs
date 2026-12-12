@@ -37,7 +37,7 @@ pub fn PageSidebarToggle(open: bool, label: String, ontoggle: EventHandler<()>) 
     rsx! {
         button {
             r#type: "button",
-            class: "group/sidebar-toggle flex size-6 shrink-0 cursor-default items-center justify-center rounded-md text-foreground transition-[background-color,transform] duration-100 hover:bg-foreground/[0.045] active:scale-95 motion-reduce:transition-none",
+            class: "group/sidebar-toggle flex size-6 shrink-0 cursor-default items-center justify-center rounded-md text-foreground transition-[background-color,transform] duration-100 hover:bg-surface-subtle active:scale-95 motion-reduce:transition-none",
             title: label.clone(),
             aria_label: label,
             aria_expanded: open,

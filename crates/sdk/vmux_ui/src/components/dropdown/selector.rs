@@ -19,9 +19,9 @@ pub fn DropdownOption(
     let tone = if disabled {
         "cursor-not-allowed text-muted-foreground/45"
     } else if selected {
-        "bg-foreground/[0.075] text-foreground"
+        "bg-surface-hover text-foreground"
     } else {
-        "text-muted-foreground hover:bg-foreground/[0.055] hover:text-foreground"
+        "text-muted-foreground hover:bg-surface-hover hover:text-foreground"
     };
     rsx! {
         button {
@@ -31,7 +31,7 @@ pub fn DropdownOption(
             aria_label: label.clone(),
             "data-vmux-dropdown-selected": if selected { "true" } else { "false" },
             class: cn([
-                "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 data-[vmux-dropdown-active=true]:bg-foreground/[0.07] data-[vmux-dropdown-active=true]:text-foreground",
+                "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 data-[vmux-dropdown-active=true]:bg-surface-hover data-[vmux-dropdown-active=true]:text-foreground",
                 tone,
                 class.as_str(),
             ]),

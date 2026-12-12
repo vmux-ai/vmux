@@ -66,12 +66,12 @@ pub fn SelectField(
         .unwrap_or(fallback_placeholder);
     let disabled = disabled || empty;
     let border = if invalid {
-        "border-destructive ring-2 ring-destructive/20"
+        "border-destructive ring-2 ring-destructive-border"
     } else {
         "border-control-border hover:border-control-border-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25"
     };
     let trigger_class = cn([
-        "w-full min-w-28 justify-between border bg-control-bg text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-control-bg-hover",
+        "w-full min-w-28 justify-between border bg-control-bg text-foreground shadow-xs hover:bg-control-bg-hover",
         size.class(),
         border,
         class.as_str(),

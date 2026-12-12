@@ -43,31 +43,31 @@ impl BadgeTone {
     fn style(self, variant: BadgeVariant) -> &'static str {
         match (self, variant) {
             (Self::Neutral, BadgeVariant::Soft) => {
-                "bg-foreground/[0.045] text-muted-foreground ring-1 ring-inset ring-border"
+                "bg-surface-subtle text-muted-foreground ring-1 ring-inset ring-border"
             }
             (Self::Primary, BadgeVariant::Soft) => {
-                "bg-foreground/[0.075] text-foreground ring-1 ring-inset ring-foreground/12"
+                "bg-surface-hover text-foreground ring-1 ring-inset ring-border"
             }
             (Self::Success, BadgeVariant::Soft) => {
-                "bg-success/[0.08] text-success ring-1 ring-inset ring-success/15"
+                "bg-success-subtle text-success ring-1 ring-inset ring-success-border"
             }
             (Self::Warning, BadgeVariant::Soft) => {
-                "bg-warning/[0.08] text-warning ring-1 ring-inset ring-warning/18"
+                "bg-warning-subtle text-warning ring-1 ring-inset ring-warning-border"
             }
             (Self::Destructive, BadgeVariant::Soft) => {
-                "bg-destructive/[0.08] text-destructive ring-1 ring-inset ring-destructive/15"
+                "bg-destructive-subtle text-destructive ring-1 ring-inset ring-destructive-border"
             }
             (Self::Info, BadgeVariant::Soft) => {
-                "bg-info/[0.08] text-info ring-1 ring-inset ring-info/15"
+                "bg-info-subtle text-info ring-1 ring-inset ring-info-border"
             }
             (Self::Neutral, BadgeVariant::Outline) => "border border-border text-muted-foreground",
-            (Self::Primary, BadgeVariant::Outline) => "border border-foreground/30 text-foreground",
-            (Self::Success, BadgeVariant::Outline) => "border border-success/40 text-success",
-            (Self::Warning, BadgeVariant::Outline) => "border border-warning/40 text-warning",
+            (Self::Primary, BadgeVariant::Outline) => "border border-border-strong text-foreground",
+            (Self::Success, BadgeVariant::Outline) => "border border-success-border text-success",
+            (Self::Warning, BadgeVariant::Outline) => "border border-warning-border text-warning",
             (Self::Destructive, BadgeVariant::Outline) => {
-                "border border-destructive/40 text-destructive"
+                "border border-destructive-border text-destructive"
             }
-            (Self::Info, BadgeVariant::Outline) => "border border-info/40 text-info",
+            (Self::Info, BadgeVariant::Outline) => "border border-info-border text-info",
             (Self::Neutral, BadgeVariant::Solid) => "bg-secondary text-secondary-foreground",
             (Self::Primary, BadgeVariant::Solid) => "bg-primary text-primary-foreground",
             (Self::Success, BadgeVariant::Solid) => "bg-success text-success-foreground",

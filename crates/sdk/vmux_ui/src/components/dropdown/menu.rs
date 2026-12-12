@@ -17,9 +17,9 @@ pub fn MenuItem(
     let tone = if disabled {
         "cursor-not-allowed text-muted-foreground/45"
     } else if destructive {
-        "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        "text-muted-foreground hover:bg-destructive-subtle hover:text-destructive"
     } else {
-        "text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground"
+        "text-foreground-secondary hover:bg-surface-hover hover:text-foreground"
     };
     rsx! {
         button {
@@ -27,7 +27,7 @@ pub fn MenuItem(
             role: "menuitem",
             disabled,
             class: cn([
-                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:bg-foreground/[0.06] focus-visible:text-foreground",
+                "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors focus-visible:outline-none focus-visible:bg-surface-hover focus-visible:text-foreground",
                 tone,
                 class.as_str(),
             ]),
@@ -52,7 +52,7 @@ pub fn MenuSeparator(#[props(default)] class: String) -> Element {
     rsx! {
         div {
             role: "separator",
-            class: cn(["my-1 h-px bg-border/70", class.as_str()]),
+            class: cn(["my-1 h-px bg-border", class.as_str()]),
         }
     }
 }
@@ -71,11 +71,11 @@ pub fn ActionMenu(
     children: Element,
 ) -> Element {
     let trigger_class = if open {
-        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-foreground/[0.08] text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-surface-hover text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     } else if subtle {
-        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,colors] hover:bg-foreground/[0.08] hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground opacity-0 transition-[opacity,colors] hover:bg-surface-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     } else {
-        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     };
     rsx! {
         Dropdown {

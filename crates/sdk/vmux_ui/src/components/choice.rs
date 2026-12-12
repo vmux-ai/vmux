@@ -32,7 +32,7 @@ pub fn ChoiceOptions(
         ScrollIntoView::nearest(&format!("{scroll_prefix}-{selected}"));
     }));
     rsx! {
-        div { class: if framed { "px-2 py-2" } else if compact { "" } else { "border-l-2 border-foreground/15 py-2 pl-3.5" },
+        div { class: if framed { "px-2 py-2" } else if compact { "" } else { "border-l-2 border-border-strong py-2 pl-3.5" },
             if let Some(question) = question {
                 div { class: "mb-3 text-sm font-medium text-foreground", "{question}" }
             }
@@ -52,8 +52,8 @@ pub fn ChoiceOptions(
                         class: if framed && !muted {
                             if index == selected { "flex min-h-8 shrink-0 items-center gap-2 rounded-lg bg-background/10 px-2 py-1.5 text-left text-sm text-inherit" } else { "flex min-h-8 shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-inherit hover:bg-background/[0.06]" }
                         } else if compact {
-                            if index == selected { "vmux-primary-action flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm" } else { "flex min-h-8 shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-foreground/[0.04]" }
-                        } else if index == selected { "flex shrink-0 items-center gap-3 rounded-xl bg-foreground px-3 py-2 text-left text-sm text-background" } else { "flex shrink-0 items-center gap-3 rounded-xl bg-foreground/[0.045] px-3 py-2 text-left text-sm text-foreground hover:bg-foreground/[0.08]" },
+                            if index == selected { "vmux-primary-action flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm" } else { "flex min-h-8 shrink-0 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm text-foreground hover:bg-surface-subtle" }
+                        } else if index == selected { "flex shrink-0 items-center gap-3 rounded-xl bg-foreground px-3 py-2 text-left text-sm text-background" } else { "flex shrink-0 items-center gap-3 rounded-xl bg-surface-subtle px-3 py-2 text-left text-sm text-foreground hover:bg-surface-hover" },
                         onclick: move |_| on_select.call(index),
                         if show_numbers {
                             span { class: "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-current/20 font-mono text-[10px]", "{index + 1}" }

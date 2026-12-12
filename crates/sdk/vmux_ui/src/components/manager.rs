@@ -63,9 +63,9 @@ pub fn WorkspaceLayout(
     let duration = crate::motion::Motion::LAYOUT_MS;
     let search_opacity = if sidebar_open() { 1 } else { 0 };
     let toolbar_class = if search.is_some() {
-        "min-h-11 gap-2 border-b border-border/60 px-3"
+        "min-h-11 gap-2 border-b border-border-subtle px-3"
     } else {
-        "gap-2 border-b border-border/60 px-3"
+        "gap-2 border-b border-border-subtle px-3"
     };
     let sidebar_style = if sidebar_open() {
         format!(
@@ -95,9 +95,9 @@ pub fn WorkspaceLayout(
             if show_sidebar {
                 aside {
                     class: if resizing() {
-                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/70 bg-foreground/[0.02] transition-none"
+                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border-subtle bg-surface-subtle transition-none"
                     } else {
-                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border/70 bg-foreground/[0.02] transition-[width,opacity] ease-out motion-reduce:transition-none"
+                        "relative flex min-h-0 shrink-0 flex-col overflow-hidden border-r border-border-subtle bg-surface-subtle transition-[width,opacity] ease-out motion-reduce:transition-none"
                     },
                     style: sidebar_style,
                     aria_hidden: resizable && !sidebar_open(),
@@ -209,9 +209,9 @@ pub fn ManagerSidebarItem(
     let opacity = if open { 1 } else { 0 };
     let count_width = if open { "4rem" } else { "0px" };
     let class = if selected {
-        "bg-foreground/[0.065] text-foreground"
+        "bg-surface-hover text-foreground"
     } else {
-        "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground"
+        "text-muted-foreground hover:bg-surface-subtle hover:text-foreground"
     };
     rsx! {
         button {
@@ -271,9 +271,9 @@ pub fn ManagerTabs(
         content_class
     };
     rsx! {
-        nav { class: "flex shrink-0 overflow-x-auto bg-foreground/[0.018] px-3 py-2 sm:px-5 sm:py-2.5",
+        nav { class: "flex shrink-0 overflow-x-auto bg-surface-subtle px-3 py-2 sm:px-5 sm:py-2.5",
             div { class: "{content_class}",
-                div { class: "flex min-w-max items-center gap-0.5 rounded-lg bg-foreground/[0.055] p-1",
+                div { class: "flex min-w-max items-center gap-0.5 rounded-lg bg-surface-hover p-1",
                     for tab in tabs {
                         a {
                             href: "{tab.href}",
@@ -283,9 +283,9 @@ pub fn ManagerTabs(
                             },
                             aria_current: if tab.id == active { "page" } else { "false" },
                             class: if tab.id == active {
-                                "flex h-7 items-center rounded-md bg-foreground/[0.08] px-3 text-xs font-semibold text-foreground"
+                                "flex h-7 items-center rounded-md bg-surface-hover px-3 text-xs font-semibold text-foreground"
                             } else {
-                                "flex h-7 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                                "flex h-7 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground"
                             },
                             "{tab.label}"
                         }
@@ -323,7 +323,7 @@ pub fn ManagerHeader(
                 }
                 input {
                     r#type: "search",
-                    class: "mt-3 w-full rounded-lg bg-foreground/[0.05] px-4 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-foreground/[0.075]",
+                    class: "mt-3 w-full rounded-lg bg-surface-subtle px-4 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:bg-surface-hover",
                     placeholder: "{search_placeholder}",
                     value: "{search_value}",
                     oninput: move |event| onsearch.call(event),
@@ -346,7 +346,7 @@ pub fn ManagerToolbar(children: Element, #[props(default)] content_class: String
         content_class
     };
     rsx! {
-        header { class: "h-11 shrink-0 bg-foreground/[0.018] px-3 sm:px-5",
+        header { class: "h-11 shrink-0 bg-surface-subtle px-3 sm:px-5",
             div { class: "{content_class}", {children} }
         }
     }
@@ -387,7 +387,7 @@ pub fn ManagerDetailField(
                 "mb-1.5 text-ui-xxs text-muted-foreground/60",
                 label_class.as_str(),
             ]);
-            let dd_class = cn(["text-xs text-foreground/85", value_class.as_str()]);
+            let dd_class = cn(["text-xs text-foreground-secondary", value_class.as_str()]);
             rsx! {
                 div { class,
                     dt { class: dt_class, "{label}" }

@@ -62,9 +62,9 @@ pub fn Tabs(
 
     let measured = indicator();
     let indicator_class = if animate_indicator() {
-        "pointer-events-none absolute inset-y-0 left-0 z-0 rounded-md bg-popover shadow-[0_1px_2px_rgba(0,0,0,0.07)] ring-1 ring-inset ring-border/80 transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card"
+        "pointer-events-none absolute inset-y-0 left-0 z-0 rounded-md bg-popover shadow-xs ring-1 ring-inset ring-border transition-[transform,width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card"
     } else {
-        "pointer-events-none absolute inset-y-0 left-0 z-0 rounded-md bg-popover shadow-[0_1px_2px_rgba(0,0,0,0.07)] ring-1 ring-inset ring-border/80 dark:bg-card"
+        "pointer-events-none absolute inset-y-0 left-0 z-0 rounded-md bg-popover shadow-xs ring-1 ring-inset ring-border dark:bg-card"
     };
 
     rsx! {
@@ -72,7 +72,7 @@ pub fn Tabs(
             role: "tablist",
             aria_label: translate("tabs-list-label"),
             "data-vmux-tabs": "",
-            class: cn(["flex min-w-0 items-center overflow-x-auto border-b border-border/70 px-2 py-1", class.as_str()]),
+            class: cn(["flex min-w-0 items-center overflow-x-auto border-b border-border-subtle px-2 py-1", class.as_str()]),
             onresize: move |_| {
                 resize_rev.set(resize_rev().wrapping_add(1));
             },
@@ -96,11 +96,11 @@ pub fn Tabs(
                         let activate_id = tab.id.clone();
                         let close_id = tab.id.clone();
                         let tab_class = if is_active && measured.is_none() {
-                            "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md bg-popover px-2.5 text-ui-xs font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.07)] ring-1 ring-inset ring-border/80 transition-colors duration-150 ease-out dark:bg-card"
+                            "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md bg-popover px-2.5 text-ui-xs font-medium text-foreground shadow-xs ring-1 ring-inset ring-border transition-colors duration-150 ease-out dark:bg-card"
                         } else if is_active {
                             "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-foreground transition-colors duration-150 ease-out"
                         } else {
-                            "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-colors duration-150 ease-out hover:bg-foreground/[0.045] hover:text-foreground"
+                            "relative z-10 inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded-md px-2.5 text-ui-xs font-medium text-muted-foreground transition-colors duration-150 ease-out hover:bg-surface-subtle hover:text-foreground"
                         };
                         rsx! {
                             div {
@@ -120,7 +120,7 @@ pub fn Tabs(
                                     }
                                     span { class: "truncate", "{tab.label}" }
                                     if let Some(badge) = &tab.badge {
-                                        span { class: "rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[10px] text-muted-foreground", "{badge}" }
+                                        span { class: "rounded bg-surface-hover px-1 py-0.5 font-mono text-[10px] text-muted-foreground", "{badge}" }
                                     }
                                 }
                                 if tab.closable
@@ -129,7 +129,7 @@ pub fn Tabs(
                                     button {
                                         r#type: "button",
                                         aria_label: translate("tabs-close"),
-                                        class: "ml-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+                                        class: "ml-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
                                         onclick: move |_| handler.call(close_id.clone()),
                                         "×"
                                     }

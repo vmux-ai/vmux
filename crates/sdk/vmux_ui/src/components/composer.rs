@@ -97,9 +97,9 @@ pub fn PromptComposer(
                     class: if field_disabled {
                         "relative z-10 ml-0.5 flex h-11 w-11 shrink-0 cursor-not-allowed self-center items-center justify-center rounded-xl text-muted-foreground/35 sm:h-8 sm:w-8 sm:rounded-lg"
                     } else if add_menu_open() {
-                        "relative z-10 ml-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-foreground/10 text-foreground transition sm:h-8 sm:w-8 sm:rounded-lg"
+                        "relative z-10 ml-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-surface-active text-foreground transition sm:h-8 sm:w-8 sm:rounded-lg"
                     } else {
-                        "relative z-10 ml-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl text-foreground/45 transition active:bg-foreground/10 active:text-foreground hover:bg-foreground/10 hover:text-foreground sm:h-8 sm:w-8 sm:rounded-lg"
+                        "relative z-10 ml-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl text-foreground-tertiary transition active:bg-surface-active active:text-foreground hover:bg-surface-active hover:text-foreground sm:h-8 sm:w-8 sm:rounded-lg"
                     },
                     r#type: "button",
                     disabled: field_disabled,
@@ -153,8 +153,8 @@ pub fn PromptComposer(
                                 class: "group relative shrink-0",
                                 title: "{attachment.name}",
                                 if attachment.preview_data_url.is_empty() {
-                                    div { class: "flex h-7 max-w-56 items-center gap-1.5 rounded-full bg-foreground/[0.08] pl-1 pr-2 text-xs text-foreground/80 ring-1 ring-inset ring-foreground/10",
-                                        span { class: "flex h-5 min-w-5 items-center justify-center rounded-full bg-foreground/[0.08] px-1 font-mono text-[8px] font-semibold text-muted-foreground",
+                                    div { class: "flex h-7 max-w-56 items-center gap-1.5 rounded-full bg-surface-hover pl-1 pr-2 text-xs text-foreground-secondary ring-1 ring-inset ring-border",
+                                        span { class: "flex h-5 min-w-5 items-center justify-center rounded-full bg-surface-hover px-1 font-mono text-[8px] font-semibold text-muted-foreground",
                                             "{attachment.label}"
                                         }
                                         span { class: "min-w-0 max-w-40 truncate", "{attachment.name}" }
@@ -169,7 +169,7 @@ pub fn PromptComposer(
                                 if let Some(remove_index) = attachment.remove_index {
                                     button {
                                         disabled,
-                                        class: "absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-background/90 text-foreground/60 opacity-0 shadow-sm ring-1 ring-inset ring-foreground/15 transition group-hover:opacity-100 active:bg-foreground/10 active:text-foreground hover:text-foreground",
+                                        class: "absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-background/90 text-muted-foreground opacity-0 shadow-sm ring-1 ring-inset ring-border-strong transition group-hover:opacity-100 active:bg-surface-active active:text-foreground hover:text-foreground",
                                         r#type: "button",
                                         title: "{remove_attachment_title}",
                                         onmousedown: move |event| event.prevent_default(),
@@ -291,7 +291,7 @@ pub fn ComposerButton(
                 if accent_gradient.is_empty() { "vmux-primary-fill" } else { "bg-gradient-to-br" },
                 accent_gradient.as_str(),
             ]),
-            PromptComposerMode::Stop => "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-white/10 text-foreground/70 shadow-sm ring-1 ring-inset ring-white/10 transition active:scale-95 hover:bg-white/60 hover:text-foreground sm:h-8 sm:w-8 sm:rounded-lg sm:bg-white/40 sm:ring-black/10 dark:sm:bg-white/[0.08] dark:sm:ring-white/10 dark:hover:bg-white/[0.14]".to_string(),
+            PromptComposerMode::Stop => "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 self-center items-center justify-center rounded-xl bg-white/10 text-foreground-secondary shadow-sm ring-1 ring-inset ring-white/10 transition active:scale-95 hover:bg-white/60 hover:text-foreground sm:h-8 sm:w-8 sm:rounded-lg sm:bg-white/40 sm:ring-black/10 dark:sm:bg-white/[0.08] dark:sm:ring-white/10 dark:hover:bg-white/[0.14]".to_string(),
         }
     } else {
         "relative z-10 mr-0.5 flex h-11 w-11 shrink-0 cursor-default self-center items-center justify-center rounded-xl bg-white/[0.055] text-muted-foreground/35 shadow-sm ring-1 ring-inset ring-white/[0.08] sm:h-8 sm:w-8 sm:rounded-lg sm:bg-white/25 sm:ring-black/[0.06] dark:sm:bg-white/[0.055] dark:sm:ring-white/[0.08]".to_string()
@@ -344,7 +344,7 @@ pub fn ComposerButton(
 pub fn ShortcutHint(shortcut: String, label: String) -> Element {
     rsx! {
         div { class: "flex items-center gap-2 text-[10px] text-muted-foreground/60",
-            kbd { class: "inline-flex h-5 items-center rounded border border-foreground/15 bg-foreground/[0.06] px-1.5 font-mono text-[10px] font-medium text-foreground/60", "{shortcut}" }
+            kbd { class: "inline-flex h-5 items-center rounded border border-border-strong bg-surface-hover px-1.5 font-mono text-[10px] font-medium text-muted-foreground", "{shortcut}" }
             span { "{label}" }
         }
     }
@@ -362,7 +362,7 @@ pub fn ComposerFrame(
     rsx! {
         div {
             "data-slot": "composer-frame",
-            class: if attached && borderless && !muted { "rounded-[14px] bg-card text-foreground" } else if attached && borderless { "relative text-foreground/85" } else if attached && muted { "rounded-[14px] bg-foreground/[0.035] p-px text-foreground/85 ring-1 ring-inset ring-foreground/10" } else if attached { "rounded-[14px] bg-foreground p-px text-background" } else { "relative" },
+            class: if attached && borderless && !muted { "rounded-[14px] bg-card text-foreground" } else if attached && borderless { "relative text-foreground-secondary" } else if attached && muted { "rounded-[14px] bg-surface-subtle p-px text-foreground-secondary ring-1 ring-inset ring-border" } else if attached { "rounded-[14px] bg-foreground p-px text-background" } else { "relative" },
             if let Some(notice) = notice {
                 {notice}
             }

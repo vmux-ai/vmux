@@ -63,7 +63,7 @@ pub fn BreadcrumbItem(
     let class = if active {
         "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-foreground"
     } else {
-        "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+        "flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-foreground"
     };
     match onclick {
         Some(handler) => rsx! {
