@@ -28,7 +28,11 @@ impl FrameRenderer<'_> {
                 hits.sidebar_pane_rows
                     .push((header_y, Entity::from_bits(pane.id)));
             }
-            let header = format!(" Pane {}", index + 1);
+            let header = if pane.stacks.len() > 1 {
+                format!(" Pane {} · {} stacks", index + 1, pane.stacks.len())
+            } else {
+                format!(" Pane {}", index + 1)
+            };
             if pane.is_active {
                 rows.push(theme.bold(&header));
             } else {

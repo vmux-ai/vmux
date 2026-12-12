@@ -283,11 +283,32 @@ impl TuiPageHostRunner {
                 if path.is_dir() {
                     (path.to_string_lossy().into_owned(), None)
                 } else {
-                    let parent = path
-                        .parent()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .unwrap_or(cwd);
-                    (parent, Some(raw.to_string()))
+                    let cwd_path = PathBuf::from(&cwd);
+                    let within_cwd = path.strip_prefix(&cwd_path).ok().or_else(|| {
+                        let cf = path.canonicalize().ok()?;
+                        let cc = cwd_path.canonicalize().ok()?;
+                        cf.strip_prefix(&cc)
+                            .ok()
+                            .map(PathBuf::from)
+                            .and_then(|_| None)
+                    });
+                    if let Some(rel) = within_cwd {
+                        (cwd, Some(rel.to_string_lossy().into_owned()))
+                    } else if let (Ok(cf), Ok(cc)) = (path.canonicalize(), cwd_path.canonicalize())
+                        && let Ok(rel) = cf.strip_prefix(&cc)
+                    {
+                        (cwd, Some(rel.to_string_lossy().into_owned()))
+                    } else {
+                        let parent = path
+                            .parent()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or(cwd);
+                        let rel = path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| raw.to_string());
+                        (parent, Some(rel))
+                    }
                 }
             } else {
                 (cwd, None)

@@ -10,17 +10,7 @@ use super::contract::{
     PendingApproval, RunStatusKind, StartApproveToolRequest, StartResumeSessionRequest,
     StartSelectAgentRequest, StartSelectModeRequest, StartSelectModelRequest, StartTuiUiState,
 };
-
-const BG_SURFACE: Color = Color::Rgb(24, 24, 37);
-const BG_MODAL: Color = Color::Rgb(30, 30, 46);
-const BG_ACTIVE: Color = Color::Rgb(49, 50, 68);
-const BORDER_ACCENT: Color = Color::Rgb(137, 180, 250);
-const BORDER_WARN: Color = Color::Rgb(249, 226, 175);
-const FG_PRIMARY: Color = Color::Rgb(205, 214, 244);
-const FG_MUTED: Color = Color::Rgb(147, 153, 178);
-const FG_ACCENT: Color = Color::Rgb(137, 180, 250);
-const FG_GREEN: Color = Color::Rgb(166, 227, 161);
-const FG_RED: Color = Color::Rgb(243, 139, 168);
+use super::transcript::StartColors;
 
 pub const SLASH_COMMANDS: &[(&str, &str)] = &[
     ("/agent", "Switch ACP agent"),
@@ -51,6 +41,7 @@ pub fn ComposerBar(
     on_submit: EventHandler<String>,
     on_key: EventHandler<TuiKeyEvent>,
 ) -> Element {
+    let c = StartColors::default();
     let streaming = state.run_status == RunStatusKind::Streaming;
     let ctrl_c_label = if streaming {
         translate("common-stop")
@@ -63,14 +54,14 @@ pub fn ComposerBar(
         View {
             direction: FlexDirection::Column,
             width: Val::Percent(100.0),
-            bg: BG_SURFACE,
-            Rule { fg: Color::Rgb(69, 71, 90) }
+            bg: c.bg_surface,
+            Rule { fg: c.border_muted }
             View {
                 direction: FlexDirection::Row,
                 width: Val::Percent(100.0),
                 padding: EdgeInsets::xy(1, 0),
                 column_gap: 1,
-                Text { text: "❯".to_string(), fg: FG_ACCENT, bold: true }
+                Text { text: "❯".to_string(), fg: c.fg_accent, bold: true }
                 TextInput {
                     id: Some("start-composer".to_string()),
                     value,
@@ -79,8 +70,8 @@ pub fn ComposerBar(
                     focused: true,
                     width: Val::Percent(100.0),
                     height: Val::Px(1.0),
-                    fg: FG_PRIMARY,
-                    bg: BG_SURFACE,
+                    fg: c.fg_primary,
+                    bg: c.bg_surface,
                     on_change,
                     on_submit,
                     on_key,
@@ -92,10 +83,10 @@ pub fn ComposerBar(
                 height: Val::Px(1.0),
                 padding: EdgeInsets::xy(1, 0),
                 column_gap: 2,
-                KeyHint { shortcut: "Enter".to_string(), label: translate("mobile-chat-send"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                KeyHint { shortcut: "S-Tab".to_string(), label: translate("schema-mode"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                KeyHint { shortcut: "Ctrl+O".to_string(), label: translate("common-expand"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                KeyHint { shortcut: "Ctrl+C".to_string(), label: ctrl_c_label, key_fg: FG_ACCENT, label_fg: FG_MUTED }
+                KeyHint { shortcut: "Enter".to_string(), label: translate("mobile-chat-send"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                KeyHint { shortcut: "S-Tab".to_string(), label: translate("schema-mode"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                KeyHint { shortcut: "Ctrl+O".to_string(), label: translate("common-expand"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                KeyHint { shortcut: "Ctrl+C".to_string(), label: ctrl_c_label, key_fg: c.fg_accent, label_fg: c.fg_muted }
             }
         }
     }
@@ -103,6 +94,7 @@ pub fn ComposerBar(
 
 #[component]
 pub fn SlashPopover(matches: Vec<(String, String)>, selected: usize) -> Element {
+    let c = StartColors::default();
     let height = (matches.len().min(8) as f32) + 2.0;
     rsx! {
         Popover {
@@ -111,9 +103,9 @@ pub fn SlashPopover(matches: Vec<(String, String)>, selected: usize) -> Element 
             width: Val::Px(44.0),
             height: Val::Px(height),
             border: BorderStyle::Rounded,
-            border_color: BORDER_ACCENT,
-            bg: BG_MODAL,
-            fg: FG_PRIMARY,
+            border_color: c.fg_accent,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             View {
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
@@ -121,9 +113,9 @@ pub fn SlashPopover(matches: Vec<(String, String)>, selected: usize) -> Element 
                     View {
                         direction: FlexDirection::Row,
                         column_gap: 1,
-                        bg: if index == selected { BG_ACTIVE } else { Color::Reset },
-                        Text { text: cmd.clone(), fg: FG_ACCENT, bold: index == selected }
-                        Text { text: desc.clone(), fg: FG_MUTED }
+                        bg: if index == selected { c.bg_pill } else { Color::Reset },
+                        Text { text: cmd.clone(), fg: c.fg_accent, bold: index == selected }
+                        Text { text: desc.clone(), fg: c.fg_muted }
                     }
                 }
             }
@@ -133,6 +125,7 @@ pub fn SlashPopover(matches: Vec<(String, String)>, selected: usize) -> Element 
 
 #[component]
 pub fn FilePopover(files: Vec<String>, selected: usize) -> Element {
+    let c = StartColors::default();
     let height = (files.len().min(8) as f32) + 2.0;
     rsx! {
         Popover {
@@ -141,18 +134,18 @@ pub fn FilePopover(files: Vec<String>, selected: usize) -> Element {
             width: Val::Px(56.0),
             height: Val::Px(height),
             border: BorderStyle::Rounded,
-            border_color: FG_GREEN,
-            bg: BG_MODAL,
-            fg: FG_PRIMARY,
+            border_color: c.fg_green,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             View {
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
                 for (index, file) in files.iter().take(8).enumerate() {
                     View {
-                        bg: if index == selected { BG_ACTIVE } else { Color::Reset },
+                        bg: if index == selected { c.bg_pill } else { Color::Reset },
                         Text {
                             text: format!("@{file}"),
-                            fg: if index == selected { FG_GREEN } else { FG_PRIMARY },
+                            fg: if index == selected { c.fg_green } else { c.fg_primary },
                             bold: index == selected,
                         }
                     }
@@ -164,6 +157,7 @@ pub fn FilePopover(files: Vec<String>, selected: usize) -> Element {
 
 #[component]
 pub fn ApprovalModal(approval: PendingApproval) -> Element {
+    let c = StartColors::default();
     let title = translate_with(
         "agent-allow-tool",
         &[(
@@ -181,9 +175,9 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
             id: Some("start-approval-modal".to_string()),
             width: Val::Percent(70.0),
             border: BorderStyle::Rounded,
-            border_color: BORDER_WARN,
-            bg: BG_MODAL,
-            fg: FG_PRIMARY,
+            border_color: c.fg_yellow,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             on_key: move |key: TuiKeyEvent| {
                 let decision = match key.code {
                     TuiKeyCode::Char('y' | 'Y') | TuiKeyCode::Enter => Some(ApprovalDecision::Allow),
@@ -202,9 +196,9 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
                 row_gap: 1,
-                Text { text: title, fg: BORDER_WARN, bold: true }
+                Text { text: title, fg: c.fg_yellow, bold: true }
                 if !approval.args_preview.is_empty() {
-                    Text { text: approval.args_preview, fg: FG_MUTED, wrap: TextWrap::Wrap }
+                    Text { text: approval.args_preview, fg: c.fg_muted, wrap: TextWrap::Wrap }
                 }
                 View {
                     direction: FlexDirection::Row,
@@ -218,7 +212,7 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                                 });
                             }
                         },
-                        KeyHint { shortcut: "y".to_string(), label: translate("agent-allow"), key_fg: FG_GREEN, label_fg: FG_PRIMARY }
+                        KeyHint { shortcut: "y".to_string(), label: translate("agent-allow"), key_fg: c.fg_green, label_fg: c.fg_primary }
                     }
                     View {
                         on_mouse: move |event: TuiMouseEvent| {
@@ -229,7 +223,7 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                                 });
                             }
                         },
-                        KeyHint { shortcut: "a".to_string(), label: translate("agent-allow-always"), key_fg: FG_ACCENT, label_fg: FG_PRIMARY }
+                        KeyHint { shortcut: "a".to_string(), label: translate("agent-allow-always"), key_fg: c.fg_accent, label_fg: c.fg_primary }
                     }
                     View {
                         on_mouse: move |event: TuiMouseEvent| {
@@ -240,7 +234,7 @@ pub fn ApprovalModal(approval: PendingApproval) -> Element {
                                 });
                             }
                         },
-                        KeyHint { shortcut: "n".to_string(), label: translate("agent-deny"), key_fg: FG_RED, label_fg: FG_PRIMARY }
+                        KeyHint { shortcut: "n".to_string(), label: translate("agent-deny"), key_fg: c.fg_red, label_fg: c.fg_primary }
                     }
                 }
             }
@@ -256,6 +250,7 @@ pub fn PickerModal(
     on_select: EventHandler<usize>,
     on_close: EventHandler<()>,
 ) -> Element {
+    let c = StartColors::default();
     let items: Vec<(String, String)> = match kind {
         PickerKind::Agent => state
             .agents
@@ -297,9 +292,9 @@ pub fn PickerModal(
             id: Some("start-picker-modal".to_string()),
             width: Val::Percent(64.0),
             border: BorderStyle::Rounded,
-            border_color: BORDER_ACCENT,
-            bg: BG_MODAL,
-            fg: FG_PRIMARY,
+            border_color: c.fg_accent,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             on_key: move |key: TuiKeyEvent| match key.code {
                 TuiKeyCode::Esc => on_close.call(()),
                 TuiKeyCode::Up | TuiKeyCode::Char('k') if total > 0 => {
@@ -320,25 +315,25 @@ pub fn PickerModal(
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
                 row_gap: 0,
-                Text { text: title, fg: FG_ACCENT, bold: true }
+                Text { text: title, fg: c.fg_accent, bold: true }
                 if items.is_empty() {
-                    Text { text: translate("common-no-results"), fg: FG_MUTED, dim: true }
+                    Text { text: translate("common-no-results"), fg: c.fg_muted, dim: true }
                 } else {
                     for (index, (id, label)) in items.iter().take(10).enumerate() {
                         View {
                             direction: FlexDirection::Row,
                             column_gap: 1,
-                            bg: if index == selected { BG_ACTIVE } else { Color::Reset },
+                            bg: if index == selected { c.bg_pill } else { Color::Reset },
                             Text {
                                 text: if index == selected { format!("▸ {label}") } else { format!("  {label}") },
-                                fg: if index == selected { FG_ACCENT } else { FG_PRIMARY },
+                                fg: if index == selected { c.fg_accent } else { c.fg_primary },
                                 bold: index == selected,
                             }
-                            Text { text: id.clone(), fg: FG_MUTED, dim: true }
+                            Text { text: id.clone(), fg: c.fg_muted, dim: true }
                         }
                     }
                 }
-                KeyHint { shortcut: "Esc".to_string(), label: translate("common-close"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
+                KeyHint { shortcut: "Esc".to_string(), label: translate("common-close"), key_fg: c.fg_accent, label_fg: c.fg_muted }
             }
         }
     }

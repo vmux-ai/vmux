@@ -1,7 +1,10 @@
 #![allow(non_snake_case)]
 
+use std::path::Path;
+
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
+use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -10,19 +13,80 @@ use super::contract::{
     TranscriptEntry, TranscriptKind,
 };
 
-const BG_SURFACE: Color = Color::Rgb(24, 24, 37);
-const BG_PANEL: Color = Color::Rgb(30, 30, 46);
-const BG_PILL: Color = Color::Rgb(49, 50, 68);
-const BORDER_MUTED: Color = Color::Rgb(69, 71, 90);
-const FG_PRIMARY: Color = Color::Rgb(205, 214, 244);
-const FG_MUTED: Color = Color::Rgb(147, 153, 178);
-const FG_ACCENT: Color = Color::Rgb(137, 180, 250);
-const FG_GREEN: Color = Color::Rgb(166, 227, 161);
-const FG_YELLOW: Color = Color::Rgb(249, 226, 175);
-const FG_RED: Color = Color::Rgb(243, 139, 168);
+#[derive(Clone, Copy)]
+pub(super) struct StartColors {
+    pub(super) bg_surface: Color,
+    pub(super) bg_panel: Color,
+    pub(super) bg_pill: Color,
+    pub(super) border_muted: Color,
+    pub(super) fg_primary: Color,
+    pub(super) fg_muted: Color,
+    pub(super) fg_accent: Color,
+    pub(super) fg_green: Color,
+    pub(super) fg_yellow: Color,
+    pub(super) fg_red: Color,
+    pub(super) badge_fg: Color,
+}
+
+impl Default for StartColors {
+    fn default() -> Self {
+        let preset = ThemeStore::load();
+        let p = preset.palette();
+        Self {
+            bg_surface: Color::from(p.header),
+            bg_panel: Color::from(p.bg),
+            bg_pill: Color::from(p.surface),
+            border_muted: Color::from(p.bg.lift(p.fg, 25)),
+            fg_primary: Color::from(p.fg),
+            fg_muted: Color::from(p.muted),
+            fg_accent: Color::from(p.primary),
+            fg_green: Color::from(p.green),
+            fg_yellow: Color::from(p.gold),
+            fg_red: Color::from(p.red),
+            badge_fg: if preset.is_light() {
+                Color::Rgb(255, 255, 255)
+            } else {
+                Color::from(p.bg)
+            },
+        }
+    }
+}
+
+struct WorkspacePathLabel<'a>(&'a str);
+
+impl WorkspacePathLabel<'_> {
+    fn display(self) -> String {
+        let raw = self.0.trim();
+        if raw.is_empty() {
+            return String::new();
+        }
+        if raw.starts_with("/tmp/")
+            || raw.starts_with("/private/tmp/")
+            || raw.starts_with("/var/folders/")
+        {
+            return Path::new(raw)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(raw)
+                .to_string();
+        }
+        if let Some(home) = std::env::var_os("HOME").and_then(|v| v.into_string().ok())
+            && let Some(rest) = raw.strip_prefix(&home)
+        {
+            if rest.is_empty() {
+                return "~".to_string();
+            }
+            if rest.starts_with('/') {
+                return format!("~{rest}");
+            }
+        }
+        raw.to_string()
+    }
+}
 
 #[component]
 pub fn HeaderBar(state: StartTuiUiState) -> Element {
+    let c = StartColors::default();
     let agent_label = state
         .agents
         .iter()
@@ -30,10 +94,10 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
         .map(|agent| agent.name.clone())
         .unwrap_or_else(|| state.selected_agent_id.clone());
     let (status_label, status_fg) = match state.run_status {
-        RunStatusKind::Idle => (translate("session-runtime-idle"), FG_GREEN),
-        RunStatusKind::Streaming => (translate("session-runtime-streaming"), FG_ACCENT),
-        RunStatusKind::Interrupted => (translate("common-stop"), FG_YELLOW),
-        RunStatusKind::Errored => (translate("session-runtime-errored"), FG_RED),
+        RunStatusKind::Idle => (translate("session-runtime-idle"), c.fg_green),
+        RunStatusKind::Streaming => (translate("session-runtime-streaming"), c.fg_accent),
+        RunStatusKind::Interrupted => (translate("common-stop"), c.fg_yellow),
+        RunStatusKind::Errored => (translate("session-runtime-errored"), c.fg_red),
     };
     let branch_text = state
         .workspace
@@ -47,6 +111,7 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
     } else {
         state.session_title.clone()
     };
+    let workspace_label = WorkspacePathLabel(&state.workspace.path).display();
 
     rsx! {
         View {
@@ -54,20 +119,20 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
             width: Val::Percent(100.0),
             height: Val::Px(1.0),
             column_gap: 1,
-            bg: BG_SURFACE,
-            fg: FG_PRIMARY,
-            Badge { label: title, fg: Color::Rgb(17, 17, 27), bg: FG_ACCENT, bold: true }
-            Badge { label: agent_label, fg: FG_PRIMARY, bg: BG_PILL, bold: true }
+            bg: c.bg_surface,
+            fg: c.fg_primary,
+            Badge { label: title, fg: c.badge_fg, bg: c.fg_accent, bold: true }
+            Badge { label: agent_label, fg: c.fg_primary, bg: c.bg_pill, bold: true }
             if let Some(model) = model_text {
-                Badge { label: model, fg: FG_YELLOW, bg: BG_PILL, bold: false }
+                Badge { label: model, fg: c.fg_yellow, bg: c.bg_pill, bold: false }
             }
             if let Some(mode) = mode_text {
-                Badge { label: mode, fg: FG_GREEN, bg: BG_PILL, bold: false }
+                Badge { label: mode, fg: c.fg_green, bg: c.bg_pill, bold: false }
             }
             if let Some(branch) = branch_text {
-                Text { text: branch, fg: FG_GREEN }
+                Text { text: branch, fg: c.fg_green }
             }
-            Text { text: state.workspace.path.clone(), fg: FG_MUTED, flex_grow: 1.0 }
+            Text { text: workspace_label, fg: c.fg_muted, flex_grow: 1.0 }
             Text { text: status_label, fg: status_fg, bold: true }
         }
     }
@@ -75,46 +140,50 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
 
 #[component]
 pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
+    let c = StartColors::default();
     let tagline = translate("start-tagline");
     let agents_label = translate("agents-title");
     let sessions_label = translate("sessions-title");
     let empty_sessions = translate("sessions-empty");
     let resume_label = translate("sessions-resume");
     let error_banner = state.error_message.clone();
+    let workspace_label = WorkspacePathLabel(&state.workspace.path).display();
 
     rsx! {
         ScrollView {
             width: Val::Percent(100.0),
             flex_grow: 1.0,
-            bg: BG_PANEL,
-            fg: FG_PRIMARY,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             View {
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
-                padding: EdgeInsets::xy(2, 1),
+                padding: EdgeInsets::xy(1, 1),
                 row_gap: 1,
                 View {
                     direction: FlexDirection::Column,
+                    width: Val::Percent(100.0),
                     border: BorderStyle::Rounded,
-                    border_color: FG_ACCENT,
-                    padding: EdgeInsets::xy(2, 1),
-                    bg: BG_SURFACE,
-                    Text { text: "VMUX START · ACP", fg: FG_ACCENT, bold: true }
-                    Text { text: tagline, fg: FG_PRIMARY }
-                    Text { text: state.workspace.path.clone(), fg: FG_MUTED }
+                    border_color: c.fg_accent,
+                    padding: EdgeInsets::xy(1, 0),
+                    bg: c.bg_surface,
+                    Text { text: "VMUX START · ACP", fg: c.fg_accent, bold: true }
+                    Text { text: tagline, fg: c.fg_primary, wrap: TextWrap::Wrap }
+                    Text { text: workspace_label, fg: c.fg_muted }
                 }
                 if let Some(error) = error_banner {
                     View {
+                        width: Val::Percent(100.0),
                         border: BorderStyle::Single,
-                        border_color: FG_RED,
+                        border_color: c.fg_red,
                         padding: EdgeInsets::xy(1, 0),
-                        Text { text: error, fg: FG_RED, wrap: TextWrap::Wrap }
+                        Text { text: error, fg: c.fg_red, wrap: TextWrap::Wrap }
                     }
                 }
                 View {
                     direction: FlexDirection::Row,
                     column_gap: 1,
-                    Text { text: format!("{agents_label}:"), fg: FG_MUTED, bold: true }
+                    Text { text: format!("{agents_label}:"), fg: c.fg_muted, bold: true }
                     for agent in state.agents.iter() {
                         {
                             let selected = agent.id == state.selected_agent_id;
@@ -125,13 +194,13 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                                 format!("○ {}", agent.name)
                             };
                             let fg = if selected {
-                                Color::Rgb(17, 17, 27)
+                                c.badge_fg
                             } else if agent.installed {
-                                FG_PRIMARY
+                                c.fg_primary
                             } else {
-                                FG_MUTED
+                                c.fg_muted
                             };
-                            let bg = if selected { FG_ACCENT } else { BG_PILL };
+                            let bg = if selected { c.fg_accent } else { c.bg_pill };
                             rsx! {
                                 View {
                                     on_mouse: move |event: TuiMouseEvent| {
@@ -152,11 +221,11 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                     row_gap: 0,
                     Text {
                         text: format!("{sessions_label} ({resume_label}):"),
-                        fg: FG_MUTED,
+                        fg: c.fg_muted,
                         bold: true,
                     }
                     if state.recent_sessions.is_empty() {
-                        Text { text: format!("  {empty_sessions}"), fg: FG_MUTED, dim: true }
+                        Text { text: format!("  {empty_sessions}"), fg: c.fg_muted, dim: true }
                     } else {
                         for (index, entry) in state.recent_sessions.iter().take(6).enumerate() {
                             {
@@ -169,7 +238,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                                 );
                                 rsx! {
                                     View {
-                                        bg: if active { BG_PILL } else { Color::Reset },
+                                        bg: if active { c.bg_pill } else { Color::Reset },
                                         on_mouse: move |event: TuiMouseEvent| {
                                             if matches!(event.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                                                 let _ = send(&StartResumeSessionRequest {
@@ -179,7 +248,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                                         },
                                         Text {
                                             text: line,
-                                            fg: if active { FG_ACCENT } else { FG_PRIMARY },
+                                            fg: if active { c.fg_accent } else { c.fg_primary },
                                             bold: active,
                                         }
                                     }
@@ -190,11 +259,11 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                 }
                 View {
                     direction: FlexDirection::Row,
-                    column_gap: 2,
-                    KeyHint { shortcut: "/agent".to_string(), label: translate("team-agent"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                    KeyHint { shortcut: "/model".to_string(), label: translate("composer-model"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                    KeyHint { shortcut: "/resume".to_string(), label: translate("sessions-resume"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                    KeyHint { shortcut: "/help".to_string(), label: translate("shortcuts-title"), key_fg: FG_ACCENT, label_fg: FG_MUTED }
+                    column_gap: 1,
+                    KeyHint { shortcut: "/agent".to_string(), label: translate("team-agent"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                    KeyHint { shortcut: "/model".to_string(), label: translate("composer-model"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                    KeyHint { shortcut: "/resume".to_string(), label: translate("sessions-resume"), key_fg: c.fg_accent, label_fg: c.fg_muted }
+                    KeyHint { shortcut: "/help".to_string(), label: translate("shortcuts-title"), key_fg: c.fg_accent, label_fg: c.fg_muted }
                 }
             }
         }
@@ -208,6 +277,7 @@ pub fn TranscriptView(
     expand_tools: bool,
     on_wheel: EventHandler<ScrollWheelEvent>,
 ) -> Element {
+    let c = StartColors::default();
     let streaming =
         state.phase == StartPhase::Starting || state.run_status == RunStatusKind::Streaming;
     let delta = state.streaming_delta.clone();
@@ -218,13 +288,13 @@ pub fn TranscriptView(
             width: Val::Percent(100.0),
             flex_grow: 1.0,
             scroll_y,
-            bg: BG_PANEL,
-            fg: FG_PRIMARY,
+            bg: c.bg_panel,
+            fg: c.fg_primary,
             on_wheel,
             View {
                 direction: FlexDirection::Column,
                 width: Val::Percent(100.0),
-                padding: EdgeInsets::xy(2, 1),
+                padding: EdgeInsets::xy(1, 1),
                 row_gap: 1,
                 for entry in state.messages.iter() {
                     TranscriptRow { entry: entry.clone(), expand_tools }
@@ -232,23 +302,23 @@ pub fn TranscriptView(
                 if !delta.is_empty() {
                     View {
                         direction: FlexDirection::Column,
-                        Text { text: translate("team-agent"), fg: FG_ACCENT, bold: true }
-                        Text { text: delta, fg: FG_PRIMARY, wrap: TextWrap::Wrap }
+                        Text { text: translate("team-agent"), fg: c.fg_accent, bold: true }
+                        Text { text: delta, fg: c.fg_primary, wrap: TextWrap::Wrap }
                     }
                 }
                 if streaming {
                     View {
                         width: Val::Percent(100.0),
                         height: Val::Px(2.0),
-                        MatrixRain { height: Val::Px(2.0), fg: FG_GREEN }
+                        MatrixRain { height: Val::Px(2.0), fg: c.fg_green }
                     }
                 }
                 if let Some(error) = error_banner {
                     View {
                         border: BorderStyle::Single,
-                        border_color: FG_RED,
+                        border_color: c.fg_red,
                         padding: EdgeInsets::xy(1, 0),
-                        Text { text: error, fg: FG_RED, wrap: TextWrap::Wrap }
+                        Text { text: error, fg: c.fg_red, wrap: TextWrap::Wrap }
                     }
                 }
             }
@@ -258,21 +328,22 @@ pub fn TranscriptView(
 
 #[component]
 fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
+    let c = StartColors::default();
     match entry.kind {
         TranscriptKind::User => rsx! {
             View {
                 direction: FlexDirection::Row,
                 column_gap: 1,
-                bg: BG_SURFACE,
+                bg: c.bg_surface,
                 padding: EdgeInsets::xy(1, 0),
-                Text { text: "❯".to_string(), fg: FG_ACCENT, bold: true }
-                Text { text: entry.body, fg: FG_PRIMARY, bold: true, wrap: TextWrap::Wrap, flex_grow: 1.0 }
+                Text { text: "❯".to_string(), fg: c.fg_accent, bold: true }
+                Text { text: entry.body, fg: c.fg_primary, bold: true, wrap: TextWrap::Wrap, flex_grow: 1.0 }
             }
         },
         TranscriptKind::Assistant => rsx! {
             View {
                 direction: FlexDirection::Column,
-                Text { text: entry.body, fg: FG_PRIMARY, wrap: TextWrap::Wrap }
+                Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
             }
         },
         TranscriptKind::Thinking => rsx! {
@@ -285,7 +356,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                     } else {
                         format!("⋯ {} ({} chars)", entry.title, entry.body.len())
                     },
-                    fg: FG_MUTED,
+                    fg: c.fg_muted,
                     dim: true,
                     italic: true,
                     wrap: TextWrap::Wrap,
@@ -296,12 +367,12 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
             View {
                 direction: FlexDirection::Column,
                 border: BorderStyle::Rounded,
-                border_color: BORDER_MUTED,
+                border_color: c.border_muted,
                 padding: EdgeInsets::xy(1, 0),
-                bg: BG_SURFACE,
-                Text { text: format!("⚙ {}", entry.title), fg: FG_YELLOW, bold: true }
+                bg: c.bg_surface,
+                Text { text: format!("⚙ {}", entry.title), fg: c.fg_yellow, bold: true }
                 if expand_tools && !entry.body.is_empty() {
-                    Text { text: entry.body, fg: FG_MUTED, wrap: TextWrap::Wrap }
+                    Text { text: entry.body, fg: c.fg_muted, wrap: TextWrap::Wrap }
                 }
             }
         },
@@ -318,7 +389,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                     padding: EdgeInsets::xy(1, 0),
                     Text {
                         text: line,
-                        fg: if entry.is_error { FG_RED } else { FG_GREEN },
+                        fg: if entry.is_error { c.fg_red } else { c.fg_green },
                         dim: !entry.is_error,
                         wrap: TextWrap::Wrap,
                     }
@@ -329,29 +400,29 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
             View {
                 direction: FlexDirection::Column,
                 border: BorderStyle::Single,
-                border_color: FG_ACCENT,
+                border_color: c.fg_accent,
                 padding: EdgeInsets::xy(1, 0),
-                bg: BG_SURFACE,
-                Text { text: format!("± {}", entry.title), fg: FG_ACCENT, bold: true }
-                Text { text: entry.body, fg: FG_PRIMARY, wrap: TextWrap::Wrap }
+                bg: c.bg_surface,
+                Text { text: format!("± {}", entry.title), fg: c.fg_accent, bold: true }
+                Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
             }
         },
         TranscriptKind::Plan => rsx! {
             View {
                 direction: FlexDirection::Column,
                 border: BorderStyle::Rounded,
-                border_color: FG_GREEN,
+                border_color: c.fg_green,
                 padding: EdgeInsets::xy(1, 0),
-                Text { text: entry.title, fg: FG_GREEN, bold: true }
-                Text { text: entry.body, fg: FG_PRIMARY, wrap: TextWrap::Wrap }
+                Text { text: entry.title, fg: c.fg_green, bold: true }
+                Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
             }
         },
         TranscriptKind::Error => rsx! {
             View {
                 border: BorderStyle::Single,
-                border_color: FG_RED,
+                border_color: c.fg_red,
                 padding: EdgeInsets::xy(1, 0),
-                Text { text: entry.body, fg: FG_RED, wrap: TextWrap::Wrap }
+                Text { text: entry.body, fg: c.fg_red, wrap: TextWrap::Wrap }
             }
         },
     }

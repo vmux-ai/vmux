@@ -36,13 +36,20 @@ impl FrameRenderer<'_> {
             " , settings · e files · %/\" split · s space · z zoom · b zen · u bar · g gap · t theme · q quit "
                 .to_owned()
         } else {
-            let raw_url = panes
-                .iter()
-                .find(|pane| pane.focused)
-                .map(|pane| pane.url.as_str())
-                .unwrap_or("vmux://terminal/");
-            let clean_url = SanitizedTerminalText(raw_url).clean();
-            format!(" {clean_url} ")
+            let focused = panes.iter().find(|pane| pane.focused);
+            let raw_label = focused
+                .map(|pane| {
+                    if pane.url.starts_with("vmux://terminal/") && !pane.title.trim().is_empty() {
+                        pane.title.as_str()
+                    } else if !pane.url.is_empty() {
+                        pane.url.as_str()
+                    } else {
+                        "Terminal"
+                    }
+                })
+                .unwrap_or("Terminal");
+            let clean_label = SanitizedTerminalText(raw_label).clean();
+            format!(" {clean_label} ")
         };
         let pane_count = panes.len().max(1);
         let pane_idx = panes

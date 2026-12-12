@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
+use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -15,8 +16,12 @@ use super::panels::{BranchesPanel, ChangesPanel, CommitsPanel, StashPanel};
 #[component]
 pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
     let state = use_context::<GitPageState>();
-    let mut sidebar_cols = use_signal(|| 32u16);
+    let mut sidebar_cols = use_signal(|| 22u16);
     let mut dragging = use_signal(|| false);
+    let preset = ThemeStore::load();
+    let p = preset.palette();
+    let rule_fg = Color::from(p.bg.lift(p.fg, 22));
+    let drag_fg = Color::from(p.primary);
 
     let panel = state.controller.read().focused_panel;
 
@@ -25,8 +30,10 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
             direction: FlexDirection::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
+            bg: Color::from(p.bg),
+            fg: Color::from(p.fg),
             GitHeader { on_open_commit }
-            Rule { fg: Color::Ansi(8) }
+            Rule { fg: rule_fg }
             View {
                 direction: FlexDirection::Row,
                 width: Val::Percent(100.0),
@@ -34,7 +41,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
                 View {
                     direction: FlexDirection::Column,
                     width: Val::Px(f32::from(sidebar_cols())),
-                    min_width: Val::Px(18.0),
+                    min_width: Val::Px(16.0),
                     height: Val::Percent(100.0),
                     match panel {
                         GitPanel::Files => rsx! { ChangesPanel {} },
@@ -45,11 +52,11 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
                 }
                 Rule {
                     vertical: true,
-                    fg: if dragging() { Color::Ansi(6) } else { Color::Ansi(8) },
+                    fg: if dragging() { drag_fg } else { rule_fg },
                     on_mouse: move |mouse: TuiMouseEvent| match mouse.kind {
                         TuiMouseKind::Down(TuiMouseButton::Left) => dragging.set(true),
                         TuiMouseKind::Drag(TuiMouseButton::Left) if dragging() => {
-                            sidebar_cols.set(mouse.col.clamp(18, 60));
+                            sidebar_cols.set(mouse.col.clamp(16, 48));
                         }
                         TuiMouseKind::Up(_) => dragging.set(false),
                         _ => {}
@@ -57,7 +64,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
                 }
                 DiffPane {}
             }
-            Rule { fg: Color::Ansi(8) }
+            Rule { fg: rule_fg }
             GitFooter {}
         }
     }
@@ -153,6 +160,15 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
 #[component]
 fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Element {
     let selected = panel == active;
+    let preset = ThemeStore::load();
+    let p = preset.palette();
+    let active_fg = if preset.is_light() {
+        Color::Rgb(255, 255, 255)
+    } else {
+        Color::from(p.bg)
+    };
+    let active_bg = Color::from(p.primary);
+    let inactive_fg = Color::from(p.muted);
     rsx! {
         View {
             on_mouse: move |mouse: TuiMouseEvent| {
@@ -162,10 +178,9 @@ fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Elem
             },
             Text {
                 text: format!("[{index}] {label}"),
-                fg: if selected { Color::Rgb(250, 250, 255) } else { Color::Ansi(7) },
-                bg: if selected { Color::Rgb(50, 75, 120) } else { Color::Reset },
+                fg: if selected { active_fg } else { inactive_fg },
+                bg: if selected { active_bg } else { Color::Reset },
                 bold: selected,
-                dim: !selected,
             }
         }
     }
@@ -173,17 +188,20 @@ fn PanelTab(panel: GitPanel, index: u8, label: String, active: GitPanel) -> Elem
 
 #[component]
 fn GitFooter() -> Element {
+    let p = ThemeStore::load().palette();
+    let key_fg = Color::from(p.primary);
+    let label_fg = Color::from(p.muted);
     rsx! {
         View {
             direction: FlexDirection::Row,
             width: Val::Percent(100.0),
             height: Val::Px(1.0),
             column_gap: 2,
-            KeyHint { shortcut: "1-4".to_string(), label: translate("git-shortcut-panels"), key_fg: Color::Ansi(6) }
-            KeyHint { shortcut: "space".to_string(), label: translate("git-toggle-stage"), key_fg: Color::Ansi(6) }
-            KeyHint { shortcut: "c".to_string(), label: translate("git-commit-message"), key_fg: Color::Ansi(6) }
-            KeyHint { shortcut: "x".to_string(), label: translate("git-discard"), key_fg: Color::Ansi(6) }
-            KeyHint { shortcut: "?".to_string(), label: translate("git-shortcut-help"), key_fg: Color::Ansi(6) }
+            KeyHint { shortcut: "1-4".to_string(), label: translate("git-shortcut-panels"), key_fg, label_fg }
+            KeyHint { shortcut: "space".to_string(), label: translate("git-toggle-stage"), key_fg, label_fg }
+            KeyHint { shortcut: "c".to_string(), label: translate("git-commit-message"), key_fg, label_fg }
+            KeyHint { shortcut: "x".to_string(), label: translate("git-discard"), key_fg, label_fg }
+            KeyHint { shortcut: "?".to_string(), label: translate("git-shortcut-help"), key_fg, label_fg }
         }
     }
 }
