@@ -347,34 +347,11 @@ impl DemoStepExecutor<'_> {
                 internal_scheme: self.internal_scheme,
             }
             .run_open_in_new_stack(step, hold),
-            "start_session" => {
-                let agent = step
-                    .agent
-                    .as_deref()
-                    .or(demo.agent.as_deref())
-                    .ok_or("start_session requires demo.agent or step.agent")?;
-                let prompt = step
-                    .prompt
-                    .as_deref()
-                    .ok_or("start_session requires prompt")?;
-                let fallback_cwd = self.builder.workspace.as_path();
-                let cwd = if demo.use_repo_cwd {
-                    self.builder.repo
-                } else {
-                    fallback_cwd
-                };
-                let max_wait = if step.max_wait_sec > 0.0 {
-                    step.max_wait_sec
-                } else {
-                    35.0
-                };
-                DemoAgentTurn {
-                    session: self.session,
-                }
-                .run(agent, prompt, Some(cwd), max_wait)?;
-                thread::sleep(hold);
-                Ok(SegmentKind::Thinking)
+            "start_session" => DemoSessionStarter {
+                session: self.session,
+                builder: self.builder,
             }
+            .run(demo, step, hold),
             "split_beside" => {
                 DemoSplitRunner {
                     session: self.session,
@@ -383,16 +360,59 @@ impl DemoStepExecutor<'_> {
                 .run(step, hold)?;
                 Ok(SegmentKind::Action)
             }
-            "browser_fill" | "browser_click" | "browser_scroll" => DemoBrowserActions {
-                session: self.session,
+            "browser_fill" | "browser_click" | "browser_scroll" | "browser_key" => {
+                DemoBrowserActions {
+                    session: self.session,
+                }
+                .run(step, hold)
             }
-            .run(step, hold),
+            "verify_state" => {
+                let _ = self.session.wait_settled(10.0);
+                thread::sleep(hold);
+                Ok(SegmentKind::Hold)
+            }
             "write_knowledge" | "patch_knowledge" => DemoKnowledgeActions {
                 session: self.session,
             }
             .run(step, hold),
             other => Err(format!("unknown demo step action '{other}'").into()),
         }
+    }
+}
+
+struct DemoSessionStarter<'a> {
+    session: &'a mut DemoSession,
+    builder: &'a LayoutBuilder<'a>,
+}
+
+impl DemoSessionStarter<'_> {
+    fn run(&mut self, demo: &DemoSpec, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
+        let agent = step
+            .agent
+            .as_deref()
+            .or(demo.agent.as_deref())
+            .ok_or("start_session requires demo.agent or step.agent")?;
+        let prompt = step
+            .prompt
+            .as_deref()
+            .ok_or("start_session requires prompt")?;
+        let fallback_cwd = self.builder.workspace.as_path();
+        let cwd = if demo.use_repo_cwd {
+            self.builder.repo
+        } else {
+            fallback_cwd
+        };
+        let max_wait = if step.max_wait_sec > 0.0 {
+            step.max_wait_sec
+        } else {
+            35.0
+        };
+        DemoAgentTurn {
+            session: self.session,
+        }
+        .run(agent, prompt, Some(cwd), max_wait)?;
+        thread::sleep(hold);
+        Ok(SegmentKind::Thinking)
     }
 }
 
@@ -440,9 +460,15 @@ impl DemoRecorder<'_> {
             }
             .execute(demo, step)?;
             if let Some(expect) = &step.expect {
+                let label = format!("{}:{}", demo.slug, step.action);
                 let layout_txt = self.session.call_checked("read_layout", json!({}))?;
                 let snap: Value = serde_json::from_str(&layout_txt)?;
-                expect.verify_layout(&snap, &format!("{}:{}", demo.slug, step.action))?;
+                expect.verify_layout(&snap, &label)?;
+                if expect.needs_snapshot() {
+                    let dom_txt = self.session.call_checked("browser_snapshot", json!({}))?;
+                    let dom_snap: Value = serde_json::from_str(&dom_txt)?;
+                    expect.verify_snapshot(&dom_snap, &label)?;
+                }
             }
             segments.push(RawSegment {
                 start_sec: seg_start,

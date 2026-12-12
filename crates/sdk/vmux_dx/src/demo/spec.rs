@@ -122,6 +122,8 @@ pub(crate) struct StepSpec {
     #[serde(default)]
     pub agent: Option<String>,
     #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
     pub expect: Option<StepExpect>,
 }
 
@@ -211,7 +213,11 @@ impl ScreenshotSpec {
         for step in &self.steps {
             if !matches!(
                 step.action.as_str(),
-                "browser_fill" | "browser_click" | "browser_scroll"
+                "browser_fill"
+                    | "browser_click"
+                    | "browser_scroll"
+                    | "browser_key"
+                    | "verify_state"
             ) {
                 errors.push(format!(
                     "screenshot '{}' uses unsupported step action '{}'",

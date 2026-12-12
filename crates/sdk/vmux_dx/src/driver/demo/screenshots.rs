@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::Result;
 use crate::demo::browser_actions::DemoBrowserActions;
+use crate::demo::qa::{DemoExpectVerifier, LogAudit, PngDiff};
 use crate::demo::quality::PngSurface;
 use crate::demo::session::{
     DemoPageActions, DemoSession, ScreenshotStager, SinglePaneNav, SpaceRenamer,
@@ -237,7 +238,16 @@ impl ScreenshotDriver {
             } else {
                 Duration::from_millis(800)
             };
-            DemoBrowserActions { session }.run(&step, hold)?;
+            if step.action == "verify_state" {
+                let _ = session.wait_settled(10.0);
+                thread::sleep(hold);
+            } else {
+                DemoBrowserActions { session }.run(&step, hold)?;
+            }
+            if let Some(expect) = &step.expect {
+                let label = format!("{}:{}", shot.slug, step.action);
+                DemoExpectVerifier(session).verify(expect, &label)?;
+            }
         }
         let wait = if shot.wait_sec.is_finite() && shot.wait_sec > 0.0 {
             Duration::try_from_secs_f64(shot.wait_sec.min(3600.0))
@@ -257,19 +267,49 @@ impl ScreenshotDriver {
             thread::sleep(Duration::from_millis(900));
         }
         if let Some(expect) = &shot.expect {
-            let layout_txt = session.call_checked("read_layout", serde_json::json!({}))?;
-            let snap: serde_json::Value = serde_json::from_str(&layout_txt)?;
-            expect.verify_layout(&snap, &shot.slug)?;
+            DemoExpectVerifier(session).verify(expect, &shot.slug)?;
+            if expect.zero_errors {
+                Self::audit_logs(workspace_dir.parent().unwrap_or(workspace_dir), &shot.slug)?;
+            }
         }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
         let bytes = DemoPageActions { session }.screenshot_bytes()?;
-        PngSurface::decode(&bytes)?.verify_aspect_ratio(&shot.slug)?;
+        let surface = PngSurface::decode(&bytes)?;
+        surface.verify_aspect_ratio(&shot.slug)?;
         let out_path = paths.resolve(Path::new(&shot.output));
+        if let Ok(existing_bytes) =
+            vmux_path::BoundedFile::read_regular(&out_path, 32 * 1024 * 1024)
+        {
+            let limit = shot.expect.as_ref().and_then(|e| e.max_visual_diff);
+            PngDiff::report_against_bytes(&existing_bytes, &surface, limit, &shot.slug)?;
+        }
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
         }
         vmux_path::AtomicFile::write_with_mode(&out_path, &bytes, 0o644)?;
         println!("  -> {} ({} KB)", out_path.display(), bytes.len() / 1024);
         Ok(())
+    }
+
+    fn audit_logs(data_dir: &Path, label: &str) -> Result<()> {
+        let mut combined = String::new();
+        let logs_dir = data_dir.join("logs");
+        if let Ok(entries) = fs::read_dir(&logs_dir) {
+            for entry in entries.flatten() {
+                if let Ok(content) =
+                    vmux_path::BoundedFile::read_regular_to_string(entry.path(), 4 * 1024 * 1024)
+                {
+                    combined.push_str(&content);
+                    combined.push('\n');
+                }
+            }
+        }
+        let chrome_log = data_dir.join("profiles/gregor/chrome_debug.log");
+        if let Ok(content) =
+            vmux_path::BoundedFile::read_regular_to_string(&chrome_log, 4 * 1024 * 1024)
+        {
+            combined.push_str(&content);
+        }
+        LogAudit(&combined).verify_clean(label)
     }
 }
