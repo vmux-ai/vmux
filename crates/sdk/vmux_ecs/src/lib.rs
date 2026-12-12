@@ -53,6 +53,10 @@ pub use component::{
 };
 #[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};
+pub use date_picker::{
+    CalendarDate, DatePickerClearRequest, DatePickerEntry, DatePickerNavigateMonthRequest,
+    DatePickerPlugin, DatePickerSelectDateRequest, DatePickerSet, DatePickerSetOpenRequest,
+};
 pub use dialog_stack::{
     DialogCloseRequest, DialogDismissAllRequest, DialogEscapeRequest, DialogLayer, DialogLayerOpen,
     DialogOpenRequest, DialogStack, DialogStackPlugin, DialogStackSet,
@@ -92,6 +96,11 @@ pub use launcher::{
     WorkspaceSelectionStateOps,
 };
 pub use lease::{LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, LeaseSet};
+pub use menu_state::{
+    MenuCheckItem, MenuCloseSubmenuRequest, MenuItemChecked, MenuOpenSubmenuRequest,
+    MenuRadioOption, MenuSelectRadioRequest, MenuSetOpenRequest, MenuStatePlugin, MenuStateSet,
+    MenuToggleCheckRequest, MenuTreeEntry,
+};
 #[cfg(feature = "contracts")]
 pub use notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 pub use number_field::{
@@ -106,6 +115,10 @@ pub use operation::{
     OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
+pub use otp::{
+    OtpBackspaceRequest, OtpClearRequest, OtpEntry, OtpFocusSlotRequest, OtpInputPlugin,
+    OtpInputSet, OtpPasteRequest, OtpTypeCharRequest,
+};
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
@@ -115,6 +128,10 @@ pub use page_open::{
     CefPageAttachRequest, PageNavigation, PageNavigationOps, PageOpenDeferred, PageOpenError,
     PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
     PageTransition,
+};
+pub use pagination::{
+    PaginationEntry, PaginationGoToRequest, PaginationPlugin, PaginationSet,
+    PaginationSetTotalRequest, PaginationStepRequest,
 };
 pub use palette::{
     PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
@@ -221,6 +238,7 @@ mod checkbox_group;
 pub mod cli;
 mod combobox;
 mod component;
+mod date_picker;
 mod dialog_stack;
 mod dirty;
 mod driver;
@@ -239,11 +257,13 @@ mod kanban;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod launcher;
 mod lease;
+mod menu_state;
 #[cfg(feature = "contracts")]
 pub mod notify;
 mod number_field;
 mod operation;
 mod order;
+mod otp;
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub mod overlay;
 #[cfg(all(host, feature = "host", feature = "product"))]
@@ -254,6 +274,7 @@ pub mod page_location;
 pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod page_open;
+mod pagination;
 mod palette;
 mod popover;
 mod primitives;
