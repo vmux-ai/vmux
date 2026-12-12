@@ -322,7 +322,13 @@ pub fn Page() -> Element {
                     bg: BG_SURFACE,
                     padding: EdgeInsets::all(1),
                     Text { text: "TASKS".to_string(), fg: FG_ACCENT, bold: true }
-                    for (idx, task) in state.tasks.iter().enumerate().take(26) {
+                    for (idx, task) in state
+                        .tasks
+                        .iter()
+                        .enumerate()
+                        .skip(state.selected.saturating_sub(25))
+                        .take(26)
+                    {
                         View {
                             key: "{idx}",
                             direction: FlexDirection::Row,

@@ -256,10 +256,12 @@ pub fn Page() -> Element {
         .take(28)
         .map(|(i, line)| (i, line.clone()))
         .collect();
+    let file_start = state.selected_file.saturating_sub(27);
     let visible_files: Vec<(usize, String)> = state
         .files
         .iter()
         .enumerate()
+        .skip(file_start)
         .take(28)
         .map(|(i, f)| (i, f.clone()))
         .collect();

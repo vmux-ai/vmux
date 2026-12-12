@@ -183,7 +183,13 @@ pub fn Page() -> Element {
                     bg: BG_SURFACE,
                     padding: EdgeInsets::all(1),
                     Text { text: "CONTAINERS".to_string(), fg: FG_ACCENT, bold: true }
-                    for (idx, row) in state.containers.iter().enumerate().take(24) {
+                    for (idx, row) in state
+                        .containers
+                        .iter()
+                        .enumerate()
+                        .skip(state.selected.saturating_sub(23))
+                        .take(24)
+                    {
                         View {
                             key: "{idx}",
                             direction: FlexDirection::Row,
