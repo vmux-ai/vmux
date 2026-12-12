@@ -128,7 +128,8 @@ fn compose(
     if !display.full_clear && display.last_render.elapsed() < Duration::from_millis(16) {
         return;
     }
-    let ui = projection.layout_ui().unwrap_or_default();
+    let mut ui = projection.layout_ui().unwrap_or_default();
+    projection.enrich_side_sheet_titles(&mut ui);
     let workspace = TuiDisplayLayout(&display).workspace_rect(&ui);
     let pane_gap = app_settings.layout.pane.gap > 0.0;
     let (panes, dividers) = if FrameRenderer::is_too_small(display.cols, display.rows) {

@@ -16,7 +16,7 @@ use super::panels::{BranchesPanel, ChangesPanel, CommitsPanel, StashPanel};
 #[component]
 pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
     let state = use_context::<GitPageState>();
-    let mut sidebar_cols = use_signal(|| 22u16);
+    let mut sidebar_cols = use_signal(|| 18u16);
     let mut dragging = use_signal(|| false);
     let preset = ThemeStore::load();
     let p = preset.palette();

@@ -574,4 +574,44 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn every_website_screenshot_matches_media_window_aspect_ratio() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("public/screenshots");
+        let target_ratio = 1568.0f64 / 964.0f64;
+        let max_delta = 0.02f64;
+        let mut checked = 0usize;
+        for entry in std::fs::read_dir(&dir).expect("read screenshots dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("png") {
+                continue;
+            }
+            let bytes = std::fs::read(&path).expect("read png");
+            assert!(
+                bytes.len() >= 24 && bytes.get(..8) == Some(b"\x89PNG\r\n\x1a\n"),
+                "invalid PNG header in {}",
+                path.display()
+            );
+            let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+            let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+            assert!(w > 0 && h > 0, "zero dimensions in {}", path.display());
+            let ratio = f64::from(w) / f64::from(h);
+            let delta = ((ratio - target_ratio) / target_ratio).abs();
+            assert!(
+                delta <= max_delta,
+                "screenshot {} is {}x{} (aspect {:.4}, {:.1}% off 1568:964 target {:.4}) — .media-window object-cover will clip chrome",
+                path.file_name().unwrap().to_string_lossy(),
+                w,
+                h,
+                ratio,
+                delta * 100.0,
+                target_ratio
+            );
+            checked += 1;
+        }
+        assert!(
+            checked >= 40,
+            "expected >= 40 PNG screenshots, checked {checked}"
+        );
+    }
 }

@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::Route;
+use crate::demos;
 use crate::framework::ClientSwitcherBar;
 use crate::hooks::use_section_spy;
 use crate::i18n::{localize_href, t};
@@ -10,9 +11,16 @@ use crate::site::{
     CopyButton, DownloadButton, INSTALL_CMD, SectionAnchorButton, SiteFooter, SiteNav,
     TryInVmuxButton,
 };
+use crate::video_player::ChapterVideoPlayer;
 
 #[derive(PartialEq)]
 enum ProductVisual {
+    Video {
+        demo_slug: &'static str,
+        fallback_src: &'static str,
+        alt_key: &'static str,
+        stage_tone: &'static str,
+    },
     Image {
         src: &'static str,
         alt_key: &'static str,
@@ -60,8 +68,9 @@ const PRODUCTS: &[ProductSpec] = &[
         lead_key: "prod-desktop-lead",
         detail_key: "prod-desktop-detail",
         command: None,
-        visual: ProductVisual::Image {
-            src: "/screenshots/layout-panes.png",
+        visual: ProductVisual::Video {
+            demo_slug: "hero",
+            fallback_src: "/screenshots/layout-panes.png",
             alt_key: "prod-desktop-alt",
             stage_tone: "media-stage media-stage-workspace",
         },
@@ -79,8 +88,9 @@ const PRODUCTS: &[ProductSpec] = &[
         lead_key: "prod-tui-lead",
         detail_key: "prod-tui-detail",
         command: Some("vmux tui"),
-        visual: ProductVisual::Image {
-            src: "/screenshots/product-tui.png",
+        visual: ProductVisual::Video {
+            demo_slug: "product-tui",
+            fallback_src: "/screenshots/product-tui.png",
             alt_key: "prod-tui-alt",
             stage_tone: "media-stage media-stage-tools",
         },
@@ -332,6 +342,32 @@ pub fn ProductFeatureSections() -> Element {
 
             div { class: "mt-5",
                 match product.visual {
+                    ProductVisual::Video { demo_slug, fallback_src, alt_key, stage_tone } => {
+                        if let Some(entry) = demos::catalog().find_recorded(demo_slug) {
+                            rsx! {
+                                ChapterVideoPlayer {
+                                    key: "{entry.slug}",
+                                    entry,
+                                    media_base_url: demos::catalog().effective_media_base_url().to_string(),
+                                    always_mounted: false,
+                                    side_chapters: entry.chapters.len() > 1,
+                                }
+                            }
+                        } else {
+                            rsx! {
+                                div { class: "{stage_tone}",
+                                    div { class: "media-window",
+                                        ExpandableImage {
+                                            key: "{fallback_src}",
+                                            src: fallback_src.to_string(),
+                                            alt: t(alt_key).to_string(),
+                                            class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     ProductVisual::Image { src, alt_key, stage_tone } => rsx! {
                         div { class: "{stage_tone}",
                             div { class: "media-window",

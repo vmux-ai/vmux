@@ -191,11 +191,15 @@ pub(super) fn BranchesPanel() -> Element {
                     let is_selected = name == selected_branch;
                     let click_name = name.clone();
                     let prefix = if current { "* " } else { "  " };
+                    let p = ThemeStore::load().palette();
+                    let sel_bg = Color::from(p.surface);
+                    let sel_fg = Color::from(p.fg);
+                    let cur_fg = Color::from(p.green);
                     rsx! {
                         View {
                             direction: FlexDirection::Row,
                             column_gap: 1,
-                            bg: if is_selected { Color::Rgb(45, 65, 105) } else { Color::Reset },
+                            bg: if is_selected { sel_bg } else { Color::Reset },
                             on_mouse: move |mouse: TuiMouseEvent| {
                                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                                     let _ = send(&GitBranchSelectRequest {
@@ -205,11 +209,11 @@ pub(super) fn BranchesPanel() -> Element {
                             },
                             Text {
                                 text: format!("{prefix}{name}"),
-                                fg: if current { Color::Rgb(135, 220, 155) } else { Color::Reset },
+                                fg: if current { cur_fg } else if is_selected { sel_fg } else { Color::Reset },
                                 bold: current || is_selected,
                                 flex_grow: 1.0,
                             }
-                            Text { text: sha, fg: Color::Ansi(8), dim: true }
+                            Text { text: sha, fg: Color::from(p.muted) }
                         }
                     }
                 }),
@@ -271,11 +275,14 @@ fn BranchFileRow(
         }
     };
     let click_bytes = path_bytes.clone();
+    let p = ThemeStore::load().palette();
+    let sel_bg = Color::from(p.surface);
+    let sel_fg = Color::from(p.fg);
     rsx! {
         View {
             direction: FlexDirection::Row,
             column_gap: 1,
-            bg: if selected { Color::Rgb(45, 65, 105) } else { Color::Reset },
+            bg: if selected { sel_bg } else { Color::Reset },
             on_mouse: move |mouse: TuiMouseEvent| {
                 if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                     let _ = send(&GitBranchFileSelectRequest {
@@ -284,7 +291,12 @@ fn BranchFileRow(
                 }
             },
             Text { text: code.to_string(), fg, bold: true }
-            Text { text: path, flex_grow: 1.0 }
+            Text {
+                text: path,
+                fg: if selected { sel_fg } else { Color::Reset },
+                bold: selected,
+                flex_grow: 1.0,
+            }
         }
     }
 }
@@ -327,11 +339,14 @@ pub(super) fn CommitsPanel() -> Element {
                 let commit = commits[idx].clone();
                 let is_selected = commit.sha == selected;
                 let click_sha = commit.sha.clone();
+                let p = ThemeStore::load().palette();
+                let sel_bg = Color::from(p.surface);
+                let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
                         direction: FlexDirection::Row,
                         column_gap: 1,
-                        bg: if is_selected { Color::Rgb(45, 65, 105) } else { Color::Reset },
+                        bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                                 let _ = send(&GitCommitSelectRequest {
@@ -339,8 +354,13 @@ pub(super) fn CommitsPanel() -> Element {
                                 });
                             }
                         },
-                        Text { text: commit.short_sha, fg: Color::Rgb(235, 195, 110) }
-                        Text { text: commit.summary, bold: is_selected, flex_grow: 1.0 }
+                        Text { text: commit.short_sha, fg: Color::from(p.gold) }
+                        Text {
+                            text: commit.summary,
+                            fg: if is_selected { sel_fg } else { Color::Reset },
+                            bold: is_selected,
+                            flex_grow: 1.0,
+                        }
                     }
                 }
             }),
@@ -389,11 +409,14 @@ pub(super) fn StashPanel() -> Element {
                 let stash = stashes[idx].clone();
                 let is_selected = stash.reference == selected;
                 let click_ref = stash.reference.clone();
+                let p = ThemeStore::load().palette();
+                let sel_bg = Color::from(p.surface);
+                let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
                         direction: FlexDirection::Row,
                         column_gap: 1,
-                        bg: if is_selected { Color::Rgb(45, 65, 105) } else { Color::Reset },
+                        bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                                 let _ = send(&GitStashSelectRequest {
@@ -401,8 +424,13 @@ pub(super) fn StashPanel() -> Element {
                                 });
                             }
                         },
-                        Text { text: stash.reference, fg: Color::Rgb(165, 145, 240) }
-                        Text { text: stash.message, bold: is_selected, flex_grow: 1.0 }
+                        Text { text: stash.reference, fg: Color::from(p.accent) }
+                        Text {
+                            text: stash.message,
+                            fg: if is_selected { sel_fg } else { Color::Reset },
+                            bold: is_selected,
+                            flex_grow: 1.0,
+                        }
                     }
                 }
             }),
