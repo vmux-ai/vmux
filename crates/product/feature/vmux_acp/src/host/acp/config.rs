@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::agent::AgentRequestReady;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::host::acp::config_projection::AcpSessionConfigStateOps;
 use crate::host::event::AgentRequestInput;
@@ -18,7 +18,6 @@ use vmux_api::protocol::{
     ClientMessage,
 };
 use vmux_api::session::RemoteModelState;
-use vmux_ecs::page::PageReady;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_session::Route as SessionRoute;
 use vmux_session::event::{ModelOptionEntry, SelectMode, SelectModel, SetAgentEffort};
@@ -44,11 +43,10 @@ impl bevy::prelude::Plugin for ConfigPlugin {
             .add_message::<ServiceRequest>()
             .add_message::<SessionConfigSelectRequest>()
             .add_message::<AcpSetSessionConfigRequest>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 SelectModel,
                 SetAgentEffort,
                 SelectMode,
-                PageReady,
                 StartSelectModel,
                 StartSelectMode,
             )>::default())
@@ -353,12 +351,12 @@ fn remember_mode_lists(
 }
 
 fn select_model(
-    trigger: On<UiInput<SelectModel>>,
+    trigger: On<UiEvent<SelectModel>>,
     targets: SessionViews,
     sessions: Query<&SessionId, With<Session>>,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
 ) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+    let Some(session) = targets.session(trigger.event_target()) else {
         return;
     };
     let Ok(session_id) = sessions.get(session) else {
@@ -372,12 +370,12 @@ fn select_model(
 }
 
 fn select_mode(
-    trigger: On<UiInput<SelectMode>>,
+    trigger: On<UiEvent<SelectMode>>,
     targets: SessionViews,
     sessions: Query<&SessionId, With<Session>>,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
 ) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+    let Some(session) = targets.session(trigger.event_target()) else {
         return;
     };
     let Ok(session_id) = sessions.get(session) else {
@@ -391,12 +389,12 @@ fn select_mode(
 }
 
 fn set_effort(
-    trigger: On<UiInput<SetAgentEffort>>,
+    trigger: On<UiEvent<SetAgentEffort>>,
     targets: SessionViews,
     sessions: Query<&SessionId, With<Session>>,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
 ) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+    let Some(session) = targets.session(trigger.event_target()) else {
         return;
     };
     let Ok(session_id) = sessions.get(session) else {

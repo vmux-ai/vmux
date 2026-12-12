@@ -1,7 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::{
     ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,
@@ -9,7 +8,7 @@ use vmux_api::service::{
 };
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceMessageSet;
-use vmux_ecs::{Order, UiState, UiStatePlugin};
+use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::hosted_page::HostedUiPlugin;
@@ -53,7 +52,7 @@ impl Plugin for ProcessMonitorPlugin {
         app.add_message::<ServiceProcessSnapshot>()
             .add_message::<OpenServicesRequest>()
             .add_systems(Startup, spawn)
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 ProcessNavigateEvent,
                 ProcessKillEvent,
                 ProcessKillAllEvent,

@@ -1,5 +1,5 @@
 use bevy::prelude::MessageWriter;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_layout::SelectRequest;
 use vmux_layout::event::{TabActivateRequest, TabCreateRequest};
 
@@ -33,8 +33,8 @@ impl TuiModals<'_, '_> {
             for (start, end, id) in &hits.tab_ranges {
                 if mouse.col >= *start && mouse.col < *end {
                     if let Some(webview) = projection.layout_entity() {
-                        self.commands.trigger(UiInput {
-                            webview,
+                        self.commands.trigger(UiEvent {
+                            page: webview,
                             payload: TabActivateRequest { tab_id: id.clone() },
                         });
                     }
@@ -47,8 +47,8 @@ impl TuiModals<'_, '_> {
                 && mouse.col < end
             {
                 if let Some(webview) = projection.layout_entity() {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(UiEvent {
+                        page: webview,
                         payload: TabCreateRequest,
                     });
                 }

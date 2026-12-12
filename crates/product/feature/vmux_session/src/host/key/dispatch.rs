@@ -101,8 +101,8 @@ impl ChatLists<'_, '_> {
                 };
                 let models = super::super::model::ModelPickerProjectionOps(models).filtered(query);
                 let model = models.get(selected)?;
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload: SelectModel {
                         model_id: model.id.clone(),
                     },

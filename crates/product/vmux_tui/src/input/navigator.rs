@@ -78,8 +78,8 @@ impl TuiModals<'_, '_> {
             if projection.terminal_scroll_top(terminal).is_some() {
                 let total = projection.terminal_total_rows(terminal).unwrap_or(0);
                 self.commands.entity(terminal).remove::<TerminalScrollTop>();
-                self.commands.trigger(UiInput {
-                    webview: terminal,
+                self.commands.trigger(UiEvent {
+                    page: terminal,
                     payload: TermScrollEvent {
                         top_row: total,
                         follow: true,

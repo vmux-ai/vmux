@@ -1,6 +1,7 @@
 use bevy::ecs::entity::Entity;
 use bevy::prelude::MessageWriter;
 use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::TermScrollEvent;
 use vmux_layout::SelectRequest;
 use vmux_layout::event::SideSheetStackActivateRequest;
@@ -19,8 +20,8 @@ impl TuiModals<'_, '_> {
         }
         let total = projection.terminal_total_rows(terminal).unwrap_or(0);
         self.commands.entity(terminal).remove::<TerminalScrollTop>();
-        self.commands.trigger(UiInput {
-            webview: terminal,
+        self.commands.trigger(UiEvent {
+            page: terminal,
             payload: TermScrollEvent {
                 top_row: total,
                 follow: true,
@@ -53,8 +54,8 @@ impl TuiModals<'_, '_> {
                 .entity(terminal)
                 .insert(TerminalScrollTop(next));
         }
-        self.commands.trigger(UiInput {
-            webview: terminal,
+        self.commands.trigger(UiEvent {
+            page: terminal,
             payload: TermScrollEvent {
                 top_row: next,
                 follow,

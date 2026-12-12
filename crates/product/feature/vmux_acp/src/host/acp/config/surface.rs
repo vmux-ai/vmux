@@ -1,7 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::EntityTarget;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::{EntityTarget, UiPageReady};
 use vmux_session::Session;
 use vmux_session::host::{ChatModeStateChanged, ChatModelStateChanged, SessionView, SessionViews};
 
@@ -70,12 +68,12 @@ fn remove_state(
 }
 
 fn sync_page_model_state(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     targets: SessionViews,
     projection: AcpConfigProjection,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };

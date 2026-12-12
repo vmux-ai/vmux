@@ -420,8 +420,8 @@ fn closing_tab_removes_it_from_projected_tab_strip() {
         let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
         state.get(app.world()).unwrap().layout_entity().unwrap()
     };
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: TabCreateRequest,
     });
     for _ in 0..8 {
@@ -498,8 +498,8 @@ fn narrow_nested_vertical_split_does_not_panic_and_zoom_is_tab_scoped() {
         let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
         state.get(app.world()).unwrap().layout_entity().unwrap()
     };
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: TabCreateRequest,
     });
     for _ in 0..8 {

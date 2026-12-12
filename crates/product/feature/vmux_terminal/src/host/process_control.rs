@@ -1,8 +1,8 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput, WebviewSize};
+use bevy_cef::prelude::{Browsers, WebviewSize};
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::page::PageReady;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
 use crate::Terminal;
 use crate::event::{TermResizeEvent, TermScrollEvent};
@@ -12,7 +12,7 @@ pub(super) struct ProcessControlPlugin;
 impl Plugin for ProcessControlPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
-            .add_plugins(UiEventPlugin::<(TermResizeEvent, TermScrollEvent)>::default())
+            .add_plugins(UiIpcEventPlugin::<(TermResizeEvent, TermScrollEvent)>::default())
             .add_systems(Update, request_snapshot.after(ServiceMessageSet))
             .add_observer(term_ready)
             .add_observer(term_resize)
@@ -36,13 +36,13 @@ impl Default for TerminalGridSize {
 pub(super) struct PendingTerminalSnapshot;
 
 fn term_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     terminals: Query<&ProcessId, With<Terminal>>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(process_id) = terminals.get(entity).copied() else {
         return;
     };
@@ -84,7 +84,7 @@ fn request_snapshot(
 }
 
 fn term_resize(
-    trigger: On<UiInput<TermResizeEvent>>,
+    trigger: On<UiEvent<TermResizeEvent>>,
     webviews: Query<&WebviewSize, With<Terminal>>,
     terminals: Query<&ProcessId, With<Terminal>>,
     mut grids: Query<&mut TerminalGridSize, With<Terminal>>,
@@ -141,7 +141,7 @@ fn term_resize(
 }
 
 fn term_scroll(
-    trigger: On<UiInput<TermScrollEvent>>,
+    trigger: On<UiEvent<TermScrollEvent>>,
     terminals: Query<&ProcessId, With<Terminal>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -181,16 +181,16 @@ mod tests {
             viewport_width: 1000.0,
             viewport_height: 768.0,
         };
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: payload.clone(),
         });
         let grid = app.world().get::<TerminalGridSize>(entity).unwrap();
         assert_eq!((grid.cols, grid.rows), (125, 48));
         let process_id = ProcessId::new();
         app.world_mut().entity_mut(entity).insert(process_id);
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload,
         });
         let messages: Vec<_> = app
@@ -211,10 +211,7 @@ mod tests {
             .add_observer(term_ready);
         let webview = app.world_mut().spawn((Terminal, ProcessId::new())).id();
 
-        app.world_mut().trigger(UiInput::<PageReady> {
-            webview,
-            payload: PageReady {},
-        });
+        app.world_mut().trigger(UiPageReady { page: webview });
         app.update();
 
         assert!(
@@ -235,8 +232,8 @@ mod tests {
             .world_mut()
             .spawn((Terminal, process_id, TerminalGridSize::default()))
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: TermResizeEvent {
                 char_width: 8.0,
                 char_height: 16.0,

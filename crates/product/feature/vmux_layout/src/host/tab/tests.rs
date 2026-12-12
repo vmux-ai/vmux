@@ -7,10 +7,10 @@ use crate::window::Main as MainNode;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy::window::{PrimaryWindow, Window};
-use bevy_cef::prelude::{HostWindow, UiInput};
+use bevy_cef::prelude::HostWindow;
 use serde::de::DeserializeSeed;
 use vmux_command::{CommandDefinitionOps, CommandInvocation, CommandPlugin, CommandShortcutsOps};
-use vmux_ecs::PageOpenRequest;
+use vmux_ecs::{PageOpenRequest, UiEvent};
 use vmux_feature::manifest::FeatureManifestOps;
 
 #[test]
@@ -585,8 +585,8 @@ fn tabs_close_event_emits_tab_closed() {
         .id();
     app.world_mut().spawn(PrimaryWindow);
 
-    app.world_mut().trigger(UiInput::<TabCloseRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<TabCloseRequest> {
+        page: webview,
         payload: TabCloseRequest {
             tab_id: Some(tab.to_bits().to_string()),
         },
@@ -609,8 +609,8 @@ fn tabs_close_event_without_target_does_not_emit_tab_closed() {
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut().spawn(PrimaryWindow);
 
-    app.world_mut().trigger(UiInput::<TabCloseRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<TabCloseRequest> {
+        page: webview,
         payload: TabCloseRequest { tab_id: None },
     });
     app.update();
@@ -648,8 +648,8 @@ fn stale_explicit_tab_close_does_not_close_the_active_tab() {
         .id();
     app.world_mut().spawn(PrimaryWindow);
 
-    app.world_mut().trigger(UiInput::<TabCloseRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<TabCloseRequest> {
+        page: webview,
         payload: TabCloseRequest {
             tab_id: Some(Entity::PLACEHOLDER.to_bits().to_string()),
         },
@@ -697,8 +697,8 @@ fn tab_create_event_targets_its_origin_window_space() {
         .spawn((Tab::bundle(), vmux_ecs::Active, ChildOf(second_space)));
     let origin = app.world_mut().spawn(ChildOf(second_root)).id();
 
-    app.world_mut().trigger(UiInput::<TabCreateRequest> {
-        webview: origin,
+    app.world_mut().trigger(UiEvent::<TabCreateRequest> {
+        page: origin,
         payload: TabCreateRequest,
     });
     app.update();
@@ -735,8 +735,8 @@ fn tabs_reorder_event_moves_the_source_to_the_requested_index() {
         .spawn((Tab::bundle(), LastActivatedAt(3), ChildOf(space)))
         .id();
 
-    app.world_mut().trigger(UiInput::<TabReorderRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<TabReorderRequest> {
+        page: webview,
         payload: TabReorderRequest {
             tab_id: first.to_bits().to_string(),
             target_tab_id: third.to_bits().to_string(),
@@ -854,8 +854,8 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput::<TabCloseRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<TabCloseRequest> {
+        page: webview,
         payload: TabCloseRequest {
             tab_id: Some(d.to_bits().to_string()),
         },
