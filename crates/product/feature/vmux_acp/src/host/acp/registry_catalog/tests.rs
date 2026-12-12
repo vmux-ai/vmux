@@ -386,3 +386,24 @@ fn retired_install_keeps_native_ownership_until_completion() {
         Some(RunState::Idle)
     ));
 }
+
+#[test]
+fn publish_ignores_non_utf8_received_bytes_without_panicking() {
+    let mut app = App::new();
+    app.add_plugins(RegistryPlugin);
+    let entity = app
+        .world_mut()
+        .spawn((
+            Catalog::new(),
+            Received(Some(vec![0xff, 0xfe, 0x80])),
+            OperationState::Running,
+        ))
+        .id();
+
+    app.update();
+
+    assert_eq!(
+        app.world().get::<OperationState>(entity),
+        Some(&OperationState::Running)
+    );
+}

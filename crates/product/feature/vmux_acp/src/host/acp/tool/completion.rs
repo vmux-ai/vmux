@@ -72,7 +72,13 @@ fn prepared(
             ));
             continue;
         }
-        let provider = context.providers.get(selection.provider).unwrap().0.clone();
+        let Ok(provider_id) = context.providers.get(selection.provider) else {
+            commands
+                .entity(entity)
+                .insert((OperationState::Canceled, Done));
+            continue;
+        };
+        let provider = provider_id.0.clone();
         let child = commands
             .spawn((
                 Name::new("Commit managed ACP package"),
@@ -128,7 +134,13 @@ fn removed(
             ));
             continue;
         }
-        let provider = context.providers.get(selection.provider).unwrap().0.clone();
+        let Ok(provider_id) = context.providers.get(selection.provider) else {
+            commands
+                .entity(entity)
+                .insert((OperationState::Canceled, Done));
+            continue;
+        };
+        let provider = provider_id.0.clone();
         let child = commands
             .spawn((
                 Name::new("Commit ACP package removal"),

@@ -314,7 +314,10 @@ fn publish(
             continue;
         }
         if let Some(bytes) = &received.0 {
-            let Ok(registry) = std::str::from_utf8(bytes).unwrap().parse::<Registry>() else {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                continue;
+            };
+            let Ok(registry) = text.parse::<Registry>() else {
                 continue;
             };
             let mut existing = HashMap::new();

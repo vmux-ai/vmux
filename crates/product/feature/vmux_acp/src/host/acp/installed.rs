@@ -326,7 +326,10 @@ fn lease(
         }
         occupied.extend(probe.scopes.iter().cloned());
         let store = PackageStore::at(probe_source.path.clone());
-        let name = PackageName::parse(&agent.id).unwrap();
+        let Ok(name) = PackageName::parse(&agent.id) else {
+            commands.entity(entity).insert(Finished);
+            continue;
+        };
         commands.entity(entity).insert((
             Lease(probe.scopes.clone()),
             OperationState::Running,

@@ -50,13 +50,12 @@ fn load(
         Err(error) => {
             file.loaded = false;
             file.read_failed = true;
-            commands.entity(receipt.operation).insert((
-                OperationState::Failed,
-                OperationError::new(error.clone()).unwrap(),
-            ));
+            let op_error = OperationError::new(error)
+                .unwrap_or_else(|_| OperationError::new("approval read failed").unwrap());
             commands
-                .entity(receipt.file)
-                .insert(OperationError::new(error).unwrap());
+                .entity(receipt.operation)
+                .insert((OperationState::Failed, op_error.clone()));
+            commands.entity(receipt.file).insert(op_error);
             return;
         }
     };
@@ -259,7 +258,9 @@ fn apply(
         return;
     }
     let revision = if grant.explicit && grant.transient.is_none() {
-        let mut revision = revisions.get_mut(grant.file).unwrap();
+        let Ok(mut revision) = revisions.get_mut(grant.file) else {
+            return;
+        };
         revision.0 = revision
             .0
             .checked_add(1)
@@ -337,12 +338,9 @@ fn saved(
         Ok(()) => {
             file.fingerprint = receipt.fingerprint;
             file.write_failed = false;
-            acknowledgments
-                .versions
-                .p1()
-                .get_mut(receipt.file)
-                .unwrap()
-                .0 = receipt.revision;
+            if let Ok(mut persisted) = acknowledgments.versions.p1().get_mut(receipt.file) {
+                persisted.0 = receipt.revision;
+            }
             commands
                 .entity(receipt.operation)
                 .insert(OperationState::Succeeded);
@@ -366,13 +364,12 @@ fn saved(
             } else {
                 file.write_failed = true;
             }
-            commands.entity(receipt.operation).insert((
-                OperationState::Failed,
-                OperationError::new(error.clone()).unwrap(),
-            ));
+            let op_error = OperationError::new(error)
+                .unwrap_or_else(|_| OperationError::new("approval write failed").unwrap());
             commands
-                .entity(receipt.file)
-                .insert(OperationError::new(error).unwrap());
+                .entity(receipt.operation)
+                .insert((OperationState::Failed, op_error.clone()));
+            commands.entity(receipt.file).insert(op_error);
         }
     }
 }
