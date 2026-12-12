@@ -2,13 +2,12 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::StartGoToBranch;
 use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{
     Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
-    PageMetadata,
+    PageMetadata, UiEvent,
 };
 use vmux_layout::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
@@ -33,7 +32,7 @@ impl Plugin for WorkspaceCheckoutPlugin {
 }
 
 fn pick(
-    trigger: On<UiInput<StartGoToBranch>>,
+    trigger: On<UiEvent<StartGoToBranch>>,
     pages: Query<
         (
             &PageMetadata,
@@ -48,7 +47,7 @@ fn pick(
     mut cancels: MessageWriter<CancelCheckout>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((page, checkout_revision, picker_revision)) = pages.get(webview) else {
         return;
     };

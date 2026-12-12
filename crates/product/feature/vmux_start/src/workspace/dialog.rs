@@ -1,10 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::StartSelectWorkspace;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
-use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata};
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{
     DialogButtons, FolderPickRequest, FolderPickResult, MessageDialogRequest, MessageDialogResult,
@@ -74,7 +73,7 @@ pub(super) struct InitializeGitRequested {
 }
 
 fn select(
-    trigger: On<UiInput<StartSelectWorkspace>>,
+    trigger: On<UiEvent<StartSelectWorkspace>>,
     pages: Query<(&PageMetadata, Option<&PickerRevision>), With<HostsLauncher>>,
     pending_pickers: Query<&Picker>,
     pending_prompts: Query<&InitializePrompt>,
@@ -82,7 +81,7 @@ fn select(
     projects: vmux_ecs::profile::Projects,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((page, current_revision)) = pages.get(webview) else {
         return;
     };

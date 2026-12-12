@@ -3,7 +3,6 @@ use std::path::Path;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
 use vmux_api::open_target::OpenTarget;
 use vmux_command::{
@@ -13,7 +12,7 @@ use vmux_command::{
 };
 use vmux_command::{CommandBarOpenProjection, CommandBarProjector};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::{KeyboardOwner, PagePresented};
+use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_ui::i18n::Locale;
 
@@ -361,7 +360,7 @@ fn sync_pages(
 }
 
 fn focus_ready(
-    event: On<UiInput<vmux_ecs::page::PageReady>>,
+    event: On<UiPageReady>,
     starts: Query<
         &PageMetadata,
         (
@@ -373,11 +372,11 @@ fn focus_ready(
     mut commands: Commands,
 ) {
     if starts
-        .get(event.webview)
+        .get(event.page)
         .is_ok_and(|metadata| metadata.url.starts_with(StartPlugin::url()))
     {
         commands.trigger(CommandBarFocusRequested {
-            webview: event.webview,
+            webview: event.page,
         });
     }
 }
@@ -673,11 +672,8 @@ mod tests {
                 },
             ))
             .id();
-        for webview in [selected, dormant, another] {
-            fixture.0.world_mut().trigger(UiInput {
-                webview,
-                payload: vmux_ecs::page::PageReady,
-            });
+        for page in [selected, dormant, another] {
+            fixture.0.world_mut().trigger(UiPageReady { page });
         }
         fixture.0.update();
         assert_eq!(fixture.0.world().resource::<EmittedIds>().0, [("focus", 1)]);

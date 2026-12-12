@@ -3,7 +3,6 @@ use super::{
 };
 use bevy::prelude::*;
 use bevy_app::Plugin;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use uuid::Uuid;
 use vmux_account::{CreateRequest, MutationCompleted, RenameRequest};
 use vmux_api::protocol::AgentCommandResult;
@@ -18,7 +17,7 @@ use vmux_ecs::event::team::{
 };
 use vmux_ecs::profile::{ActiveProfile, Profile as StoredProfile, ProfileId, ProfileLabel};
 use vmux_ecs::team::Agent;
-use vmux_ecs::{ActivateRequest, Active, EntityTarget, PageMetadata};
+use vmux_ecs::{ActivateRequest, Active, EntityTarget, PageMetadata, UiEvent, UiIpcEventPlugin};
 use vmux_layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_layout::stack::{OpenRequest, Stack};
 
@@ -27,7 +26,7 @@ pub(super) struct IntentPlugin;
 impl Plugin for IntentPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProfileSwitchRequested>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 TeamOpenRequest,
                 TeamMemberFocusRequest,
                 TeamProfileCreateRequest,
@@ -70,7 +69,7 @@ struct PendingAgent {
 }
 
 fn open_request(
-    _trigger: On<UiInput<TeamOpenRequest>>,
+    _trigger: On<UiEvent<TeamOpenRequest>>,
     mut stack_requests: MessageWriter<OpenRequest>,
     current_space: Query<Entity, With<CurrentSpace>>,
     stacks: Query<(Entity, &PageMetadata), With<Stack>>,
@@ -93,7 +92,7 @@ fn open_request(
 }
 
 fn member_focus_request(
-    trigger: On<UiInput<TeamMemberFocusRequest>>,
+    trigger: On<UiEvent<TeamMemberFocusRequest>>,
     agents: Query<Entity, With<Agent>>,
     stacks: Query<(Entity, &EntityTarget<vmux_session::Session>), With<Stack>>,
     spaces: SpaceHierarchy,
@@ -126,14 +125,14 @@ fn member_focus_request(
 }
 
 fn profile_create_request(
-    trigger: On<UiInput<TeamProfileCreateRequest>>,
+    trigger: On<UiEvent<TeamProfileCreateRequest>>,
     binding: AccountBinding,
     mut forms: Query<&mut ProfileFormState>,
     pending: Query<(), With<PendingProfile>>,
     mut requests: MessageWriter<CreateRequest>,
     mut commands: Commands,
 ) {
-    let view = trigger.event().webview;
+    let view = trigger.event_target();
     if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
         return;
     }
@@ -162,7 +161,7 @@ fn profile_create_request(
 }
 
 fn profile_switch_request(
-    trigger: On<UiInput<TeamProfileSwitchRequest>>,
+    trigger: On<UiEvent<TeamProfileSwitchRequest>>,
     active: Query<&ActiveProfile>,
     profile_labels: Query<&ProfileId, With<ProfileLabel>>,
     mut profile_switches: MessageWriter<ProfileSwitchRequested>,
@@ -180,14 +179,14 @@ fn profile_switch_request(
 }
 
 fn profile_update_request(
-    trigger: On<UiInput<TeamProfileUpdateRequest>>,
+    trigger: On<UiEvent<TeamProfileUpdateRequest>>,
     binding: AccountBinding,
     mut forms: Query<&mut ProfileFormState>,
     pending: Query<(), With<PendingProfile>>,
     mut requests: MessageWriter<RenameRequest>,
     mut commands: Commands,
 ) {
-    let view = trigger.event().webview;
+    let view = trigger.event_target();
     if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
         return;
     }
@@ -216,9 +215,9 @@ fn profile_update_request(
     });
 }
 
-fn open_form(trigger: On<UiInput<TeamProfileFormOpenRequest>>, mut commands: Commands) {
+fn open_form(trigger: On<UiEvent<TeamProfileFormOpenRequest>>, mut commands: Commands) {
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event_target())
         .insert(ProfileFormState(TeamProfileForm {
             profile_id: trigger.event().payload.profile_id.clone(),
             draft: trigger.event().payload.draft.clone(),
@@ -229,25 +228,25 @@ fn open_form(trigger: On<UiInput<TeamProfileFormOpenRequest>>, mut commands: Com
 }
 
 fn edit_form(
-    trigger: On<UiInput<TeamProfileFormInputRequest>>,
+    trigger: On<UiEvent<TeamProfileFormInputRequest>>,
     mut forms: Query<&mut ProfileFormState>,
 ) {
-    let Ok(mut form) = forms.get_mut(trigger.event().webview) else {
+    let Ok(mut form) = forms.get_mut(trigger.event_target()) else {
         return;
     };
     form.0.draft.clone_from(&trigger.event().payload.draft);
     form.0.error = None;
 }
 
-fn close_form(trigger: On<UiInput<TeamProfileFormCloseRequest>>, mut commands: Commands) {
+fn close_form(trigger: On<UiEvent<TeamProfileFormCloseRequest>>, mut commands: Commands) {
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event_target())
         .remove::<ProfileFormState>()
         .remove::<PendingProfile>();
 }
 
 fn retry_profiles(
-    _trigger: On<UiInput<TeamProfilesRetryRequest>>,
+    _trigger: On<UiEvent<TeamProfilesRetryRequest>>,
     roots: Query<Entity, (With<vmux_account::Root>, With<Active>)>,
     mut requests: MessageWriter<vmux_account::RetryRequest>,
 ) {
@@ -406,8 +405,8 @@ mod tests {
         let other_team = TeamStackFixture::new(app.world_mut(), other).0;
         let before = app.world().get::<LastActivatedAt>(other_team).copied();
 
-        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent::<TeamOpenRequest> {
+            page: Entity::PLACEHOLDER,
             payload: TeamOpenRequest,
         });
         app.world_mut().flush();
@@ -436,8 +435,8 @@ mod tests {
             .id();
         let before = app.world().get::<LastActivatedAt>(other_stack).copied();
 
-        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent::<TeamOpenRequest> {
+            page: Entity::PLACEHOLDER,
             payload: TeamOpenRequest,
         });
         app.world_mut().flush();
@@ -453,8 +452,8 @@ mod tests {
     fn invalid_member_ids_are_ignored() {
         let mut app = command_app();
         for invalid in ["not-a-number", ""] {
-            app.world_mut().trigger(UiInput::<TeamMemberFocusRequest> {
-                webview: Entity::PLACEHOLDER,
+            app.world_mut().trigger(UiEvent::<TeamMemberFocusRequest> {
+                page: Entity::PLACEHOLDER,
                 payload: TeamMemberFocusRequest {
                     member_id: invalid.into(),
                 },
@@ -478,8 +477,8 @@ mod tests {
             ))
             .id();
 
-        app.world_mut().trigger(UiInput::<TeamMemberFocusRequest> {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent::<TeamMemberFocusRequest> {
+            page: Entity::PLACEHOLDER,
             payload: TeamMemberFocusRequest {
                 member_id: stack.to_bits().to_string(),
             },
@@ -495,8 +494,8 @@ mod tests {
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
         let team = TeamStackFixture::new(app.world_mut(), space).0;
 
-        app.world_mut().trigger(UiInput::<TeamOpenRequest> {
-            webview: Entity::PLACEHOLDER,
+        app.world_mut().trigger(UiEvent::<TeamOpenRequest> {
+            page: Entity::PLACEHOLDER,
             payload: TeamOpenRequest,
         });
         app.world_mut().flush();

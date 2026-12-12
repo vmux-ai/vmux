@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use uuid::Uuid;
 use vmux_account::{
     Account, Authorization, Binding, CancelConnectRequest, CloudAvailable, ConnectRequest,
@@ -12,7 +11,7 @@ use vmux_api::team::{
     TeamAccountError, TeamAccountState, TeamProfileImportRequest, TeamProfileKeepLocalRequest,
     TeamProfileSyncRequest, TeamProfileUseRemoteRequest,
 };
-use vmux_ecs::{Active, ProfileId, Ready, Revision, Uuid as Id};
+use vmux_ecs::{Active, ProfileId, Ready, Revision, UiEvent, UiIpcEventPlugin, Uuid as Id};
 
 use crate::host::Team;
 
@@ -20,7 +19,7 @@ pub(crate) struct AccountLinkPlugin;
 
 impl bevy_app::Plugin for AccountLinkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             TeamAccountConnectRequest,
             TeamAccountDisconnectRequest,
             TeamAccountCancelRequest,
@@ -226,12 +225,12 @@ impl Projection<'_, '_> {
 }
 
 fn connect(
-    input: On<UiInput<TeamAccountConnectRequest>>,
+    input: On<UiEvent<TeamAccountConnectRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<ConnectRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     if let Some((root, account_id)) = projection.root(&input.event().payload.account_id) {
@@ -240,12 +239,12 @@ fn connect(
 }
 
 fn disconnect(
-    input: On<UiInput<TeamAccountDisconnectRequest>>,
+    input: On<UiEvent<TeamAccountDisconnectRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<DisconnectRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     if let Some((root, account_id)) = projection.root(&input.event().payload.account_id) {
@@ -254,12 +253,12 @@ fn disconnect(
 }
 
 fn cancel(
-    input: On<UiInput<TeamAccountCancelRequest>>,
+    input: On<UiEvent<TeamAccountCancelRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<CancelConnectRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     let payload = &input.event().payload;
@@ -277,13 +276,13 @@ fn cancel(
 }
 
 fn select(
-    input: On<UiInput<TeamProfileSyncRequest>>,
+    input: On<UiEvent<TeamProfileSyncRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<SyncRequest>,
     mut commands: Commands,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     let payload = &input.event().payload;
@@ -313,12 +312,12 @@ fn select(
 
 #[cfg(feature = "profile-sync")]
 fn import_profile(
-    input: On<UiInput<TeamProfileImportRequest>>,
+    input: On<UiEvent<TeamProfileImportRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<vmux_account::ImportRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     let payload = &input.event().payload;
@@ -338,12 +337,12 @@ fn import_profile(
 
 #[cfg(feature = "profile-sync")]
 fn keep_local(
-    input: On<UiInput<TeamProfileKeepLocalRequest>>,
+    input: On<UiEvent<TeamProfileKeepLocalRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<vmux_account::KeepLocalRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     let payload = &input.event().payload;
@@ -368,12 +367,12 @@ fn keep_local(
 
 #[cfg(feature = "profile-sync")]
 fn use_remote(
-    input: On<UiInput<TeamProfileUseRemoteRequest>>,
+    input: On<UiEvent<TeamProfileUseRemoteRequest>>,
     views: Query<(), With<Team>>,
     projection: Projection,
     mut requests: MessageWriter<vmux_account::UseRemoteRequest>,
 ) {
-    if !views.contains(input.event().webview) {
+    if !views.contains(input.event_target()) {
         return;
     }
     let payload = &input.event().payload;
