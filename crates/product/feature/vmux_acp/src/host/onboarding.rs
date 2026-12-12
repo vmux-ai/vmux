@@ -6,8 +6,8 @@ use vmux_setting::AppSettings;
 use super::acp::registry::RegistryAgent;
 use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
-use vmux_ecs::TaskPoll;
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin};
 use vmux_session::onboarding::{ChatAuthenticate, ChatCancelSetup};
 use vmux_session::{AgentId, RunState, Session, SessionId};
 
@@ -18,7 +18,10 @@ impl bevy::app::Plugin for OnboardingPlugin {
         app.init_resource::<PublishedProviders>()
             .add_message::<ProvidersChanged>()
             .add_message::<ServiceRequest>()
-            .add_plugins(UiEventPlugin::<(ChatAuthenticate, ChatCancelSetup)>::default())
+            .add_plugins((
+                UiIpcEventPlugin::<(ChatAuthenticate,)>::default(),
+                UiEventPlugin::<(ChatCancelSetup,)>::default(),
+            ))
             .add_observer(authenticate)
             .add_observer(cancel)
             .add_systems(Startup, capture.after(vmux_setting::SettingsLoadSet))
@@ -78,13 +81,13 @@ fn support(
 }
 
 fn authenticate(
-    input: On<UiInput<ChatAuthenticate>>,
+    input: On<UiEvent<ChatAuthenticate>>,
     views: vmux_session::host::SessionViews,
     mut sessions: Query<(&SessionId, &mut vmux_session::Authentication), With<Session>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    let Some(session) = views.session(input.event().webview) else {
+    let Some(session) = views.session(input.event_target()) else {
         return;
     };
     let Ok((id, mut authentication)) = sessions.get_mut(session) else {

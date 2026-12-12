@@ -4,11 +4,12 @@ use std::path::PathBuf;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::event::{FileTidyRequest, FileTidyState, TidyChoice};
 use vmux_ecs::notify::AgentAttention;
 use vmux_ecs::team::Agent;
-use vmux_ecs::{FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId};
+use vmux_ecs::{
+    FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
+};
 use vmux_layout::CloseStackRequest;
 use vmux_layout::stack::ComputeFocusSet;
 #[cfg(test)]
@@ -25,7 +26,7 @@ impl Plugin for TidyPlugin {
         app.add_message::<AgentAttention>()
             .add_message::<CloseStackRequest>()
             .add_message::<SettingsSaveRequest>()
-            .add_plugins(UiEventPlugin::<(FileTidyRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(FileTidyRequest,)>::default())
             .add_observer(request)
             .add_systems(
                 Update,
@@ -138,7 +139,7 @@ impl TidyFiles<'_, '_> {
 }
 
 fn request(
-    trigger: On<UiInput<FileTidyRequest>>,
+    trigger: On<UiEvent<FileTidyRequest>>,
     child_of: Query<&ChildOf>,
     pending: Query<&PendingTidy>,
     settings: Option<ResMut<AppSettings>>,
@@ -146,7 +147,7 @@ fn request(
     mut close: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     commands.trigger(FileUiStateWrite::from_event(
         webview,
         &FileTidyState::default(),

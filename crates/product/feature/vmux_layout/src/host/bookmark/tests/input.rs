@@ -1,11 +1,10 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::bookmark::{
     BookmarkAddRequest as BookmarkAddUiRequest, BookmarkContextMenuRequest, BookmarkDropRequest,
     BookmarkDropSource, BookmarkDropTarget, BookmarkOpenRequest,
     BookmarkRemoveRequest as BookmarkRemoveUiRequest, BookmarkTextInputRequest,
 };
-use vmux_ecs::{Bookmark, PageMetadata, Uuid};
+use vmux_ecs::{Bookmark, PageMetadata, UiEvent, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::host::stack::{OpenPolicy, OpenRequest};
@@ -31,8 +30,8 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
         },
         folder: None,
     });
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: BookmarkAddUiRequest {
             metadata: PageMetadata {
                 url: "https://saved.test".into(),
@@ -101,8 +100,8 @@ fn open_event_focuses_an_existing_page_or_opens_a_stack() {
     app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
         .add_message::<OpenRequest>();
     let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiInput::<BookmarkOpenRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
+        page: webview,
         payload: BookmarkOpenRequest {
             url: "https://a.test".into(),
             force_new: false,
@@ -129,8 +128,8 @@ fn modified_open_event_always_requests_a_new_stack() {
     app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
         .add_message::<OpenRequest>();
     let webview = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiInput::<BookmarkOpenRequest> {
-        webview,
+    app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
+        page: webview,
         payload: BookmarkOpenRequest {
             url: "https://a.test".into(),
             force_new: true,
@@ -157,8 +156,8 @@ fn modified_bookmark_open_requests_a_tab_instead_of_reusing_a_stack() {
     app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
         .add_message::<OpenRequest>();
     let owner = app.world_mut().spawn_empty().id();
-    app.world_mut().trigger(UiInput {
-        webview: owner,
+    app.world_mut().trigger(UiEvent {
+        page: owner,
         payload: BookmarkOpenRequest {
             url: "https://example.com".into(),
             open: Some(vmux_api::open_target::OpenTarget::InNewTab),
@@ -216,7 +215,10 @@ fn drop_event_routes_domain_requests() {
             },
         },
     ] {
-        app.world_mut().trigger(UiInput { webview, payload });
+        app.world_mut().trigger(UiEvent {
+            page: webview,
+            payload,
+        });
     }
     assert_eq!(
         app.world_mut()
@@ -276,8 +278,8 @@ fn text_input_event_toggles_layout_keyboard_marker() {
     app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin));
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut()
-        .trigger(UiInput::<BookmarkTextInputRequest> {
-            webview,
+        .trigger(UiEvent::<BookmarkTextInputRequest> {
+            page: webview,
             payload: BookmarkTextInputRequest { active: true },
         });
     app.update();
@@ -287,8 +289,8 @@ fn text_input_event_toggles_layout_keyboard_marker() {
             .contains::<BookmarkTextInputActive>()
     );
     app.world_mut()
-        .trigger(UiInput::<BookmarkTextInputRequest> {
-            webview,
+        .trigger(UiEvent::<BookmarkTextInputRequest> {
+            page: webview,
             payload: BookmarkTextInputRequest { active: false },
         });
     app.update();
@@ -305,8 +307,8 @@ fn context_menu_event_toggles_layout_pointer_marker() {
     app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin));
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut()
-        .trigger(UiInput::<BookmarkContextMenuRequest> {
-            webview,
+        .trigger(UiEvent::<BookmarkContextMenuRequest> {
+            page: webview,
             payload: BookmarkContextMenuRequest { active: true },
         });
     app.update();
@@ -316,8 +318,8 @@ fn context_menu_event_toggles_layout_pointer_marker() {
             .contains::<BookmarkContextMenuActive>()
     );
     app.world_mut()
-        .trigger(UiInput::<BookmarkContextMenuRequest> {
-            webview,
+        .trigger(UiEvent::<BookmarkContextMenuRequest> {
+            page: webview,
             payload: BookmarkContextMenuRequest { active: false },
         });
     app.update();

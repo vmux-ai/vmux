@@ -153,10 +153,8 @@ fn git_page_ready_publishes_page_context() {
         .add_observer(capture_context);
     let webview = spawn_git_page(&mut app, false);
 
-    app.world_mut().trigger(UiInput {
-        webview,
-        payload: PageReady {},
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiPageReady { page: webview });
     app.update();
 
     let writes = &app.world().resource::<ContextWrites>().0;

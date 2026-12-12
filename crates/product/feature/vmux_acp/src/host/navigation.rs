@@ -2,11 +2,10 @@ use std::path::Path;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::agent::SwapStackSession;
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
-    PageOpenTask, UiState, UiStateWriter,
+    PageOpenTask, UiIpcEventPlugin, UiState, UiStateWriter,
 };
 use vmux_layout::space::FocusedSpace;
 use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
@@ -53,7 +52,7 @@ impl bevy::prelude::Plugin for NavigationPlugin {
             .add_message::<vmux_session::preferences::RetryPreferences>()
             .add_observer(cleanup)
             .add_plugins((
-                UiEventPlugin::<(ChatRetrySession,)>::default(),
+                UiIpcEventPlugin::<(ChatRetrySession,)>::default(),
                 open::OpenPlugin,
             ))
             .add_systems(Update, swap.in_set(SwapSet))

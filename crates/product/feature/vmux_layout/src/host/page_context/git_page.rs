@@ -1,8 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::page::{PageActivated, PageReady};
-use vmux_ecs::{PageMetadata, UiState, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiPageReady, UiState, UiStateWrite};
 use vmux_git::GitUrl;
 use vmux_git::state::{GitPageContext, GitUiState};
 
@@ -103,8 +102,8 @@ fn bootstrap(
     }
 }
 
-fn on_ready(trigger: On<UiInput<PageReady>>, mut writer: GitPageContextWriter) {
-    writer.publish(trigger.event().webview, false);
+fn on_ready(trigger: On<UiPageReady>, mut writer: GitPageContextWriter) {
+    writer.publish(trigger.event().page, false);
 }
 
 fn on_activated(trigger: On<PageActivated>, mut writer: GitPageContextWriter) {

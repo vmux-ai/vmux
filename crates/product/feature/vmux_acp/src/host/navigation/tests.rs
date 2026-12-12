@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::ecs::system::RunSystemOnce;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_setting::AcpAgentConfig;
 
 use super::transition::TransitionProjection;
@@ -687,8 +687,8 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
                 .entity_mut(stack)
                 .insert(vmux_session::host::SetupTarget);
         }
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(UiEvent {
+            page: view,
             payload: ChatRetrySession,
         });
         app.world_mut().flush();
