@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
-use vmux_ecs::{TaskWaker, TaskWakerMut, TaskWakerOps, UiStatePlugin};
+use vmux_ecs::{TaskWaker, TaskWakerMut, TaskWakerOps, UiIpcEventPlugin, UiStatePlugin};
 
 use crate::catalog::ProjectionSet;
 use crate::state::{
@@ -29,7 +28,7 @@ impl Plugin for ToolHostPlugin {
             operation::OperationHostPlugin,
         ))
         .add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ToolsRefreshRequest,
                 ToolInstallRequest,
                 ToolUpdateRequest,
@@ -38,7 +37,7 @@ impl Plugin for ToolHostPlugin {
                 ToolAdoptRequest,
                 ToolLinkRequest,
             )>::default(),
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ToolUnlinkRequest,
                 ToolApplyRequest,
                 ToolImportRequest,

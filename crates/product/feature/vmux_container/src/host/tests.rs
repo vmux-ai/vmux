@@ -1,10 +1,10 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, UiInput};
+use bevy_cef::prelude::Browsers;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiStateWrite};
+use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
 use vmux_vm::{EngineClient, Phase, Settings, Status};
 
 use crate::ContainerPlugin;
@@ -62,12 +62,12 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
     .unwrap();
     assert!(state.error.contains("load VM configuration"));
     assert!(state.data_directory.is_empty());
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: ContainerStartRequest {},
     });
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::event::ContainerChangeStartRequest {
             ids: vec!["aaaaaaaaaaaa".into()],
         },
@@ -115,8 +115,8 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
         .world_mut()
         .spawn((PageView, Revision::default(), LastError::default()))
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(UiEvent {
+        page,
         payload: ContainerSettingsRequest {
             shared_directory: directory.path().display().to_string(),
             cpus: 2,

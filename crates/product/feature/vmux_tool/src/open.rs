@@ -2,10 +2,9 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::{
     Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, PageOpenRequest,
-    PageOpenTarget,
+    PageOpenTarget, UiEvent,
 };
 use vmux_job::{BlockingCancellation, Job, JobPlugin, JobRequest, JobResult};
 
@@ -37,13 +36,13 @@ struct Work {
 }
 
 fn accept(
-    trigger: On<UiInput<ToolOpenRequest>>,
+    trigger: On<UiEvent<ToolOpenRequest>>,
     pages: Query<(&State, &PageMetadata)>,
     stores: Query<(Entity, &ToolStore), With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let Ok((state, metadata)) = pages.get(page) else {
         return;
     };
@@ -207,8 +206,8 @@ mod tests {
             if existing {
                 std::fs::write(&path, b"# existing native configuration\n").unwrap();
             }
-            fixture.app.world_mut().trigger(UiInput {
-                webview: page,
+            fixture.app.world_mut().trigger(UiEvent {
+                page,
                 payload: ToolOpenRequest {
                     path: path.to_string_lossy().into_owned(),
                 },
@@ -262,8 +261,8 @@ mod tests {
             let mut fixture = Fixture::new();
             let page = fixture.page("vmux://tools/homebrew");
             let path = crate::ToolStoreOps(&fixture.store).brewfile_path();
-            fixture.app.world_mut().trigger(UiInput {
-                webview: page,
+            fixture.app.world_mut().trigger(UiEvent {
+                page,
                 payload: ToolOpenRequest {
                     path: path.to_string_lossy().into_owned(),
                 },

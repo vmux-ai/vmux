@@ -5,14 +5,14 @@ use std::sync::{
 
 use bevy::app::{App, Plugin};
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
+use bevy_cef::prelude::Browsers;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry,
     McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
 };
 use vmux_ecs::{
     EntityTarget, Operation, OperationCompleted, OperationPlugin, OperationRetained,
-    OperationTarget, PageOpenRequest, UiStatePlugin,
+    OperationTarget, PageOpenRequest, UiEvent, UiIpcEventPlugin, UiPageReady, UiStatePlugin,
 };
 
 use crate::McpServerManifest;
@@ -49,7 +49,7 @@ impl Plugin for McpConnectionPlugin {
         ))
         .init_resource::<McpObservationVersion>()
         .add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 McpServersRequest,
                 McpServerRequest,
                 McpServerCancelRequest,
@@ -88,7 +88,7 @@ impl Drop for OperationCancelGuard {
 }
 
 fn cancel(
-    trigger: On<UiInput<McpServerCancelRequest>>,
+    trigger: On<UiEvent<McpServerCancelRequest>>,
     bindings: Query<&EntityTarget<McpConnectionOperation>>,
     operations: Query<(
         Option<&Cancellation>,
@@ -98,7 +98,7 @@ fn cancel(
     mut states: Query<&mut McpPageState>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     if let Ok(binding) = bindings.get(target) {
         let entity = vmux_ecs::EntityTargetOps(*binding).entity();
         if let Ok((cancellation, pending, source)) = operations.get(entity) {
@@ -154,12 +154,12 @@ fn cancel(
 struct SetupOwner(vmux_api::mcp::ConnectorSetupRoute);
 
 fn page_ready(
-    trigger: On<UiInput<vmux_api::PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<&vmux_ecs::PageMetadata>,
     owners: Query<&SetupOwner>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok(page) = pages.get(target) else {
         return;
     };
@@ -176,8 +176,8 @@ fn page_ready(
                 message: String::new(),
             }));
         }
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(UiEvent {
+            page: target,
             payload: McpServerCancelRequest,
         });
         commands.entity(target).remove::<SetupOwner>();
@@ -213,11 +213,11 @@ fn dispose_setup(
 }
 
 fn request_mcp_connections(
-    trigger: On<UiInput<McpServersRequest>>,
+    trigger: On<UiEvent<McpServersRequest>>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     if !browsers
         .as_deref()
         .is_some_and(|browsers| browsers.can_emit_to(&target))
@@ -261,7 +261,7 @@ fn begin_mcp_snapshot(
 }
 
 fn request_mcp_server(
-    trigger: On<UiInput<McpServerRequest>>,
+    trigger: On<UiEvent<McpServerRequest>>,
     mut states: Query<&mut McpPageState>,
     mut servers: Query<(
         Entity,
@@ -273,7 +273,7 @@ fn request_mcp_server(
     credentials: Query<(Entity, Ref<vmux_ecs::profile::McpCredentials>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     let id = &trigger.event().payload.id;
     let Ok(mut state) = states.get_mut(target) else {
         return;

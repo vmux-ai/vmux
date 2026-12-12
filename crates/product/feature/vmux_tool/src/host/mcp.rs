@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::PageMetadata;
+use vmux_ecs::{PageMetadata, UiEvent};
 
 use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};
 use crate::state::{
@@ -36,13 +35,13 @@ struct McpPageMutation {
 }
 
 fn register(
-    trigger: On<UiInput<McpRegisterRequest>>,
+    trigger: On<UiEvent<McpRegisterRequest>>,
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut pages: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     let Ok(metadata) = metadata.get(target) else {
         return;
     };
@@ -134,7 +133,7 @@ fn register(
 }
 
 fn forget_config(
-    trigger: On<UiInput<ToolForgetRequest>>,
+    trigger: On<UiEvent<ToolForgetRequest>>,
     registries: Query<&ToolStore, With<ToolRegistry>>,
     metadata: Query<&PageMetadata>,
     mut commands: Commands,
@@ -143,7 +142,7 @@ fn forget_config(
     if !payload.provider.is("mcp") {
         return;
     }
-    let Ok(metadata) = metadata.get(trigger.event().webview) else {
+    let Ok(metadata) = metadata.get(trigger.event_target()) else {
         return;
     };
     if crate::route::ToolRoute::parse(&metadata.url).is_none() {

@@ -4,7 +4,9 @@ use bevy::prelude::{ChildOf, Commands, Entity, On, Query, With};
 use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
 use vmux_api::mcp::{McpServerEntry, McpServerRequest, McpServerStatus};
-use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
+use vmux_ecs::{
+    CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged, UiEvent,
+};
 use vmux_feature::manifest::FeatureManifest;
 #[cfg(test)]
 use vmux_feature::manifest::FeatureManifestOps;
@@ -406,8 +408,8 @@ fn activate(
     let Ok(contribution) = contributions.get(event.target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: event.webview,
+    commands.trigger(UiEvent {
+        page: event.webview,
         payload: McpServerRequest {
             id: contribution.0.clone(),
         },

@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_vm::Settings;
 
 use crate::control::{
@@ -80,9 +80,9 @@ impl ControlInputs<'_, '_> {
     }
 }
 
-fn start(trigger: On<UiInput<ContainerChangeStartRequest>>, mut inputs: ControlInputs) {
+fn start(trigger: On<UiEvent<ContainerChangeStartRequest>>, mut inputs: ControlInputs) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, false) else {
+    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, false) else {
         return;
     };
     inputs.commands.trigger(StartContainers {
@@ -92,9 +92,9 @@ fn start(trigger: On<UiInput<ContainerChangeStartRequest>>, mut inputs: ControlI
     });
 }
 
-fn stop(trigger: On<UiInput<ContainerChangeStopRequest>>, mut inputs: ControlInputs) {
+fn stop(trigger: On<UiEvent<ContainerChangeStopRequest>>, mut inputs: ControlInputs) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
+    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
         return;
     };
     inputs.commands.trigger(StopContainers {
@@ -104,9 +104,9 @@ fn stop(trigger: On<UiInput<ContainerChangeStopRequest>>, mut inputs: ControlInp
     });
 }
 
-fn restart(trigger: On<UiInput<ContainerChangeRestartRequest>>, mut inputs: ControlInputs) {
+fn restart(trigger: On<UiEvent<ContainerChangeRestartRequest>>, mut inputs: ControlInputs) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
+    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
         return;
     };
     inputs.commands.trigger(RestartContainers {
@@ -116,9 +116,9 @@ fn restart(trigger: On<UiInput<ContainerChangeRestartRequest>>, mut inputs: Cont
     });
 }
 
-fn remove(trigger: On<UiInput<ContainerChangeRemoveRequest>>, mut inputs: ControlInputs) {
+fn remove(trigger: On<UiEvent<ContainerChangeRemoveRequest>>, mut inputs: ControlInputs) {
     let event = trigger.event();
-    let Some((entity, target)) = inputs.validate(event.webview, &event.payload.ids, true) else {
+    let Some((entity, target)) = inputs.validate(event.page, &event.payload.ids, true) else {
         return;
     };
     inputs.commands.trigger(RemoveContainers {

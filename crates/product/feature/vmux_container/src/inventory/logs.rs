@@ -3,9 +3,8 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, TaskPoll};
+use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_vm::{DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
@@ -49,7 +48,7 @@ struct LogTask {
 }
 
 fn select(
-    trigger: On<UiInput<ContainerInspectRequest>>,
+    trigger: On<UiEvent<ContainerInspectRequest>>,
     pages: Query<Option<&Output>, With<PageView>>,
     engines: Query<Entity, With<EngineView>>,
     catalog: Catalog,
@@ -57,7 +56,7 @@ fn select(
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let Ok(previous) = pages.get(event.webview) else {
+    let Ok(previous) = pages.get(event.page) else {
         return;
     };
     let Ok(engine) = engines.single() else {
@@ -70,7 +69,7 @@ fn select(
         .as_deref()
         .map_or_else(Instant::now, |clock| vmux_ecs::time::ClockOps(clock).now());
     commands
-        .entity(event.webview)
+        .entity(event.page)
         .remove::<Deadline<LogPollDeadline>>()
         .insert(Selection {
             id: event.payload.id.clone(),
@@ -78,7 +77,7 @@ fn select(
             next: now,
         });
     if previous.is_none_or(|output| output.id != event.payload.id) {
-        commands.entity(event.webview).insert(Output {
+        commands.entity(event.page).insert(Output {
             id: event.payload.id.clone(),
             ..Default::default()
         });
