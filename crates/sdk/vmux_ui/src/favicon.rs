@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use crate::agent_icon::{AgentIcon, AgentIconVariant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -176,7 +178,6 @@ impl FaviconSource {
         let digest = Sha256::digest(url.as_bytes());
         let mut out = String::with_capacity(32);
         for byte in &digest[..16] {
-            use std::fmt::Write as _;
             let _ = write!(out, "{byte:02x}");
         }
         out
