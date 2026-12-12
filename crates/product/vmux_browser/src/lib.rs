@@ -142,56 +142,60 @@ impl BridgeOrigin {
 pub struct BrowserPlugin;
 
 impl BrowserPlugin {
-    fn scheme_routes(embedded_scheme: &str, manifests: &[PageManifest]) -> Vec<CefSchemeRoute> {
-        let mut routes = Vec::new();
-        for manifest in manifests {
-            let Some((scheme, _)) = manifest.url.split_once("://") else {
-                continue;
-            };
-            if scheme.is_empty()
-                || scheme == embedded_scheme
-                || matches!(scheme, "http" | "https")
-                || routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme)
-            {
-                continue;
-            }
-            let file_scheme = scheme == "file";
-            routes.push(CefSchemeRoute {
-                scheme: scheme.to_string(),
-                host: manifest.asset_host.to_string(),
-                default_document: PageManifestOps(manifest).default_document(),
-                trusted_ipc: file_scheme,
-                extension_free: file_scheme,
-                register_handler: file_scheme,
-                strip_self_host: scheme == manifest.asset_host,
-            });
-        }
-        routes
-    }
-
     pub fn configure_schedule(app: &mut App) -> &mut App {
-        app.configure_sets(
-            Update,
-            BrowserSystemSet::SyncCefBackend.before(CefSystems::CreateAndResize),
-        )
-        .add_systems(
-            Update,
-            sync_cef_backend
-                .in_set(BrowserSystemSet::SyncCefBackend)
-                .after(PageOpenSet::Fallback)
-                .after(BrowserSystemSet::SpawnPopupStacks),
-        )
-        .configure_sets(
-            Update,
-            (bevy_cef::prelude::UiEventSystems::Flush, UiIpcSet::Dispatch)
-                .before(ReadCommandRequests)
-                .before(PageOpenSet::ResolveTarget),
-        )
-        .configure_sets(
-            Update,
-            CefSystems::CreateAndResize.after(ReadCommandRequests),
-        )
+        configure_browser_schedule(app)
     }
+}
+
+fn scheme_routes(embedded_scheme: &str, manifests: &[PageManifest]) -> Vec<CefSchemeRoute> {
+    let mut routes = Vec::new();
+    for manifest in manifests {
+        let Some((scheme, _)) = manifest.url.split_once("://") else {
+            continue;
+        };
+        if scheme.is_empty()
+            || scheme == embedded_scheme
+            || matches!(scheme, "http" | "https")
+            || routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme)
+        {
+            continue;
+        }
+        let file_scheme = scheme == "file";
+        routes.push(CefSchemeRoute {
+            scheme: scheme.to_string(),
+            host: manifest.asset_host.to_string(),
+            default_document: PageManifestOps(manifest).default_document(),
+            trusted_ipc: file_scheme,
+            extension_free: file_scheme,
+            register_handler: file_scheme,
+            strip_self_host: scheme == manifest.asset_host,
+        });
+    }
+    routes
+}
+
+fn configure_browser_schedule(app: &mut App) -> &mut App {
+    app.configure_sets(
+        Update,
+        BrowserSystemSet::SyncCefBackend.before(CefSystems::CreateAndResize),
+    )
+    .add_systems(
+        Update,
+        sync_cef_backend
+            .in_set(BrowserSystemSet::SyncCefBackend)
+            .after(PageOpenSet::Fallback)
+            .after(BrowserSystemSet::SpawnPopupStacks),
+    )
+    .configure_sets(
+        Update,
+        (bevy_cef::prelude::UiEventSystems::Flush, UiIpcSet::Dispatch)
+            .before(ReadCommandRequests)
+            .before(PageOpenSet::ResolveTarget),
+    )
+    .configure_sets(
+        Update,
+        CefSystems::CreateAndResize.after(ReadCommandRequests),
+    )
 }
 
 impl bevy::prelude::Plugin for BrowserPlugin {
@@ -218,7 +222,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                 .map(cef_bridge::CefUiBridgePlugin::embedded_host)
                 .collect(),
         );
-        let scheme_routes = Self::scheme_routes(&embedded_scheme, &page_manifests);
+        let scheme_routes = scheme_routes(&embedded_scheme, &page_manifests);
         let mut origins = app.world_mut().query::<&BridgeOrigin>();
         let bridge_origins: Vec<String> = origins
             .iter(app.world())
@@ -301,7 +305,7 @@ fn sync_embedded_page_config(
             .map(cef_bridge::CefUiBridgePlugin::embedded_host)
             .collect(),
     );
-    let scheme_routes = BrowserPlugin::scheme_routes(&embedded_scheme, &page_manifests);
+    let scheme_routes = scheme_routes(&embedded_scheme, &page_manifests);
     let mut bridge_origins = Vec::new();
     for origin in &origins {
         if !bridge_origins.iter().any(|existing| existing == origin.0) {

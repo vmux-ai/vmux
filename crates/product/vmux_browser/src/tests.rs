@@ -388,7 +388,7 @@ mod embedded_route_registration {
             },
         ];
 
-        let routes = BrowserPlugin::scheme_routes("vmux", &manifests);
+        let routes = scheme_routes("vmux", &manifests);
         assert_eq!(routes.len(), 2);
         assert_eq!(routes[0].scheme, "file");
         assert_eq!(routes[0].host, "files");

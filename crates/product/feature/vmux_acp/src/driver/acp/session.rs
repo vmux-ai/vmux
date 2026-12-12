@@ -9,7 +9,7 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::{Agent, ConnectionTo};
 use tokio::sync::mpsc;
-use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, AuthenticationMethod, ServiceMessage};
+use vmux_api::protocol::{AgentRunStatus, AuthenticationMethod, ServiceMessage};
 
 use super::mcp::AcpMcpServers;
 use super::protocol::{AcpAgentInfo, AcpConfigStateInput};
