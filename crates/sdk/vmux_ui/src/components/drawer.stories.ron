@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "drawer",
+    title: "Drawer",
+    category: "gallery-category-feedback",
+    components: ["Drawer"],
+    controls: ["disabled", "dialog_open"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

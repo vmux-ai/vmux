@@ -1,0 +1,171 @@
+use dioxus::prelude::*;
+use vmux_ui::components::date_picker::{DatePicker, DateValue};
+use vmux_ui::components::dropdown::MenuSeparator;
+use vmux_ui::components::menu_items::{MenuCheckboxItem, MenuRadioItem, MenuSubmenu};
+use vmux_ui::components::otp_input::OtpInput;
+use vmux_ui::components::slider::RangeSlider;
+
+use super::ShowcaseSection;
+
+const CODE_DATE_PICKER: &str = r#"use vmux_ui::components::date_picker::{DatePicker, DateValue};
+
+rsx! {
+    DatePicker { value: date(), on_change: move |next| date.set(next) }
+}"#;
+
+const CODE_OTP_INPUT: &str = r#"use vmux_ui::components::otp_input::OtpInput;
+
+rsx! {
+    OtpInput { aria_label: "Pairing code".into(), value: code(), length: 6, on_change: move |v| code.set(v) }
+}"#;
+
+const CODE_RANGE_SLIDER: &str = r#"use vmux_ui::components::slider::RangeSlider;
+
+rsx! {
+    RangeSlider {
+        start: lo(),
+        end: hi(),
+        min: 0.0,
+        max: 100.0,
+        show_value: true,
+        unit: "%".into(),
+        on_start_change: move |v| lo.set(v),
+        on_end_change: move |v| hi.set(v),
+    }
+}"#;
+
+const CODE_MENU_ITEMS: &str = r#"use vmux_ui::components::menu_items::{MenuCheckboxItem, MenuRadioItem, MenuSubmenu};
+
+rsx! {
+    MenuCheckboxItem { label: "Word wrap".into(), checked: wrap(), on_checked_change: move |v| wrap.set(v) }
+    MenuRadioItem { label: "Dark".into(), checked: theme() == "dark", on_select: move |_| theme.set("dark") }
+    MenuSubmenu { label: "Export".into(), ... }
+}"#;
+
+#[component]
+pub(super) fn ExtendedParitySections() -> Element {
+    let mut picked_date = use_signal(|| Some(DateValue::new(2026, 12, 12)));
+    let mut otp_code = use_signal(|| "4829".to_string());
+    let mut range_start = use_signal(|| 20.0_f64);
+    let mut range_end = use_signal(|| 76.0_f64);
+    let mut word_wrap = use_signal(|| true);
+    let mut minimap = use_signal(|| false);
+    let mut menu_theme = use_signal(|| "dark");
+
+    rsx! {
+        ShowcaseSection {
+            slug: "date-picker",
+            category: "Parity & Advanced",
+            title: "DatePicker",
+            description: "Calendar popover backed by `vmux_ecs::DatePickerPlugin` with month navigation, min/max bounds, and `use_presence` motion.",
+            code: CODE_DATE_PICKER,
+            preview: rsx! {
+                div { class: "flex min-h-36 flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface/60 px-6 py-8",
+                    DatePicker {
+                        value: picked_date(),
+                        min_date: Some(DateValue::new(2026, 12, 1)),
+                        max_date: Some(DateValue::new(2027, 3, 31)),
+                        on_change: move |next| picked_date.set(next),
+                    }
+                    span { class: "font-mono text-xs text-text-faint",
+                        "selected: {picked_date().map(DateValue::format_iso).unwrap_or_else(|| \"none\".to_string())}"
+                    }
+                }
+            },
+        }
+
+        ShowcaseSection {
+            slug: "otp-input",
+            category: "Parity & Advanced",
+            title: "OtpInput",
+            description: "Segmented PIN and device pairing code input with `autocomplete=\"one-time-code\"`, numeric filtering, and paste distribution.",
+            code: CODE_OTP_INPUT,
+            preview: rsx! {
+                div { class: "flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface/60 px-6 py-8",
+                    OtpInput {
+                        aria_label: "Pairing code".to_string(),
+                        value: otp_code(),
+                        length: 6,
+                        on_change: move |next| otp_code.set(next),
+                    }
+                    span { class: "font-mono text-xs text-text-faint", "code: \"{otp_code()}\"" }
+                }
+            },
+        }
+
+        ShowcaseSection {
+            slug: "range-slider",
+            category: "Parity & Advanced",
+            title: "RangeSlider",
+            description: "Two-handle bounded range slider backed by `vmux_ecs::SliderPlugin` enforcing `start <= end` ordering.",
+            code: CODE_RANGE_SLIDER,
+            preview: rsx! {
+                div { class: "rounded-2xl border border-border bg-surface/60 px-6 py-8",
+                    div { class: "max-w-md",
+                        RangeSlider {
+                            start: range_start(),
+                            end: range_end(),
+                            min: 0.0,
+                            max: 100.0,
+                            step: 2.0,
+                            show_value: true,
+                            unit: "%".to_string(),
+                            on_start_change: move |v| range_start.set(v),
+                            on_end_change: move |v| range_end.set(v),
+                        }
+                    }
+                }
+            },
+        }
+
+        ShowcaseSection {
+            slug: "menu-items",
+            category: "Parity & Advanced",
+            title: "MenuSubmenu, Checkbox & Radio Items",
+            description: "Hierarchical nested submenus (`ArrowRight`/`ArrowLeft`) plus `menuitemcheckbox` and `menuitemradio` items backed by `vmux_ecs::MenuStatePlugin`.",
+            code: CODE_MENU_ITEMS,
+            preview: rsx! {
+                div { class: "flex min-h-44 flex-wrap items-start justify-between gap-4 rounded-2xl border border-border bg-surface/60 px-6 py-8",
+                    div { role: "menu", class: "w-56 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)]",
+                        MenuCheckboxItem {
+                            label: "Word wrap".to_string(),
+                            checked: word_wrap(),
+                            shortcut: Some("⌥Z".to_string()),
+                            on_checked_change: move |v| word_wrap.set(v),
+                        }
+                        MenuCheckboxItem {
+                            label: "Minimap".to_string(),
+                            checked: minimap(),
+                            on_checked_change: move |v| minimap.set(v),
+                        }
+                        MenuSeparator {}
+                        MenuRadioItem {
+                            label: "Light".to_string(),
+                            checked: menu_theme() == "light",
+                            on_select: move |()| menu_theme.set("light"),
+                        }
+                        MenuRadioItem {
+                            label: "Dark".to_string(),
+                            checked: menu_theme() == "dark",
+                            on_select: move |()| menu_theme.set("dark"),
+                        }
+                        MenuSeparator {}
+                        MenuSubmenu { label: "Export view".to_string(),
+                            MenuCheckboxItem {
+                                label: "Include ANSI colors".to_string(),
+                                checked: true,
+                                on_checked_change: move |_| {},
+                            }
+                            MenuCheckboxItem {
+                                label: "Embed font metadata".to_string(),
+                                checked: false,
+                                on_checked_change: move |_| {},
+                            }
+                        }
+                    }
+                    span { class: "font-mono text-xs text-text-faint", "wrap={word_wrap()} · theme={menu_theme()}" }
+                }
+            },
+        }
+    }
+}

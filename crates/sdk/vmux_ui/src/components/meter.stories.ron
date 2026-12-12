@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "meter",
+    title: "Meter & Spinner",
+    category: "gallery-category-primitives",
+    components: ["Meter", "Spinner", "VisuallyHidden", "LiveAnnouncer"],
+    controls: ["progress"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

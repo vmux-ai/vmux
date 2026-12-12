@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "toggle_group",
+    title: "ToggleGroup",
+    category: "gallery-category-forms",
+    components: ["Toggle", "ToggleGroup"],
+    controls: ["disabled", "choice"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

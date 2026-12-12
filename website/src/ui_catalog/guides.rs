@@ -180,7 +180,7 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
                 SectionAnchorButton { id: "accessibility".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: "Canonical state and keyboard stepping live in pure-data Bevy plugins (`vmux_ecs`: `AccordionPlugin`, `RadioGroupPlugin`, `SliderPlugin`, `PopoverPlugin`, `RovingFocusPlugin`, `DialogStackPlugin`, `ComboboxPlugin`, `NumberFieldPlugin`, `ToggleGroupPlugin`, `CheckboxGroupPlugin`, `TablePlugin`, `TabsPlugin`, `ToastPlugin`) while `vmux_ui` renders thin ARIA-complete views.".to_string() }
+                InlineText { text: "Canonical state and keyboard stepping live in pure-data Bevy plugins (`vmux_ecs`: `AccordionPlugin`, `RadioGroupPlugin`, `SliderPlugin`, `PopoverPlugin`, `RovingFocusPlugin`, `DialogStackPlugin`, `ComboboxPlugin`, `NumberFieldPlugin`, `ToggleGroupPlugin`, `CheckboxGroupPlugin`, `TablePlugin`, `DatePickerPlugin`, `OtpInputPlugin`, `PaginationPlugin`, `MenuStatePlugin`, `TabsPlugin`, `ToastPlugin`) while `vmux_ui` and `vmux_tui_dom` render thin ARIA/terminal views.".to_string() }
             }
             div { class: "mt-5 overflow-x-auto rounded-2xl border border-border bg-card",
                 table { class: "w-full border-collapse text-left text-xs",

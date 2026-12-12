@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "otp_input",
+    title: "OtpInput",
+    category: "gallery-category-forms",
+    components: ["OtpInput"],
+    controls: ["disabled", "text"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)

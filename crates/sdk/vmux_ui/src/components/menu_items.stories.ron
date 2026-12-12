@@ -1,0 +1,13 @@
+#![enable(implicit_some)]
+(
+    id: "menu_items",
+    title: "Menu Items",
+    category: "gallery-category-navigation",
+    components: ["MenuCheckboxItem", "MenuRadioItem", "MenuSubmenu"],
+    controls: ["disabled", "checked"],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+        (name: "Disabled", args: (disabled: true)),
+    ],
+)
