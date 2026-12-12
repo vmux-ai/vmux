@@ -81,7 +81,17 @@ impl ExploreStep {
             *directory = directory.join(path);
             return Some(());
         }
-        if rejects_mutating_command(program, program_name, &words) {
+        const FIND_MUT: &[&str] = &[
+            "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprint0",
+            "-fprintf",
+        ];
+        let sed_in_place = program.ends_with("sed")
+            && words
+                .iter()
+                .any(|w| w.starts_with("-i") || w.starts_with("--in-place"));
+        let find_mut =
+            program_name == "find" && words[1..].iter().any(|w| FIND_MUT.contains(&w.as_str()));
+        if sed_in_place || find_mut {
             return None;
         }
         let positional = Self::positional_args(&words[1..]);
@@ -94,33 +104,29 @@ impl ExploreStep {
     }
 
     fn positional_args(args: &[String]) -> Vec<String> {
+        const FLAGS: &[&str] = &[
+            "-g",
+            "--glob",
+            "-t",
+            "--type",
+            "-m",
+            "--max-count",
+            "-A",
+            "-B",
+            "-C",
+            "-e",
+            "-f",
+        ];
         let mut positional = Vec::new();
         let mut skip = false;
         for word in args {
             if skip {
                 skip = false;
-                continue;
-            }
-            if matches!(
-                word.as_str(),
-                "-g" | "--glob"
-                    | "-t"
-                    | "--type"
-                    | "-m"
-                    | "--max-count"
-                    | "-A"
-                    | "-B"
-                    | "-C"
-                    | "-e"
-                    | "-f"
-            ) {
+            } else if FLAGS.contains(&word.as_str()) {
                 skip = true;
-                continue;
+            } else if !word.starts_with('-') {
+                positional.push(word.clone());
             }
-            if word.starts_with('-') {
-                continue;
-            }
-            positional.push(word.clone());
         }
         positional
     }
@@ -137,11 +143,10 @@ impl ExploreStep {
             }),
             "rg" | "grep" => {
                 let query = positional.first()?.clone();
-                let path = if positional.len() > 1 {
-                    positional[1..].join(" ")
-                } else {
-                    ".".into()
-                };
+                let path = positional
+                    .get(1..)
+                    .filter(|p| !p.is_empty())
+                    .map_or_else(|| ".".into(), |p| p.join(" "));
                 steps.push(Self::Search { query, path });
             }
             "cat" | "bat" => {
@@ -150,11 +155,7 @@ impl ExploreStep {
                 }
             }
             "sed" => {
-                let first = usize::from(
-                    !words
-                        .iter()
-                        .any(|word| matches!(word.as_str(), "-e" | "-f")),
-                );
+                let first = usize::from(!words.iter().any(|w| matches!(w.as_str(), "-e" | "-f")));
                 for path in positional.iter().skip(first) {
                     steps.push(Self::Read { path: path.clone() });
                 }
@@ -162,7 +163,7 @@ impl ExploreStep {
             "head" | "tail"
                 if positional
                     .iter()
-                    .any(|word| word.contains('/') || word.contains('.')) =>
+                    .any(|w| w.contains('/') || w.contains('.')) =>
             {
                 steps.push(Self::Read {
                     path: positional.last()?.clone(),
@@ -178,41 +179,13 @@ impl ExploreStep {
     }
 
     pub(crate) fn in_directory(&mut self, directory: &std::path::Path) {
-        if directory.as_os_str().is_empty() {
-            return;
-        }
         let path = match self {
             Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
         };
-        if !std::path::Path::new(path).is_absolute() {
+        if !directory.as_os_str().is_empty() && !std::path::Path::new(path).is_absolute() {
             *path = directory.join(&*path).to_string_lossy().into_owned();
         }
     }
-}
-
-fn rejects_mutating_command(program: &str, program_name: &str, words: &[String]) -> bool {
-    if program.ends_with("sed")
-        && words
-            .iter()
-            .any(|word| word.starts_with("-i") || word.starts_with("--in-place"))
-    {
-        return true;
-    }
-    program_name == "find"
-        && words[1..].iter().any(|word| {
-            matches!(
-                word.as_str(),
-                "-delete"
-                    | "-exec"
-                    | "-execdir"
-                    | "-ok"
-                    | "-okdir"
-                    | "-fls"
-                    | "-fprint"
-                    | "-fprint0"
-                    | "-fprintf"
-            )
-        })
 }
 
 pub(crate) struct Source;
