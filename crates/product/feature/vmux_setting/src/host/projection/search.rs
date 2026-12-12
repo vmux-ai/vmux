@@ -39,8 +39,9 @@ impl SectionSearchText<'_> {
                 }
             }
             Value::Array(items) => {
-                for item in items {
-                    Self::push_search_value(search, item, parent_path, schema);
+                for (index, item) in items.iter().enumerate() {
+                    let path = format!("{parent_path}[{index}]");
+                    Self::push_search_value(search, item, &path, schema);
                 }
             }
             Value::String(value) => Self::push_search(search, value),

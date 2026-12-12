@@ -177,18 +177,22 @@ fn edit(
     };
     let value = match &field.kind {
         crate::state::SettingsRenderFieldKind::Integer { .. } => {
-            let Ok(parsed) = draft.trim().parse::<u64>() else {
-                view.errors.insert(
-                    path.clone(),
-                    locale.translate("settings-error-invalid-integer"),
-                );
-                return;
-            };
-            if let Err(err) = bounds.check(parsed as f64, &locale) {
-                view.errors.insert(path.clone(), err);
-                return;
+            if draft.trim().is_empty() {
+                serde_json::Value::Null
+            } else {
+                let Ok(parsed) = draft.trim().parse::<u64>() else {
+                    view.errors.insert(
+                        path.clone(),
+                        locale.translate("settings-error-invalid-integer"),
+                    );
+                    return;
+                };
+                if let Err(err) = bounds.check(parsed as f64, &locale) {
+                    view.errors.insert(path.clone(), err);
+                    return;
+                }
+                serde_json::json!(parsed)
             }
-            serde_json::json!(parsed)
         }
         crate::state::SettingsRenderFieldKind::Number { .. } => {
             let Ok(parsed) = draft.trim().parse::<f64>() else {
