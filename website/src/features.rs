@@ -8,7 +8,7 @@ use crate::hooks::{use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
 use crate::layout_guide::{FeatureChapterVideo, LayoutLayerGuide};
-use crate::lightbox::ExpandableImage;
+use crate::lightbox::{ExpandVideoButton, ExpandableImage};
 use crate::live_components::LiveFeatureComponent;
 use crate::mdx::render::{InlineText, MdxBlocks};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
@@ -394,7 +394,7 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                 } else {
                 div { class: "{stage_tone} relative",
-                    div { class: "media-window",
+                    div { class: "media-window group relative",
                         match &item.stage {
                             FeatureStage::LiveComponent(_) | FeatureStage::ChapterVideo { .. } => rsx! {},
                             FeatureStage::StepMedia => {
@@ -417,6 +417,12 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                                                 preload: "metadata",
                                                 aria_label: "{alt}",
                                                 onclick: move |_| crate::video_hooks::toggle_play(&click_id),
+                                            }
+                                            ExpandVideoButton {
+                                                src: src.clone(),
+                                                poster: resolved_poster.clone(),
+                                                alt: alt.clone(),
+                                                video_id: Some(video_id.clone()),
                                             }
                                         }
                                     }

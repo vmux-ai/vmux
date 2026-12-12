@@ -568,7 +568,10 @@ mod tests {
                     );
                 }
             }
-            if matches!(item.stage, FeatureStage::StepScreenshots(_))
+            if matches!(
+                item.stage,
+                FeatureStage::StepScreenshots(_) | FeatureStage::StepMedia
+            ) && !srcs.is_empty()
                 && let Some(prev) = seen_sets.insert(srcs, item.slug.as_str())
             {
                 panic!(

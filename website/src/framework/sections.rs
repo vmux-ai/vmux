@@ -434,11 +434,14 @@ pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
                             }
                         })
                         .unwrap_or_default();
+                    let video_id = format!("client-variant-{}", resolved_video.len());
+                    let click_id = video_id.clone();
                     rsx! {
-                        div { class: "media-window overflow-hidden rounded-xl border border-border",
+                        div { class: "media-window group relative overflow-hidden rounded-xl border border-border",
                             video {
                                 key: "{resolved_video}",
-                                class: "block h-full w-full object-cover",
+                                id: "{video_id}",
+                                class: "block h-full w-full cursor-pointer object-cover",
                                 src: "{resolved_video}",
                                 poster: "{resolved_poster}",
                                 autoplay: true,
@@ -447,6 +450,13 @@ pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
                                 playsinline: true,
                                 preload: "metadata",
                                 aria_label: "{variant.alt}",
+                                onclick: move |_| crate::video_hooks::toggle_play(&click_id),
+                            }
+                            crate::lightbox::ExpandVideoButton {
+                                src: resolved_video.clone(),
+                                poster: resolved_poster.clone(),
+                                alt: variant.alt.clone(),
+                                video_id: Some(video_id.clone()),
                             }
                         }
                     }

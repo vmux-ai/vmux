@@ -3,8 +3,9 @@ use dioxus::prelude::*;
 use crate::demos::{DemoChapter, DemoEntry};
 use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::i18n::{t, t_or};
+use crate::lightbox::{ExpandVideoButton, LightboxMedia};
 use crate::video_hooks::{
-    seek_to, set_rate, toggle_play, use_player_sync, use_viewport_activation,
+    current_time_of, seek_to, set_rate, toggle_play, use_player_sync, use_viewport_activation,
 };
 
 const PLAYBACK_RATES: &[f64] = &[1.0, 1.5, 2.0];
@@ -92,6 +93,15 @@ pub fn ChapterVideoPlayer(
     let video_id_key = video_id.clone();
     let video_id_play = video_id.clone();
     let video_id_rate = video_id.clone();
+    let video_id_expand = video_id.clone();
+    let lightbox = try_use_context::<Signal<Option<LightboxMedia>>>();
+    let expand_src = video_src.clone();
+    let expand_poster = poster_src.clone();
+    let expand_alt = entry.alt.clone();
+    let key_expand_src = video_src.clone();
+    let key_expand_poster = poster_src.clone();
+    let key_expand_alt = entry.alt.clone();
+    let key_expand_vid = video_id.clone();
     let stage_tone = if entry.slug == "framework" {
         "media-stage media-stage-framework"
     } else {
@@ -162,6 +172,23 @@ pub fn ChapterVideoPlayer(
                         toggle_play(&video_id_key);
                     }
                 }
+                Key::Character(ref ch) if ch.eq_ignore_ascii_case("f") => {
+                    event.prevent_default();
+                    if let Some(mut slot) = lightbox {
+                        let start_time = if mounted {
+                            current_time_of(&key_expand_vid)
+                        } else {
+                            now
+                        };
+                        slot.set(Some(LightboxMedia::Video {
+                            src: key_expand_src.clone(),
+                            poster: key_expand_poster.clone(),
+                            alt: key_expand_alt.clone(),
+                            start_time,
+                            rate: current_rate,
+                        }));
+                    }
+                }
                 _ => {}
             },
 
@@ -224,6 +251,14 @@ pub fn ChapterVideoPlayer(
                                 set_rate(&video_id_rate, PLAYBACK_RATES[next_idx]);
                             },
                             "{current_rate}x"
+                        }
+                        ExpandVideoButton {
+                            src: expand_src,
+                            poster: expand_poster,
+                            alt: expand_alt,
+                            video_id: Some(video_id_expand),
+                            rate: current_rate,
+                            inline: true,
                         }
                     }
                 } else {

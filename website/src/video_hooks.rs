@@ -106,6 +106,18 @@ pub fn set_rate(video_id: &str, rate: f64) {
     }
 }
 
+pub fn current_time_of(video_id: &str) -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        wasm::current_time_of(video_id)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = video_id;
+        0.0
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::cell::{Cell, RefCell};
@@ -368,5 +380,17 @@ mod wasm {
             return;
         };
         video.set_playback_rate(rate);
+    }
+
+    pub(super) fn current_time_of(video_id: &str) -> f64 {
+        let Some(video) = find_video(video_id) else {
+            return 0.0;
+        };
+        let now = video.current_time();
+        if now.is_finite() && now >= 0.0 {
+            now
+        } else {
+            0.0
+        }
     }
 }
