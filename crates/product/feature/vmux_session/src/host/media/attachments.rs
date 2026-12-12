@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
@@ -183,7 +182,7 @@ impl ChatAttachmentProjectionMut<'_> {
     }
 }
 
-fn attach_paths(trigger: On<UiInput<ChatAttachPaths>>, mut tasks: AttachmentTasks) {
+fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut tasks: AttachmentTasks) {
     let paths = trigger
         .event()
         .payload
@@ -192,7 +191,7 @@ fn attach_paths(trigger: On<UiInput<ChatAttachPaths>>, mut tasks: AttachmentTask
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .collect();
-    tasks.selected(trigger.event().webview, paths);
+    tasks.selected(trigger.event().page, paths);
 }
 
 fn hydrate(
@@ -209,14 +208,14 @@ fn hydrate(
 }
 
 fn remove(
-    trigger: On<UiInput<ChatRemoveAttachment>>,
+    trigger: On<vmux_ecs::UiEvent<ChatRemoveAttachment>>,
     mut projections: Query<
         (&mut ChatAttachmentProjection, &mut ChatPromptFocusRevision),
         With<SessionView>,
     >,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok((mut projection, mut focus)) = projections.get_mut(webview) else {
         return;
     };
@@ -239,11 +238,11 @@ fn remove(
 }
 
 fn remove_command_bar_video(
-    trigger: On<UiInput<CommandPaletteRemoveAttachmentRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteRemoveAttachmentRequest>>,
     mut videos: Query<&mut CommandBarVideos>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(mut retained) = videos.get_mut(webview) else {
         return;
     };
@@ -254,11 +253,11 @@ fn remove_command_bar_video(
 }
 
 fn clear_command_bar_videos(
-    trigger: On<UiInput<PromptRequest>>,
+    trigger: On<vmux_ecs::UiEvent<PromptRequest>>,
     videos: Query<(), With<CommandBarVideos>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if videos.contains(webview) {
         commands.entity(webview).remove::<CommandBarVideos>();
     }
@@ -507,8 +506,8 @@ mod tests {
         let webview = app.world_mut().spawn_empty().id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatAttachPaths {
                 paths: vec![path_str.clone()],
             },
@@ -538,8 +537,8 @@ mod tests {
         assert!(response.starts_with("HTTP/1.1 200 OK"));
         assert!(response.ends_with("\r\n\r\n0123456789"));
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: CommandPaletteRemoveAttachmentRequest {
                 open_id: OpenId::default(),
                 path: path_str,

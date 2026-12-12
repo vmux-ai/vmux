@@ -1,7 +1,6 @@
 use super::{OpenVersion, PaletteContext, PaletteDraftInput, PaletteSnapshot};
 use bevy::prelude::*;
 use bevy::prelude::{Changed, Commands};
-use bevy_cef::prelude::UiInput;
 use vmux_api::chat::{PromptHistory, PromptHistoryRequest};
 use vmux_api::command_bar::{CommandBarUiState, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;
@@ -142,8 +141,8 @@ fn request_history(mut palettes: Query<(Entity, &mut PalettePrompt)>, mut comman
             open_generation: prompt.open.generation(),
             context: context.clone(),
         });
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload: PromptHistoryRequest {
                 agent: context.agent,
                 cwd: context.cwd,

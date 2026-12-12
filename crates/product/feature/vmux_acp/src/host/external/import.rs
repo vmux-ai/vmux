@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use vmux_ecs::page::PageReady;
@@ -94,7 +93,7 @@ impl ResumeOpener<'_> {
 }
 
 fn open(
-    trigger: On<UiInput<ResumeSession>>,
+    trigger: On<vmux_ecs::UiEvent<ResumeSession>>,
     parents: Query<&ChildOf>,
     panes: Query<(), With<vmux_layout::pane::Pane>>,
     spaces: vmux_layout::space::SpaceHierarchy,
@@ -124,20 +123,20 @@ fn open(
     {
         return;
     }
-    let Ok(parent) = parents.get(trigger.event().webview) else {
+    let Ok(parent) = parents.get(trigger.event().page) else {
         return;
     };
     let stack = parent.parent();
     let destination = ResumeDestination {
-        origin: trigger.event().webview,
+        origin: trigger.event().page,
         stack,
         pane: parents
             .get(stack)
             .ok()
             .map(ChildOf::parent)
             .filter(|pane| panes.contains(*pane)),
-        space: spaces.get(trigger.event().webview),
-        window: windows.get(trigger.event().webview),
+        space: spaces.get(trigger.event().page),
+        window: windows.get(trigger.event().page),
         open: request.open.unwrap_or_default(),
     };
     let family = AgentFamily::of(request.kind.trim_start_matches("acp:"));
@@ -252,8 +251,8 @@ fn resume_sources(
             continue;
         }
         commands.entity(view).insert(ProviderResumePending);
-        commands.trigger(UiInput {
-            webview: view,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: view,
             payload: ResumeSession {
                 kind: source.map_or(kind, |source| source.kind.0.clone()),
                 sid,

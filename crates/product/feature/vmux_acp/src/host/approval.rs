@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
@@ -42,12 +41,12 @@ fn spawn(mut stores: ResMut<Messages<StoreRequested>>) {
 }
 
 fn receive(
-    trigger: On<UiInput<ChatApproval>>,
+    trigger: On<vmux_ecs::UiEvent<ChatApproval>>,
     child_of: Query<&ChildOf>,
     targets: Query<&EntityTarget<Session>>,
     mut commands: Commands,
 ) {
-    let Ok(parent) = child_of.get(trigger.event().webview) else {
+    let Ok(parent) = child_of.get(trigger.event().page) else {
         return;
     };
     let Ok(target) = targets.get(parent.parent()) else {

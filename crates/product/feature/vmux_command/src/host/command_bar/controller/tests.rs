@@ -631,7 +631,7 @@ fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
 #[test]
 fn page_dismiss_request_closes_the_panel() {
     let mut app = EmittedToPage::panel_app();
-    app.add_plugins(UiEventPlugin::<(DismissRequest,)>::default())
+    app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(DismissRequest,)>::default())
         .add_observer(dismiss);
     app.world_mut().spawn((
         CommandBar,
@@ -643,10 +643,11 @@ fn page_dismiss_request_closes_the_panel() {
     ));
     let layout = app.world_mut().spawn(RendersLauncherPanel).id();
 
-    app.world_mut().trigger(UiInput::<DismissRequest> {
-        webview: layout,
-        payload: DismissRequest,
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiEvent::<DismissRequest> {
+            page: layout,
+            payload: DismissRequest,
+        });
     app.world_mut().flush();
 
     assert_eq!(EmittedToPage::targets(&app), vec![layout]);
@@ -695,10 +696,11 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         .world_mut()
         .spawn((RendersLauncherPanel, CommandBarPanelActive))
         .id();
-    app.world_mut().trigger(UiInput::<DeactivateRequest> {
-        webview: layout,
-        payload: DeactivateRequest,
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiEvent::<DeactivateRequest> {
+            page: layout,
+            payload: DeactivateRequest,
+        });
     app.world_mut().flush();
     assert_eq!(
         *app.world().get::<Visibility>(modal).unwrap(),
@@ -741,10 +743,11 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput::<DismissRequest> {
-        webview: modal,
-        payload: DismissRequest,
-    });
+    app.world_mut()
+        .trigger(vmux_ecs::UiEvent::<DismissRequest> {
+            page: modal,
+            payload: DismissRequest,
+        });
     app.world_mut().flush();
 
     let vis_after_close = *app.world().get::<Visibility>(modal).unwrap();

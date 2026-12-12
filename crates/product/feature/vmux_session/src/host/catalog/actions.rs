@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget, PageTransition, UiStateWrite};
@@ -55,8 +54,8 @@ fn open(
     let Some(source) = entities.provider(&trigger.event().payload.id) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: crate::event::ResumeSession {
             kind: source.kind.0.clone(),
             sid: source.id.0.clone(),

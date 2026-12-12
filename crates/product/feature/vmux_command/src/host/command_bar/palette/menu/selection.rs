@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::command_bar::{
     CommandPaletteMenuActivateRequest, CommandPaletteMenuDismissRequest,
     CommandPaletteMenuHighlightRequest, CommandPaletteMenuMoveRequest, StartGoToBranch,
@@ -17,7 +16,7 @@ pub(super) struct SelectionPlugin;
 
 impl Plugin for SelectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteMenuMoveRequest,
             CommandPaletteMenuHighlightRequest,
             CommandPaletteMenuActivateRequest,
@@ -45,9 +44,9 @@ struct CommandBarMenuChooseBinding;
 #[crate::command]
 struct CommandBarMenuDismissBinding;
 
-fn navigate(trigger: On<UiInput<CommandPaletteMenuMoveRequest>>, mut palettes: MenuCursorQuery) {
+fn navigate(trigger: On<UiEvent<CommandPaletteMenuMoveRequest>>, mut palettes: MenuCursorQuery) {
     let Ok((opened, snapshot, mut cursor, agent, model, permission, project, branch)) =
-        palettes.get_mut(trigger.event().webview)
+        palettes.get_mut(trigger.event().page)
     else {
         return;
     };
@@ -103,11 +102,11 @@ fn navigate(trigger: On<UiInput<CommandPaletteMenuMoveRequest>>, mut palettes: M
 }
 
 fn highlight(
-    trigger: On<UiInput<CommandPaletteMenuHighlightRequest>>,
+    trigger: On<UiEvent<CommandPaletteMenuHighlightRequest>>,
     mut palettes: MenuCursorQuery,
 ) {
     let Ok((opened, snapshot, mut cursor, agent, model, permission, project, branch)) =
-        palettes.get_mut(trigger.event().webview)
+        palettes.get_mut(trigger.event().page)
     else {
         return;
     };
@@ -141,11 +140,11 @@ fn highlight(
 }
 
 fn activate(
-    trigger: On<UiInput<CommandPaletteMenuActivateRequest>>,
+    trigger: On<UiEvent<CommandPaletteMenuActivateRequest>>,
     mut palettes: MenuActivationQuery,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut input, snapshot, agent, model, permission, project, branch)) =
         palettes.get_mut(target)
     else {
@@ -244,11 +243,11 @@ fn activate(
 }
 
 fn dismiss_input(
-    trigger: On<UiInput<CommandPaletteMenuDismissRequest>>,
+    trigger: On<UiEvent<CommandPaletteMenuDismissRequest>>,
     palettes: Query<&PaletteOpen>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok(opened) = palettes.get(target) else {
         return;
     };
@@ -284,8 +283,8 @@ fn move_cursor(
     let Ok(opened) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(UiEvent {
+        page: target,
         payload: CommandPaletteMenuMoveRequest {
             open_id: opened.0.open_id,
             next,
@@ -306,8 +305,8 @@ fn choose(
     let Ok((opened, menu)) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(UiEvent {
+        page: target,
         payload: CommandPaletteMenuActivateRequest {
             open_id: opened.0.open_id,
             index: menu.0 as u32,
@@ -328,8 +327,8 @@ fn dismiss(
     let Ok(opened) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(UiEvent {
+        page: target,
         payload: CommandPaletteMenuDismissRequest {
             open_id: opened.0.open_id,
         },

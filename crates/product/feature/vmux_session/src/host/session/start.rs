@@ -1,5 +1,4 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
@@ -21,7 +20,7 @@ impl Plugin for StartPlugin {
             .add_message::<crate::mutation::Request>()
             .add_message::<crate::mutation::Rejected>()
             .add_message::<vmux_session::ConversationAppendReceived>()
-            .add_plugins(UiEventPlugin::<(PromptRequest,)>::default())
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(PromptRequest,)>::default())
             .add_observer(open)
             .add_observer(submit_from_command_bar)
             .add_systems(
@@ -377,12 +376,12 @@ fn open(
 }
 
 fn submit_from_command_bar(
-    trigger: On<UiInput<PromptRequest>>,
+    trigger: On<vmux_ecs::UiEvent<PromptRequest>>,
     target: PromptTarget,
     manifests: Query<&vmux_feature::manifest::FeatureManifest>,
     mut submission: PromptSubmission,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let mut request = trigger.event().payload.clone();
     if let Some(expanded) =
         crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &request.text)

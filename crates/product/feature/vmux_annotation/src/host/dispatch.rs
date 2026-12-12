@@ -251,8 +251,8 @@ fn on_session(
     state.draft = None;
     state.dirty_store = true;
     state.dirty_ui = true;
-    commands.trigger(UiInput {
-        webview: trigger.event().page,
+    commands.trigger(UiEvent {
+        page: trigger.event().page,
         payload: PromptRequest {
             text: prompt,
             target_url,
@@ -345,7 +345,7 @@ mod tests {
     #[derive(bevy::prelude::Resource, Default)]
     struct CapturedPrompts(Vec<PromptRequest>);
 
-    fn capture_prompt(trigger: On<UiInput<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
+    fn capture_prompt(trigger: On<UiEvent<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
         captured.0.push(trigger.event().payload.clone());
     }
 

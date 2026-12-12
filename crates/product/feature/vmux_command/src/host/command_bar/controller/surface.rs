@@ -84,11 +84,11 @@ impl CommandBarBrowsers<'_, '_> {
 }
 
 fn deactivate(
-    trigger: On<UiInput<DeactivateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<DeactivateRequest>>,
     panels: Query<(), With<RendersLauncherPanel>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }
@@ -123,12 +123,12 @@ fn close(
 }
 
 fn ready(
-    trigger: On<UiInput<CommandBarReadyEvent>>,
+    trigger: On<vmux_ecs::UiEvent<CommandBarReadyEvent>>,
     mut pending_q: Query<&mut PendingCommandBarReveal>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if let Ok(mut pending) = pending_q.get_mut(webview)
         && pending.open_id.is_open()
         && pending.started_at.is_none()
@@ -145,11 +145,11 @@ fn ready(
 }
 
 fn rendered(
-    trigger: On<UiInput<CommandBarRenderedEvent>>,
+    trigger: On<vmux_ecs::UiEvent<CommandBarRenderedEvent>>,
     browsers: CommandBarBrowsers,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     browsers.focus_input(webview);
     commands.entity(webview).insert((
         CommandBarRenderedOpen(trigger.event().payload.open_id),
@@ -158,12 +158,12 @@ fn rendered(
 }
 
 fn resize(
-    trigger: On<UiInput<CommandBarSizeEvent>>,
+    trigger: On<vmux_ecs::UiEvent<CommandBarSizeEvent>>,
     browsers: CommandBarBrowsers,
     state: ResizeBars,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok((visibility, pending_reveal, current_size, native_windowed)) = state.get(webview) else {
         return;
     };

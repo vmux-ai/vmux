@@ -36,7 +36,7 @@ impl Plugin for ChatPromptInputPlugin {
         }
         app.add_message::<ServiceRequest>()
             .add_message::<RecoverPrompt>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 ChatSubmit,
                 ChatCancel,
                 ChatStop,
@@ -44,8 +44,9 @@ impl Plugin for ChatPromptInputPlugin {
                 ChatResume,
                 ChatClearQueue,
                 ChatCancelQueuedPrompt,
+                ChatApproval,
             )>::default())
-            .add_plugins(UiEventPlugin::<(ChatApproval, ChatChoiceSelected)>::default())
+            .add_plugins(UiEventPlugin::<(ChatChoiceSelected,)>::default())
             .add_observer(submit)
             .add_observer(cancel)
             .add_observer(stop)
@@ -123,7 +124,7 @@ fn restore(
 }
 
 fn submit(
-    trigger: On<UiInput<ChatSubmit>>,
+    trigger: On<vmux_ecs::UiEvent<ChatSubmit>>,
     targets: SessionViews,
     manifests: Query<&vmux_feature::manifest::FeatureManifest>,
     mut views: Query<
@@ -139,7 +140,7 @@ fn submit(
     mut queues: QueuedPrompts,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let raw_text = trigger.event().payload.text.clone();
     let text = crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &raw_text)
         .unwrap_or(raw_text);
@@ -206,7 +207,7 @@ fn submit(
 }
 
 fn stop(
-    trigger: On<UiInput<ChatStop>>,
+    trigger: On<vmux_ecs::UiEvent<ChatStop>>,
     targets: SessionViews,
     mut sessions: Query<(
         &mut RunState,
@@ -218,7 +219,7 @@ fn stop(
     mut control: SessionControl,
     mut commands: Commands,
 ) {
-    let Some(session_entity) = targets.session(trigger.event().webview) else {
+    let Some(session_entity) = targets.session(trigger.event().page) else {
         return;
     };
     let Ok((mut state, session, preparation, authentication)) = sessions.get_mut(session_entity)
@@ -229,7 +230,7 @@ fn stop(
         || authentication.is_some_and(|authentication| authentication.active)
     {
         commands.trigger(UiInput {
-            webview: trigger.event().webview,
+            webview: trigger.event().page,
             payload: crate::onboarding::ChatCancelSetup,
         });
         return;
@@ -253,7 +254,7 @@ fn stop(
 }
 
 fn cancel(
-    trigger: On<UiInput<ChatCancel>>,
+    trigger: On<vmux_ecs::UiEvent<ChatCancel>>,
     targets: SessionViews,
     sessions: Query<(
         &SessionId,
@@ -264,7 +265,7 @@ fn cancel(
     mut control: SessionControl,
     mut commands: Commands,
 ) {
-    let Some(session_entity) = targets.session(trigger.event().webview) else {
+    let Some(session_entity) = targets.session(trigger.event().page) else {
         return;
     };
     let Ok((session, preparation, authentication)) = sessions.get(session_entity) else {
@@ -274,7 +275,7 @@ fn cancel(
         || authentication.is_some_and(|authentication| authentication.active)
     {
         commands.trigger(UiInput {
-            webview: trigger.event().webview,
+            webview: trigger.event().page,
             payload: crate::onboarding::ChatCancelSetup,
         });
         return;
@@ -286,7 +287,7 @@ fn cancel(
 }
 
 fn escape(
-    trigger: On<UiInput<ChatEscape>>,
+    trigger: On<vmux_ecs::UiEvent<ChatEscape>>,
     targets: SessionViews,
     mut composers: Query<&mut ComposerState, With<SessionView>>,
     mut sessions: Query<(
@@ -299,7 +300,7 @@ fn escape(
     mut commands: Commands,
     mut control: SessionControl,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session_entity) = targets.session(webview) else {
         return;
     };
@@ -353,30 +354,34 @@ fn escape(
     }
 }
 
-fn resume(trigger: On<UiInput<ChatResume>>, targets: SessionViews, mut queues: QueuedPrompts) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+fn resume(
+    trigger: On<vmux_ecs::UiEvent<ChatResume>>,
+    targets: SessionViews,
+    mut queues: QueuedPrompts,
+) {
+    let Some(session) = targets.session(trigger.event().page) else {
         return;
     };
     queues.resume(session);
 }
 
 fn clear_queue(
-    trigger: On<UiInput<ChatClearQueue>>,
+    trigger: On<vmux_ecs::UiEvent<ChatClearQueue>>,
     targets: SessionViews,
     mut queues: QueuedPrompts,
 ) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+    let Some(session) = targets.session(trigger.event().page) else {
         return;
     };
     queues.clear(session);
 }
 
 fn cancel_queued(
-    trigger: On<UiInput<ChatCancelQueuedPrompt>>,
+    trigger: On<vmux_ecs::UiEvent<ChatCancelQueuedPrompt>>,
     targets: SessionViews,
     mut queues: QueuedPrompts,
 ) {
-    let Some(session) = targets.session(trigger.event().webview) else {
+    let Some(session) = targets.session(trigger.event().page) else {
         return;
     };
     queues.remove(session, trigger.event().payload.id);

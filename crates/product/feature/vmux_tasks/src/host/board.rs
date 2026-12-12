@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy::prelude::{Add, App, Commands, Component, Entity, EntityEvent, On, Plugin, Query, Res};
 use bevy::time::Time;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin};
 
@@ -357,8 +356,8 @@ fn on_launch_session(
             task.id, task.title, task.branch, task.description
         )
     };
-    commands.trigger(UiInput {
-        webview: entity,
+    commands.trigger(UiEvent {
+        page: entity,
         payload: PromptRequest {
             text: prompt,
             target_url: None,

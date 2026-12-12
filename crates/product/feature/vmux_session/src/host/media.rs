@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::path::PathBuf;
 
 use attachments::AttachmentsPlugin;
@@ -37,7 +36,7 @@ impl Plugin for ChatMediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             NativeDialogPlugin,
-            UiEventPlugin::<(
+            vmux_ecs::UiIpcEventPlugin::<(
                 ChatPickFiles,
                 ChatPasteMedia,
                 ChatMediaQueryRequest,
@@ -120,7 +119,7 @@ impl ChatMediaProjectionMut<'_> {
 }
 
 fn list_request(
-    trigger: On<UiInput<ChatMediaListRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatMediaListRequest>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -134,14 +133,14 @@ fn list_request(
         entries
     });
     commands.spawn(ChatMediaListTask {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         task,
     });
 }
 
-fn query_request(trigger: On<UiInput<ChatMediaQueryRequest>>, mut commands: Commands) {
+fn query_request(trigger: On<vmux_ecs::UiEvent<ChatMediaQueryRequest>>, mut commands: Commands) {
     commands.trigger(ChatMediaQuery::new(
-        trigger.event().webview,
+        trigger.event().page,
         Some(trigger.event().payload.query.clone()),
     ));
 }
@@ -194,8 +193,8 @@ fn query(
     commands.spawn(ChatMediaListTask { webview, task });
 }
 
-fn pick_files(trigger: On<UiInput<ChatPickFiles>>, mut commands: Commands) {
-    let webview = trigger.event().webview;
+fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
+    let webview = trigger.event().page;
     let mut request = FilePickRequest::default().multiple(true);
     if let Some(home) = std::env::var_os("HOME") {
         request = request.in_directory(PathBuf::from(home));
@@ -232,11 +231,11 @@ fn finish_pick_files(
     }
 }
 
-fn paste(trigger: On<UiInput<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
+fn paste(trigger: On<vmux_ecs::UiEvent<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
     let Some(path) = MediaFsIo::clipboard_image_path() else {
         return;
     };
-    tasks.selected(trigger.event().webview, vec![path]);
+    tasks.selected(trigger.event().page, vec![path]);
 }
 
 fn drain_list_tasks(

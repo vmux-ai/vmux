@@ -1,6 +1,5 @@
 use bevy::app::App;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
@@ -18,7 +17,7 @@ impl bevy::app::Plugin for SessionConnectorsPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<crate::Session, Connectors>()
             .register_stored::<Connectors>()
-            .add_plugins(UiEventPlugin::<(McpServerSelectionRequest,)>::default())
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(McpServerSelectionRequest,)>::default())
             .add_message::<PageOpenRequest>()
             .add_observer(select)
             .add_observer(connected)
@@ -38,7 +37,7 @@ struct PendingSelection {
 }
 
 fn select(
-    trigger: On<UiInput<McpServerSelectionRequest>>,
+    trigger: On<vmux_ecs::UiEvent<McpServerSelectionRequest>>,
     views: SessionViews,
     states: Query<&UiState<McpServersUiState>>,
     selections: Query<&Connectors>,
@@ -46,7 +45,7 @@ fn select(
     mut pages: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = views.session(webview) else {
         return;
     };
@@ -249,8 +248,8 @@ mod tests {
         }
 
         fn select(&self, app: &mut App) {
-            app.world_mut().trigger(UiInput {
-                webview: self.view,
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page: self.view,
                 payload: McpServerSelectionRequest {
                     id: "github".into(),
                 },
@@ -279,8 +278,8 @@ mod tests {
         let second = Conversation::create(&mut app);
         first.publish(&mut app, McpServerStatus::Connected, None);
         second.publish(&mut app, McpServerStatus::Connected, None);
-        app.world_mut().trigger(UiInput {
-            webview: first.view,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: first.view,
             payload: McpServerSelectionRequest {
                 id: "github".into(),
             },

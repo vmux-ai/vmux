@@ -159,8 +159,8 @@ impl InputFixture {
     }
 
     fn submit(&mut self, text: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.webview,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: self.webview,
             payload: ChatSubmit { text: text.into() },
         });
         self.app.world_mut().flush();
@@ -331,8 +331,8 @@ fn normal_cancel_overrides_pending_flush() {
             .run_system_once(move |mut queues: QueuedPrompts| queues.request_flush(session))
             .unwrap()
     );
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.webview,
+    fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: fixture.webview,
         payload: ChatCancel,
     });
     fixture.app.world_mut().flush();
@@ -363,8 +363,8 @@ fn stop_with_queued_work_flushes_and_rearms_the_session() {
         .get_mut::<crate::PromptQueue>(fixture.session)
         .unwrap()
         .paused = true;
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.webview,
+    fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: fixture.webview,
         payload: ChatStop,
     });
     fixture.app.world_mut().flush();
@@ -399,8 +399,8 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
             .unwrap(),
     )
     .effect("draft", false);
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.webview,
+    fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: fixture.webview,
         payload: ChatEscape,
     });
     fixture.app.world_mut().flush();
@@ -469,8 +469,8 @@ fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() 
         .draft(),
         "Explain the failing build"
     );
-    app.world_mut().trigger(UiInput {
-        webview: replacement,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: replacement,
         payload: crate::event::ChatDraftChanged {
             text: "Keep this newer request".into(),
         },
@@ -600,16 +600,16 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
             )
             .effect("Preserve this draft", false);
             match request {
-                0 => app.world_mut().trigger(UiInput {
-                    webview: view,
+                0 => app.world_mut().trigger(vmux_ecs::UiEvent {
+                    page: view,
                     payload: ChatStop,
                 }),
-                1 => app.world_mut().trigger(UiInput {
-                    webview: view,
+                1 => app.world_mut().trigger(vmux_ecs::UiEvent {
+                    page: view,
                     payload: ChatCancel,
                 }),
-                _ => app.world_mut().trigger(UiInput {
-                    webview: view,
+                _ => app.world_mut().trigger(vmux_ecs::UiEvent {
+                    page: view,
                     payload: ChatEscape,
                 }),
             }
@@ -645,8 +645,8 @@ fn cancel_queued_prompt_removes_only_target() {
     fixture.enqueue("first");
     fixture.enqueue("second");
     let rows = fixture.queued();
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.webview,
+    fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: fixture.webview,
         payload: ChatCancelQueuedPrompt { id: rows[1].0 },
     });
     fixture.app.world_mut().flush();

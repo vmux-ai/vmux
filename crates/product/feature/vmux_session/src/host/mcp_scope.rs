@@ -1,7 +1,5 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
-use vmux_ecs::page::PageReady;
 use vmux_ecs::{EntityTarget, UiStateWrite};
 
 use crate::event::{SessionMcpScopeState, ToggleSessionMcpServer};
@@ -13,7 +11,7 @@ pub(super) struct McpScopePlugin;
 
 impl Plugin for McpScopePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(ToggleSessionMcpServer, PageReady)>::default())
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(ToggleSessionMcpServer,)>::default())
             .add_observer(apply)
             .add_observer(sync_ready)
             .add_systems(Update, project);
@@ -21,12 +19,12 @@ impl Plugin for McpScopePlugin {
 }
 
 fn apply(
-    trigger: On<UiInput<ToggleSessionMcpServer>>,
+    trigger: On<vmux_ecs::UiEvent<ToggleSessionMcpServer>>,
     targets: SessionViews,
     mut scopes: Query<&mut SessionMcpScope>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };
@@ -44,12 +42,12 @@ fn apply(
 }
 
 fn sync_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<vmux_ecs::UiPageReady>,
     targets: SessionViews,
     scopes: Query<&SessionMcpScope>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Some(session) = targets.session(webview) else {
         return;
     };
@@ -111,18 +109,16 @@ mod tests {
             .id();
         let webview = app.world_mut().spawn((SessionView, ChildOf(stack))).id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
-            payload: PageReady,
-        });
+        app.world_mut()
+            .trigger(vmux_ecs::UiPageReady { page: webview });
         app.update();
         assert_eq!(
             app.world().resource::<Recorded>().0,
             vec![(webview, SessionMcpScopeState::default())]
         );
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ToggleSessionMcpServer {
                 id: "notion".into(),
             },
@@ -142,8 +138,8 @@ mod tests {
             vec!["notion".to_string()]
         );
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ToggleSessionMcpServer {
                 id: "notion".into(),
             },

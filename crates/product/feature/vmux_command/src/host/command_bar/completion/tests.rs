@@ -1,5 +1,5 @@
 use super::*;
-use bevy_cef::prelude::{Browsers, UiInput};
+use bevy_cef::prelude::Browsers;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering as AtomicOrdering},
@@ -462,8 +462,8 @@ fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
         .set_externally_hosted(surface);
     app.update();
 
-    app.world_mut().trigger(UiInput {
-        webview: surface,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: surface,
         payload: PathCompleteRequest {
             request_id: 7,
             query: "marker".to_string(),
@@ -527,8 +527,8 @@ impl Wake for CounterWake {
 
 fn forward_path_search(trigger: On<Ready<PathSearch>>, mut commands: Commands) {
     let ready = trigger.event();
-    commands.trigger(UiInput {
-        webview: ready.target,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: ready.target,
         payload: PathCompleteRequest {
             request_id: ready.revision,
             query: ready.query.clone(),

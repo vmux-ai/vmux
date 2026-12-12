@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
+use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{
     CommandBarPick, CommandPaletteActivateRequest, CommandPaletteSubmitRequest, ExRequest,
     InvokeRequest, OpenRequest, PaletteMode, PickRequest, SwitchTabRequest,
@@ -21,7 +21,7 @@ pub(super) struct PaletteDispatchPlugin;
 
 impl Plugin for PaletteDispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteSubmitRequest,
             CommandPaletteActivateRequest,
         )>::default())
@@ -182,12 +182,12 @@ impl PaletteRowDispatcher<'_, '_> {
 }
 
 fn submit_input(
-    trigger: On<UiInput<CommandPaletteSubmitRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteSubmitRequest>>,
     mut palettes: SubmitPalettes,
     contributions: Query<&CommandBarContribution>,
     mut dispatcher: PaletteFallbackDispatcher,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut input, snapshot, rows, contributed)) = palettes.get_mut(target) else {
         return;
     };
@@ -230,8 +230,8 @@ fn submit_input(
                 .trigger(CommandBarDismiss::new(target, true));
         }
         let payload = PaletteDraftControl::prompt_request("", target_url, attachments);
-        dispatcher.commands.trigger(UiInput {
-            webview: target,
+        dispatcher.commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload,
         });
         return;
@@ -241,8 +241,8 @@ fn submit_input(
             open_id,
             index: clamped as u32,
         };
-        dispatcher.commands.trigger(UiInput {
-            webview: target,
+        dispatcher.commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload,
         });
         return;
@@ -262,8 +262,8 @@ fn submit_input(
                 .trigger(CommandBarDismiss::new(target, true));
             let payload =
                 PaletteDraftControl::prompt_request(input.query.trim(), target_url, attachments);
-            dispatcher.commands.trigger(UiInput {
-                webview: target,
+            dispatcher.commands.trigger(vmux_ecs::UiEvent {
+                page: target,
                 payload,
             });
             return;
@@ -273,12 +273,12 @@ fn submit_input(
 }
 
 fn activate(
-    trigger: On<UiInput<CommandPaletteActivateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteActivateRequest>>,
     mut palettes: SubmitPalettes,
     contributions: Query<&CommandBarContribution>,
     mut dispatcher: PaletteRowDispatcher,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut input, snapshot, rows, contributed)) = palettes.get_mut(target) else {
         return;
     };
@@ -319,8 +319,8 @@ fn activate(
         } else {
             let path = row.display.file_path.clone();
             PaletteDraftControl(&mut input).replace_query("");
-            dispatcher.commands.trigger(UiInput {
-                webview: target,
+            dispatcher.commands.trigger(vmux_ecs::UiEvent {
+                page: target,
                 payload: ChatAttachPaths { paths: vec![path] },
             });
         }
@@ -346,8 +346,8 @@ fn activate(
                 },
             });
         } else {
-            dispatcher.commands.trigger(UiInput {
-                webview: target,
+            dispatcher.commands.trigger(vmux_ecs::UiEvent {
+                page: target,
                 payload: PaletteDraftControl::prompt_request(
                     input.query.trim(),
                     target_url,
