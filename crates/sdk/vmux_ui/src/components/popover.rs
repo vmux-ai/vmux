@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use dioxus::prelude::*;
 
@@ -33,6 +34,7 @@ pub fn Popover(
     trigger: Element,
     children: Element,
 ) -> Element {
+    let presence = use_presence(open, 140);
     Dismissal::use_listener(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
@@ -41,7 +43,7 @@ pub fn Popover(
     rsx! {
         div {
             "data-slot": "popover",
-            "data-state": if open { "open" } else { "closed" },
+            "data-state": presence.state,
             class: cn(["relative inline-flex", class.as_str()]),
             onkeydown: move |event: KeyboardEvent| {
                 if open && event.key() == Key::Escape {
@@ -58,15 +60,15 @@ pub fn Popover(
                 },
                 {trigger}
             }
-            if open {
+            if presence.mounted {
                 div {
                     role: "dialog",
                     aria_label: (!aria_label.is_empty()).then_some(aria_label),
                     "data-slot": "popover-content",
-                    "data-state": "open",
+                    "data-state": presence.state,
                     onclick: move |event: MouseEvent| event.stop_propagation(),
                     class: cn([
-                        "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-ui-sm text-foreground shadow-[var(--shadow-popover)] animate-[vmux-popup-in_160ms_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none",
+                        "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-ui-sm text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                         placement.position_class(),
                         content_class.as_str(),
                     ]),

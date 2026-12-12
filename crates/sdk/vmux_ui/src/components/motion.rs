@@ -1,4 +1,45 @@
+use crate::platform::Platform;
+use dioxus::core::Task;
 use dioxus::prelude::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Presence {
+    pub mounted: bool,
+    pub state: &'static str,
+}
+
+pub fn use_presence(open: bool, exit_ms: u32) -> Presence {
+    let mut mounted = use_signal(|| open);
+    let mut exit_task = use_signal(|| None::<Task>);
+    use_drop(move || {
+        if let Some(task) = exit_task.write().take() {
+            task.cancel();
+        }
+    });
+    use_effect(use_reactive!(|(open, exit_ms)| {
+        if let Some(task) = exit_task.write().take() {
+            task.cancel();
+        }
+        if open {
+            if !*mounted.peek() {
+                mounted.set(true);
+            }
+        } else if *mounted.peek() {
+            if exit_ms == 0 {
+                mounted.set(false);
+            } else {
+                exit_task.set(Some(spawn(async move {
+                    Platform::sleep(exit_ms).await;
+                    mounted.set(false);
+                })));
+            }
+        }
+    }));
+    Presence {
+        mounted: open || mounted(),
+        state: if open { "open" } else { "closed" },
+    }
+}
 
 #[component]
 pub fn ContentTransition(#[props(default)] class: String, children: Element) -> Element {
@@ -88,5 +129,33 @@ mod tests {
     #[test]
     fn disclosure_animates_both_directions_handles_reversal_and_respects_reduced_motion() {
         Probe::run();
+    }
+
+    #[component]
+    fn PresenceProbe(open: bool) -> Element {
+        let presence = use_presence(open, 150);
+        if !presence.mounted {
+            return rsx! {};
+        }
+        rsx! { div { "data-state": presence.state, "visible" } }
+    }
+
+    #[test]
+    fn presence_mounts_when_open_and_stays_unmounted_when_initially_closed() {
+        let mut closed_dom = dioxus::core::VirtualDom::new_with_props(
+            PresenceProbe,
+            PresenceProbeProps { open: false },
+        );
+        closed_dom.rebuild_in_place();
+        assert!(!dioxus_ssr::render(&closed_dom).contains("visible"));
+
+        let mut open_dom = dioxus::core::VirtualDom::new_with_props(
+            PresenceProbe,
+            PresenceProbeProps { open: true },
+        );
+        open_dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&open_dom);
+        assert!(html.contains("data-state=\"open\""), "{html}");
+        assert!(html.contains("visible"), "{html}");
     }
 }

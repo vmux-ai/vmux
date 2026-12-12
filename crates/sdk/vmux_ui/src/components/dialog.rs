@@ -1,14 +1,16 @@
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::input::Input;
+use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
+use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::ime::use_ime_guard;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
 
-const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_cubic-bezier(0.22,1,0.36,1)_forwards]";
+const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_var(--ease-out)_forwards] motion-reduce:animate-none motion-reduce:opacity-100";
 
-const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] sm:max-w-lg sm:text-left";
+const DIALOG_PANEL: &str = "fixed left-1/2 top-1/2 z-[1001] flex w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 rounded-xl border border-border bg-popover px-6 py-5 text-center font-sans text-foreground shadow-[var(--shadow-modal)] focus:outline-none sm:max-w-lg sm:text-left";
 
 const DIALOG_TITLE: &str = "m-0 text-base font-semibold tracking-[-0.015em] text-foreground";
 
@@ -78,14 +80,15 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
         title_id,
         description_id,
     });
-    if !open() {
+    let presence = use_presence(open(), 150);
+    if !presence.mounted {
         return rsx! {};
     }
     let merged = Attributes::new().class(DIALOG_ROOT).merge(props.attributes);
     rsx! {
         div {
             id: (props.id)(),
-            "data-state": "open",
+            "data-state": presence.state,
             onclick: move |_| set_open.call(false),
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape {
@@ -103,16 +106,13 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
 pub fn DialogContent(props: DialogContentProps) -> Element {
     let context: DialogContext = use_context();
     let fallback_id = use_hook(|| format!("vmux-dialog-{}", dioxus::core::current_scope_id().0));
-    use_drop(move || {
-        crate::transport::Host::run_script(
-            "if(Array.isArray(globalThis.__vmuxFocusStack)){const el=globalThis.__vmuxFocusStack.pop();if(el instanceof HTMLElement&&el.isConnected){el.focus();}}".to_string(),
-        );
-    });
-    if !(context.open)() {
-        return rsx! {};
-    }
     let resolved_id = (props.id)().unwrap_or(fallback_id);
+    let drop_id = resolved_id.clone();
     let mount_id = resolved_id.clone();
+    use_drop(move || {
+        FocusTrap::new(drop_id).deactivate();
+    });
+    let state = if (context.open)() { "open" } else { "closed" };
     let merged = Attributes::new()
         .class(DIALOG_PANEL)
         .merge(props.attributes);
@@ -124,12 +124,9 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
             aria_modal: (context.is_modal)(),
             aria_labelledby: (context.title_id)(),
             aria_describedby: (context.description_id)(),
-            "data-state": "open",
+            "data-state": state,
             onmounted: move |_| {
-                let id_json = serde_json::to_string(&mount_id).unwrap_or_default();
-                crate::transport::Host::run_script(format!(
-                    "(globalThis.__vmuxFocusStack??=[]).push(document.activeElement instanceof HTMLElement?document.activeElement:null);const d=document.getElementById({id_json});if(d instanceof HTMLElement&&!d.contains(document.activeElement)){{d.focus();}}"
-                ));
+                FocusTrap::new(mount_id.clone()).activate();
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,
