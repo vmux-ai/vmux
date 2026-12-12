@@ -53,8 +53,12 @@ impl CalendarGrid {
     }
 
     fn step_month(self, delta: i32) -> (i32, u8) {
-        let total = self.year.saturating_mul(12) + i32::from(self.month.clamp(1, 12)) - 1 + delta;
-        (total.div_euclid(12), (total.rem_euclid(12) + 1) as u8)
+        let total =
+            i64::from(self.year) * 12 + i64::from(self.month.clamp(1, 12)) - 1 + i64::from(delta);
+        let year = total
+            .div_euclid(12)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        (year, (total.rem_euclid(12) + 1) as u8)
     }
 
     fn month_label(self) -> &'static str {
@@ -86,14 +90,29 @@ pub fn DatePicker(
     #[props(default)] class: String,
 ) -> Element {
     let initial = value.unwrap_or(DateValue::new(2026, 12, 12));
+    let root_id = use_hook(|| format!("vmux-date-picker-{}", dioxus::core::current_scope_id().0));
     let mut open = use_signal(|| false);
     let mut view_year = use_signal(|| initial.year);
-    let mut view_month = use_signal(|| initial.month);
+    let mut view_month = use_signal(|| initial.month.clamp(1, 12));
     let popover_id = use_hook(|| format!("vmux-datepicker-{}", dioxus::core::current_scope_id().0));
     let mount_id = popover_id.clone();
-    let presence = use_presence(open(), 140);
+    use_effect(use_reactive!(|value| {
+        if let Some(date) = value {
+            view_year.set(date.year);
+            view_month.set(date.month.clamp(1, 12));
+        }
+    }));
+    use_effect(use_reactive!(|disabled| {
+        if disabled {
+            open.set(false);
+        }
+    }));
+    let presence = use_presence(open() && !disabled, 140);
 
-    Dismissal::use_listener(open(), EventHandler::new(move |()| open.set(false)));
+    Dismissal::use_listener(
+        open() && !disabled,
+        EventHandler::new(move |()| open.set(false)),
+    );
 
     let grid = CalendarGrid {
         year: view_year(),
@@ -111,6 +130,7 @@ pub fn DatePicker(
 
     rsx! {
         div {
+            id: "{root_id}",
             "data-slot": "date-picker",
             "data-state": presence.state,
             class: cn(["relative inline-flex", class.as_str()]),
@@ -120,6 +140,12 @@ pub fn DatePicker(
                     open.set(false);
                 }
             },
+            if open() && !disabled {
+                DatePickerOutsideDismiss {
+                    root_id: root_id.clone(),
+                    ondismiss: move |()| open.set(false),
+                }
+            }
             button {
                 r#type: "button",
                 disabled,
@@ -147,24 +173,30 @@ pub fn DatePicker(
                     div { class: "mb-2 flex items-center justify-between gap-2",
                         button {
                             r#type: "button",
+                            disabled,
                             aria_label: translate("common-decrease"),
-                            class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+                            class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45",
                             onclick: move |_| {
-                                let (y, m) = grid.step_month(-1);
-                                view_year.set(y);
-                                view_month.set(m);
+                                if !disabled {
+                                    let (y, m) = grid.step_month(-1);
+                                    view_year.set(y);
+                                    view_month.set(m);
+                                }
                             },
                             LineIconView { icon: LineIcon::ChevronLeft, class: "size-3.5 rtl:rotate-180".to_string() }
                         }
                         span { class: "text-ui-sm font-semibold tabular-nums", "{grid.month_label()} {grid.year}" }
                         button {
                             r#type: "button",
+                            disabled,
                             aria_label: translate("common-increase"),
-                            class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
+                            class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45",
                             onclick: move |_| {
-                                let (y, m) = grid.step_month(1);
-                                view_year.set(y);
-                                view_month.set(m);
+                                if !disabled {
+                                    let (y, m) = grid.step_month(1);
+                                    view_year.set(y);
+                                    view_month.set(m);
+                                }
                             },
                             LineIconView { icon: LineIcon::ChevronRight, class: "size-3.5 rtl:rotate-180".to_string() }
                         }
@@ -194,11 +226,11 @@ pub fn DatePicker(
                                         key: "day-{day}",
                                         r#type: "button",
                                         role: "gridcell",
-                                        disabled: out_of_bounds,
+                                        disabled: disabled || out_of_bounds,
                                         aria_selected: is_selected,
                                         class: day_class,
                                         onclick: move |_| {
-                                            if !out_of_bounds {
+                                            if !disabled && !out_of_bounds {
                                                 on_change.call(Some(candidate));
                                                 open.set(false);
                                             }
@@ -213,6 +245,19 @@ pub fn DatePicker(
             }
         }
     }
+}
+
+#[component]
+fn DatePickerOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
+    use_future(move || {
+        let root_id = root_id.clone();
+        async move {
+            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+                ondismiss.call(());
+            }
+        }
+    });
+    rsx! {}
 }
 
 #[cfg(test)]

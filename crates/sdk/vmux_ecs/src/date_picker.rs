@@ -91,9 +91,12 @@ fn navigate_month(
             if disabled || entry.id != request.id {
                 continue;
             }
-            let current_month = i32::from(entry.view_month.clamp(1, 12)) - 1;
-            let total = entry.view_year.saturating_mul(12) + current_month + request.delta_months;
-            let next_year = total.div_euclid(12);
+            let current_month = i64::from(entry.view_month.clamp(1, 12)) - 1;
+            let total =
+                i64::from(entry.view_year) * 12 + current_month + i64::from(request.delta_months);
+            let next_year = total
+                .div_euclid(12)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
             let next_month = (total.rem_euclid(12) + 1) as u8;
             entry.view_year = next_year;
             entry.view_month = next_month;

@@ -175,6 +175,9 @@ pub fn RangeSlider(
         format!("{:.1}–{:.1}{unit}", cur_start, cur_end)
     };
 
+    let start_z = if start_pct > 50.0 { "z-30" } else { "z-10" };
+    let thumb_classes = "pointer-events-none absolute inset-0 h-full w-full appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong [&::-webkit-slider-thumb]:bg-popover [&::-webkit-slider-thumb]:shadow-sm [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-4 [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-border-strong [&::-moz-range-thumb]:bg-popover [&::-moz-range-thumb]:shadow-sm focus:outline-none focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring/50 focus-visible:[&::-moz-range-thumb]:ring-2 focus-visible:[&::-moz-range-thumb]:ring-ring/50";
+
     rsx! {
         div {
             "data-slot": "range-slider",
@@ -197,13 +200,31 @@ pub fn RangeSlider(
                     aria_valuemin: "{lo}",
                     aria_valuemax: "{cur_end}",
                     aria_valuenow: "{cur_start}",
-                    class: "pointer-events-none absolute inset-0 z-10 h-full w-full appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong [&::-webkit-slider-thumb]:bg-popover [&::-webkit-slider-thumb]:shadow-sm focus:outline-none focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring/50",
+                    class: cn([thumb_classes, start_z]),
                     oninput: move |event: FormEvent| {
                         if !disabled
                             && let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
                             on_start_change.call(scale.clamp_snap(parsed).min(cur_end));
+                        }
+                    },
+                    onkeydown: move |event: KeyboardEvent| {
+                        if disabled {
+                            return;
+                        }
+                        let next = match event.key() {
+                            Key::ArrowRight | Key::ArrowUp => Some(cur_start + step_size),
+                            Key::ArrowLeft | Key::ArrowDown => Some(cur_start - step_size),
+                            Key::PageUp => Some(cur_start + step_size * 10.0),
+                            Key::PageDown => Some(cur_start - step_size * 10.0),
+                            Key::Home => Some(lo),
+                            Key::End => Some(cur_end),
+                            _ => None,
+                        };
+                        if let Some(target) = next {
+                            event.prevent_default();
+                            on_start_change.call(scale.clamp_snap(target).min(cur_end));
                         }
                     },
                 }
@@ -217,13 +238,31 @@ pub fn RangeSlider(
                     aria_valuemin: "{cur_start}",
                     aria_valuemax: "{hi}",
                     aria_valuenow: "{cur_end}",
-                    class: "pointer-events-none absolute inset-0 z-20 h-full w-full appearance-none bg-transparent [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-border-strong [&::-webkit-slider-thumb]:bg-popover [&::-webkit-slider-thumb]:shadow-sm focus:outline-none focus-visible:[&::-webkit-slider-thumb]:ring-2 focus-visible:[&::-webkit-slider-thumb]:ring-ring/50",
+                    class: cn([thumb_classes, "z-20"]),
                     oninput: move |event: FormEvent| {
                         if !disabled
                             && let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
                             on_end_change.call(scale.clamp_snap(parsed).max(cur_start));
+                        }
+                    },
+                    onkeydown: move |event: KeyboardEvent| {
+                        if disabled {
+                            return;
+                        }
+                        let next = match event.key() {
+                            Key::ArrowRight | Key::ArrowUp => Some(cur_end + step_size),
+                            Key::ArrowLeft | Key::ArrowDown => Some(cur_end - step_size),
+                            Key::PageUp => Some(cur_end + step_size * 10.0),
+                            Key::PageDown => Some(cur_end - step_size * 10.0),
+                            Key::Home => Some(cur_start),
+                            Key::End => Some(hi),
+                            _ => None,
+                        };
+                        if let Some(target) = next {
+                            event.prevent_default();
+                            on_end_change.call(scale.clamp_snap(target).max(cur_start));
                         }
                     },
                 }
