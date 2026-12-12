@@ -123,6 +123,23 @@ pub(crate) struct Projection<'w, 's> {
     >,
 }
 
+struct CloudError(FailureKind);
+
+impl CloudError {
+    fn into_team_error(self) -> TeamAccountError {
+        match self.0 {
+            FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
+            FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
+                TeamAccountError::AccessDenied
+            }
+            FailureKind::AuthorizationExpired => TeamAccountError::Expired,
+            FailureKind::NotLinked => TeamAccountError::NotLinked,
+            FailureKind::Storage | FailureKind::InvalidStore => TeamAccountError::SaveFailed,
+            _ => TeamAccountError::Unavailable,
+        }
+    }
+}
+
 impl Projection<'_, '_> {
     pub(crate) fn state(&self, active: Option<&ProfileRow>) -> Option<TeamAccountState> {
         let (root, error, disconnecting, pending_sync, available) = self.roots.single().ok()?;
@@ -138,16 +155,7 @@ impl Projection<'_, '_> {
             server_account_id: binding.and_then(|binding| binding.account_id.clone()),
             pending: disconnecting,
             sync_pending: pending_sync.is_some(),
-            error: error.map(|error| match error.0.kind() {
-                FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
-                FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
-                    TeamAccountError::AccessDenied
-                }
-                FailureKind::AuthorizationExpired => TeamAccountError::Expired,
-                FailureKind::NotLinked => TeamAccountError::NotLinked,
-                FailureKind::Storage | FailureKind::InvalidStore => TeamAccountError::SaveFailed,
-                _ => TeamAccountError::Unavailable,
-            }),
+            error: error.map(|error| CloudError(error.0.kind()).into_team_error()),
             ..TeamAccountState::default()
         };
         for (owner, id, phase, authorization) in &self.connections {
