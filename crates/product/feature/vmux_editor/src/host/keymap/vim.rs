@@ -422,14 +422,12 @@ impl VimInput<'_> {
                 vec![SetMode(EditMode::VisualLine)]
             }
             ":" => vec![EditCommand::OpenCommandLine],
-            "/" | "?" => {
-                vec![EditCommand::OpenFind {
-                    forward: key == "/",
-                }]
-            }
+            "/" | "?" => vec![EditCommand::OpenFind {
+                forward: key == "/",
+            }],
             "Escape" => {
                 self.reset();
-                vec![]
+                vec![EditCommand::CollapseCarets]
             }
             _ => vec![],
         }
