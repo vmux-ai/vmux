@@ -446,9 +446,10 @@ fn publish(
             continue;
         }
         if let Some(bytes) = &received.0 {
-            let Ok(loaded) =
-                crate::lsp::catalog::PackageCatalog(std::str::from_utf8(bytes).unwrap()).parse()
-            else {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                continue;
+            };
+            let Ok(loaded) = crate::lsp::catalog::PackageCatalog(text).parse() else {
                 continue;
             };
             let mut existing = HashMap::new();
