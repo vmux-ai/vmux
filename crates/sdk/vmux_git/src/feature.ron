@@ -35,6 +35,7 @@
                 "GitDiffRevealRequest",
                 "GitDiffNextRequest",
                 "GitDiffSeekRequest",
+                "GitDiffRetryRequest",
                 "GitBranchCollectionSelectRequest",
                 "GitBranchSelectRequest",
                 "GitBranchDiffSelectRequest",

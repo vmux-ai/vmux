@@ -59,6 +59,26 @@ impl VimInput<'_> {
             return Some(vec![]);
         }
 
+        if self.parser.g_pending {
+            self.parser.g_pending = false;
+            return Some(match key {
+                "u" => self.visual_op(Operator::Lower),
+                "U" => self.visual_op(Operator::Upper),
+                "~" => self.visual_op(Operator::ToggleCase),
+                "g" => {
+                    if let Some(n) = self.parser.count.take() {
+                        vec![Select(Motion::GotoLine(n.saturating_sub(1) as u32))]
+                    } else {
+                        vec![Select(Motion::DocStart)]
+                    }
+                }
+                "e" => self.motion_command(Motion::WordEndPrev),
+                "E" => self.motion_command(Motion::BigWordEndPrev),
+                "_" => self.motion_command(Motion::LastNonBlank),
+                _ => vec![],
+            });
+        }
+
         if let Some((forward, till)) = Self::find_prefix(key) {
             self.parser.pending_find = Some((forward, till));
             return Some(vec![]);
@@ -66,20 +86,6 @@ impl VimInput<'_> {
 
         if key == ";" || key == "," {
             return Some(self.repeat_find(key == ","));
-        }
-
-        if self.parser.g_pending {
-            self.parser.g_pending = false;
-            return Some(match key {
-                "u" => self.visual_op(Operator::Lower),
-                "U" => self.visual_op(Operator::Upper),
-                "~" => self.visual_op(Operator::ToggleCase),
-                "g" => vec![Select(Motion::DocStart)],
-                "e" => self.motion_command(Motion::WordEndPrev),
-                "E" => self.motion_command(Motion::BigWordEndPrev),
-                "_" => self.motion_command(Motion::LastNonBlank),
-                _ => vec![],
-            });
         }
 
         if let Some(m) = Self::motion_for(key) {

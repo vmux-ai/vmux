@@ -6,6 +6,13 @@ impl VimInput<'_> {
             return commands;
         }
         match key {
+            "G" => {
+                if let Some(n) = self.parser.count.take() {
+                    vec![Select(Motion::GotoLine(n.saturating_sub(1) as u32))]
+                } else {
+                    vec![Select(Motion::DocEnd)]
+                }
+            }
             "g" => {
                 self.parser.g_pending = true;
                 vec![]

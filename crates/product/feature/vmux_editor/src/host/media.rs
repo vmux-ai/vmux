@@ -374,11 +374,20 @@ fn file_open_external(
     if file.path != path {
         return;
     }
-    #[cfg(target_os = "macos")]
-    let program = "open";
-    #[cfg(not(target_os = "macos"))]
-    let program = "xdg-open";
-    if let Ok(mut child) = std::process::Command::new(program).arg(&path).spawn() {
+    let mut command = if cfg!(target_os = "macos") {
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg(&path);
+        cmd
+    } else if cfg!(target_os = "windows") {
+        let mut cmd = std::process::Command::new("rundll32.exe");
+        cmd.arg("url.dll,FileProtocolHandler").arg(&path);
+        cmd
+    } else {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(&path);
+        cmd
+    };
+    if let Ok(mut child) = command.spawn() {
         let _ = std::thread::Builder::new()
             .name("vmux-open-external".into())
             .spawn(move || {

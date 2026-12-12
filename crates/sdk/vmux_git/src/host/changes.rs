@@ -53,9 +53,13 @@ impl MutationAuthority<'_, '_> {
         display: &str,
         bytes: &[u8],
     ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(entity, display, bytes, |controller| {
-            controller.operations.toggle_stage
-        })
+        self.resolve_file(
+            entity,
+            display,
+            bytes,
+            |entry| entry.staged || entry.unstaged,
+            |controller| controller.operations.toggle_stage,
+        )
     }
 
     fn discard_file(
@@ -64,9 +68,13 @@ impl MutationAuthority<'_, '_> {
         display: &str,
         bytes: &[u8],
     ) -> Option<(PathBuf, PathBuf)> {
-        self.resolve_file(entity, display, bytes, |controller| {
-            controller.operations.discard
-        })
+        self.resolve_file(
+            entity,
+            display,
+            bytes,
+            |entry| entry.can_discard(),
+            |controller| controller.operations.discard,
+        )
     }
 
     fn resolve_file(
@@ -74,7 +82,8 @@ impl MutationAuthority<'_, '_> {
         entity: Entity,
         display: &str,
         bytes: &[u8],
-        eligible: impl FnOnce(&GitPageControllerState) -> bool,
+        entry_eligible: impl FnOnce(&crate::event::GitFileEntry) -> bool,
+        selected_eligible: impl FnOnce(&GitPageControllerState) -> bool,
     ) -> Option<(PathBuf, PathBuf)> {
         let root = self.root(entity)?;
         let requested = RequestPath::new(display, bytes).resolve(&root);
@@ -84,20 +93,22 @@ impl MutationAuthority<'_, '_> {
             return (file_path == path).then_some((root, path));
         }
         let (state, controller) = self.pages.get(entity).ok()?;
-        if !eligible(controller) {
+        let repository = crate::host::state::GitStateOps(state).repository()?;
+        if let Some(entry) = repository.files.iter().find(|entry| {
+            RepoEntryPath(&root)
+                .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
+                .is_some_and(|candidate| candidate == path)
+        }) {
+            return entry_eligible(entry).then_some((root, path));
+        }
+        if !selected_eligible(controller) {
             return None;
         }
-        let repository = crate::host::state::GitStateOps(state).repository()?;
         let selected = !controller.selected_abs_path.is_empty()
             && RepoEntryPath(&root)
                 .resolve(Path::new(&controller.selected_abs_path))
                 .is_some_and(|candidate| candidate == path);
-        let listed = repository.files.iter().any(|entry| {
-            RepoEntryPath(&root)
-                .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
-                .is_some_and(|candidate| candidate == path)
-        });
-        (selected || listed).then_some((root, path))
+        selected.then_some((root, path))
     }
 }
 
