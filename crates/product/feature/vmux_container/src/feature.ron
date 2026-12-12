@@ -62,7 +62,7 @@
         owns_subtree: true,
         title: "SQL Explorer",
         title_message_id: "explorer-sql-title",
-        icon: "Search",
+        icon: "Server",
         keywords: ["sql", "sqlite", "postgres", "query", "database", "triage"],
         command_bar: true,
         permissions: [

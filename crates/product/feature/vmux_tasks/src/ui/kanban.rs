@@ -11,7 +11,7 @@ use crate::{
 #[component]
 pub(super) fn TasksKanbanView(tasks: Vec<TaskItem>, selected_id: Option<String>) -> Element {
     rsx! {
-        div { class: "grid min-h-0 flex-1 grid-cols-4 items-start gap-2.5 overflow-x-auto overflow-y-hidden p-4",
+        div { class: "grid min-h-0 flex-1 grid-cols-1 items-start gap-2.5 overflow-y-auto p-4 md:grid-cols-2 xl:grid-cols-4 xl:overflow-y-hidden",
             for status in TaskStatus::ALL {
                 {
                     let column_tasks: Vec<TaskItem> = tasks
@@ -23,7 +23,7 @@ pub(super) fn TasksKanbanView(tasks: Vec<TaskItem>, selected_id: Option<String>)
                     rsx! {
                         section {
                             key: "{status.key()}",
-                            class: "flex max-h-full min-w-[14.5rem] flex-col rounded-xl border border-border/60 bg-card/55",
+                            class: "flex max-h-full min-w-0 flex-col rounded-xl border border-border/60 bg-card/55",
                             header { class: "flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5",
                                 h2 { class: "text-xs font-semibold tracking-tight text-foreground", {translate(status.label_id())} }
                                 span { class: "rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground", "{count}" }
@@ -58,9 +58,9 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
         TaskPriority::Low => "bg-muted-foreground/40",
     };
     let card_class = if selected {
-        "flex flex-col gap-2 rounded-lg border border-foreground/40 bg-background p-3 shadow-sm"
+        "flex min-w-0 flex-col gap-2 rounded-lg border border-foreground/40 bg-background p-3 shadow-sm"
     } else {
-        "flex flex-col gap-2 rounded-lg border border-border/60 bg-background/80 p-3 transition-colors hover:border-border"
+        "flex min-w-0 flex-col gap-2 rounded-lg border border-border/60 bg-background/80 p-3 transition-colors hover:border-border"
     };
     rsx! {
         div {
@@ -68,16 +68,16 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
             onclick: move |_| {
                 let _ = send(&TasksSelectRequest { task_id: Some(select_id.clone()) });
             },
-            div { class: "flex items-center justify-between gap-2",
-                div { class: "flex items-center gap-1.5 text-[10px] font-mono text-muted-foreground",
-                    span { class: "size-1.5 rounded-full {priority_dot}" }
-                    span { "{task.id}" }
+            div { class: "flex min-w-0 items-center justify-between gap-2",
+                div { class: "flex min-w-0 items-center gap-1.5 text-[10px] font-mono text-muted-foreground",
+                    span { class: "size-1.5 shrink-0 rounded-full {priority_dot}" }
+                    span { class: "shrink-0", "{task.id}" }
                     if !task.external_id.is_empty() {
-                        span { class: "rounded bg-foreground/[0.05] px-1 py-0.25", "{task.external_id}" }
+                        span { class: "truncate rounded bg-foreground/[0.05] px-1 py-0.25", "{task.external_id}" }
                     }
                 }
                 if !task.cycle.is_empty() {
-                    span { class: "truncate text-[10px] text-muted-foreground", "{task.cycle}" }
+                    span { class: "min-w-0 truncate text-[10px] text-muted-foreground", "{task.cycle}" }
                 }
             }
             div { class: "text-ui font-medium leading-snug text-foreground", "{task.title}" }
@@ -115,21 +115,21 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
                 }
             }
             div {
-                class: "flex items-center justify-between gap-2 border-t border-border/40 pt-2",
+                class: "flex min-w-0 items-center justify-between gap-1.5 border-t border-border/40 pt-2",
                 onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
                 button {
                     r#type: "button",
-                    class: "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",
+                    class: "inline-flex min-w-0 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",
                     onclick: move |event| {
                         event.stop_propagation();
                         let _ = send(&TasksLaunchSessionRequest { task_id: launch_id.clone() });
                     },
-                    LineIconView { icon: LineIcon::Play, class: "size-3".to_string() }
-                    {translate("tasks-start-session")}
+                    LineIconView { icon: LineIcon::Play, class: "size-3 shrink-0".to_string() }
+                    span { class: "truncate", {translate("tasks-start-session")} }
                 }
                 button {
                     r#type: "button",
-                    class: "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                    class: "inline-flex min-w-0 shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
                     onclick: move |event| {
                         event.stop_propagation();
                         let _ = send(&TasksUpdateStatusRequest {
@@ -137,8 +137,8 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
                             status: next_status,
                         });
                     },
-                    {translate(next_status.label_id())}
-                    LineIconView { icon: LineIcon::ChevronRight, class: "size-3".to_string() }
+                    span { class: "truncate", {translate(next_status.label_id())} }
+                    LineIconView { icon: LineIcon::ChevronRight, class: "size-3 shrink-0".to_string() }
                 }
             }
         }

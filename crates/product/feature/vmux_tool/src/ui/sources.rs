@@ -71,7 +71,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         },
                     }
                 }
-                div { class: "min-w-0 sm:col-span-2 lg:col-span-4",
+                div { class: "min-w-0 sm:col-span-2 lg:col-span-3",
                     Input {
                         size: InputSize::Sm,
                         placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
@@ -85,7 +85,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                     }
                 }
                 if is_stdio {
-                    div { class: "min-w-0 lg:col-span-3",
+                    div { class: "min-w-0 lg:col-span-4",
                         Input {
                             size: InputSize::Sm,
                             placeholder: "-y @scope/mcp",
@@ -99,7 +99,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         }
                     }
                 } else {
-                    div { class: "min-w-0 lg:col-span-3 flex items-center gap-2",
+                    div { class: "min-w-0 lg:col-span-4 flex items-center gap-2",
                         Input {
                             size: InputSize::Sm,
                             class: "min-w-0 flex-1",
