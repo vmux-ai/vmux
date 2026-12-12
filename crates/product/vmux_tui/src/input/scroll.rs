@@ -1,6 +1,5 @@
 use bevy::ecs::entity::Entity;
 use bevy::prelude::MessageWriter;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::TermScrollEvent;
 use vmux_layout::SelectRequest;
@@ -75,8 +74,8 @@ impl TuiModals<'_, '_> {
         if let Some(webview) = projection.layout_entity()
             && let Some(stack) = projection.active_stack_of(pane)
         {
-            self.commands.trigger(UiInput {
-                webview,
+            self.commands.trigger(UiEvent {
+                page: webview,
                 payload: SideSheetStackActivateRequest {
                     pane_id: pane.to_bits(),
                     stack_id: stack.to_bits(),

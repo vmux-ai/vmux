@@ -327,13 +327,13 @@ impl PreviewAccess<'_, '_> {
 }
 
 fn file_key(
-    trigger: On<UiInput<KeyStroke>>,
+    trigger: On<UiEvent<KeyStroke>>,
     documents: Query<&crate::edit::document::Revision, (With<Editor>, With<EditorKeymap>)>,
     app_keymaps: Query<&Keymap>,
     app_contexts: Query<&KeyContext>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let evt = &trigger.event().payload;
     if let (Ok(keymap), Ok(context), Some(pressed)) = (
         app_keymaps.single(),
@@ -569,8 +569,8 @@ fn document_key(
     if revision.0 != event.payload.revision {
         return;
     }
-    commands.trigger(UiInput {
-        webview: event.page,
+    commands.trigger(UiEvent {
+        page: event.page,
         payload: event.payload.stroke.clone(),
     });
 }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
-use bevy_cef::prelude::{HostWindow, UiInput};
+use bevy_cef::prelude::HostWindow;
 use vmux_ecs::page::{HostHistory, HostedPage, HostsPage, PagePlugin, PageReady, PrewarmPage};
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenTask,
@@ -22,8 +22,8 @@ use super::super::{PrewarmPagesPlugin, RendererPool, WarmPageSpare};
 #[derive(Resource, Default)]
 struct ReadyEvents(Vec<Entity>);
 
-fn record_ready(trigger: On<UiInput<PageReady>>, mut events: ResMut<ReadyEvents>) {
-    events.0.push(trigger.event().webview);
+fn record_ready(trigger: On<vmux_ecs::UiPageReady>, mut events: ResMut<ReadyEvents>) {
+    events.0.push(trigger.event().page);
 }
 
 #[test]

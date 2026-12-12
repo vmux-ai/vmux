@@ -4,11 +4,11 @@ use std::time::Duration;
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{BinIpcBlocked, UiInput};
+use bevy_cef::prelude::BinIpcBlocked;
 use vmux_api::VmuxRoute;
 use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
-    PageMetadataCatalog, PagePlacementCatalog, PagePlugin, PageReady,
+    PageMetadataCatalog, PagePlacementCatalog, PagePlugin,
 };
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled, PageOpenRequest,
@@ -186,10 +186,8 @@ impl HostedPageWriter<'_, '_> {
             .remove::<PendingWebviewReveal>()
             .remove::<PageIdentity>()
             .remove::<(SurfaceBlocked, BinIpcBlocked)>();
-        self.commands.trigger(UiInput {
-            webview: browser,
-            payload: PageReady {},
-        });
+        self.commands
+            .trigger(vmux_ecs::UiPageReady { page: browser });
     }
 }
 

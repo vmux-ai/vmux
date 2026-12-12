@@ -3,10 +3,8 @@ use std::time::Duration;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{BinIpcBlocked, UiInput};
-use vmux_ecs::page::{
-    HostHistory, HostsPage, PageMetadataCatalog, PageReady, PrewarmPage, PrewarmedPage,
-};
+use bevy_cef::prelude::BinIpcBlocked;
+use vmux_ecs::page::{HostHistory, HostsPage, PageMetadataCatalog, PrewarmPage, PrewarmedPage};
 use vmux_ecs::{
     KeyboardOwner, PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
     PageOpenSet, PageOpenTask,
@@ -124,10 +122,8 @@ impl WarmPageOpener<'_, '_> {
             SurfaceBlocked,
             BinIpcBlocked,
         )>();
-        self.commands.trigger(UiInput {
-            webview: existing,
-            payload: PageReady {},
-        });
+        self.commands
+            .trigger(vmux_ecs::UiPageReady { page: existing });
     }
 
     fn attach_or_spawn(
@@ -160,10 +156,7 @@ impl WarmPageOpener<'_, '_> {
                     WarmPageSpare,
                     PrewarmedPage,
                 )>();
-            self.commands.trigger(UiInput {
-                webview: spare,
-                payload: PageReady {},
-            });
+            self.commands.trigger(vmux_ecs::UiPageReady { page: spare });
         } else {
             let webview = self
                 .commands

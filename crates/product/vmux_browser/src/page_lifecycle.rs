@@ -1,9 +1,8 @@
 use bevy::prelude::*;
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use bevy_cef::prelude::{HostWindow, UiInput};
+use bevy_cef::prelude::HostWindow;
 use vmux_api::PageIcon;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::page::PageReady;
 use vmux_layout::LayoutCef;
 use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
 use vmux_page::LifecycleUpdate;
@@ -272,10 +271,7 @@ fn apply_batches(
             commands
                 .entity(key.webview)
                 .remove::<vmux_layout::Loading>();
-            commands.trigger(UiInput {
-                webview: key.webview,
-                payload: PageReady {},
-            });
+            commands.trigger(vmux_ecs::UiPageReady { page: key.webview });
         }
         if let Some(pending) = batch.frame_pending {
             page.frame_pending = pending;

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::{Browsers, HostWindow, UiInput};
+use bevy_cef::prelude::{Browsers, HostWindow};
 use vmux_api::input::KeyStroke;
 use vmux_ecs::event::{FileResizeEvent, FileUiState};
 use vmux_ecs::{ArchivedPage, PageMetadata, UiState};
@@ -188,8 +188,8 @@ impl ArchiveEditorFixture {
     }
 
     fn input<T: Send + Sync + 'static>(&mut self, view: Entity, payload: T) {
-        self.app.world_mut().trigger(UiInput {
-            webview: view,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: view,
             payload,
         });
         self.app.update();

@@ -9,8 +9,6 @@ use bevy::prelude::{
     App, Commands, IntoScheduleConfigs, Local, MinimalPlugins, On, Res, ResMut, Resource, Update,
 };
 use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::page::PageReady;
 use vmux_page::LifecycleUpdate;
 
 #[derive(Default, Resource)]
@@ -19,7 +17,7 @@ struct ReadyEvents(usize);
 #[derive(Resource)]
 struct LifecycleSender(PageLifecycleMailbox);
 
-fn record_ready(_: On<UiInput<PageReady>>, mut events: ResMut<ReadyEvents>) {
+fn record_ready(_: On<vmux_ecs::UiPageReady>, mut events: ResMut<ReadyEvents>) {
     events.0 += 1;
 }
 
