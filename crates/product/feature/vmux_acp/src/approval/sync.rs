@@ -216,13 +216,13 @@ fn finish_scope(
             }
             Ok(Err(error)) | Err(error) => {
                 warn!("approval scope IO failed: {error}");
+                let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
+                    vmux_ecs::OperationError::new("approval scope IO failed").unwrap()
+                });
                 commands
                     .entity(operation)
                     .remove::<(ScopeRequest, ScopeDispatched)>()
-                    .insert((
-                        OperationState::Failed,
-                        vmux_ecs::OperationError::new(error).unwrap(),
-                    ));
+                    .insert((OperationState::Failed, op_error));
             }
         }
         commands.entity(operation).remove::<JobResult<ScopeJob>>();
