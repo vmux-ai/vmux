@@ -274,7 +274,16 @@ pub(super) fn ChordEditor(id: String, path: String, text: String) -> Element {
                         feedback.set(None);
                         return;
                     }
-                    if matches!(key, Key::Control | Key::Shift | Key::Alt | Key::Meta) {
+                    if matches!(
+                        key,
+                        Key::Control
+                            | Key::Shift
+                            | Key::Alt
+                            | Key::Meta
+                            | Key::Super
+                            | Key::AltGraph
+                            | Key::CapsLock
+                    ) {
                         return;
                     }
                     let code = format!("{:?}", event.code());

@@ -279,6 +279,39 @@ impl AppSettingsMut<'_> {
         path_update::AppSettingsPath::set_at_path(&mut value_json, path, value)?;
         let mut new_settings: AppSettings = serde_json::from_value(value_json)
             .map_err(|e| format!("invalid value for path '{path}': {e}"))?;
+        if path.starts_with("shortcuts") {
+            let leader = new_settings
+                .shortcuts
+                .leader
+                .to_key_combo()
+                .ok_or_else(|| {
+                    format!(
+                        "unsupported shortcut key '{}'",
+                        new_settings.shortcuts.leader.key
+                    )
+                })?;
+            for entry in &new_settings.shortcuts.bindings {
+                if entry.binding.to_shortcut_with_leader(&leader).is_none() {
+                    return Err(format!(
+                        "unsupported shortcut binding for '{}'",
+                        entry.command
+                    ));
+                }
+            }
+        }
+        if let Some(terminal) = new_settings.terminal.as_mut() {
+            let default_name = terminal.default_theme.clone();
+            if let Some(theme) = terminal.themes.iter_mut().find(|t| t.name == default_name) {
+                match path {
+                    "terminal.font_size" => theme.font_size = terminal.font_size,
+                    "terminal.line_height" => theme.line_height = terminal.line_height,
+                    "terminal.padding" => theme.padding = terminal.padding,
+                    "terminal.cursor_style" => theme.cursor_style = terminal.cursor_style,
+                    "terminal.cursor_blink" => theme.cursor_blink = terminal.cursor_blink,
+                    _ => {}
+                }
+            }
+        }
         new_settings.agent.normalize();
         AppSettingsProjectsMut(&mut new_settings).normalize_projects();
         *self.0 = new_settings;

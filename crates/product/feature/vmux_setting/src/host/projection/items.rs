@@ -147,7 +147,30 @@ impl FieldProjector<'_> {
             (None, Value::Array(items)) => SettingsRenderFieldKind::Array {
                 items: ItemProjector(self).project(items, &path),
             },
-            (None, Value::Null) => return None,
+            (None, Value::Null) => {
+                let declared = spec.label.is_some()
+                    || spec.description.is_some()
+                    || spec.hint.is_some()
+                    || spec.placeholder.is_some()
+                    || spec.min.is_some()
+                    || spec.max.is_some()
+                    || spec.step.is_some();
+                if !declared {
+                    return None;
+                }
+                if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
+                    SettingsRenderFieldKind::Integer {
+                        value: drafts.get(&path).cloned().unwrap_or_default(),
+                    }
+                } else if path.ends_with(".visible") {
+                    SettingsRenderFieldKind::Toggle { value: false }
+                } else {
+                    SettingsRenderFieldKind::Text {
+                        value: drafts.get(&path).cloned().unwrap_or_default(),
+                        placeholder: spec.placeholder.clone(),
+                    }
+                }
+            }
         };
         Some(ItemProjector(self).finish_field(path, label, spec, value, kind))
     }
