@@ -32,7 +32,6 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["b
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true }
-bevy_cef = { workspace = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"] }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git" }

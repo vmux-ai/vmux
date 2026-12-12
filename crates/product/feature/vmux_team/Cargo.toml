@@ -20,7 +20,6 @@ host = [
     "dep:serde_json",
     "dep:vmux_ecs",
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:ron",
     "dep:vmux_command",
     "dep:vmux_layout",
@@ -48,7 +47,6 @@ uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
 bevy = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }

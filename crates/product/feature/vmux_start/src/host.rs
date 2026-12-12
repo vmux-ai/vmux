@@ -514,7 +514,6 @@ mod tests {
         fn start() -> Self {
             let mut app = App::new();
             app.add_plugins((MinimalPlugins, StartPlugin))
-                .insert_non_send(bevy_cef::prelude::Browsers::default())
                 .init_resource::<EmittedIds>()
                 .add_observer(capture_state);
             Self(app)
@@ -539,8 +538,7 @@ mod tests {
     #[test]
     fn completed_session_transitions_release_the_hidden_launcher() {
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, StartPlugin))
-            .insert_non_send(bevy_cef::prelude::Browsers::default());
+        app.add_plugins((bevy::prelude::MinimalPlugins, StartPlugin));
         let page = app
             .world_mut()
             .spawn((
@@ -620,7 +618,6 @@ mod tests {
     fn presented_start_reclaims_prompt_focus_once_without_focusing_prewarmed_pages() {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StartPlugin))
-            .insert_non_send(bevy_cef::prelude::Browsers::default())
             .init_resource::<EmittedIds>()
             .add_observer(capture_state);
         let metadata = PageMetadata {
