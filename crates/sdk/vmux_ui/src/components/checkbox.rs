@@ -18,10 +18,10 @@ impl CheckboxTone {
     fn classes(self) -> &'static str {
         match self {
             Self::Primary => {
-                "border-control-border bg-control-bg text-primary-foreground shadow-xs hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)]"
+                "border-control-border bg-control-bg text-primary-foreground shadow-xs hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)] data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary"
             }
             Self::Neutral => {
-                "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80"
+                "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80 data-[state=indeterminate]:border-foreground/80 data-[state=indeterminate]:bg-foreground/80"
             }
         }
     }
@@ -30,17 +30,30 @@ impl CheckboxTone {
 #[component]
 pub fn Checkbox(
     checked: bool,
+    #[props(default)] indeterminate: bool,
     #[props(default)] tone: CheckboxTone,
     #[props(default)] disabled: bool,
     #[props(default)] on_checked_change: Option<EventHandler<bool>>,
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
-    let state = if checked { "checked" } else { "unchecked" };
-    let aria_checked = if checked { "true" } else { "false" };
+    let state = if indeterminate {
+        "indeterminate"
+    } else if checked {
+        "checked"
+    } else {
+        "unchecked"
+    };
+    let aria_checked = if indeterminate {
+        "mixed"
+    } else if checked {
+        "true"
+    } else {
+        "false"
+    };
     let merged = Attributes::new()
         .class(cn([CHECKBOX_BASE, tone.classes()]))
         .merge(attributes);
-    let indicator_state = if checked {
+    let indicator_state = if checked || indeterminate {
         "scale-100 opacity-100"
     } else {
         "scale-50 opacity-0"
@@ -57,7 +70,7 @@ pub fn Checkbox(
                 if !disabled
                     && let Some(handler) = on_checked_change
                 {
-                    handler.call(!checked);
+                    handler.call(indeterminate || !checked);
                 }
             },
             ..merged,
@@ -67,7 +80,11 @@ pub fn Checkbox(
                 Icon {
                     stroke_width: 2.75,
                     class: "size-3",
-                    path { d: "M5 12.5 9.5 17 19 7.5" }
+                    if indeterminate {
+                        path { d: "M6 12h12" }
+                    } else {
+                        path { d: "M5 12.5 9.5 17 19 7.5" }
+                    }
                 }
             }
         }

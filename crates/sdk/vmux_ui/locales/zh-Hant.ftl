@@ -1798,3 +1798,5 @@ explorer-sql-snippets = 片段
 explorer-sql-history = 最近
 explorer-sql-results = 結果
 explorer-sql-clear = 清除
+common-decrease = 減少
+common-increase = 增加

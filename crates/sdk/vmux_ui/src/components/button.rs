@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use crate::components::meter::{Spinner, SpinnerSize};
 use crate::components::tooltip::Tooltip;
 use crate::icon::{LineIcon, LineIconView};
 use crate::primitives::Attributes;
@@ -91,6 +92,7 @@ impl IconButtonSize {
 pub fn Button(
     #[props(default)] variant: ButtonVariant,
     #[props(default)] size: ButtonSize,
+    #[props(default)] loading: bool,
     #[props(extends=GlobalAttributes)]
     #[props(extends=button)]
     attributes: Vec<Attribute>,
@@ -99,29 +101,38 @@ pub fn Button(
     onmouseup: Option<EventHandler<MouseEvent>>,
     children: Element,
 ) -> Element {
-    let class = cn([BUTTON_BASE, size.classes(), variant.classes()]);
+    let busy_class = if loading {
+        "pointer-events-none opacity-75"
+    } else {
+        ""
+    };
+    let class = cn([BUTTON_BASE, size.classes(), variant.classes(), busy_class]);
     let has_type = attributes.iter().any(|attr| attr.name == "type");
     let merged = Attributes::new().class(class).merge(attributes);
 
     rsx! {
         button {
             r#type: (!has_type).then_some("button"),
+            aria_busy: loading.then_some("true"),
             onclick: move |event| {
-                if let Some(f) = &onclick {
+                if !loading && let Some(f) = &onclick {
                     f.call(event);
                 }
             },
             onmousedown: move |event| {
-                if let Some(f) = &onmousedown {
+                if !loading && let Some(f) = &onmousedown {
                     f.call(event);
                 }
             },
             onmouseup: move |event| {
-                if let Some(f) = &onmouseup {
+                if !loading && let Some(f) = &onmouseup {
                     f.call(event);
                 }
             },
             ..merged,
+            if loading {
+                Spinner { size: SpinnerSize::Xs }
+            }
             {children}
         }
     }
