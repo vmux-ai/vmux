@@ -1,5 +1,4 @@
 use bevy::prelude::{Commands, Entity};
-use bevy_cef::prelude::UiInput;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
 };
@@ -82,8 +81,8 @@ impl TuiModals<'_, '_> {
             }
             b'x' | b'd' if len > 1 => {
                 if let (Some(space), Some(webview)) = (spaces.get(picker.selected), webview) {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceDeleteRequest {
                             space_id: space.id.clone(),
                         },
@@ -94,8 +93,8 @@ impl TuiModals<'_, '_> {
             }
             b'\r' | b'\n' => {
                 if let (Some(space), Some(webview)) = (spaces.get(picker.selected), webview) {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: SpaceAttachRequest {
                             space_id: space.id.clone(),
                         },
@@ -169,8 +168,8 @@ impl SpacePickerEditor<'_, '_, '_, '_, '_> {
                 if let Some(webview) = self.projection.layout_entity() {
                     match mode {
                         SpacePickerMode::Create { draft } if !draft.trim().is_empty() => {
-                            self.commands.trigger(UiInput {
-                                webview,
+                            self.commands.trigger(vmux_ecs::UiEvent {
+                                page: webview,
                                 payload: SpaceCreateRequest {
                                     name: draft.trim().to_owned(),
                                 },
@@ -179,8 +178,8 @@ impl SpacePickerEditor<'_, '_, '_, '_, '_> {
                             display.modal_closed = true;
                         }
                         SpacePickerMode::Rename { space_id, draft } if !draft.trim().is_empty() => {
-                            self.commands.trigger(UiInput {
-                                webview,
+                            self.commands.trigger(vmux_ecs::UiEvent {
+                                page: webview,
                                 payload: SpaceRenameRequest {
                                     space_id,
                                     name: draft.trim().to_owned(),

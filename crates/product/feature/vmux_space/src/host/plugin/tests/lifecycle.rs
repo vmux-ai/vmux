@@ -195,8 +195,8 @@ fn form_regeneration_excludes_canonical_names_and_current_drafts() {
             .world_mut()
             .spawn((Space, SpaceId(name.into()), Name::new(name)));
     }
-    fixture.app.world_mut().trigger(UiInput {
-        webview: fixture.webview,
+    fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: fixture.webview,
         payload: SpaceFormOpenRequest {
             space_id: None,
             draft: String::new(),
@@ -211,8 +211,8 @@ fn form_regeneration_excludes_canonical_names_and_current_drafts() {
             .unwrap()
             .0
             .clone();
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.webview,
+        fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: fixture.webview,
             payload: SpaceFormRegenerateRequest,
         });
         fixture.app.world_mut().flush();
@@ -280,8 +280,8 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
         .id();
     let webview = app.world_mut().spawn(HostWindow(second_window)).id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: SpaceAttachRequest {
             space_id: "shared".to_string(),
         },
@@ -341,8 +341,8 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
     ));
     let webview = app.world_mut().spawn(HostWindow(second_window)).id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: SpaceDeleteRequest {
             space_id: "shared".to_string(),
         },
@@ -407,8 +407,8 @@ fn rename_preserves_space_identity_and_tab_membership() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: Entity::PLACEHOLDER,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page: Entity::PLACEHOLDER,
         payload: SpaceRenameRequest {
             space_id: "rename-src-test".to_string(),
             name: "Vmux Ai/Vmux".to_string(),

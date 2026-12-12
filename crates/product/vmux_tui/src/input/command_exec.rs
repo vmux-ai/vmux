@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use bevy::prelude::{Entity, MessageWriter};
-use bevy_cef::prelude::UiInput;
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
@@ -41,8 +40,8 @@ impl TuiModals<'_, '_> {
                 }
                 let path_str = target_path.to_string_lossy().into_owned();
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: ProjectActivateRequest {
                             path: path_str.clone(),
                             branch: String::new(),
@@ -65,8 +64,8 @@ impl TuiModals<'_, '_> {
                     })
                     .ok_or_else(|| format!("Project not found: {target}"))?;
                 if let Some(webview) = webview {
-                    self.commands.trigger(UiInput {
-                        webview,
+                    self.commands.trigger(vmux_ecs::UiEvent {
+                        page: webview,
                         payload: ProjectForgetRequest {
                             path: found.path.clone(),
                         },
