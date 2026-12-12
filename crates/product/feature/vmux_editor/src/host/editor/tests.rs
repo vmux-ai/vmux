@@ -1,6 +1,7 @@
 use super::*;
-use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers, UiInput};
+use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
 use vmux_ecs::PageMetadata;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
     FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileOpenEvent,
 };
@@ -116,16 +117,16 @@ impl Session {
     }
 
     fn reopen_with_encoding(&mut self, encoding: FileEncoding) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.entity,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.entity,
             payload: FileEncodingReopenRequest { encoding },
         });
         self.settle();
     }
 
     fn save_with_encoding(&mut self, encoding: FileEncoding) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.entity,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.entity,
             payload: FileEncodingSaveRequest { encoding },
         });
         self.settle();
@@ -138,8 +139,8 @@ impl Session {
 
     fn select(&mut self, name: &str) {
         let path = self.dir.path().join(name).to_string_lossy().into_owned();
-        self.app.world_mut().trigger(UiInput {
-            webview: self.entity,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.entity,
             payload: FileOpenEvent { path },
         });
         self.app.world_mut().flush();

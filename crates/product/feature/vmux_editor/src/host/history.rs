@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, MessageReader, MessageWriter, Plugin, Query, With};
 use vmux_ecs::PageMetadata;
+#[cfg(test)]
+use vmux_ecs::UiEvent;
 use vmux_ecs::page::{HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed};
 use vmux_path::FileUrl;
 
@@ -58,7 +60,6 @@ fn record_file_view_visit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_cef::prelude::UiInput;
     use vmux_ecs::event::FileOpenEvent;
     use vmux_ecs::page::{HostHistoryDelta, HostHistoryStep};
     use vmux_ecs::page_open::PageOpenTask;
@@ -107,8 +108,8 @@ mod tests {
 
         fn open(&mut self, name: &str) {
             let path = self.dir.path().join(name).to_string_lossy().into_owned();
-            self.app.world_mut().trigger(UiInput {
-                webview: self.view,
+            self.app.world_mut().trigger(UiEvent {
+                page: self.view,
                 payload: FileOpenEvent { path },
             });
             self.app.update();

@@ -1,10 +1,10 @@
 use crate::host::editor::EditReadOnly;
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
 use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::driver::fs::EditorFsIo;
 use crate::host::editor::FileView;
@@ -15,7 +15,7 @@ pub(super) struct EncodingPlugin;
 
 impl Plugin for EncodingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             FileEncodingReopenRequest,
             FileEncodingSaveRequest,
         )>::default())
@@ -25,12 +25,12 @@ impl Plugin for EncodingPlugin {
 }
 
 fn reopen_with(
-    trigger: On<UiInput<FileEncodingReopenRequest>>,
+    trigger: On<UiEvent<FileEncodingReopenRequest>>,
     views: Query<&FileView>,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::CloseDocument>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let encoding = trigger.event().payload.encoding;
     let Ok(view) = views.get(entity) else {
         return;
@@ -56,11 +56,11 @@ fn reopen_with(
 }
 
 fn save_with(
-    trigger: On<UiInput<FileEncodingSaveRequest>>,
+    trigger: On<UiEvent<FileEncodingSaveRequest>>,
     editors: Query<EditReadOnly>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(edit) = editors.get(entity) else {
         return;
     };

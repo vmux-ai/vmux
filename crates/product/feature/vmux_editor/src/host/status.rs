@@ -1,11 +1,11 @@
 use crate::host::editor::{Edit, EditReadOnly};
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::FileUiStateWrite;
 pub use vmux_ecs::event::FileViewModeRequest;
 use vmux_ecs::event::*;
 use vmux_ecs::page::PageReady;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_setting::{AppSettings, SettingsSaveRequest};
 
 use crate::host::editor::{Editor, FileDocumentRevision, FileView};
@@ -22,7 +22,7 @@ impl Plugin for StatusPlugin {
         app.add_systems(Startup, spawn_shared_file_view_mode)
             .add_message::<SettingsSaveRequest>()
             .add_message::<FileViewModeRequest>()
-            .add_plugins(UiEventPlugin::<(FileViewModeSet, FileKeymapSet)>::default())
+            .add_plugins(UiIpcEventPlugin::<(FileViewModeSet, FileKeymapSet)>::default())
             .add_systems(
                 Update,
                 (send_initial_meta, send_initial_text_meta).after(EditorFileLoadedSet),
@@ -314,12 +314,12 @@ fn apply_file_view_mode_requests(
 }
 
 fn file_view_mode_set(
-    trigger: On<UiInput<FileViewModeSet>>,
+    trigger: On<UiEvent<FileViewModeSet>>,
     files: Query<(&FileView, Option<EditReadOnly>)>,
     state: Single<(&mut SharedFileViewMode, &mut FileViewModeRevision)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((file, edit)) = files.get(entity) else {
         return;
     };
@@ -339,12 +339,12 @@ fn file_view_mode_set(
 }
 
 fn file_keymap_set(
-    trigger: On<UiInput<FileKeymapSet>>,
+    trigger: On<UiEvent<FileKeymapSet>>,
     views: Query<(), With<FileView>>,
     mut settings: ResMut<AppSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    if !views.contains(trigger.event().webview) {
+    if !views.contains(trigger.event().page) {
         return;
     }
     let keymap = trigger.event().payload.keymap;
@@ -391,8 +391,8 @@ mod tests {
             })
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: first,
+        app.world_mut().trigger(UiEvent {
+            page: first,
             payload: FileViewModeSet {
                 mode: FileViewMode::Diff,
             },
@@ -404,8 +404,8 @@ mod tests {
         let mut revisions = app.world_mut().query::<&FileViewModeRevision>();
         assert_eq!(revisions.single(app.world()).unwrap().0, 2);
 
-        app.world_mut().trigger(UiInput {
-            webview: first,
+        app.world_mut().trigger(UiEvent {
+            page: first,
             payload: FileViewModeSet {
                 mode: FileViewMode::Diff,
             },
@@ -446,8 +446,8 @@ mod tests {
             ))
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: FileViewModeSet {
                 mode: FileViewMode::Note,
             },
@@ -501,8 +501,8 @@ mod tests {
         ));
         let other = app.world_mut().spawn_empty().id();
 
-        app.world_mut().trigger(UiInput {
-            webview: other,
+        app.world_mut().trigger(UiEvent {
+            page: other,
             payload: FileViewModeSet {
                 mode: FileViewMode::Diff,
             },

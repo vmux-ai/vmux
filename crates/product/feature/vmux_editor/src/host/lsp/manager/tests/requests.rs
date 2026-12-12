@@ -1,6 +1,6 @@
 use super::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::OperationState;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::FileCodeActionPick;
 
 #[test]
@@ -243,8 +243,8 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
             }
             _ => unreachable!(),
         }
-        fixture.app.world_mut().trigger(UiInput {
-            webview: owner,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: owner,
             payload: FileCodeActionPick { index: 0 },
         });
         if change == 0 {
@@ -314,8 +314,8 @@ fn offered_edits_keep_their_origin_until_the_action_is_picked() {
             }
             _ => unreachable!(),
         }
-        fixture.app.world_mut().trigger(UiInput {
-            webview: fixture.view,
+        fixture.app.world_mut().trigger(UiEvent {
+            page: fixture.view,
             payload: FileCodeActionPick { index: 0 },
         });
         fixture.app.update();

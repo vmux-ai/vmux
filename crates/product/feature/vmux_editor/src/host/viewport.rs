@@ -1,7 +1,8 @@
 use crate::host::editor::{Edit, EditItem};
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::*;
+#[cfg(test)]
+use bevy_cef::prelude::Browsers;
 use vmux_ecs::event::{
     FileCursorEvent, FileFoldToggle, FileResizeEvent, FileScrollByEvent, FileScrollEvent,
     FileViewportPatch,
@@ -9,6 +10,7 @@ use vmux_ecs::event::{
 use vmux_ecs::scroll::{
     EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, ViewportRows,
 };
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::host::edit::Selection;
 use crate::host::editor::FileView;
@@ -21,7 +23,7 @@ pub(crate) struct ViewportPlugin;
 impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HighlightScheme>()
-            .add_plugins(UiEventPlugin::<(FileResizeEvent, FileScrollEvent)>::default())
+            .add_plugins(UiIpcEventPlugin::<(FileResizeEvent, FileScrollEvent)>::default())
             .add_systems(
                 Update,
                 (
@@ -418,11 +420,11 @@ fn sync_wrap_settings(
 }
 
 fn file_resize(
-    trigger: On<UiInput<FileResizeEvent>>,
+    trigger: On<UiEvent<FileResizeEvent>>,
     mut views: Query<(&mut FileViewport, Option<Edit>, Has<EditorKeymap>)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let event = &trigger.event().payload;
     let Ok((mut viewport, edit, has_keymap)) = views.get_mut(entity) else {
         return;
@@ -444,11 +446,11 @@ fn file_resize(
 }
 
 fn file_scroll(
-    trigger: On<UiInput<FileScrollEvent>>,
+    trigger: On<UiEvent<FileScrollEvent>>,
     mut views: Query<(Edit, &mut FileViewport), With<EditorKeymap>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let event = &trigger.event().payload;
     let Ok((mut edit, mut viewport)) = views.get_mut(entity) else {
         return;
@@ -464,11 +466,11 @@ fn file_scroll(
 }
 
 fn file_fold_toggle(
-    trigger: On<UiInput<FileFoldToggle>>,
+    trigger: On<UiEvent<FileFoldToggle>>,
     mut views: Query<Edit, (With<EditorKeymap>, With<FileViewport>)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let line = trigger.event().payload.line;
     let Ok(mut edit) = views.get_mut(entity) else {
         return;
@@ -724,8 +726,8 @@ mod tests {
     #[test]
     fn a_report_that_asks_for_no_rows_still_moves_the_host_viewport() {
         let (mut app, entity) = Fixture::scrolling(0, 40);
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: FileScrollEvent {
                 top_row: 120,
                 needs_rows: false,
@@ -750,8 +752,8 @@ mod tests {
     #[test]
     fn a_report_past_the_end_is_clamped_to_the_last_screenful() {
         let (mut app, entity) = Fixture::scrolling(0, 40);
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: FileScrollEvent {
                 top_row: 9_000,
                 needs_rows: true,

@@ -1,5 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
+#[cfg(test)]
+use vmux_ecs::UiEvent;
+use vmux_ecs::UiIpcEventPlugin;
 pub use vmux_ecs::event::GlobalSearchRequest;
 use vmux_ecs::event::{
     ExplorerGoto, ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
@@ -14,7 +16,7 @@ pub(super) struct SearchPlugin;
 impl Plugin for SearchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(
+            UiIpcEventPlugin::<(
                 ExplorerGoto,
                 ExplorerSearchOpen,
                 ExplorerSearchGroupToggle,
@@ -164,7 +166,6 @@ mod tests {
     use crate::host::explorer::ExplorerPanelDefaults;
     use crate::host::explorer::panel::StackExplorerVisibility;
     use bevy::ecs::message::Messages;
-    use bevy_cef::prelude::UiInput;
     use bevy_cef::prelude::{BinIpcEventRawBuffer, Browsers};
     use vmux_ecs::event::ExplorerSearchRequest;
 
@@ -316,8 +317,8 @@ mod tests {
                 path: PathBuf::from("/project/a.rs"),
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(UiEvent {
+            page: view,
             payload: ExplorerSearchRequest {
                 query: "first".to_string(),
                 regex: false,
@@ -331,8 +332,8 @@ mod tests {
             .get::<ExplorerSearchQuery>(view)
             .unwrap()
             .generation;
-        app.world_mut().trigger(UiInput {
-            webview: view,
+        app.world_mut().trigger(UiEvent {
+            page: view,
             payload: ExplorerSearchClear,
         });
         app.world_mut().trigger(ExplorerSearchCompleted {
@@ -364,8 +365,8 @@ mod tests {
                 path: PathBuf::from("/x.rs"),
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: ExplorerGoto {
                 path: "/x.rs".to_string(),
                 line: 12,

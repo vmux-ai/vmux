@@ -1,8 +1,8 @@
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::{
     ExplorerSearchClear, ExplorerSearchCollapseAll, ExplorerSearchDraftRequest,
     ExplorerSearchGroupToggle, ExplorerSearchOpen, ExplorerSearchRequest,
@@ -30,11 +30,11 @@ impl Plugin for InputPlugin {
 }
 
 fn draft(
-    trigger: On<UiInput<ExplorerSearchDraftRequest>>,
+    trigger: On<UiEvent<ExplorerSearchDraftRequest>>,
     mut queries: Query<&mut ExplorerSearchQuery>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     if let Ok(mut query) = queries.get_mut(entity) {
         if ExplorerSearchQueryOps(&query).matches_form(
@@ -68,11 +68,11 @@ fn draft(
 }
 
 fn begin(
-    trigger: On<UiInput<ExplorerSearchRequest>>,
+    trigger: On<UiEvent<ExplorerSearchRequest>>,
     mut queries: Query<&mut ExplorerSearchQuery>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     let generation = if let Ok(mut query) = queries.get_mut(entity) {
         ExplorerSearchQueryMut(&mut query).set_form(
@@ -107,11 +107,11 @@ fn begin(
 }
 
 fn open(
-    trigger: On<UiInput<ExplorerSearchOpen>>,
+    trigger: On<UiEvent<ExplorerSearchOpen>>,
     mut results: Query<&mut ExplorerSearchResults>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     if let Ok(mut search) = results.get_mut(entity) {
         search.opened =
@@ -131,11 +131,11 @@ fn open(
 }
 
 fn toggle_group(
-    trigger: On<UiInput<ExplorerSearchGroupToggle>>,
+    trigger: On<UiEvent<ExplorerSearchGroupToggle>>,
     mut results: Query<&mut ExplorerSearchResults>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut search) = results.get_mut(entity) else {
         return;
     };
@@ -149,11 +149,11 @@ fn toggle_group(
 }
 
 fn collapse_all(
-    trigger: On<UiInput<ExplorerSearchCollapseAll>>,
+    trigger: On<UiEvent<ExplorerSearchCollapseAll>>,
     mut results: Query<&mut ExplorerSearchResults>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut search) = results.get_mut(entity) else {
         return;
     };
@@ -166,11 +166,11 @@ fn collapse_all(
 }
 
 fn clear(
-    trigger: On<UiInput<ExplorerSearchClear>>,
+    trigger: On<UiEvent<ExplorerSearchClear>>,
     mut queries: Query<&mut ExplorerSearchQuery>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     if let Ok(mut query) = queries.get_mut(entity) {
         ExplorerSearchQueryMut(&mut query).clear();
     } else {

@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,
@@ -34,12 +34,12 @@ impl Plugin for DialogPlugin {
 }
 
 fn open_file_prompt(
-    trigger: On<UiInput<ExplorerCreateFilePromptRequest>>,
+    trigger: On<UiEvent<ExplorerCreateFilePromptRequest>>,
     views: Query<&UsesExplorerTree>,
     trees: ExplorerTreeLookup,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(tree_of) = views.get(entity) else {
         return;
     };
@@ -69,12 +69,12 @@ fn open_file_prompt(
 }
 
 fn open_directory_prompt(
-    trigger: On<UiInput<ExplorerCreateDirectoryPromptRequest>>,
+    trigger: On<UiEvent<ExplorerCreateDirectoryPromptRequest>>,
     views: Query<&UsesExplorerTree>,
     trees: ExplorerTreeLookup,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(tree_of) = views.get(entity) else {
         return;
     };
@@ -103,8 +103,8 @@ fn open_directory_prompt(
         ));
 }
 
-fn open_rename_prompt(trigger: On<UiInput<ExplorerRenamePromptRequest>>, mut commands: Commands) {
-    let entity = trigger.event().webview;
+fn open_rename_prompt(trigger: On<UiEvent<ExplorerRenamePromptRequest>>, mut commands: Commands) {
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     commands
         .entity(entity)
@@ -127,8 +127,8 @@ fn open_rename_prompt(trigger: On<UiInput<ExplorerRenamePromptRequest>>, mut com
         ));
 }
 
-fn open_delete_prompt(trigger: On<UiInput<ExplorerDeletePromptRequest>>, mut commands: Commands) {
-    let entity = trigger.event().webview;
+fn open_delete_prompt(trigger: On<UiEvent<ExplorerDeletePromptRequest>>, mut commands: Commands) {
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     commands
         .entity(entity)
@@ -152,11 +152,11 @@ fn open_delete_prompt(trigger: On<UiInput<ExplorerDeletePromptRequest>>, mut com
 }
 
 fn update_draft(
-    trigger: On<UiInput<ExplorerPromptDraftRequest>>,
+    trigger: On<UiEvent<ExplorerPromptDraftRequest>>,
     mut drafts: Query<&mut PromptDraft>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut draft) = drafts.get_mut(entity) else {
         return;
     };
@@ -181,11 +181,11 @@ type Prompts<'w, 's> = Query<
 >;
 
 fn submit_prompt(
-    trigger: On<UiInput<ExplorerPromptSubmitRequest>>,
+    trigger: On<UiEvent<ExplorerPromptSubmitRequest>>,
     prompts: Prompts,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((target, draft, create_file, create_directory, rename, delete)) = prompts.get(entity)
     else {
         return;
@@ -231,9 +231,9 @@ fn submit_prompt(
         .insert(PromptDirty);
 }
 
-fn dismiss_prompt(trigger: On<UiInput<ExplorerPromptDismissRequest>>, mut commands: Commands) {
+fn dismiss_prompt(trigger: On<UiEvent<ExplorerPromptDismissRequest>>, mut commands: Commands) {
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event().page)
         .remove::<(
             CreateFilePrompt,
             CreateDirectoryPrompt,

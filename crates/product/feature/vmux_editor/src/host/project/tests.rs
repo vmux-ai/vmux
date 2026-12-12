@@ -1,7 +1,7 @@
 use super::*;
-use bevy_cef::prelude::UiInput;
 use std::collections::BTreeSet;
 use vmux_ecs::OperationState;
+use vmux_ecs::UiEvent;
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_project::filesystem::FileStore;
 use vmux_session::{SessionSummary, StageSummary};
@@ -104,8 +104,8 @@ impl ProjectPage {
     }
 
     fn remove(&mut self, url: &str) -> Entity {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.view,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.view,
             payload: ProjectDeleteRequest {
                 url: url.to_string(),
             },
@@ -119,8 +119,8 @@ impl ProjectPage {
     }
 
     fn archive(&mut self, url: &str) {
-        self.app.world_mut().trigger(UiInput {
-            webview: self.view,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.view,
             payload: ProjectArchiveRequest {
                 url: url.to_string(),
                 archived: true,

@@ -17,6 +17,7 @@ use vmux_command::CommandInvocation;
 use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, WriteCommandBarRequests};
 use vmux_command::{KeyCombo, KeyContext, Keymap, KeymapOps};
 use vmux_ecs::event::*;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_setting::AppSettings;
 
 use crate::edit::{EditCommand, Motion, Selection};
@@ -46,19 +47,19 @@ impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(EditExecutionPlugin)
             .add_message::<CommandBarOpenRequest>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 FileOpenEvent,
                 DocumentTextInput,
                 DocumentKeyInput,
                 DocumentPointerInput,
                 FileCheckoutPreviewRequest,
             )>::default())
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 KnowledgeLinkOpen,
                 DocumentPropertyInput,
                 DocumentFindInput,
-                ExRequest,
             )>::default())
+            .add_plugins(UiEventPlugin::<(ExRequest,)>::default())
             .add_message::<ExLineSubmitted>()
             .add_message::<OpenExRequest>()
             .add_systems(Update, open_ex.in_set(WriteCommandBarRequests))
@@ -365,11 +366,11 @@ fn file_key(
 }
 
 fn file_text_input(
-    trigger: On<UiInput<DocumentTextInput>>,
+    trigger: On<UiEvent<DocumentTextInput>>,
     q: Query<(EditReadOnly, &crate::host::editor::FileDocumentRevision)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let text = trigger.event().payload.text.clone();
     if text.is_empty() {
         return;
@@ -391,11 +392,11 @@ fn file_text_input(
 }
 
 fn file_property_edit(
-    trigger: On<UiInput<DocumentPropertyInput>>,
+    trigger: On<UiEvent<DocumentPropertyInput>>,
     q: Query<(EditReadOnly, &crate::host::editor::FileDocumentRevision)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let Ok((edit, revision)) = q.get(entity) else {
         return;
     };
@@ -459,7 +460,7 @@ fn run_submitted_ex_lines(
 }
 
 fn file_find_request(
-    trigger: On<UiInput<DocumentFindInput>>,
+    trigger: On<UiEvent<DocumentFindInput>>,
     mut q: Query<(
         Edit,
         &mut FileFindState,
@@ -467,7 +468,7 @@ fn file_find_request(
     )>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let request = trigger.event().payload.clone();
     let Ok((mut edit, mut state, revision)) = q.get_mut(entity) else {
         return;
@@ -513,7 +514,7 @@ fn file_find_request(
 }
 
 fn file_pointer(
-    trigger: On<UiInput<DocumentPointerInput>>,
+    trigger: On<UiEvent<DocumentPointerInput>>,
     mut q: Query<(
         Edit,
         &EditorKeymap,
@@ -522,7 +523,7 @@ fn file_pointer(
     )>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let p = trigger.event().payload;
     let Ok((mut edit, keymap, mut parser, revision)) = q.get_mut(entity) else {
         return;
@@ -557,19 +558,19 @@ fn file_pointer(
 }
 
 fn document_key(
-    trigger: On<UiInput<DocumentKeyInput>>,
+    trigger: On<UiEvent<DocumentKeyInput>>,
     revisions: Query<&crate::host::editor::FileDocumentRevision>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let Ok(revision) = revisions.get(event.webview) else {
+    let Ok(revision) = revisions.get(event.page) else {
         return;
     };
     if revision.0 != event.payload.revision {
         return;
     }
     commands.trigger(UiInput {
-        webview: event.webview,
+        webview: event.page,
         payload: event.payload.stroke.clone(),
     });
 }

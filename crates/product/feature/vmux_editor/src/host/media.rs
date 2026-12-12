@@ -3,13 +3,13 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Entity, Plugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput, set_media_allowlist};
+use bevy_cef::prelude::set_media_allowlist;
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,
     FileThumbnail, FileVideoRect, PreviewKind,
 };
-use vmux_ecs::{IoTask, IoTaskPlugin, TaskError};
+use vmux_ecs::{IoTask, IoTaskPlugin, TaskError, UiEvent, UiIpcEventPlugin};
 
 use crate::host::directory::FileDirectoryNavigation;
 use crate::host::editor::FileView;
@@ -24,7 +24,7 @@ impl Plugin for MediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             IoTaskPlugin::<(ThumbOutput,)>::default(),
-            UiEventPlugin::<(FilePreviewRequest, FileOpenExternalRequest, FileVideoRect)>::default(
+            UiIpcEventPlugin::<(FilePreviewRequest, FileOpenExternalRequest, FileVideoRect)>::default(
             ),
         ))
         .add_systems(
@@ -148,11 +148,11 @@ fn attach_video_overlays(
 }
 
 fn file_video_rect(
-    trigger: On<UiInput<FileVideoRect>>,
+    trigger: On<UiEvent<FileVideoRect>>,
     file_views: Query<(&FileView, Option<&FileDir>)>,
     browsers: crate::host::delivery::Surface,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((file, dir)) = file_views.get(entity) else {
         return;
     };
@@ -184,9 +184,9 @@ fn detach_video_overlays(
     }
 }
 
-fn file_preview_request(trigger: On<UiInput<FilePreviewRequest>>, mut commands: Commands) {
+fn file_preview_request(trigger: On<UiEvent<FilePreviewRequest>>, mut commands: Commands) {
     commands.trigger(FilePreviewLoad {
-        webview: trigger.event().webview,
+        webview: trigger.event().page,
         request: trigger.event().payload.clone(),
         selected_only: false,
     });
@@ -363,10 +363,10 @@ fn project_preview(
 }
 
 fn file_open_external(
-    trigger: On<UiInput<FileOpenExternalRequest>>,
+    trigger: On<UiEvent<FileOpenExternalRequest>>,
     media: Query<&FileView, With<FileMedia>>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(file) = media.get(entity) else {
         return;
     };

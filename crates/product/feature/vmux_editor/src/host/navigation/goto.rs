@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen};
 
@@ -30,11 +30,11 @@ impl Plugin for GotoPlugin {
 }
 
 fn file_open(
-    trigger: On<UiInput<FileOpenEvent>>,
+    trigger: On<UiEvent<FileOpenEvent>>,
     mut visits: FileVisitRecorder,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     visits.record(&path);
     commands.trigger(FileNavigateRequest::new(entity, path, 0));
@@ -157,13 +157,13 @@ fn resume(
 }
 
 fn knowledge_link_open(
-    trigger: On<UiInput<KnowledgeLinkOpen>>,
+    trigger: On<UiEvent<KnowledgeLinkOpen>>,
     mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
     mut visits: FileVisitRecorder,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = &trigger.event().payload;
     let root = vmux_knowledge::KnowledgeVault::user().root;
     let requested = PathBuf::from(&request.path);

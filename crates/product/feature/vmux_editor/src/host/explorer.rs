@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Plugin};
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::event::{
     ExplorerCloseEditor, ExplorerCollapseAll, ExplorerFilesToggle, ExplorerOpenEditorsToggle,
     ExplorerOutlineToggle, ExplorerPanelSetVisible, ExplorerPanelViewSet,
@@ -49,7 +49,7 @@ impl Plugin for ExplorerPlugin {
             SearchPlugin,
             TabsPlugin,
         ))
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             ExplorerTreeToggle,
             ExplorerTreePrefetch,
             ExplorerTreeRefresh,
@@ -63,7 +63,7 @@ impl Plugin for ExplorerPlugin {
             ExplorerFilesToggle,
             ExplorerOutlineToggle,
         )>::default())
-        .add_plugins(UiEventPlugin::<(ExplorerCollapseAll,)>::default());
+        .add_plugins(UiIpcEventPlugin::<(ExplorerCollapseAll,)>::default());
     }
 }
 

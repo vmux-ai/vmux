@@ -8,12 +8,12 @@ use std::task::{Context, Poll, Waker};
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiEventPlugin;
 use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
+    UiIpcEventPlugin,
 };
 
 use super::explorer::{
@@ -29,7 +29,7 @@ impl Plugin for SearchPlugin {
         if !app.is_plugin_added::<OperationPlugin>() {
             app.add_plugins(OperationPlugin);
         }
-        app.add_plugins(UiEventPlugin::<(ExplorerSearchRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(ExplorerSearchRequest,)>::default())
             .add_observer(start_project)
             .add_observer(cancel_project)
             .add_systems(Update, finish_project);

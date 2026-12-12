@@ -1,11 +1,13 @@
 use crate::project::ProjectRoute;
 use std::path::PathBuf;
+#[cfg(test)]
+use vmux_ecs::UiEvent;
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_git::RepositoryProvisionOperation;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::OperationPlugin;
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::NativeDialogPlugin;
@@ -29,7 +31,7 @@ impl Plugin for ProjectFormPlugin {
         app.add_plugins((
             NativeDialogPlugin,
             vmux_ecs::UiStatePlugin::<ProjectFormUiState>::default(),
-            UiEventPlugin::<(ProjectSaveRequest, ProjectFolderPickRequest)>::default(),
+            UiIpcEventPlugin::<(ProjectSaveRequest, ProjectFolderPickRequest)>::default(),
         ))
         .add_message::<RepositoryProvisionRequest>()
         .add_message::<RepositoryProvisionCompleted>()
@@ -264,7 +266,6 @@ mod tests {
     use super::*;
     use crate::host::project_store::Registrations;
     use crate::project::{ProjectUiState, ProjectView};
-    use bevy_cef::prelude::UiInput;
 
     struct Form {
         app: App,
@@ -332,8 +333,8 @@ mod tests {
         }
 
         fn submit(&mut self, project: Option<ProjectId>, source: ProjectSource) {
-            self.app.world_mut().trigger(UiInput {
-                webview: self.view,
+            self.app.world_mut().trigger(UiEvent {
+                page: self.view,
                 payload: ProjectSaveRequest {
                     request_id: "form".into(),
                     project,

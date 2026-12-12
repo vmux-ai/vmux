@@ -1,8 +1,8 @@
 use crate::host::editor::EditReadOnly;
 use std::path::Path;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use lsp_types::{HoverContents, MarkedString};
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{
@@ -219,11 +219,11 @@ fn offer(mut request: On<GuardedOffer>, manager: LspManager, mut commands: Comma
 }
 
 fn move_code_action(
-    trigger: On<UiInput<FileCodeActionMoveRequest>>,
+    trigger: On<UiEvent<FileCodeActionMoveRequest>>,
     mut menus: Query<(&OfferedCodeActions, &mut CodeActionSelection)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((actions, mut selection)) = menus.get_mut(entity) else {
         return;
     };
@@ -252,13 +252,13 @@ fn move_code_action(
 }
 
 fn file_code_action_pick(
-    trigger: On<UiInput<FileCodeActionPick>>,
+    trigger: On<UiEvent<FileCodeActionPick>>,
     views: Query<(EditReadOnly, &OfferedCodeActions)>,
     manager: LspManager,
     mut edits: MessageWriter<LspRequestedEdit>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     commands.trigger(FileUiStateWrite::from_event(
         entity,
         &FileCodeActions {
@@ -313,10 +313,10 @@ fn file_code_action_pick(
 }
 
 fn dismiss_code_actions(
-    trigger: On<UiInput<FileCodeActionDismissRequest>>,
+    trigger: On<UiEvent<FileCodeActionDismissRequest>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     commands.trigger(FileUiStateWrite::from_event(
         entity,
         &FileCodeActions {

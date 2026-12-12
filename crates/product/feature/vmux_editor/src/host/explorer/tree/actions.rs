@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::*;
 
 use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
@@ -41,11 +41,11 @@ fn mark_dirty(
 }
 
 fn toggle(
-    trigger: On<UiInput<ExplorerTreeToggle>>,
+    trigger: On<UiEvent<ExplorerTreeToggle>>,
     query: Query<&UsesExplorerTree>,
     mut actions: ExplorerTreeActions,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
@@ -74,11 +74,11 @@ fn toggle(
 }
 
 fn prefetch(
-    trigger: On<UiInput<ExplorerTreePrefetch>>,
+    trigger: On<UiEvent<ExplorerTreePrefetch>>,
     query: Query<&UsesExplorerTree>,
     mut actions: ExplorerTreeActions,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
@@ -93,11 +93,11 @@ fn prefetch(
 }
 
 fn refresh(
-    trigger: On<UiInput<ExplorerTreeRefresh>>,
+    trigger: On<UiEvent<ExplorerTreeRefresh>>,
     query: Query<&UsesExplorerTree>,
     mut actions: ExplorerTreeActions,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
@@ -154,9 +154,9 @@ fn refresh_directory(trigger: On<ExplorerTreeDirRefresh>, mut actions: ExplorerT
     }
 }
 
-fn request_reveal(trigger: On<UiInput<ExplorerRevealCurrent>>, mut commands: Commands) {
+fn request_reveal(trigger: On<UiEvent<ExplorerRevealCurrent>>, mut commands: Commands) {
     commands.trigger(RevealCurrent {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         reveal: ExplorerReveal::Requested,
     });
 }
@@ -175,11 +175,11 @@ fn reveal_current(
 }
 
 fn collapse_all(
-    trigger: On<UiInput<ExplorerCollapseAll>>,
+    trigger: On<UiEvent<ExplorerCollapseAll>>,
     query: Query<&UsesExplorerTree>,
     mut actions: ExplorerTreeActions,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(tree_of) = query.get(entity) else {
         return;
     };

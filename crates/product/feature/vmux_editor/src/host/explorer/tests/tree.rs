@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use super::*;
 use crate::host::editor::FileView;
@@ -365,8 +366,8 @@ fn refreshing_the_root_also_refreshes_expanded_subdirectories() {
     ExplorerApp::toggle(&mut app, view, &src);
     ExplorerApp::wait_for_children(&mut app, tmp.path(), &src);
     fs::write(src.join("added.rs"), "pub fn added() {}\n").unwrap();
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(UiEvent {
+        page: view,
         payload: ExplorerTreeRefresh {
             path: tmp.path().to_string_lossy().into_owned(),
         },

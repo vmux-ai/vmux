@@ -2,11 +2,10 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
 use vmux_ecs::{
     AsyncTask, TaskPlugin, TaskResult, TaskResultMut, TaskResultOps, TaskSet, TaskToken,
-    TaskTokenOps, TaskWaker,
+    TaskTokenOps, TaskWaker, UiEvent,
 };
 
 use super::{
@@ -133,12 +132,12 @@ fn publish(
 }
 
 fn breadcrumb(
-    trigger: On<UiInput<FileBreadcrumbRequest>>,
+    trigger: On<UiEvent<FileBreadcrumbRequest>>,
     views: Query<&FileView>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(view) = views.get(entity) else {
         return;
     };

@@ -1,9 +1,9 @@
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
+use vmux_ecs::UiPageReady;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::knowledge::{
     MarkdownRevisionDiffState, MarkdownRevisionRow, MarkdownRevisionRowKind,
 };
@@ -30,10 +30,10 @@ impl Plugin for MarkdownDiffPlugin {
 }
 
 fn reset_diff_on_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     mut baselines: Query<&mut MarkdownRevisionBaseline>,
 ) {
-    if let Ok(mut baseline) = baselines.get_mut(trigger.event().webview) {
+    if let Ok(mut baseline) = baselines.get_mut(trigger.event().page) {
         baseline.published = false;
     }
 }

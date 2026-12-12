@@ -1,8 +1,8 @@
 use std::time::Duration;
+use vmux_ecs::{UiEvent, UiIpcSet};
 
 use bevy::prelude::*;
 use bevy::time::Real;
-use bevy_cef::prelude::{UiEventSystems, UiInput};
 use vmux_ecs::event::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
@@ -48,18 +48,18 @@ impl Plugin for InputPlugin {
                 Update,
                 flush_lsp_changes
                     .before(vmux_lsp::Set::Documents)
-                    .after(UiEventSystems::Flush),
+                    .after(UiIpcSet::Dispatch),
             );
     }
 }
 
 fn request_hover(
-    trigger: On<UiInput<FileHoverRequest>>,
+    trigger: On<UiEvent<FileHoverRequest>>,
     views: Query<EditReadOnly>,
     manager: crate::lsp::manager::LspManager<'_, '_>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = trigger.event().payload;
     let Ok(edit) = views.get(entity) else {
         return;
@@ -77,20 +77,20 @@ fn request_hover(
     }
 }
 
-fn dismiss_hover(trigger: On<UiInput<FileHoverDismissRequest>>, mut commands: Commands) {
+fn dismiss_hover(trigger: On<UiEvent<FileHoverDismissRequest>>, mut commands: Commands) {
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &FileHoverState::default(),
     ));
 }
 
 fn request_definition(
-    trigger: On<UiInput<FileDefinitionRequest>>,
+    trigger: On<UiEvent<FileDefinitionRequest>>,
     views: Query<EditReadOnly>,
     manager: crate::lsp::manager::LspManager<'_, '_>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = trigger.event().payload;
     let Ok(edit) = views.get(entity) else {
         return;
@@ -103,68 +103,68 @@ fn request_definition(
 }
 
 fn open_command_palette(
-    trigger: On<UiInput<FileEditorCommandPaletteRequest>>,
+    trigger: On<UiEvent<FileEditorCommandPaletteRequest>>,
     mut command_invocations: MessageWriter<vmux_command::CommandInvocation>,
 ) {
     command_invocations.write(vmux_command::CommandInvocation::new(
-        trigger.event().webview,
+        trigger.event().page,
         "command_bar_open",
     ));
 }
 
-fn request_code_action(trigger: On<UiInput<FileEditorCodeActionRequest>>, mut commands: Commands) {
-    commands.trigger(EditorCodeActionRequest::from(trigger.event().webview));
+fn request_code_action(trigger: On<UiEvent<FileEditorCodeActionRequest>>, mut commands: Commands) {
+    commands.trigger(EditorCodeActionRequest::from(trigger.event().page));
 }
 
 fn request_declaration(
-    trigger: On<UiInput<FileEditorGotoDeclarationRequest>>,
+    trigger: On<UiEvent<FileEditorGotoDeclarationRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(EditorDeclarationRequest::from(trigger.event().webview));
+    commands.trigger(EditorDeclarationRequest::from(trigger.event().page));
 }
 
 fn request_type_definition(
-    trigger: On<UiInput<FileEditorGotoTypeDefinitionRequest>>,
+    trigger: On<UiEvent<FileEditorGotoTypeDefinitionRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(EditorTypeDefinitionRequest::from(trigger.event().webview));
+    commands.trigger(EditorTypeDefinitionRequest::from(trigger.event().page));
 }
 
 fn request_implementation(
-    trigger: On<UiInput<FileEditorGotoImplementationRequest>>,
+    trigger: On<UiEvent<FileEditorGotoImplementationRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(EditorImplementationRequest::from(trigger.event().webview));
+    commands.trigger(EditorImplementationRequest::from(trigger.event().page));
 }
 
 fn request_format_document(
-    trigger: On<UiInput<FileEditorFormatDocumentRequest>>,
+    trigger: On<UiEvent<FileEditorFormatDocumentRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(EditorFormatDocumentRequest::from(trigger.event().webview));
+    commands.trigger(EditorFormatDocumentRequest::from(trigger.event().page));
 }
 
 fn request_format_selection(
-    trigger: On<UiInput<FileEditorFormatSelectionRequest>>,
+    trigger: On<UiEvent<FileEditorFormatSelectionRequest>>,
     mut commands: Commands,
 ) {
-    commands.trigger(EditorFormatSelectionRequest::from(trigger.event().webview));
+    commands.trigger(EditorFormatSelectionRequest::from(trigger.event().page));
 }
 
-fn request_rename_prompt(trigger: On<UiInput<FileEditorRenameRequest>>, mut commands: Commands) {
-    commands.trigger(EditorRenameRequest::from(trigger.event().webview));
+fn request_rename_prompt(trigger: On<UiEvent<FileEditorRenameRequest>>, mut commands: Commands) {
+    commands.trigger(EditorRenameRequest::from(trigger.event().page));
 }
 
 fn copy_selection(
-    trigger: On<UiInput<FileEditorCopyRequest>>,
+    trigger: On<UiEvent<FileEditorCopyRequest>>,
     documents: Query<&crate::edit::document::Revision>,
     mut commands: Commands,
 ) {
-    let Ok(revision) = documents.get(trigger.event().webview) else {
+    let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
     commands.trigger(crate::host::editing::document::OperatorRequest {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         document: Some(revision.identity),
         operator: crate::edit::command::Operator::Yank,
         target: crate::edit::command::Target::Selection,
@@ -173,15 +173,15 @@ fn copy_selection(
 }
 
 fn cut_selection(
-    trigger: On<UiInput<FileEditorCutRequest>>,
+    trigger: On<UiEvent<FileEditorCutRequest>>,
     documents: Query<&crate::edit::document::Revision>,
     mut commands: Commands,
 ) {
-    let Ok(revision) = documents.get(trigger.event().webview) else {
+    let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
     commands.trigger(crate::host::editing::document::OperatorRequest {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         document: Some(revision.identity),
         operator: crate::edit::command::Operator::Delete,
         target: crate::edit::command::Target::Selection,
@@ -190,40 +190,40 @@ fn cut_selection(
 }
 
 fn paste(
-    trigger: On<UiInput<FileEditorPasteRequest>>,
+    trigger: On<UiEvent<FileEditorPasteRequest>>,
     documents: Query<&crate::edit::document::Revision>,
     mut commands: Commands,
 ) {
-    let Ok(revision) = documents.get(trigger.event().webview) else {
+    let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
     commands.trigger(crate::host::editing::effects::PasteRequest {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         document: Some(revision.identity),
     });
 }
 
 fn select_occurrences(
-    trigger: On<UiInput<FileEditorChangeAllOccurrencesRequest>>,
+    trigger: On<UiEvent<FileEditorChangeAllOccurrencesRequest>>,
     documents: Query<&crate::edit::document::Revision>,
     mut commands: Commands,
 ) {
-    let Ok(revision) = documents.get(trigger.event().webview) else {
+    let Ok(revision) = documents.get(trigger.event().page) else {
         return;
     };
     commands.trigger(crate::host::editing::document::SelectOccurrencesRequest {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         document: Some(revision.identity),
     });
 }
 
 fn request_rename(
-    trigger: On<UiInput<FileRenameRequest>>,
+    trigger: On<UiEvent<FileRenameRequest>>,
     views: Query<EditReadOnly>,
     manager: crate::lsp::manager::LspManager<'_, '_>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     commands.entity(entity).remove::<FileRenamePrompt>();
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
@@ -250,11 +250,11 @@ fn request_rename(
 }
 
 fn edit_rename(
-    trigger: On<UiInput<FileRenameDraftRequest>>,
+    trigger: On<UiEvent<FileRenameDraftRequest>>,
     mut prompts: Query<&mut FileRenamePrompt>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut prompt) = prompts.get_mut(entity) else {
         return;
     };
@@ -266,8 +266,8 @@ fn edit_rename(
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
 }
 
-fn dismiss_rename(trigger: On<UiInput<FileRenameDismissRequest>>, mut commands: Commands) {
-    let entity = trigger.event().webview;
+fn dismiss_rename(trigger: On<UiEvent<FileRenameDismissRequest>>, mut commands: Commands) {
+    let entity = trigger.event().page;
     commands.entity(entity).remove::<FileRenamePrompt>();
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
@@ -276,12 +276,12 @@ fn dismiss_rename(trigger: On<UiInput<FileRenameDismissRequest>>, mut commands: 
 }
 
 fn request_references(
-    trigger: On<UiInput<FileReferencesRequest>>,
+    trigger: On<UiEvent<FileReferencesRequest>>,
     views: Query<EditReadOnly>,
     manager: crate::lsp::manager::LspManager<'_, '_>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = trigger.event().payload;
     let Ok(edit) = views.get(entity) else {
         return;
@@ -294,13 +294,13 @@ fn request_references(
 }
 
 fn request_completion(
-    trigger: On<UiInput<FileCompletionRequest>>,
+    trigger: On<UiEvent<FileCompletionRequest>>,
     views: Query<EditReadOnly>,
     graph: vmux_knowledge::KnowledgeGraph,
     mut commands: Commands,
     manager: crate::lsp::manager::LspManager<'_, '_>,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let request = trigger.event().payload;
     let Ok(edit) = views.get(entity) else {
         return;

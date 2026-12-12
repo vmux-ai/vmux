@@ -1,7 +1,7 @@
 use std::path::PathBuf;
+use vmux_ecs::UiEvent;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::event::FilePanelPick;
 
 use super::{
@@ -23,9 +23,9 @@ impl Plugin for InteractionPlugin {
     }
 }
 
-fn receive_pick(trigger: On<UiInput<FilePanelPick>>, mut commands: Commands) {
+fn receive_pick(trigger: On<UiEvent<FilePanelPick>>, mut commands: Commands) {
     commands.trigger(FilePanelChooseRequest {
-        entity: trigger.event().webview,
+        entity: trigger.event().page,
         index: Some(trigger.event().payload.index),
     });
 }

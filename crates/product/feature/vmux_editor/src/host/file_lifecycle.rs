@@ -1,10 +1,12 @@
 use crate::host::editor::EditReadOnly;
+#[cfg(test)]
+use bevy_cef::prelude::Browsers;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use vmux_ecs::UiPageReady;
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Commands, Plugin};
-use bevy_cef::prelude::*;
 use vmux_ecs::event::*;
 use vmux_ecs::watch::{FileWatchEvent, FileWatchReconciled};
 
@@ -123,12 +125,8 @@ pub(super) struct ForcedEncoding {
 #[derive(Component)]
 pub(super) struct MissingFileView;
 
-fn reset_sent(
-    trigger: On<UiInput<vmux_ecs::page::PageReady>>,
-    file_views: Query<&FileView>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().webview;
+fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut commands: Commands) {
+    let entity = trigger.event().page;
     let Ok(file) = file_views.get(entity) else {
         return;
     };

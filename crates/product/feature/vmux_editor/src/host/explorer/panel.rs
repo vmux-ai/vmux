@@ -1,8 +1,8 @@
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use bevy::prelude::{App, Changed, Commands, Plugin};
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::FileUiStateWrite;
+use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
     ExplorerFilesToggle, ExplorerOpenEditorsToggle, ExplorerOutlineToggle, ExplorerPanelEvent,
     ExplorerPanelSetVisible, ExplorerPanelViewSet, ExplorerPanelViewportWidth, ExplorerPanelWidth,
@@ -352,8 +352,8 @@ fn open_find_in_files(
     mutation.set_view(scope, true);
 }
 
-fn set_visible(trigger: On<UiInput<ExplorerPanelSetVisible>>, mut mutation: ExplorerPanelMutation) {
-    let entity = trigger.event().webview;
+fn set_visible(trigger: On<UiEvent<ExplorerPanelSetVisible>>, mut mutation: ExplorerPanelMutation) {
+    let entity = trigger.event().page;
     let scope = mutation.scope(entity);
     let next_visibility = StackExplorerVisibility {
         visible: trigger.event().payload.visible,
@@ -368,40 +368,40 @@ fn set_visible(trigger: On<UiInput<ExplorerPanelSetVisible>>, mut mutation: Expl
     }
 }
 
-fn view_set(trigger: On<UiInput<ExplorerPanelViewSet>>, mut mutation: ExplorerPanelMutation) {
-    let entity = trigger.event().webview;
+fn view_set(trigger: On<UiEvent<ExplorerPanelViewSet>>, mut mutation: ExplorerPanelMutation) {
+    let entity = trigger.event().page;
     let scope = mutation.scope(entity);
     mutation.set_view(scope, trigger.event().payload.search);
     mutation.mark_scope_unsent(scope);
 }
 
 fn open_editors(
-    trigger: On<UiInput<ExplorerOpenEditorsToggle>>,
+    trigger: On<UiEvent<ExplorerOpenEditorsToggle>>,
     mut mutation: ExplorerPanelMutation,
 ) {
-    let scope = mutation.scope(trigger.event().webview);
+    let scope = mutation.scope(trigger.event().page);
     mutation.toggle_open_editors(scope);
     mutation.mark_scope_unsent(scope);
 }
 
-fn files(trigger: On<UiInput<ExplorerFilesToggle>>, mut mutation: ExplorerPanelMutation) {
-    let scope = mutation.scope(trigger.event().webview);
+fn files(trigger: On<UiEvent<ExplorerFilesToggle>>, mut mutation: ExplorerPanelMutation) {
+    let scope = mutation.scope(trigger.event().page);
     mutation.toggle_files(scope);
     mutation.mark_scope_unsent(scope);
 }
 
-fn outline(trigger: On<UiInput<ExplorerOutlineToggle>>, mut mutation: ExplorerPanelMutation) {
-    let scope = mutation.scope(trigger.event().webview);
+fn outline(trigger: On<UiEvent<ExplorerOutlineToggle>>, mut mutation: ExplorerPanelMutation) {
+    let scope = mutation.scope(trigger.event().page);
     mutation.toggle_outline(scope);
     mutation.mark_scope_unsent(scope);
 }
 
 fn viewport_width(
-    trigger: On<UiInput<ExplorerPanelViewportWidth>>,
+    trigger: On<UiEvent<ExplorerPanelViewportWidth>>,
     mut viewports: Query<&mut ExplorerPanelViewport>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let width = trigger.event().payload.px;
     if let Ok(mut viewport) = viewports.get_mut(entity) {
         if viewport.width == width {
@@ -486,7 +486,7 @@ fn reflow(
 }
 
 fn width(
-    trigger: On<UiInput<ExplorerPanelWidth>>,
+    trigger: On<UiEvent<ExplorerPanelWidth>>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
     settings: Option<ResMut<AppSettings>>,
     saves: Option<ResMut<Messages<SettingsSaveRequest>>>,

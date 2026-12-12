@@ -1,7 +1,7 @@
 use crate::host::editor::EditReadOnlyItem;
+use vmux_ecs::UiIpcEventPlugin;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::event::{
     CompletionItem, FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick,
     FilePanelState, RefItem,
@@ -17,7 +17,7 @@ pub(super) struct PanelPlugin;
 impl Plugin for PanelPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiEventPlugin::<(FilePanelPick,)>::default(),
+            UiIpcEventPlugin::<(FilePanelPick,)>::default(),
             updates::UpdatesPlugin,
             interaction::InteractionPlugin,
         ));

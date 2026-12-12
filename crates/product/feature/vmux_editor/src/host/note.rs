@@ -1,10 +1,11 @@
 use crate::event::DocumentPropertyInput;
 use crate::host::editor::EditReadOnly;
 use std::collections::{BTreeMap, HashSet};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
-use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
+use bevy_cef::prelude::Browsers;
 use vmux_ecs::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
@@ -19,7 +20,7 @@ pub(crate) struct NotePlugin;
 
 impl Plugin for NotePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             FileNoteEditRequest,
             FileNoteEditDismissRequest,
             FilePropertyDraftRequest,
@@ -194,11 +195,11 @@ fn render(
 }
 
 fn start_edit(
-    trigger: On<UiInput<FileNoteEditRequest>>,
+    trigger: On<UiEvent<FileNoteEditRequest>>,
     files: Query<(), With<FileView>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     if !files.contains(entity) {
         return;
     }
@@ -208,19 +209,19 @@ fn start_edit(
         .remove::<NoteSent>();
 }
 
-fn dismiss_edit(trigger: On<UiInput<FileNoteEditDismissRequest>>, mut commands: Commands) {
+fn dismiss_edit(trigger: On<UiEvent<FileNoteEditDismissRequest>>, mut commands: Commands) {
     commands
-        .entity(trigger.event().webview)
+        .entity(trigger.event().page)
         .remove::<NoteEditing>()
         .remove::<NoteSent>();
 }
 
 fn edit_property(
-    trigger: On<UiInput<FilePropertyDraftRequest>>,
+    trigger: On<UiEvent<FilePropertyDraftRequest>>,
     mut presentations: Query<&mut NotePresentation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut presentation) = presentations.get_mut(entity) else {
         return;
     };
@@ -232,11 +233,11 @@ fn edit_property(
 }
 
 fn toggle_properties(
-    trigger: On<UiInput<FileNotePropertiesToggleRequest>>,
+    trigger: On<UiEvent<FileNotePropertiesToggleRequest>>,
     mut presentations: Query<&mut NotePresentation>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(mut presentation) = presentations.get_mut(entity) else {
         return;
     };
@@ -245,11 +246,11 @@ fn toggle_properties(
 }
 
 fn commit_property(
-    trigger: On<UiInput<DocumentPropertyInput>>,
+    trigger: On<UiEvent<DocumentPropertyInput>>,
     mut presentations: Query<(&mut NotePresentation, &super::editor::FileDocumentRevision)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((mut presentation, revision)) = presentations.get_mut(entity) else {
         return;
     };
@@ -318,8 +319,8 @@ mod tests {
             values: vec!["committed".into()],
             remove: false,
         };
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: DocumentPropertyInput {
                 revision: revision.0 + 1,
                 edit: edit.clone(),
@@ -332,8 +333,8 @@ mod tests {
                 .drafts
                 .contains_key("title")
         );
-        app.world_mut().trigger(UiInput {
-            webview: entity,
+        app.world_mut().trigger(UiEvent {
+            page: entity,
             payload: DocumentPropertyInput {
                 revision: revision.0,
                 edit,

@@ -1,5 +1,5 @@
 use super::*;
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 
 #[derive(Resource, Default)]
 struct CapturedResults(Vec<ExplorerSearchCompleted>);
@@ -59,8 +59,8 @@ impl SearchFixture {
             .resource_mut::<CapturedResults>()
             .0
             .clear();
-        self.app.world_mut().trigger(UiInput {
-            webview: self.view,
+        self.app.world_mut().trigger(UiEvent {
+            page: self.view,
             payload: request,
         });
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -202,8 +202,8 @@ fn a_regex_query_matches_by_pattern() {
 fn blank_and_unparseable_queries_spawn_no_search_operation() {
     let mut project = SearchFixture::new();
     for (query, regex) in [("   ", false), ("[unclosed", true)] {
-        project.app.world_mut().trigger(UiInput {
-            webview: project.view,
+        project.app.world_mut().trigger(UiEvent {
+            page: project.view,
             payload: ExplorerSearchRequest {
                 query: query.to_string(),
                 regex,
@@ -228,8 +228,8 @@ fn blank_and_unparseable_queries_spawn_no_search_operation() {
 fn clearing_search_cancels_active_search_and_drops_late_results() {
     let mut project = SearchFixture::new();
     project.write("src/lib.rs", "needle\n");
-    project.app.world_mut().trigger(UiInput {
-        webview: project.view,
+    project.app.world_mut().trigger(UiEvent {
+        page: project.view,
         payload: ExplorerSearchRequest {
             query: "needle".to_string(),
             regex: false,
@@ -237,8 +237,8 @@ fn clearing_search_cancels_active_search_and_drops_late_results() {
             whole_word: false,
         },
     });
-    project.app.world_mut().trigger(UiInput {
-        webview: project.view,
+    project.app.world_mut().trigger(UiEvent {
+        page: project.view,
         payload: vmux_ecs::event::ExplorerSearchClear,
     });
     for _ in 0..50 {
