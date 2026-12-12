@@ -35,6 +35,7 @@ runtime = [
     "dep:vmux_git",
     "dep:vmux_history",
     "dep:vmux_input",
+    "dep:vmux_job",
     "dep:vmux_layout",
     "dep:vmux_path",
     "dep:vmux_process",
@@ -92,6 +93,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["cli"
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, features = ["tui"], optional = true }
 vmux_input = { version = "=0.0.35", path = "../feature/vmux_input", optional = true }
+vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"], optional = true }
 vmux_history = { version = "=0.0.35", path = "../feature/vmux_history", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }

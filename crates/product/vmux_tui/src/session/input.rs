@@ -322,7 +322,7 @@ fn evaluate_pending_key(
             }
             _ => {}
         }
-    } else {
+    } else if !projection.focused_terminal_copy_mode() {
         let pty = state.decoded.pty_bytes(&state.slice);
         if !pty.is_empty()
             && let Some((terminal, pid)) = projection.focused_terminal()
