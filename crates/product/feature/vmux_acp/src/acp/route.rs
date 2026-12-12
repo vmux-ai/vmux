@@ -44,7 +44,7 @@ fn prompts(
                     preferred_mode: request.preferred_mode.take(),
                 })
                 .is_ok();
-            if accepted {
+            if accepted && (!text.trim().is_empty() || !attachments.is_empty()) {
                 commands.trigger(RecordUserMessage {
                     session,
                     text,

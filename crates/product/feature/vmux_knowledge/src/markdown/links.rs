@@ -21,14 +21,20 @@ impl<'a> VaultLinkPath<'a> {
         let Some(candidate) = self.resolve_relative(target) else {
             return Vec::new();
         };
-        if candidate.extension().is_some() {
+        if candidate
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(ext.to_ascii_lowercase().as_str(), "md" | "markdown" | "mdx")
+            })
+        {
             return vec![candidate];
         }
         let mut candidates = vec![candidate.clone()];
-        for extension in ["md", "markdown", "mdx"] {
-            let mut with_ext = candidate.clone();
-            with_ext.set_extension(extension);
-            candidates.push(with_ext);
+        for suffix in [".md", ".markdown", ".mdx"] {
+            let mut os = candidate.as_os_str().to_os_string();
+            os.push(suffix);
+            candidates.push(PathBuf::from(os));
         }
         candidates
     }
