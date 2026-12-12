@@ -235,16 +235,51 @@ impl Job for Unlink {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.to_string()),
         };
-        if !metadata.file_type().is_symlink() {
-            return Ok(());
-        }
-        let target = std::fs::read_link(&self.path).map_err(|error| error.to_string())?;
-        let target = if target.is_absolute() {
-            target
+        if metadata.file_type().is_symlink() {
+            let target = std::fs::read_link(&self.path).map_err(|error| error.to_string())?;
+            let target = if target.is_absolute() {
+                target
+            } else {
+                self.path.parent().unwrap_or(Path::new("/")).join(target)
+            };
+            if Self::target(&target) != Self::target(&self.expected) {
+                return Ok(());
+            }
         } else {
-            self.path.parent().unwrap_or(Path::new("/")).join(target)
-        };
-        if Self::target(&target) != Self::target(&self.expected) {
+            #[cfg(not(unix))]
+            if metadata.file_type().is_file() {
+                let same = std::fs::metadata(&self.expected)
+                    .ok()
+                    .filter(|exp| exp.is_file() && exp.len() == metadata.len())
+                    .and_then(|_| {
+                        let mut a = std::fs::OpenOptions::new()
+                            .read(true)
+                            .open(&self.path)
+                            .ok()?;
+                        let mut b = std::fs::OpenOptions::new()
+                            .read(true)
+                            .open(&self.expected)
+                            .ok()?;
+                        let (mut buf_a, mut buf_b) = ([0u8; 8192], [0u8; 8192]);
+                        loop {
+                            let n = std::io::Read::read(&mut a, &mut buf_a).ok()?;
+                            let m = std::io::Read::read(&mut b, &mut buf_b).ok()?;
+                            if n != m || buf_a[..n] != buf_b[..m] {
+                                return Some(false);
+                            }
+                            if n == 0 {
+                                return Some(true);
+                            }
+                        }
+                    })
+                    .unwrap_or(false);
+                if !same {
+                    return Ok(());
+                }
+            } else {
+                return Ok(());
+            }
+            #[cfg(unix)]
             return Ok(());
         }
         match std::fs::remove_file(self.path) {

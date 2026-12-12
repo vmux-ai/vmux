@@ -139,17 +139,16 @@ impl Page {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             self.html_attributes
         );
-        crate::InterpreterShell::new(self.root_id, self.document_url())
-            .with_head(head)
-            .with_html_attributes(html_attributes)
-            .with_body_class(self.body_class)
-            .with_root_class(self.root_class)
-            .with_initial_frame(
-                initial_frame
-                    .map(|frame| frame.script())
-                    .unwrap_or_default(),
-            )
-            .into_response()
+        crate::InterpreterShell::new(
+            self.root_id,
+            &crate::webview::route::PageRoutes::platform_document_url(self),
+        )
+        .with_head(head)
+        .with_html_attributes(html_attributes)
+        .with_body_class(self.body_class)
+        .with_root_class(self.root_class)
+        .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
+        .into_response()
     }
 }
 
@@ -168,7 +167,11 @@ mod shell_tests {
         let html =
             String::from_utf8(page().shell(crate::Appearance::Dark, None).into_body()).unwrap();
 
-        assert!(html.contains(r#"new NativeInterpreter("vmux://files", false)"#));
+        #[cfg(target_os = "windows")]
+        let expected = r#"new NativeInterpreter("http://vmux.files", false)"#;
+        #[cfg(not(target_os = "windows"))]
+        let expected = r#"new NativeInterpreter("vmux://files", false)"#;
+        assert!(html.contains(expected));
         assert!(
             !html.contains(r#"NativeInterpreter("file:"#),
             "no protocol handler answers `file://`, so nothing would reply to a fetch there"

@@ -142,17 +142,30 @@ impl<'a> TuiDomMut<'a> {
                 return true;
             }
         }
-        let modal_open = self.0.tree.topmost_modal().is_some();
-        let target = if let Some(modal) = self.0.tree.topmost_modal() {
+        let modal = self.0.tree.topmost_modal();
+        let modal_open = modal.is_some();
+        let target = if let Some(modal) = modal {
             self.0
                 .focused
                 .filter(|&id| self.0.tree.is_descendant(id, modal))
-                .and_then(|id| self.0.tree.listener_target(id, KEY_EVENT))
-                .or_else(|| self.0.tree.listener_target(modal, KEY_EVENT))
+                .and_then(|id| {
+                    self.0
+                        .tree
+                        .listener_target_within(Some(id), Some(modal), KEY_EVENT)
+                })
+                .or_else(|| {
+                    self.0
+                        .tree
+                        .listener_target_within(Some(modal), Some(modal), KEY_EVENT)
+                })
         } else {
             self.0
                 .focused
-                .and_then(|id| self.0.tree.listener_target(id, KEY_EVENT))
+                .and_then(|id| {
+                    self.0
+                        .tree
+                        .listener_target_within(Some(id), None, KEY_EVENT)
+                })
                 .or_else(|| self.0.tree.first_listener(KEY_EVENT))
         };
         let Some(target) = target else {
@@ -223,10 +236,18 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_mouse(self, target: ElementId, mouse: TuiMouseEvent) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
-        let Some(listener) = self.0.tree.listener_target(target, MOUSE_EVENT) else {
+        let modal = self.0.tree.topmost_modal();
+        if modal.is_some_and(|m| !self.0.tree.is_descendant(target, m)) {
+            return false;
+        }
+        let Some(listener) = self
+            .0
+            .tree
+            .listener_target_within(Some(target), modal, MOUSE_EVENT)
+        else {
             return false;
         };
-        let event = Event::new(Rc::new(mouse) as Rc<dyn std::any::Any>, true);
+        let event = Event::new(Rc::new(mouse) as Rc<dyn std::any::Any>, modal.is_none());
         self.0
             .dom
             .runtime()
@@ -236,6 +257,10 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_wheel(self, target: ElementId, wheel: ScrollWheelEvent) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
+        let modal = self.0.tree.topmost_modal();
+        if modal.is_some_and(|m| !self.0.tree.is_descendant(target, m)) {
+            return false;
+        }
         if let Some(node) = TuiDomTreeMut(&mut self.0.tree).node_mut(target)
             && let NodeKind::ScrollView {
                 scroll_x, scroll_y, ..
@@ -250,10 +275,14 @@ impl<'a> TuiDomMut<'a> {
             node.scroll_override = Some((cur_x, next_y));
             TuiDomTreeMut(&mut self.0.tree).mark_dirty();
         }
-        let Some(listener) = self.0.tree.listener_target(target, WHEEL_EVENT) else {
+        let Some(listener) = self
+            .0
+            .tree
+            .listener_target_within(Some(target), modal, WHEEL_EVENT)
+        else {
             return false;
         };
-        let event = Event::new(Rc::new(wheel) as Rc<dyn std::any::Any>, true);
+        let event = Event::new(Rc::new(wheel) as Rc<dyn std::any::Any>, modal.is_none());
         self.0
             .dom
             .runtime()
@@ -293,7 +322,12 @@ impl<'a> TuiDomMut<'a> {
                 }
                 return false;
             }
-            TuiKeyCode::Enter if !multiline || key.modifiers.ctrl || key.modifiers.alt => {
+            TuiKeyCode::Enter
+                if !multiline
+                    || key.modifiers.ctrl
+                    || key.modifiers.alt
+                    || key.modifiers.super_key =>
+            {
                 let event = Event::new(Rc::new(next) as Rc<dyn std::any::Any>, false);
                 self.0
                     .dom
@@ -305,7 +339,9 @@ impl<'a> TuiDomMut<'a> {
                 next.insert(pos, '\n');
                 pos += 1;
             }
-            TuiKeyCode::Char(ch) if !key.modifiers.ctrl && !key.modifiers.alt => {
+            TuiKeyCode::Char(ch)
+                if !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.super_key =>
+            {
                 next.insert(pos, ch);
                 pos += ch.len_utf8();
             }
@@ -323,18 +359,10 @@ impl<'a> TuiDomMut<'a> {
                     next.drain(pos..after);
                 }
             }
-            TuiKeyCode::Left => {
-                pos = self.0.prev_char_boundary(&next, pos);
-            }
-            TuiKeyCode::Right => {
-                pos = self.0.next_char_boundary(&next, pos);
-            }
-            TuiKeyCode::Home => {
-                pos = 0;
-            }
-            TuiKeyCode::End => {
-                pos = next.len();
-            }
+            TuiKeyCode::Left => pos = self.0.prev_char_boundary(&next, pos),
+            TuiKeyCode::Right => pos = self.0.next_char_boundary(&next, pos),
+            TuiKeyCode::Home => pos = 0,
+            TuiKeyCode::End => pos = next.len(),
             _ => return false,
         }
         if let Some(node) = TuiDomTreeMut(&mut self.0.tree).node_mut(input_id) {
@@ -343,17 +371,14 @@ impl<'a> TuiDomMut<'a> {
             }
             node.caret_override = Some(pos);
         }
-        let event = Event::new(
-            Rc::new(TextChangeEvent {
-                value: next,
-                caret: pos,
-            }) as Rc<dyn std::any::Any>,
-            false,
-        );
+        let payload = Rc::new(TextChangeEvent {
+            value: next,
+            caret: pos,
+        }) as Rc<dyn std::any::Any>;
         self.0
             .dom
             .runtime()
-            .handle_event(CHANGE_EVENT, event, input_id);
+            .handle_event(CHANGE_EVENT, Event::new(payload, false), input_id);
         TuiDomTreeMut(&mut self.0.tree).mark_dirty();
         true
     }
