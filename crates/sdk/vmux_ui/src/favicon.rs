@@ -1,10 +1,7 @@
-use std::fmt::Write as _;
-
 use crate::agent_icon::{AgentIcon, AgentIconVariant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 pub use components::{Favicon, GlobeIcon};
-use sha2::{Digest as _, Sha256};
 
 use crate::agent_logo::Logo;
 
@@ -175,12 +172,14 @@ impl<'a> FaviconUrl<'a> {
 
 impl FaviconSource {
     pub fn url_digest(url: &str) -> String {
-        let digest = Sha256::digest(url.as_bytes());
-        let mut out = String::with_capacity(32);
-        for byte in &digest[..16] {
-            let _ = write!(out, "{byte:02x}");
+        const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+        const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+        let mut hash = OFFSET;
+        for byte in url.as_bytes() {
+            hash ^= u128::from(*byte);
+            hash = hash.wrapping_mul(PRIME);
         }
-        out
+        format!("{hash:032x}")
     }
 
     pub fn decode_proxy_url(encoded: &str) -> Option<String> {
