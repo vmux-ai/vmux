@@ -12,15 +12,32 @@ struct NumberBounds {
 }
 
 impl NumberBounds {
-    fn clamp_round(self, value: f64) -> f64 {
-        let (lo, hi) = if self.min <= self.max {
-            (self.min, self.max)
+    fn new(min: f64, max: f64, step: f64, precision: u8) -> Self {
+        let safe_min = if min.is_finite() { min } else { 0.0 };
+        let safe_max = if max.is_finite() { max } else { 100.0 };
+        let (lo, hi) = if safe_min <= safe_max {
+            (safe_min, safe_max)
         } else {
-            (self.max, self.min)
+            (safe_max, safe_min)
         };
+        let step_size = if step.is_finite() && step > 0.0 {
+            step
+        } else {
+            1.0
+        };
+        Self {
+            min: lo,
+            max: hi,
+            step: step_size,
+            precision,
+        }
+    }
+
+    fn clamp_round(self, value: f64) -> f64 {
+        let safe_value = if value.is_finite() { value } else { self.min };
         let factor = 10_f64.powi(i32::from(self.precision.min(6)));
-        let clamped = value.clamp(lo, hi);
-        ((clamped * factor).round() / factor).clamp(lo, hi)
+        let clamped = safe_value.clamp(self.min, self.max);
+        ((clamped * factor).round() / factor).clamp(self.min, self.max)
     }
 
     fn format(self, value: f64) -> String {
@@ -42,21 +59,13 @@ pub fn NumberField(
     on_change: EventHandler<f64>,
     #[props(default)] class: String,
 ) -> Element {
-    let step_size = if step.is_finite() && step > 0.0 {
-        step
-    } else {
-        1.0
-    };
-    let bounds = NumberBounds {
-        min,
-        max,
-        step: step_size,
-        precision,
-    };
+    let bounds = NumberBounds::new(min, max, step, precision);
     let current = bounds.clamp_round(value);
     let formatted = bounds.format(current);
-    let at_min = current <= bounds.min.min(bounds.max);
-    let at_max = current >= bounds.min.max(bounds.max);
+    let mut draft = use_signal(|| None::<String>);
+    let display_value = draft().unwrap_or_else(|| formatted.clone());
+    let at_min = current <= bounds.min;
+    let at_max = current >= bounds.max;
 
     rsx! {
         div {
@@ -84,13 +93,20 @@ pub fn NumberField(
                     inputmode: "decimal",
                     role: "spinbutton",
                     disabled,
-                    value: "{formatted}",
+                    value: "{display_value}",
                     aria_label: (!aria_label.is_empty()).then_some(aria_label),
                     aria_valuemin: "{bounds.min}",
                     aria_valuemax: "{bounds.max}",
                     aria_valuenow: "{current}",
                     class: "w-14 border-0 bg-transparent text-center font-mono text-ui-sm tabular-nums text-foreground outline-none disabled:cursor-not-allowed",
+                    oninput: move |event: FormEvent| {
+                        draft.set(Some(event.value()));
+                    },
+                    onblur: move |_| {
+                        draft.set(None);
+                    },
                     onchange: move |event: FormEvent| {
+                        draft.set(None);
                         if let Ok(parsed) = event.value().trim().parse::<f64>()
                             && parsed.is_finite()
                         {

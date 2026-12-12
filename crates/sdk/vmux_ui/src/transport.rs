@@ -162,6 +162,12 @@ impl HostBinding {
             .map(|binding| binding.0.watch_dropdown_dismiss(popup_id, activation))
             .unwrap_or_else(|| Box::pin(std::future::ready(false)))
     }
+
+    pub(crate) fn show_element_popover(element_id: &str) {
+        if let Some(binding) = Self::current() {
+            binding.0.show_element_popover(element_id);
+        }
+    }
 }
 
 impl PartialEq for HostBinding {

@@ -116,7 +116,11 @@ fn escape(
     mut stack: ResMut<DialogStack>,
     mut commands: Commands,
 ) {
-    let mut changed = false;
+    let before_len = stack.order.len();
+    stack
+        .order
+        .retain(|id| layers.iter().any(|(_, layer, _)| &layer.id == id));
+    let mut changed = stack.order.len() != before_len;
     for _ in requests.read() {
         let Some(top_id) = stack.order.last().cloned() else {
             break;

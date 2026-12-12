@@ -168,6 +168,7 @@ fn push(
         spawned.insert(id, (entity, entry, order, ttl_info));
     }
     for (entity, ttl_info) in existing_ttl {
+        commands.entity(entity).try_remove::<ToastPaused>();
         match ttl_info {
             Some((at, ttl_ms)) => {
                 commands.entity(entity).try_insert((
