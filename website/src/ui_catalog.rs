@@ -13,6 +13,7 @@ use self::forms::FormsSections;
 use self::guides::DesignSystemGuidesSections;
 use self::navigation::NavigationLayoutSections;
 use self::overlays::OverlaysFeedbackSections;
+use self::parity::ParityAdvancedSections;
 use self::primitives::PrimitivesSections;
 
 mod data;
@@ -20,6 +21,7 @@ mod forms;
 mod guides;
 mod navigation;
 mod overlays;
+mod parity;
 mod primitives;
 
 const CODE_THEME_RUST: &str = r#"use dioxus::prelude::*;
@@ -169,6 +171,21 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("pagination", "Pagination"),
             ("split-pane", "SplitPane"),
             ("command-palette", "CommandPalette"),
+        ],
+    ),
+    (
+        "Parity & Advanced",
+        &[
+            ("drawer", "Drawer"),
+            ("combobox", "Combobox"),
+            ("number-field", "NumberField"),
+            ("toggle-group", "Toggle & ToggleGroup"),
+            ("hover-card", "HoverCard"),
+            ("scroll-area", "ScrollArea"),
+            ("tag", "Tag"),
+            ("meter", "Meter & Spinner"),
+            ("context-menu", "ContextMenu"),
+            ("markdown-view", "MarkdownView"),
         ],
     ),
     (
@@ -457,6 +474,7 @@ pub fn UiCatalog() -> Element {
                         FormsSections {}
                         OverlaysFeedbackSections {}
                         NavigationLayoutSections {}
+                        ParityAdvancedSections {}
                         DataViewersSections {}
                     }
                 }
@@ -480,6 +498,7 @@ mod tests {
                     FormsSections {}
                     OverlaysFeedbackSections {}
                     NavigationLayoutSections {}
+                    ParityAdvancedSections {}
                     DataViewersSections {}
                 }
             }
