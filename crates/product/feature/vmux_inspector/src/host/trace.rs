@@ -1,5 +1,5 @@
 use bevy::prelude::{App, EntityEvent, MessageWriter, On, Plugin, Query};
-use bevy_cef::prelude::UiInput;
+use vmux_ecs::UiEvent;
 use vmux_inspect::InspectTraceControlRequest;
 
 use super::InspectorSession;
@@ -21,7 +21,7 @@ impl Plugin for TraceHostPlugin {
 }
 
 fn on_toggle(
-    event: On<UiInput<InspectorTraceToggleRequest>>,
+    event: On<UiEvent<InspectorTraceToggleRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut local_control: MessageWriter<InspectTraceControlRequest>,
@@ -51,7 +51,7 @@ fn on_toggle(
 }
 
 fn on_clear(
-    event: On<UiInput<InspectorTraceClearRequest>>,
+    event: On<UiEvent<InspectorTraceClearRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
     mut local_control: MessageWriter<InspectTraceControlRequest>,
@@ -83,7 +83,7 @@ fn on_clear(
 }
 
 fn on_filter(
-    event: On<UiInput<InspectorTraceFilterRequest>>,
+    event: On<UiEvent<InspectorTraceFilterRequest>>,
     scope: RuntimeScope,
     mut sessions: Query<&mut InspectorSession>,
 ) {
@@ -99,7 +99,7 @@ fn on_filter(
 }
 
 fn on_select(
-    event: On<UiInput<InspectorSelectTraceRequest>>,
+    event: On<UiEvent<InspectorSelectTraceRequest>>,
     mut sessions: Query<&mut InspectorSession>,
 ) {
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {

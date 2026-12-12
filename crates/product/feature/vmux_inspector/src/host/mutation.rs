@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::inspect::{InspectorEffectKind, MutationActor};
+use vmux_ecs::UiEvent;
 use vmux_inspect::{
     InspectMutateComponentRequest, InspectMutateComponentResponse, InspectMutationUnlockRequest,
     InspectMutationUnlockResponse, InspectProbeUpdateSet, InspectRollbackMutationRequest,
@@ -44,7 +44,7 @@ struct PendingMutations {
 }
 
 fn on_unlock(
-    event: On<UiInput<InspectorMutationUnlockRequest>>,
+    event: On<UiEvent<InspectorMutationUnlockRequest>>,
     scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,
@@ -78,7 +78,7 @@ fn on_unlock(
 }
 
 fn on_mutate(
-    event: On<UiInput<InspectorMutateComponentRequest>>,
+    event: On<UiEvent<InspectorMutateComponentRequest>>,
     scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,
@@ -113,7 +113,7 @@ fn on_mutate(
 }
 
 fn on_rollback(
-    event: On<UiInput<InspectorRollbackMutationRequest>>,
+    event: On<UiEvent<InspectorRollbackMutationRequest>>,
     scope: RuntimeScope,
     mut pending: ResMut<PendingMutations>,
     mut sessions: Query<&mut InspectorSession>,

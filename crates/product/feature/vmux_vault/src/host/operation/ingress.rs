@@ -1,7 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::SequenceCounter;
+use vmux_ecs::{SequenceCounter, UiEvent};
 
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectCloudRequest, VaultConnectFolderRequest,
@@ -57,11 +56,11 @@ impl VaultOperationQueue<'_, '_> {
     }
 }
 
-fn queue_create(trigger: On<UiInput<VaultCreateRequest>>, mut queue: VaultOperationQueue) {
+fn queue_create(trigger: On<UiEvent<VaultCreateRequest>>, mut queue: VaultOperationQueue) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::Create);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -74,11 +73,11 @@ fn queue_create(trigger: On<UiInput<VaultCreateRequest>>, mut queue: VaultOperat
     ));
 }
 
-fn queue_connect(trigger: On<UiInput<VaultConnectRequest>>, mut queue: VaultOperationQueue) {
+fn queue_connect(trigger: On<UiEvent<VaultConnectRequest>>, mut queue: VaultOperationQueue) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::Connect);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -91,11 +90,11 @@ fn queue_connect(trigger: On<UiInput<VaultConnectRequest>>, mut queue: VaultOper
     ));
 }
 
-fn queue_sync(trigger: On<UiInput<VaultSyncRequest>>, mut queue: VaultOperationQueue) {
+fn queue_sync(trigger: On<UiEvent<VaultSyncRequest>>, mut queue: VaultOperationQueue) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::Sync);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -109,13 +108,13 @@ fn queue_sync(trigger: On<UiInput<VaultSyncRequest>>, mut queue: VaultOperationQ
 }
 
 fn queue_connect_github(
-    trigger: On<UiInput<VaultConnectGithubRequest>>,
+    trigger: On<UiEvent<VaultConnectGithubRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::ConnectGithub);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -129,13 +128,13 @@ fn queue_connect_github(
 }
 
 fn queue_connect_folder(
-    trigger: On<UiInput<VaultConnectFolderRequest>>,
+    trigger: On<UiEvent<VaultConnectFolderRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::ConnectFolder);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -149,13 +148,13 @@ fn queue_connect_folder(
 }
 
 fn queue_generate_recovery_key(
-    trigger: On<UiInput<VaultGenerateRecoveryKeyRequest>>,
+    trigger: On<UiEvent<VaultGenerateRecoveryKeyRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(
         target,
         operation_id,
@@ -173,13 +172,13 @@ fn queue_generate_recovery_key(
 }
 
 fn queue_create_recovery_key(
-    trigger: On<UiInput<VaultCreateRecoveryKeyRequest>>,
+    trigger: On<UiEvent<VaultCreateRecoveryKeyRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::CreateRecoveryKey);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -193,13 +192,13 @@ fn queue_create_recovery_key(
 }
 
 fn queue_unlock_recovery_key(
-    trigger: On<UiInput<VaultUnlockRecoveryKeyRequest>>,
+    trigger: On<UiEvent<VaultUnlockRecoveryKeyRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::UnlockRecoveryKey);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -213,13 +212,13 @@ fn queue_unlock_recovery_key(
 }
 
 fn queue_connect_cloud(
-    trigger: On<UiInput<VaultConnectCloudRequest>>,
+    trigger: On<UiEvent<VaultConnectCloudRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::ConnectCloud);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -233,13 +232,13 @@ fn queue_connect_cloud(
 }
 
 fn queue_create_cloud_folder(
-    trigger: On<UiInput<VaultCreateCloudFolderRequest>>,
+    trigger: On<UiEvent<VaultCreateCloudFolderRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::CreateCloudFolder);
     queue.commands.spawn((
         PendingVaultOperation,
@@ -253,13 +252,13 @@ fn queue_create_cloud_folder(
 }
 
 fn queue_choose_cloud_folder(
-    trigger: On<UiInput<VaultChooseCloudFolderRequest>>,
+    trigger: On<UiEvent<VaultChooseCloudFolderRequest>>,
     mut queue: VaultOperationQueue,
 ) {
     let Some(operation_id) = queue.next() else {
         return;
     };
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     queue.begin(target, operation_id, VaultOperationKind::ChooseCloudFolder);
     queue.commands.spawn((
         PendingVaultOperation,

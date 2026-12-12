@@ -1,10 +1,10 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventSystems;
 use vmux_api::inspect::{
     ConnectionStatus, InspectRemoteRequest, InspectRemoteResponse, RuntimeTargetRow, TraceBoundary,
     TraceQuery, WorldInspectQuery,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_ecs::UiIpcSet;
 use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 use vmux_inspect::{InspectWatchers, TraceRecordRequest, TraceSession};
 
@@ -23,8 +23,8 @@ impl Plugin for ServiceInspectPlugin {
                 Update,
                 (
                     discover_service_runtime,
-                    dispatch_remote_queries.after(UiEventSystems::Flush),
-                    dispatch_remote_trace_control.after(UiEventSystems::Flush),
+                    dispatch_remote_queries.after(UiIpcSet::Dispatch),
+                    dispatch_remote_trace_control.after(UiIpcSet::Dispatch),
                     tap_service_ipc_trace.after(ServiceMessageIngressSet),
                     receive_remote_responses.after(ServiceMessageIngressSet),
                     reap_orphaned_operations,

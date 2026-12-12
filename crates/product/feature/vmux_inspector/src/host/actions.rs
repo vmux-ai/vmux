@@ -2,9 +2,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use bevy::prelude::{App, EntityEvent, MessageWriter, On, Plugin, Query};
-use bevy_cef::prelude::UiInput;
 use vmux_api::inspect::{AgentPromptKind, InspectorEffectKind};
-use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_layout::NewTabRequest;
 
 use super::InspectorSession;
@@ -23,7 +22,7 @@ impl Plugin for ActionsPlugin {
 }
 
 fn open_source(
-    event: On<UiInput<InspectorOpenSourceRequest>>,
+    event: On<UiEvent<InspectorOpenSourceRequest>>,
     mut sessions: Query<&mut InspectorSession>,
     mut opens: MessageWriter<PageOpenRequest>,
 ) {
@@ -65,7 +64,7 @@ fn open_source(
 }
 
 fn launch_agent(
-    event: On<UiInput<InspectorAgentActionRequest>>,
+    event: On<UiEvent<InspectorAgentActionRequest>>,
     mut sessions: Query<&mut InspectorSession>,
     mut tabs: MessageWriter<NewTabRequest>,
 ) {
