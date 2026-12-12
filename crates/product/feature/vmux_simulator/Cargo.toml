@@ -28,7 +28,6 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true }
-bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 libc = "0.2"

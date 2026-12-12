@@ -99,7 +99,6 @@ impl Echo {
             FeaturePlugin::<crate::Feature>::default(),
             ChatKeyPlugin,
         ))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
         .init_resource::<ListSelections>()
         .init_resource::<ChoiceNumbers>()
         .init_resource::<ComposerEffects>()

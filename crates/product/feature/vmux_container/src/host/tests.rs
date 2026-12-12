@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::Browsers;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
@@ -41,9 +40,6 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
             vmux_ecs::UiIpcReady,
         ))
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(page);
-    app.world_mut().insert_non_send(browsers);
     app.world_mut().spawn(UiEventPermissions {
         url: crate::Containers::url(),
         owns_subtree: true,
@@ -284,9 +280,6 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
             vmux_ecs::UiIpcReady,
         ))
         .id();
-    let mut browsers = Browsers::default();
-    browsers.set_externally_hosted(page);
-    app.world_mut().insert_non_send(browsers);
     app.world_mut().spawn(UiEventPermissions {
         url: crate::Containers::url(),
         owns_subtree: true,

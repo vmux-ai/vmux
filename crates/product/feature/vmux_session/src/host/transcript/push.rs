@@ -79,12 +79,8 @@ pub(super) struct PushWorld<'w, 's> {
             Option<Ref<'static, PageMetadata>>,
         ),
     >,
-    pub(super) chat_views: Query<
-        'w,
-        's,
-        ProjectionView,
-        (With<SessionView>, Without<bevy_cef::prelude::BinIpcBlocked>),
-    >,
+    pub(super) chat_views:
+        Query<'w, 's, ProjectionView, (With<SessionView>, Without<vmux_ecs::UiIpcBlocked>)>,
     pub(super) bindings:
         Query<'w, 's, (Entity, &'static ChildOf, &'static EntityTarget<Session>), With<Binding>>,
     pub(super) session_ids: Query<'w, 's, &'static SessionId, With<Session>>,
