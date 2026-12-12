@@ -7,14 +7,15 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 #[cfg(test)]
 use bevy::window::Window;
-use bevy_cef::prelude::{HostWindow, UiEventPlugin, UiInput};
+use bevy_cef::prelude::HostWindow;
 use vmux_ecs::overlay::WindowOverlay;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 pub(crate) struct LayoutOverlayPlugin;
 
 impl Plugin for LayoutOverlayPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(LayoutOverlayEvent,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(LayoutOverlayEvent,)>::default())
             .add_message::<LayoutOverlayOpened>()
             .add_observer(emit)
             .add_systems(PreUpdate, adopt_window_overlays)
@@ -61,25 +62,24 @@ impl LayoutOverlayDismissRevisionMut<'_> {
 }
 
 fn emit(
-    trigger: On<UiInput<LayoutOverlayEvent>>,
+    trigger: On<UiEvent<LayoutOverlayEvent>>,
     mut active: Query<&mut LayoutOverlayActive>,
     mut opened: MessageWriter<LayoutOverlayOpened>,
     mut commands: Commands,
 ) {
+    let webview = trigger.event_target();
     let event = &trigger.event().payload;
     if event.active {
-        opened.write(LayoutOverlayOpened {
-            layout: trigger.event().webview,
-        });
-        if let Ok(mut overlays) = active.get_mut(trigger.event().webview) {
+        opened.write(LayoutOverlayOpened { layout: webview });
+        if let Ok(mut overlays) = active.get_mut(webview) {
             overlays.0.insert(event.id.clone(), event.kind);
-        } else if let Ok(mut webview) = commands.get_entity(trigger.event().webview) {
-            webview.insert(LayoutOverlayActive::new(event.id.clone(), event.kind));
+        } else if let Ok(mut entity) = commands.get_entity(webview) {
+            entity.insert(LayoutOverlayActive::new(event.id.clone(), event.kind));
         }
         return;
     }
 
-    let Ok(mut overlays) = active.get_mut(trigger.event().webview) else {
+    let Ok(mut overlays) = active.get_mut(webview) else {
         return;
     };
     overlays.0.remove(&event.id);

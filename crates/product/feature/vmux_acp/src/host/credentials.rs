@@ -1,8 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{TaskPoll, UiStateWriter, profile::CredentialStore};
+use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter, profile::CredentialStore};
 use vmux_session::host::{SessionManagerView, SessionViews};
 use vmux_session::onboarding::{ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey};
 use vmux_session::{AgentId, Session, SessionId};
@@ -13,7 +12,7 @@ pub(super) struct CredentialsPlugin;
 
 impl bevy::app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
             .add_message::<vmux_session::host::RecoverPrompt>()
             .add_observer(save)
             .add_observer(replace)
@@ -90,14 +89,14 @@ impl Save {
 }
 
 fn save(
-    input: On<UiInput<OnboardingSaveKey>>,
+    input: On<UiEvent<OnboardingSaveKey>>,
     views: Query<(), With<SessionManagerView>>,
     pending: Query<&Save>,
     mut entry: KeyEntry,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let webview = input.event().webview;
+    let webview = input.event_target();
     if !views.contains(webview) || pending.iter().any(|save| save.webview == webview) {
         return;
     }
@@ -135,7 +134,7 @@ fn save(
 }
 
 fn replace(
-    input: On<UiInput<ChatSaveKey>>,
+    input: On<UiEvent<ChatSaveKey>>,
     views: SessionViews,
     sessions: Query<
         (
@@ -152,7 +151,7 @@ fn replace(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let webview = input.event().webview;
+    let webview = input.event_target();
     if pending.iter().any(|save| save.webview == webview) {
         return;
     }
@@ -246,8 +245,8 @@ fn finish(
                     .write(ServiceRequest(ClientMessage::CloseAgentSession {
                         sid: session.0.clone(),
                     }));
-                commands.trigger(UiInput {
-                    webview: save.webview,
+                commands.trigger(UiEvent {
+                    page: save.webview,
                     payload: vmux_session::event::ChatRetrySession,
                 });
             }

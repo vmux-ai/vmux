@@ -1,11 +1,10 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::{
     EntityTarget, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask, PendingPrompt,
-    PendingPromptAttachments,
+    PendingPromptAttachments, UiEvent,
 };
 use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{SessionManagerView, SessionView};
@@ -34,7 +33,7 @@ impl bevy::prelude::Plugin for OpenPlugin {
 }
 
 fn retry(
-    trigger: On<UiInput<ChatRetrySession>>,
+    trigger: On<UiEvent<ChatRetrySession>>,
     views: Query<&ChildOf, With<SessionView>>,
     targets: Query<(&EntityTarget<Session>, Has<vmux_session::host::SetupTarget>)>,
     setup_views: Query<(), With<vmux_session::host::SetupView>>,
@@ -43,7 +42,7 @@ fn retry(
     mut preferences: MessageWriter<vmux_session::preferences::RetryPreferences>,
     mut commands: Commands,
 ) {
-    let Ok(parent) = views.get(trigger.event().webview) else {
+    let Ok(parent) = views.get(trigger.event_target()) else {
         return;
     };
     let Ok((target, setup_target)) = targets.get(parent.parent()) else {
@@ -68,7 +67,7 @@ fn retry(
         .insert(RetryRequested);
     opens.write(vmux_ecs::PageOpenRequest {
         target: vmux_ecs::PageOpenTarget::Stack(parent.parent()),
-        url: if setup_target || setup_views.contains(trigger.event().webview) {
+        url: if setup_target || setup_views.contains(trigger.event_target()) {
             Route::Setup.url()
         } else {
             Route::Session(id.clone()).url()

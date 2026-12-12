@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
+use vmux_ecs::UiIpcEventPlugin;
 #[cfg(test)]
 use vmux_session::Session;
 use vmux_session::{RunState, SessionId};
@@ -9,7 +9,7 @@ pub(super) struct ToastPlugin;
 impl Plugin for ToastPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<AgentToast>()
-            .add_plugins(UiEventPlugin::<(AgentToast,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(AgentToast,)>::default())
             .add_systems(Update, surface_errors);
     }
 }

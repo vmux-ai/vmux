@@ -1,6 +1,5 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::bookmark::{
     BookmarkAddRequest as BookmarkAddUiRequest, BookmarkContextMenuRequest, BookmarkDropRequest,
     BookmarkDropSource, BookmarkDropTarget,
@@ -16,6 +15,7 @@ use vmux_api::bookmark::{
     BookmarkRenameRequest as BookmarkRenameUiRequest, BookmarkTextInputRequest,
     BookmarkToggleRequest, BookmarkUnpinRequest as BookmarkUnpinUiRequest,
 };
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::super::stack::{OpenPolicy, OpenRequest};
 use super::request::{
@@ -31,7 +31,7 @@ pub(super) struct InputPlugin;
 impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BookmarkToggleActiveRequest>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 BookmarkToggleRequest,
                 BookmarkMenuRootRequest,
                 BookmarkMenuPinRequest,
@@ -45,7 +45,7 @@ impl Plugin for InputPlugin {
                 BookmarkMoveUiRequest,
             )>::default())
             .add_plugins((
-                UiEventPlugin::<(
+                UiIpcEventPlugin::<(
                     BookmarkPinUiRequest,
                     BookmarkUnpinUiRequest,
                     BookmarkFolderToggleUiRequest,
@@ -55,7 +55,7 @@ impl Plugin for InputPlugin {
                     BookmarkFolderRemoveUiRequest,
                     BookmarkTextInputRequest,
                 )>::default(),
-                UiEventPlugin::<(BookmarkContextMenuRequest, BookmarkDropRequest)>::default(),
+                UiIpcEventPlugin::<(BookmarkContextMenuRequest, BookmarkDropRequest)>::default(),
             ))
             .add_observer(request_toggle)
             .add_observer(request_menu::<BookmarkMenuRootRequest>)
@@ -81,8 +81,8 @@ impl Plugin for InputPlugin {
     }
 }
 
-fn open_context_menu(trigger: On<UiInput<BookmarkContextMenuRequest>>, mut commands: Commands) {
-    let Ok(mut webview) = commands.get_entity(trigger.event().webview) else {
+fn open_context_menu(trigger: On<UiEvent<BookmarkContextMenuRequest>>, mut commands: Commands) {
+    let Ok(mut webview) = commands.get_entity(trigger.event_target()) else {
         return;
     };
     if trigger.event().payload.active {
@@ -92,8 +92,8 @@ fn open_context_menu(trigger: On<UiInput<BookmarkContextMenuRequest>>, mut comma
     }
 }
 
-fn track_text(trigger: On<UiInput<BookmarkTextInputRequest>>, mut commands: Commands) {
-    let Ok(mut webview) = commands.get_entity(trigger.event().webview) else {
+fn track_text(trigger: On<UiEvent<BookmarkTextInputRequest>>, mut commands: Commands) {
+    let Ok(mut webview) = commands.get_entity(trigger.event_target()) else {
         return;
     };
     if trigger.event().payload.active {
@@ -104,14 +104,14 @@ fn track_text(trigger: On<UiInput<BookmarkTextInputRequest>>, mut commands: Comm
 }
 
 fn request_toggle(
-    _trigger: On<UiInput<BookmarkToggleRequest>>,
+    _trigger: On<UiEvent<BookmarkToggleRequest>>,
     mut requests: MessageWriter<BookmarkToggleActiveRequest>,
 ) {
     requests.write(BookmarkToggleActiveRequest);
 }
 
 fn request_open(
-    trigger: On<UiInput<BookmarkOpenRequest>>,
+    trigger: On<UiEvent<BookmarkOpenRequest>>,
     mut requests: MessageWriter<OpenRequest>,
     mut tabs: MessageWriter<crate::NewTabRequest>,
     mut commands: Commands,
@@ -148,26 +148,26 @@ fn request_open(
     });
 }
 
-fn request_menu<R>(trigger: On<UiInput<R>>, mut menu_req: MessageWriter<ShowBookmarkMenuRequest>)
+fn request_menu<R>(trigger: On<UiEvent<R>>, mut menu_req: MessageWriter<ShowBookmarkMenuRequest>)
 where
     R: Clone + Send + Sync + 'static,
     BookmarkMenuTarget: From<R>,
 {
     menu_req.write(ShowBookmarkMenuRequest {
-        webview: trigger.event().webview,
+        webview: trigger.event_target(),
         target: trigger.event().payload.clone().into(),
     });
 }
 
 fn request_add(
-    trigger: On<UiInput<BookmarkAddUiRequest>>,
+    trigger: On<UiEvent<BookmarkAddUiRequest>>,
     mut requests: MessageWriter<AddRequest>,
 ) {
     requests.write(trigger.event().payload.clone());
 }
 
 fn request_pin_url(
-    trigger: On<UiInput<BookmarkPinUrlUiRequest>>,
+    trigger: On<UiEvent<BookmarkPinUrlUiRequest>>,
     mut requests: MessageWriter<PinUrlRequest>,
 ) {
     requests.write(PinUrlRequest {
@@ -176,14 +176,14 @@ fn request_pin_url(
 }
 
 fn request_remove(
-    trigger: On<UiInput<BookmarkRemoveUiRequest>>,
+    trigger: On<UiEvent<BookmarkRemoveUiRequest>>,
     mut requests: MessageWriter<RemoveRequest>,
 ) {
     requests.write(trigger.event().payload.clone());
 }
 
 fn request_rename(
-    trigger: On<UiInput<BookmarkRenameUiRequest>>,
+    trigger: On<UiEvent<BookmarkRenameUiRequest>>,
     mut requests: MessageWriter<RenameRequest>,
 ) {
     let name = trigger.event().payload.name.trim();
@@ -197,7 +197,7 @@ fn request_rename(
 }
 
 fn request_move(
-    trigger: On<UiInput<BookmarkMoveUiRequest>>,
+    trigger: On<UiEvent<BookmarkMoveUiRequest>>,
     mut requests: MessageWriter<MoveRequest>,
 ) {
     requests.write(MoveRequest {
@@ -207,7 +207,7 @@ fn request_move(
 }
 
 fn request_drop(
-    trigger: On<UiInput<BookmarkDropRequest>>,
+    trigger: On<UiEvent<BookmarkDropRequest>>,
     mut add_requests: MessageWriter<AddRequest>,
     mut move_requests: MessageWriter<MoveRequest>,
     mut move_pin_requests: MessageWriter<MovePinRequest>,
@@ -279,7 +279,7 @@ fn request_drop(
 }
 
 fn request_pin(
-    trigger: On<UiInput<BookmarkPinUiRequest>>,
+    trigger: On<UiEvent<BookmarkPinUiRequest>>,
     mut requests: MessageWriter<PinRequest>,
 ) {
     requests.write(PinRequest {
@@ -288,7 +288,7 @@ fn request_pin(
 }
 
 fn request_unpin(
-    trigger: On<UiInput<BookmarkUnpinUiRequest>>,
+    trigger: On<UiEvent<BookmarkUnpinUiRequest>>,
     mut requests: MessageWriter<UnpinRequest>,
 ) {
     requests.write(UnpinRequest {
@@ -297,7 +297,7 @@ fn request_unpin(
 }
 
 fn toggle_folder(
-    trigger: On<UiInput<BookmarkFolderToggleUiRequest>>,
+    trigger: On<UiEvent<BookmarkFolderToggleUiRequest>>,
     mut requests: MessageWriter<ToggleFolderRequest>,
 ) {
     requests.write(ToggleFolderRequest {
@@ -306,7 +306,7 @@ fn toggle_folder(
 }
 
 fn create_folder(
-    trigger: On<UiInput<BookmarkFolderCreateUiRequest>>,
+    trigger: On<UiEvent<BookmarkFolderCreateUiRequest>>,
     mut requests: MessageWriter<CreateFolderRequest>,
 ) {
     let name = trigger.event().payload.name.trim();
@@ -320,7 +320,7 @@ fn create_folder(
 }
 
 fn request_folder_move(
-    trigger: On<UiInput<BookmarkFolderMoveUiRequest>>,
+    trigger: On<UiEvent<BookmarkFolderMoveUiRequest>>,
     mut requests: MessageWriter<MoveFolderRequest>,
 ) {
     requests.write(MoveFolderRequest {
@@ -330,7 +330,7 @@ fn request_folder_move(
 }
 
 fn rename_folder(
-    trigger: On<UiInput<BookmarkFolderRenameUiRequest>>,
+    trigger: On<UiEvent<BookmarkFolderRenameUiRequest>>,
     mut rename_requests: MessageWriter<RenameFolderRequest>,
     mut remove_requests: MessageWriter<RemoveFolderRequest>,
 ) {
@@ -349,7 +349,7 @@ fn rename_folder(
 }
 
 fn request_remove_folder(
-    trigger: On<UiInput<BookmarkFolderRemoveUiRequest>>,
+    trigger: On<UiEvent<BookmarkFolderRemoveUiRequest>>,
     mut requests: MessageWriter<RemoveFolderRequest>,
 ) {
     requests.write(RemoveFolderRequest {

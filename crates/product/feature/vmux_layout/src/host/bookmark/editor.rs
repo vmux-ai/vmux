@@ -1,12 +1,11 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::bookmark::{
     BookmarkEditCloseRequest, BookmarkEditInputRequest, BookmarkEditState,
     BookmarkEditSubmitRequest, BookmarkFolderEditOpenRequest, BookmarkFolderEditState,
     BookmarkRenameEditOpenRequest, BookmarkRenameEditState,
 };
-use vmux_ecs::{Folder, PageMetadata, UiStateWrite, Uuid};
+use vmux_ecs::{Folder, PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWrite, Uuid};
 
 use super::request::{CreateFolderRequest, RenameFolderRequest, RenameRequest};
 
@@ -14,7 +13,7 @@ pub(super) struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(UiIpcEventPlugin::<(
             BookmarkFolderEditOpenRequest,
             BookmarkRenameEditOpenRequest,
             BookmarkEditInputRequest,
@@ -49,7 +48,7 @@ struct BookmarkMenuRevisions {
     rename: u64,
 }
 
-fn open_folder(trigger: On<UiInput<BookmarkFolderEditOpenRequest>>, mut commands: Commands) {
+fn open_folder(trigger: On<UiEvent<BookmarkFolderEditOpenRequest>>, mut commands: Commands) {
     let event = trigger.event();
     let state = BookmarkFolderEditState {
         open: true,
@@ -57,14 +56,14 @@ fn open_folder(trigger: On<UiInput<BookmarkFolderEditOpenRequest>>, mut commands
         draft: event.payload.draft.clone(),
     };
     commands
-        .entity(event.webview)
+        .entity(event.page)
         .remove::<BookmarkRenameEditor>()
         .insert(BookmarkFolderEditor {
             parent: state.parent.clone(),
             draft: state.draft.clone(),
         });
     commands.trigger(UiStateWrite::<crate::state::LayoutUiState>::from_event(
-        event.webview,
+        event.page,
         &BookmarkEditState {
             create: state,
             ..Default::default()
@@ -72,7 +71,7 @@ fn open_folder(trigger: On<UiInput<BookmarkFolderEditOpenRequest>>, mut commands
     ));
 }
 
-fn open_rename(trigger: On<UiInput<BookmarkRenameEditOpenRequest>>, mut commands: Commands) {
+fn open_rename(trigger: On<UiEvent<BookmarkRenameEditOpenRequest>>, mut commands: Commands) {
     let event = trigger.event();
     let state = BookmarkRenameEditState {
         open: true,
@@ -81,7 +80,7 @@ fn open_rename(trigger: On<UiInput<BookmarkRenameEditOpenRequest>>, mut commands
         draft: event.payload.draft.clone(),
     };
     commands
-        .entity(event.webview)
+        .entity(event.page)
         .remove::<BookmarkFolderEditor>()
         .insert(BookmarkRenameEditor {
             uuid: state.uuid.clone(),
@@ -89,7 +88,7 @@ fn open_rename(trigger: On<UiInput<BookmarkRenameEditOpenRequest>>, mut commands
             draft: state.draft.clone(),
         });
     commands.trigger(UiStateWrite::<crate::state::LayoutUiState>::from_event(
-        event.webview,
+        event.page,
         &BookmarkEditState {
             rename: state,
             ..Default::default()
@@ -98,7 +97,7 @@ fn open_rename(trigger: On<UiInput<BookmarkRenameEditOpenRequest>>, mut commands
 }
 
 fn draft(
-    trigger: On<UiInput<BookmarkEditInputRequest>>,
+    trigger: On<UiEvent<BookmarkEditInputRequest>>,
     mut editors: Query<(
         Option<&mut BookmarkFolderEditor>,
         Option<&mut BookmarkRenameEditor>,
@@ -106,7 +105,7 @@ fn draft(
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    let Ok((folder, rename)) = editors.get_mut(event.webview) else {
+    let Ok((folder, rename)) = editors.get_mut(event.page) else {
         return;
     };
     let mut state = BookmarkEditState::default();
@@ -128,20 +127,19 @@ fn draft(
         };
     }
     commands.trigger(UiStateWrite::<crate::state::LayoutUiState>::from_event(
-        event.webview,
-        &state,
+        event.page, &state,
     ));
 }
 
 fn submit(
-    trigger: On<UiInput<BookmarkEditSubmitRequest>>,
+    trigger: On<UiEvent<BookmarkEditSubmitRequest>>,
     editors: Query<(Option<&BookmarkFolderEditor>, Option<&BookmarkRenameEditor>)>,
     mut create: MessageWriter<CreateFolderRequest>,
     mut rename_folder: MessageWriter<RenameFolderRequest>,
     mut rename_bookmark: MessageWriter<RenameRequest>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event_target();
     let Ok((folder, rename)) = editors.get(webview) else {
         return;
     };
@@ -180,8 +178,8 @@ fn submit(
     ));
 }
 
-fn close(trigger: On<UiInput<BookmarkEditCloseRequest>>, mut commands: Commands) {
-    let webview = trigger.event().webview;
+fn close(trigger: On<UiEvent<BookmarkEditCloseRequest>>, mut commands: Commands) {
+    let webview = trigger.event_target();
     commands
         .entity(webview)
         .remove::<BookmarkFolderEditor>()
@@ -213,8 +211,8 @@ fn menu(
     };
     if effect.create_folder.revision > revisions.create {
         revisions.create = effect.create_folder.revision;
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(UiEvent {
+            page: webview,
             payload: BookmarkFolderEditOpenRequest {
                 parent: effect.create_folder.parent.clone(),
                 draft: vmux_ui::i18n::translate("layout-new-folder"),
@@ -241,8 +239,8 @@ fn menu(
                     .or_else(|| name.map(ToString::to_string))
             };
             if let Some(draft) = draft {
-                commands.trigger(UiInput {
-                    webview,
+                commands.trigger(UiEvent {
+                    page: webview,
                     payload: BookmarkRenameEditOpenRequest {
                         uuid: effect.rename.uuid.clone(),
                         folder,
