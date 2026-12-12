@@ -11,6 +11,7 @@ pub use contract::{
 pub mod containers;
 pub mod contract;
 pub mod editor;
+mod editor_input;
 pub mod knowledge;
 pub mod tasks;
 #[cfg(test)]

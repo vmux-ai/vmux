@@ -12,6 +12,12 @@ pub enum Color {
     Rgb(u8, u8, u8),
 }
 
+impl From<crate::theme::Rgb> for Color {
+    fn from(rgb: crate::theme::Rgb) -> Self {
+        Self::Rgb(rgb.0, rgb.1, rgb.2)
+    }
+}
+
 impl Color {
     pub fn downgrade(self, profile: ColorProfile) -> Self {
         match (self, profile) {

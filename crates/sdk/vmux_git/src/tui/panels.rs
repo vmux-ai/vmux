@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
+use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -68,11 +69,15 @@ pub(super) fn ChangesPanel() -> Element {
                 };
                 let path = entry.path.clone();
                 let click_bytes = entry.path_bytes.clone();
+                let preset = ThemeStore::load();
+                let p = preset.palette();
+                let sel_bg = Color::from(p.surface);
+                let sel_fg = Color::from(p.fg);
                 rsx! {
                     View {
                         direction: FlexDirection::Row,
                         column_gap: 1,
-                        bg: if is_selected { Color::Rgb(45, 65, 105) } else { Color::Reset },
+                        bg: if is_selected { sel_bg } else { Color::Reset },
                         on_mouse: move |mouse: TuiMouseEvent| {
                             if matches!(mouse.kind, TuiMouseKind::Down(TuiMouseButton::Left)) {
                                 let _ = send(&GitFileSelectRequest {
@@ -83,7 +88,7 @@ pub(super) fn ChangesPanel() -> Element {
                         Text { text: badge.to_string(), fg, bold: true }
                         Text {
                             text: path,
-                            fg: if is_selected { Color::Rgb(250, 250, 255) } else { Color::Reset },
+                            fg: if is_selected { sel_fg } else { Color::Reset },
                             bold: is_selected,
                             flex_grow: 1.0,
                         }

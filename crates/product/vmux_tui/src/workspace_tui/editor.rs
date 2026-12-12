@@ -8,6 +8,7 @@ use bevy::prelude::{
 use dioxus::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
 use vmux_tui_dom::prelude::*;
+use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
 use crate::driver::io::TuiFs;
@@ -16,15 +17,7 @@ use super::contract::{
     EDITOR_PAGE_URL, EditorMode, EditorTuiInitRequest, EditorTuiKeyRequest,
     EditorTuiOpenFileRequest, EditorTuiUiState, EncodedKey, FILE_PAGE_PREFIX,
 };
-
-const BG_SURFACE: Color = Color::Rgb(24, 24, 37);
-const BG_PANEL: Color = Color::Rgb(30, 30, 46);
-const BG_ACTIVE: Color = Color::Rgb(49, 50, 68);
-const FG_PRIMARY: Color = Color::Rgb(205, 214, 244);
-const FG_MUTED: Color = Color::Rgb(147, 153, 178);
-const FG_ACCENT: Color = Color::Rgb(137, 180, 250);
-const FG_GREEN: Color = Color::Rgb(166, 227, 161);
-const FG_YELLOW: Color = Color::Rgb(249, 226, 175);
+use super::editor_input::EditorKeyHandler;
 
 type EditorRequests = (
     EditorTuiInitRequest,
@@ -65,19 +58,17 @@ fn on_init(
     let files = TuiFs::list_workspace_files(&root, None);
     let active_file = req
         .file
-        .clone()
+        .as_deref()
+        .map(|raw| EditorFileLoader::display_path(&req.workspace, raw))
         .or_else(|| files.first().cloned())
         .unwrap_or_default();
-    let selected_file = files
-        .iter()
-        .position(|item| item == &active_file)
-        .unwrap_or(0);
+    let selected_file = EditorFileLoader::find_file_index(&files, &active_file).unwrap_or(0);
     let mut data = EditorTuiUiState {
         workspace: req.workspace.clone(),
         active_file: active_file.clone(),
         files,
         selected_file,
-        sidebar_open: true,
+        sidebar_open: req.file.is_none(),
         focus_sidebar: false,
         mode: EditorMode::Normal,
         lines: vec![String::new()],
@@ -139,27 +130,31 @@ fn project_state(
     }
 }
 
-struct EditorFileLoader<'a>(&'a mut EditorTuiUiState);
+pub(super) struct EditorFileLoader<'a>(pub(super) &'a mut EditorTuiUiState);
 
 impl EditorFileLoader<'_> {
-    fn load(self, rel_or_abs: &str) {
+    pub(super) fn load(self, rel_or_abs: &str) {
         if rel_or_abs.is_empty() {
             return;
         }
         let path = Self::resolve_path(&self.0.workspace, rel_or_abs);
+        let display = Self::display_path(&self.0.workspace, rel_or_abs);
         match TuiFs::read_text_file(&path) {
             Ok(text) => {
                 let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
                 if lines.is_empty() {
                     lines.push(String::new());
                 }
-                self.0.active_file = rel_or_abs.to_string();
+                if let Some(index) = Self::find_file_index(&self.0.files, &display) {
+                    self.0.selected_file = index;
+                }
+                self.0.active_file = display.clone();
                 self.0.lines = lines;
                 self.0.cursor_line = 0;
                 self.0.cursor_col = 0;
                 self.0.scroll_top = 0;
                 self.0.dirty = false;
-                self.0.status_message = format!("opened {rel_or_abs}");
+                self.0.status_message = format!("opened {display}");
             }
             Err(error) => {
                 self.0.status_message = error;
@@ -167,7 +162,7 @@ impl EditorFileLoader<'_> {
         }
     }
 
-    fn save(self) {
+    pub(super) fn save(self) {
         if self.0.active_file.is_empty() {
             return;
         }
@@ -193,221 +188,59 @@ impl EditorFileLoader<'_> {
             PathBuf::from(workspace).join(candidate)
         }
     }
-}
 
-struct EditorKeyHandler<'a>(&'a mut EditorTuiUiState);
-
-impl EditorKeyHandler<'_> {
-    fn apply(mut self, key: &str, ctrl: bool) -> bool {
-        if ctrl {
-            match key {
-                "c" => return true,
-                "s" => EditorFileLoader(self.0).save(),
-                "b" => {
-                    self.0.sidebar_open = !self.0.sidebar_open;
-                    self.0.focus_sidebar &= self.0.sidebar_open;
-                }
-                _ => {}
-            }
-            return false;
+    fn display_path(workspace: &str, file: &str) -> String {
+        let candidate = PathBuf::from(file);
+        let root = PathBuf::from(workspace);
+        if let Ok(rel) = candidate.strip_prefix(&root) {
+            return rel.to_string_lossy().into_owned();
         }
-        match self.0.mode {
-            EditorMode::Normal => self.handle_normal(key),
-            EditorMode::Insert => {
-                EditorBufferEdit(self.0).handle_insert(key);
-                false
-            }
-            EditorMode::Search => {
-                EditorBufferEdit(self.0).handle_search(key);
-                false
-            }
+        if let (Ok(canon_file), Ok(canon_root)) = (candidate.canonicalize(), root.canonicalize())
+            && let Ok(rel) = canon_file.strip_prefix(&canon_root)
+        {
+            return rel.to_string_lossy().into_owned();
         }
+        if candidate.is_absolute()
+            && let Some(name) = candidate.file_name().and_then(|n| n.to_str())
+        {
+            return name.to_string();
+        }
+        file.trim_start_matches("./").to_string()
     }
 
-    fn handle_normal(&mut self, key: &str) -> bool {
-        if key == "q" {
-            return true;
-        }
-        if key == "Tab" && self.0.sidebar_open {
-            self.0.focus_sidebar = !self.0.focus_sidebar;
-            return false;
-        }
-        if self.0.focus_sidebar {
-            match key {
-                "j" | "Down" if self.0.selected_file + 1 < self.0.files.len() => {
-                    self.0.selected_file += 1;
-                }
-                "k" | "Up" => {
-                    self.0.selected_file = self.0.selected_file.saturating_sub(1);
-                }
-                "Enter" => {
-                    if let Some(file) = self.0.files.get(self.0.selected_file).cloned() {
-                        EditorFileLoader(self.0).load(&file);
-                        self.0.focus_sidebar = false;
-                    }
-                }
-                _ => {}
-            }
-            return false;
-        }
-        let max_line = self.0.lines.len().saturating_sub(1);
-        match key {
-            "j" | "Down" => {
-                self.0.cursor_line = (self.0.cursor_line + 1).min(max_line);
-                EditorBufferEdit(self.0).clamp_col();
-            }
-            "k" | "Up" => {
-                self.0.cursor_line = self.0.cursor_line.saturating_sub(1);
-                EditorBufferEdit(self.0).clamp_col();
-            }
-            "h" | "Left" => self.0.cursor_col = self.0.cursor_col.saturating_sub(1),
-            "l" | "Right" => {
-                let len = EditorBufferEdit(self.0).line_chars();
-                self.0.cursor_col = (self.0.cursor_col + 1).min(len);
-            }
-            "i" => self.0.mode = EditorMode::Insert,
-            "a" => {
-                let len = EditorBufferEdit(self.0).line_chars();
-                self.0.cursor_col = (self.0.cursor_col + 1).min(len);
-                self.0.mode = EditorMode::Insert;
-            }
-            "o" => {
-                let insert_at = (self.0.cursor_line + 1).min(self.0.lines.len());
-                self.0.lines.insert(insert_at, String::new());
-                self.0.cursor_line = insert_at;
-                self.0.cursor_col = 0;
-                self.0.dirty = true;
-                self.0.mode = EditorMode::Insert;
-            }
-            "d" if self.0.lines.len() > 1 => {
-                self.0.lines.remove(self.0.cursor_line);
-                self.0.cursor_line = self.0.cursor_line.min(self.0.lines.len() - 1);
-                EditorBufferEdit(self.0).clamp_col();
-                self.0.dirty = true;
-            }
-            "/" => {
-                self.0.search_query.clear();
-                self.0.mode = EditorMode::Search;
-            }
-            _ => {}
-        }
-        EditorBufferEdit(self.0).sync_scroll();
-        false
-    }
-}
-
-struct EditorBufferEdit<'a>(&'a mut EditorTuiUiState);
-
-impl EditorBufferEdit<'_> {
-    fn handle_insert(&mut self, key: &str) {
-        match key {
-            "Escape" => self.0.mode = EditorMode::Normal,
-            "Enter" => {
-                let line = self.0.lines[self.0.cursor_line].clone();
-                let split_byte = Self::byte_index(&line, self.0.cursor_col);
-                let (left, right) = line.split_at(split_byte);
-                self.0.lines[self.0.cursor_line] = left.to_string();
-                self.0
-                    .lines
-                    .insert(self.0.cursor_line + 1, right.to_string());
-                self.0.cursor_line += 1;
-                self.0.cursor_col = 0;
-                self.0.dirty = true;
-            }
-            "Backspace" => {
-                if self.0.cursor_col > 0 {
-                    let line = &mut self.0.lines[self.0.cursor_line];
-                    let end = Self::byte_index(line, self.0.cursor_col);
-                    let start = Self::byte_index(line, self.0.cursor_col - 1);
-                    line.replace_range(start..end, "");
-                    self.0.cursor_col -= 1;
-                    self.0.dirty = true;
-                } else if self.0.cursor_line > 0 {
-                    let tail = self.0.lines.remove(self.0.cursor_line);
-                    self.0.cursor_line -= 1;
-                    self.0.cursor_col = self.line_chars();
-                    self.0.lines[self.0.cursor_line].push_str(&tail);
-                    self.0.dirty = true;
-                }
-            }
-            other if other.chars().count() == 1 => {
-                let line = &mut self.0.lines[self.0.cursor_line];
-                let idx = Self::byte_index(line, self.0.cursor_col);
-                line.insert_str(idx, other);
-                self.0.cursor_col += 1;
-                self.0.dirty = true;
-            }
-            _ => {}
-        }
-        self.sync_scroll();
-    }
-
-    fn handle_search(&mut self, key: &str) {
-        match key {
-            "Escape" => self.0.mode = EditorMode::Normal,
-            "Enter" => {
-                let needle = self.0.search_query.to_ascii_lowercase();
-                if !needle.is_empty()
-                    && let Some(found) = self
-                        .0
-                        .lines
-                        .iter()
-                        .enumerate()
-                        .skip(self.0.cursor_line + 1)
-                        .chain(self.0.lines.iter().enumerate().take(self.0.cursor_line + 1))
-                        .find(|(_, line)| line.to_ascii_lowercase().contains(&needle))
-                        .map(|(idx, _)| idx)
-                {
-                    self.0.cursor_line = found;
-                    self.0.cursor_col = 0;
-                    self.sync_scroll();
-                }
-                self.0.mode = EditorMode::Normal;
-            }
-            "Backspace" => {
-                self.0.search_query.pop();
-            }
-            other if other.chars().count() == 1 => {
-                self.0.search_query.push_str(other);
-            }
-            _ => {}
-        }
-    }
-
-    fn line_chars(&self) -> usize {
-        self.0
-            .lines
-            .get(self.0.cursor_line)
-            .map_or(0, |line| line.chars().count())
-    }
-
-    fn clamp_col(&mut self) {
-        self.0.cursor_col = self.0.cursor_col.min(self.line_chars());
-    }
-
-    fn sync_scroll(&mut self) {
-        if self.0.cursor_line < self.0.scroll_top {
-            self.0.scroll_top = self.0.cursor_line;
-        } else if self.0.cursor_line >= self.0.scroll_top + 22 {
-            self.0.scroll_top = self.0.cursor_line.saturating_sub(21);
-        }
-    }
-
-    fn byte_index(text: &str, char_pos: usize) -> usize {
-        text.char_indices()
-            .nth(char_pos)
-            .map_or(text.len(), |(byte_idx, _)| byte_idx)
+    fn find_file_index(files: &[String], target: &str) -> Option<usize> {
+        let clean = target.trim_start_matches("./");
+        files.iter().position(|item| item == clean).or_else(|| {
+            files
+                .iter()
+                .position(|item| item.ends_with(&format!("/{clean}")))
+        })
     }
 }
 
 #[component]
 pub fn Page() -> Element {
     use_theme();
+    let preset = ThemeStore::load();
+    let palette = preset.palette();
+    let bg_surface = Color::from(palette.header);
+    let bg_panel = Color::from(palette.bg);
+    let bg_active = Color::from(palette.surface);
+    let fg_primary = Color::from(palette.fg);
+    let fg_muted = Color::from(palette.muted);
+    let fg_accent = Color::from(palette.primary);
+    let fg_green = Color::from(palette.green);
+    let fg_yellow = Color::from(palette.gold);
+    let badge_fg = if preset.is_light() {
+        Color::Rgb(255, 255, 255)
+    } else {
+        Color::from(palette.bg)
+    };
     let state = use_ui_state::<EditorTuiUiState>().state.read().clone();
     let (mode_label, mode_bg) = match state.mode {
-        EditorMode::Normal => ("NORMAL", FG_ACCENT),
-        EditorMode::Insert => ("INSERT", FG_GREEN),
-        EditorMode::Search => ("SEARCH", FG_YELLOW),
+        EditorMode::Normal => ("NORMAL", fg_accent),
+        EditorMode::Insert => ("INSERT", fg_green),
+        EditorMode::Search => ("SEARCH", fg_yellow),
     };
     let dirty_mark = if state.dirty { " *" } else { "" };
     let header_file = if state.active_file.is_empty() {
@@ -436,8 +269,8 @@ pub fn Page() -> Element {
             direction: FlexDirection::Column,
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
-            bg: BG_PANEL,
-            fg: FG_PRIMARY,
+            bg: bg_panel,
+            fg: fg_primary,
             on_key: move |key: TuiKeyEvent| {
                 if let Some((encoded, ctrl)) = EncodedKey(key).encode() {
                     let _ = send(&EditorTuiKeyRequest { key: encoded, ctrl });
@@ -448,13 +281,13 @@ pub fn Page() -> Element {
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 1,
-                bg: BG_SURFACE,
-                Badge { label: "vmux edit".to_string(), fg: Color::Rgb(17, 17, 27), bg: mode_bg, bold: true }
-                Badge { label: mode_label.to_string(), fg: Color::Rgb(17, 17, 27), bg: mode_bg, bold: true }
-                Text { text: header_file, fg: FG_PRIMARY, bold: true, flex_grow: 1.0 }
+                bg: bg_surface,
+                Badge { label: "vmux edit".to_string(), fg: badge_fg, bg: mode_bg, bold: true }
+                Badge { label: mode_label.to_string(), fg: badge_fg, bg: mode_bg, bold: true }
+                Text { text: header_file, fg: fg_primary, bold: true, flex_grow: 1.0 }
                 Text {
                     text: format!("Ln {}, Col {}", state.cursor_line + 1, state.cursor_col + 1),
-                    fg: FG_MUTED,
+                    fg: fg_muted,
                 }
             }
             View {
@@ -464,20 +297,20 @@ pub fn Page() -> Element {
                 if state.sidebar_open {
                     View {
                         direction: FlexDirection::Column,
-                        width: Val::Px(26.0),
+                        width: Val::Px(22.0),
                         height: Val::Percent(100.0),
-                        bg: BG_SURFACE,
+                        bg: bg_surface,
                         padding: EdgeInsets::all(1),
-                        Text { text: "FILES".to_string(), fg: FG_ACCENT, bold: true }
+                        Text { text: "FILES".to_string(), fg: fg_accent, bold: true }
                         for (idx, file) in visible_files {
                             View {
                                 key: "{idx}",
                                 width: Val::Percent(100.0),
                                 height: Val::Px(1.0),
-                                bg: if idx == state.selected_file { BG_ACTIVE } else { BG_SURFACE },
+                                bg: if idx == state.selected_file { bg_active } else { bg_surface },
                                 Text {
                                     text: file,
-                                    fg: if idx == state.selected_file { FG_PRIMARY } else { FG_MUTED },
+                                    fg: if idx == state.selected_file { fg_primary } else { fg_muted },
                                 }
                             }
                         }
@@ -487,7 +320,7 @@ pub fn Page() -> Element {
                     direction: FlexDirection::Column,
                     flex_grow: 1.0,
                     height: Val::Percent(100.0),
-                    bg: BG_PANEL,
+                    bg: bg_panel,
                     padding: EdgeInsets::all(1),
                     for (idx, line) in visible_lines {
                         View {
@@ -496,12 +329,12 @@ pub fn Page() -> Element {
                             width: Val::Percent(100.0),
                             height: Val::Px(1.0),
                             column_gap: 1,
-                            bg: if idx == state.cursor_line { BG_ACTIVE } else { BG_PANEL },
+                            bg: if idx == state.cursor_line { bg_active } else { bg_panel },
                             Text {
                                 text: format!("{:>4}", idx + 1),
-                                fg: if idx == state.cursor_line { FG_ACCENT } else { FG_MUTED },
+                                fg: if idx == state.cursor_line { fg_accent } else { fg_muted },
                             }
-                            Text { text: line, fg: FG_PRIMARY, flex_grow: 1.0 }
+                            Text { text: line, fg: fg_primary, flex_grow: 1.0 }
                         }
                     }
                 }
@@ -511,16 +344,16 @@ pub fn Page() -> Element {
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
                 column_gap: 2,
-                bg: BG_SURFACE,
+                bg: bg_surface,
                 if state.mode == EditorMode::Search {
-                    Text { text: format!("/{}", state.search_query), fg: FG_YELLOW, flex_grow: 1.0 }
+                    Text { text: format!("/{}", state.search_query), fg: fg_yellow, flex_grow: 1.0 }
                 } else {
-                    Text { text: state.status_message.clone(), fg: FG_MUTED, flex_grow: 1.0 }
+                    Text { text: state.status_message.clone(), fg: fg_muted, flex_grow: 1.0 }
                 }
-                KeyHint { shortcut: "i".to_string(), label: "insert".to_string(), key_fg: FG_ACCENT, label_fg: FG_MUTED }
-                KeyHint { shortcut: "Ctrl+S".to_string(), label: "save".to_string(), key_fg: FG_GREEN, label_fg: FG_MUTED }
-                KeyHint { shortcut: "Ctrl+B".to_string(), label: "files".to_string(), key_fg: FG_MUTED, label_fg: FG_MUTED }
-                KeyHint { shortcut: "q".to_string(), label: "quit".to_string(), key_fg: FG_MUTED, label_fg: FG_MUTED }
+                KeyHint { shortcut: "i".to_string(), label: "insert".to_string(), key_fg: fg_accent, label_fg: fg_muted }
+                KeyHint { shortcut: "Ctrl+S".to_string(), label: "save".to_string(), key_fg: fg_green, label_fg: fg_muted }
+                KeyHint { shortcut: "Ctrl+B".to_string(), label: "files".to_string(), key_fg: fg_muted, label_fg: fg_muted }
+                KeyHint { shortcut: "q".to_string(), label: "quit".to_string(), key_fg: fg_muted, label_fg: fg_muted }
             }
         }
     }

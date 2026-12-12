@@ -2,6 +2,7 @@
 
 use dioxus::prelude::*;
 use vmux_tui_dom::prelude::*;
+use vmux_tui_dom::theme::ThemeStore;
 use vmux_ui::hooks::send;
 
 use crate::event::{DiffKind, DiffLine, GitDiffNextRequest, GitHunkRequest};
@@ -118,12 +119,25 @@ fn DiffLineRow(
     path: String,
     path_bytes: Vec<u8>,
 ) -> Element {
-    let (prefix, row_bg, sign_fg) = match line.kind {
-        DiffKind::Add => ("+", Color::Rgb(20, 48, 28), Color::Rgb(120, 220, 140)),
-        DiffKind::Remove => ("-", Color::Rgb(56, 22, 26), Color::Rgb(240, 120, 120)),
-        DiffKind::Staged => ("+", Color::Rgb(24, 52, 40), Color::Rgb(110, 210, 180)),
-        DiffKind::Hunk => ("@", Color::Rgb(30, 42, 68), Color::Rgb(125, 180, 250)),
-        DiffKind::Context => (" ", Color::Reset, Color::Ansi(8)),
+    let preset = ThemeStore::load();
+    let is_light = preset.is_light();
+    let p = preset.palette();
+    let (prefix, row_bg, sign_fg) = if is_light {
+        match line.kind {
+            DiffKind::Add => ("+", Color::Rgb(226, 246, 231), Color::from(p.green)),
+            DiffKind::Remove => ("-", Color::Rgb(253, 232, 232), Color::from(p.red)),
+            DiffKind::Staged => ("+", Color::Rgb(218, 242, 236), Color::from(p.green)),
+            DiffKind::Hunk => ("@", Color::Rgb(227, 238, 252), Color::from(p.primary)),
+            DiffKind::Context => (" ", Color::Reset, Color::from(p.muted)),
+        }
+    } else {
+        match line.kind {
+            DiffKind::Add => ("+", Color::Rgb(20, 48, 28), Color::Rgb(120, 220, 140)),
+            DiffKind::Remove => ("-", Color::Rgb(56, 22, 26), Color::Rgb(240, 120, 120)),
+            DiffKind::Staged => ("+", Color::Rgb(24, 52, 40), Color::Rgb(110, 210, 180)),
+            DiffKind::Hunk => ("@", Color::Rgb(30, 42, 68), Color::Rgb(125, 180, 250)),
+            DiffKind::Context => (" ", Color::Reset, Color::Ansi(8)),
+        }
     };
     let old_label = line
         .old_no
@@ -147,13 +161,18 @@ fn DiffLineRow(
                 dim: line.kind == DiffKind::Context,
             }
             for span in line.spans {
-                Text {
-                    text: span.text,
-                    fg: Color::Rgb(span.dark_fg[0], span.dark_fg[1], span.dark_fg[2]),
-                    bg: row_bg,
-                    bold: span.bold,
-                    italic: span.italic,
-                    wrap: TextWrap::None,
+                {
+                    let rgb = if is_light { span.light_fg } else { span.dark_fg };
+                    rsx! {
+                        Text {
+                            text: span.text,
+                            fg: Color::Rgb(rgb[0], rgb[1], rgb[2]),
+                            bg: row_bg,
+                            bold: span.bold,
+                            italic: span.italic,
+                            wrap: TextWrap::None,
+                        }
+                    }
                 }
             }
             if show_hunk_controls && let Some(hunk) = hunk_id {

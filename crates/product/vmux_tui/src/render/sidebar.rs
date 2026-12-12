@@ -83,7 +83,7 @@ impl FrameRenderer<'_> {
             let clean_title = SanitizedTerminalText(title).clean();
             let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
             rows.push(format!("  {}", theme.bold(&fitted_title)));
-            if !session.page.url.is_empty() {
+            if !session.page.url.is_empty() && !session.page.url.starts_with("vmux://terminal/") {
                 let clean_url = SanitizedTerminalText(&session.page.url).clean();
                 let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
                 rows.push(format!("  {}", theme.muted(&fitted_url)));
@@ -116,6 +116,7 @@ mod sanitize_tests {
     use crate::theme::{Theme, ThemePreset};
     use crate::world::{PaneView, Rect};
     use vmux_api::space::{SpaceRow, SpacesListEvent};
+    use vmux_layout::event::{SideSheetPane, SideSheetState, StackNode};
     use vmux_layout::state::LayoutUiState;
 
     #[test]
@@ -181,5 +182,102 @@ mod sanitize_tests {
         };
         FrameRenderer::draw_space_switcher(&mut out, rect, &ui, &picker, theme);
         assert!(!out.contains("\x1b]52;"));
+    }
+
+    #[test]
+    fn status_bar_and_sidebar_hide_raw_terminal_uri_and_show_stack_count() {
+        let ui = LayoutUiState {
+            side_sheet: Some(SideSheetState {
+                panes: vec![SideSheetPane {
+                    id: 1,
+                    is_active: true,
+                    collapsed: false,
+                    bookmarks_expanded: false,
+                    any_loading: false,
+                    collapsed_stack: None,
+                    stacks: vec![
+                        StackNode {
+                            id: 10,
+                            agent_id: None,
+                            title: "Git Review".into(),
+                            url: "vmux://git/".into(),
+                            icon: Default::default(),
+                            is_active: false,
+                            is_loading: false,
+                            is_dirty: false,
+                            bg_color: None,
+                        },
+                        StackNode {
+                            id: 11,
+                            agent_id: None,
+                            title: "src/router.rs".into(),
+                            url: "file:///repo/src/router.rs".into(),
+                            icon: Default::default(),
+                            is_active: true,
+                            is_loading: false,
+                            is_dirty: false,
+                            bg_color: None,
+                        },
+                    ],
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let pane = PaneView {
+            pane: bevy::prelude::Entity::PLACEHOLDER,
+            terminal: None,
+            rect: Rect {
+                x: 1,
+                y: 1,
+                w: 60,
+                h: 10,
+            },
+            title: "Claude Code".into(),
+            url: "vmux://terminal/30253".into(),
+            focused: true,
+            viewport: None,
+            scroll_top: None,
+        };
+        let mut out = String::new();
+        let theme = Theme::new(ThemePreset::GithubLight, true);
+        let mut hits = super::super::HitMap::default();
+        FrameRenderer::draw_sidebar(
+            &mut out,
+            Rect {
+                x: 1,
+                y: 1,
+                w: 28,
+                h: 12,
+            },
+            &ui,
+            false,
+            theme,
+            &mut hits,
+        );
+        assert!(
+            out.contains("2 stacks"),
+            "sidebar must show stack count badge: {out}"
+        );
+
+        let mut bar_out = String::new();
+        FrameRenderer::draw_status_bar(
+            &mut bar_out,
+            Rect {
+                x: 1,
+                y: 1,
+                w: 60,
+                h: 1,
+            },
+            &ui,
+            std::slice::from_ref(&pane),
+            false,
+            theme,
+        );
+        assert!(bar_out.contains("Claude Code"), "{bar_out}");
+        assert!(
+            !bar_out.contains("vmux://terminal/30253"),
+            "status bar must hide raw terminal URI: {bar_out}"
+        );
     }
 }

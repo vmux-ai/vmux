@@ -78,6 +78,51 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
 }
 
 #[test]
+fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() {
+    let dir = tempfile::tempdir().unwrap();
+    let src_dir = dir.path().join("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    std::fs::write(src_dir.join("cache.rs"), "pub struct Cache;\n").unwrap();
+    let router_path = src_dir.join("router.rs");
+    std::fs::write(&router_path, "pub fn route() {}\n").unwrap();
+
+    let mut app = App::new();
+    app.add_plugins(TuiPlugin::headless(100, 28));
+    let page = TuiPageHostRunner
+        .configure_page(&mut app, EDITOR_PAGE_URL, None, false)
+        .expect("editor page");
+    app.world_mut().write_message(UiReceiveRaw::from_event(
+        page,
+        EDITOR_PAGE_URL,
+        (1, 1, 1),
+        &EditorTuiInitRequest {
+            workspace: dir.path().to_string_lossy().into_owned(),
+            file: Some(router_path.to_string_lossy().into_owned()),
+        },
+    ));
+    for _ in 0..4 {
+        app.update();
+    }
+    let text = rendered_text(&mut app);
+    assert!(text.contains("src/router.rs"), "{text}");
+    assert!(text.contains("opened src/router.rs"), "{text}");
+    assert!(!text.contains("/tmp/"), "must not leak temp path: {text}");
+    assert!(
+        !text.contains("/var/folders/"),
+        "must not leak temp path: {text}"
+    );
+    assert!(
+        !text.contains("FILES"),
+        "explicit file open should hide FILES drawer by default: {text}"
+    );
+
+    send_key(&mut app, TuiKeyCode::Char('b'), true);
+    let with_sidebar = rendered_text(&mut app);
+    assert!(with_sidebar.contains("FILES"), "{with_sidebar}");
+    assert!(with_sidebar.contains("src/router.rs"), "{with_sidebar}");
+}
+
+#[test]
 fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let dir = tempfile::tempdir().unwrap();
     let notes_dir = dir.path().join("knowledge");
