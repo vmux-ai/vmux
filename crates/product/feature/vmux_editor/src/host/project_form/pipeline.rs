@@ -1,10 +1,6 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
-
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::{JobWake, OperationCompleted, OperationState};
+use vmux_ecs::{JobWake, OperationCompleted, OperationState, TaskPoll};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::{FolderPickResult, NativeDialogSet};
 
@@ -176,10 +172,9 @@ fn finish_preparations(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).remove::<PreparationTask>();
@@ -271,10 +266,9 @@ fn finish_validations(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(result) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).remove::<ValidationTask>();

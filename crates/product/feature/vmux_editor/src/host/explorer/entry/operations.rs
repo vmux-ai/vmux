@@ -1,7 +1,3 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
-
 use crate::host::explorer::UsesExplorerTree;
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
@@ -119,14 +115,13 @@ fn drain_creates(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = vmux_ecs::TaskPoll(wake.as_deref());
     for (task_entity, mut pending, target, state) in &mut tasks {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(task_entity).remove::<ExplorerCreateTask>();
             continue;
         }
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.0), &mut context) else {
+        let Some(result) = poll.poll(&mut pending.0) else {
             continue;
         };
         let webview = target.entity();
@@ -179,14 +174,13 @@ fn drain_deletes(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = vmux_ecs::TaskPoll(wake.as_deref());
     for (task_entity, mut pending, target, state) in &mut tasks {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(task_entity).remove::<ExplorerDeleteTask>();
             continue;
         }
-        let Poll::Ready(result) = Future::poll(Pin::new(&mut pending.0), &mut context) else {
+        let Some(result) = poll.poll(&mut pending.0) else {
             continue;
         };
         let webview = target.entity();

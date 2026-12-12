@@ -10,6 +10,7 @@ use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use vmux_ecs::service::{Restarting, ShutdownSet};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
+    TaskPoll,
 };
 use vmux_vm::{EngineClient, Owner, Settings, Status};
 
@@ -326,12 +327,9 @@ fn poll<R: Component + Clone>(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = std::task::Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, operation_target, target, mutation, mut task) in &mut operations {
-        let std::task::Poll::Ready(result) =
-            std::future::Future::poll(std::pin::Pin::new(&mut task.0), &mut context)
-        else {
+        let Some(result) = poll.poll(&mut task.0) else {
             continue;
         };
         commands

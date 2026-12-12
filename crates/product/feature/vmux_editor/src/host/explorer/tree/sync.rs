@@ -1,12 +1,9 @@
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::JobWake;
 use vmux_ecs::event::*;
+use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{ExplorerDirLoadRequest, ExplorerDirLoadTask, ExplorerTreeActions, TreeDirtyReady};
 use crate::host::editor::FileView;
@@ -162,10 +159,9 @@ fn drain_dir_loads(
     mut actions: ExplorerTreeActions,
     wake: Option<Res<JobWake>>,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (task_entity, mut pending) in &mut tasks {
-        let Poll::Ready(entries) = Future::poll(Pin::new(&mut pending.task), &mut context) else {
+        let Some(entries) = poll.poll(&mut pending.task) else {
             continue;
         };
         actions.commands.entity(task_entity).despawn();

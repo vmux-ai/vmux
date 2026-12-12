@@ -1,12 +1,8 @@
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
-
 use crate::project::{ProjectId, ProjectView};
 
 use bevy::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, TaskPoll};
 use vmux_session::CatalogSnapshot;
 use vmux_session::host::ScopeProjectionRequest;
 
@@ -205,8 +201,7 @@ fn finish_catalogs(
         return;
     };
     let archived = registrations.snapshot(root).archived;
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
         if !ProjectRoute::is_page(&page.url) || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
@@ -223,7 +218,7 @@ fn finish_catalogs(
                 continue;
             }
         }
-        let Poll::Ready(branches) = Future::poll(Pin::new(&mut task.task), &mut context) else {
+        let Some(branches) = poll.poll(&mut task.task) else {
             continue;
         };
         commands.entity(entity).remove::<ProjectCatalogTask>();
