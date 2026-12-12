@@ -540,3 +540,13 @@ fn restored_oversized_geometry_clamps_to_live_monitor() {
         .size();
     assert_eq!(resolved, Vec2::new(1512.0, 902.0));
 }
+
+#[test]
+fn background_launch_flag_parses_truthy_values_cross_platform() {
+    assert!(DesktopWindow::background_enabled_for(Some("1")));
+    assert!(DesktopWindow::background_enabled_for(Some("true")));
+    assert!(DesktopWindow::background_enabled_for(Some("yes")));
+    assert!(!DesktopWindow::background_enabled_for(Some("0")));
+    assert!(!DesktopWindow::background_enabled_for(Some("false")));
+    assert!(!DesktopWindow::background_enabled_for(None));
+}

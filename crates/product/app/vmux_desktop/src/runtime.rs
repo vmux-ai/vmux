@@ -302,7 +302,12 @@ fn show_all_windows(
             let _ = crate::macos::MacWindow::ensure_key(entity);
         }
         #[cfg(not(target_os = "macos"))]
-        let _ = entity;
+        bevy::winit::WINIT_WINDOWS.with_borrow(|native| {
+            if let Some(winit_window) = native.get_window(entity) {
+                winit_window.set_minimized(false);
+                winit_window.focus_window();
+            }
+        });
     }
 }
 
