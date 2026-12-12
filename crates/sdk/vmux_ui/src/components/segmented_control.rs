@@ -32,14 +32,10 @@ pub fn SegmentedControl(
     #[props(default)] class: String,
 ) -> Element {
     let count = items.len();
-    let active_index = items.iter().position(|item| item.id == active).unwrap_or(0);
-    let thumb_style = if count > 0 {
-        format!(
-            "width:calc((100% - 4px) / {count});transform:translateX(calc({active_index} * 100%));"
-        )
-    } else {
-        String::new()
-    };
+    let active_index = items.iter().position(|item| item.id == active);
+    let thumb_style = active_index
+        .filter(|_| count > 0)
+        .map(|idx| format!("width:calc((100% - 4px) / {count});--vmux-seg-idx:{idx};"));
     rsx! {
         div {
             class: cn([
@@ -47,11 +43,11 @@ pub fn SegmentedControl(
                 class.as_str(),
             ]),
             role: "tablist",
-            if count > 0 {
+            if let Some(thumb_style) = thumb_style {
                 span {
                     "aria-hidden": "true",
                     "data-slot": "segmented-thumb",
-                    class: "pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-md bg-popover shadow-[0_1px_2px_rgba(0,0,0,0.08)] ring-1 ring-border/80 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card",
+                    class: "pointer-events-none absolute top-0.5 bottom-0.5 start-0.5 rounded-md bg-popover shadow-[0_1px_2px_rgba(0,0,0,0.08)] ring-1 ring-border/80 [transform:translateX(calc(var(--vmux-seg-idx)*100%))] rtl:[transform:translateX(calc(var(--vmux-seg-idx)*-100%))] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none dark:bg-card",
                     style: "{thumb_style}",
                 }
             }

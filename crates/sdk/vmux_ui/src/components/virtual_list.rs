@@ -224,31 +224,43 @@ pub fn VirtualList(
         }
     };
 
-    if let Some(target_index) = scroll_to_index {
-        let desired = Some((target_index, scroll_align));
-        if *last_target.peek() != desired {
-            let offset = VirtualScrollTarget {
-                index: target_index,
-                current_scroll_top: *scroll_top.peek(),
-                viewport_height: active_viewport,
-                align: scroll_align,
+    let target_layout = layout.clone();
+    let target_id = effective_id.clone();
+    use_effect(use_reactive!(|(
+        scroll_to_index,
+        scroll_align,
+        item_count,
+        active_viewport,
+    )| {
+        let _ = item_count;
+        if let Some(target_index) = scroll_to_index {
+            let desired = Some((target_index, scroll_align));
+            if *last_target.peek() != desired {
+                let offset = VirtualScrollTarget {
+                    index: target_index,
+                    current_scroll_top: *scroll_top.peek(),
+                    viewport_height: active_viewport,
+                    align: scroll_align,
+                }
+                .resolve(&target_layout);
+                scroll_top.set(offset);
+                last_target.set(desired);
+                ScrollIntoView::element_to(&target_id, offset);
             }
-            .resolve(&layout);
-            scroll_top.set(offset);
-            last_target.set(desired);
-            ScrollIntoView::element_to(&effective_id, offset);
+        } else if last_target.peek().is_some() {
+            last_target.set(None);
         }
-    } else if last_target.peek().is_some() {
-        last_target.set(None);
-    }
+    }));
 
     let range = layout.visible_range(scroll_top(), active_viewport);
-    if *last_range.peek() != Some(range) {
-        last_range.set(Some(range));
-        if let Some(handler) = on_range_change {
-            handler.call(range);
+    use_effect(use_reactive!(|range| {
+        if *last_range.peek() != Some(range) {
+            last_range.set(Some(range));
+            if let Some(handler) = on_range_change {
+                handler.call(range);
+            }
         }
-    }
+    }));
 
     let mut rows = Vec::with_capacity(range.end.saturating_sub(range.start));
     let mut row_offset = range.offset_top;
