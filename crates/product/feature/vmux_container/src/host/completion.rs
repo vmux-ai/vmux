@@ -113,7 +113,9 @@ fn started(trigger: On<Finished<Started>>, mut completion: Completion) {
     let Ok(value) = &event.result else {
         return;
     };
-    let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
+    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+        return;
+    };
     observed.0 = value.0.clone();
     Completion::clear_error(&mut error);
 }
@@ -126,7 +128,9 @@ fn stopped(trigger: On<Finished<Stopped>>, mut completion: Completion) {
     let Ok(value) = &event.result else {
         return;
     };
-    let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
+    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+        return;
+    };
     observed.0 = value.0.clone();
     Completion::clear_error(&mut error);
 }
@@ -139,7 +143,9 @@ fn inspected(trigger: On<Finished<StatusRead>>, mut completion: Completion) {
     let Ok(value) = &event.result else {
         return;
     };
-    let (mut observed, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
+    let Ok((mut observed, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+        return;
+    };
     observed.0 = value.0.clone();
     Completion::clear_error(&mut error);
 }
@@ -152,7 +158,9 @@ fn logged(trigger: On<Finished<LogText>>, mut completion: Completion) {
     let Ok(value) = &event.result else {
         return;
     };
-    let (_, mut logs, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
+    let Ok((_, mut logs, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+        return;
+    };
     logs.0 = value.0.clone();
     Completion::resolve_error::<LogText>(&mut error);
 }
@@ -165,8 +173,11 @@ fn configured(trigger: On<Finished<Configured>>, mut completion: Completion) {
     let Ok(value) = &event.result else {
         return;
     };
-    let (mut observed, _, mut error, mut settings, mut revision, _) =
-        completion.engines.get_mut(event.entity).unwrap();
+    let Ok((mut observed, _, mut error, mut settings, mut revision, _)) =
+        completion.engines.get_mut(event.entity)
+    else {
+        return;
+    };
     *settings = value.0.clone();
     revision.0 += 1;
     let paths = vmux_vm::SettingsPaths(&settings);
@@ -183,6 +194,8 @@ fn changed(trigger: On<Finished<Changed>>, mut completion: Completion) {
     let Ok(_) = &event.result else {
         return;
     };
-    let (_, _, mut error, _, _, _) = completion.engines.get_mut(event.entity).unwrap();
+    let Ok((_, _, mut error, _, _, _)) = completion.engines.get_mut(event.entity) else {
+        return;
+    };
     Completion::clear_error(&mut error);
 }
