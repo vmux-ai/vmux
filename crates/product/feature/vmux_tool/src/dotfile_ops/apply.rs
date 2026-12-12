@@ -1,7 +1,4 @@
-use std::future::Future;
 use std::path::PathBuf;
-use std::pin::Pin;
-use std::task::Context;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -58,13 +55,9 @@ fn retry_cleanup(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake
-        .as_deref()
-        .map(|wake| &wake.0)
-        .unwrap_or(std::task::Waker::noop());
-    let mut context = Context::from_waker(waker);
+    let poll = vmux_ecs::TaskPoll(wake.as_deref());
     for (entity, mut alarm, delay) in &mut alarms {
-        if Pin::new(&mut alarm.0).poll(&mut context).is_pending() {
+        if poll.poll(&mut alarm.0).is_none() {
             continue;
         }
         let next = delay
@@ -80,7 +73,7 @@ fn retry_cleanup(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = waker.clone();
+        let waker = vmux_ecs::JobWakeOps::waker_or_noop(wake.as_deref());
         commands
             .entity(entity)
             .insert(RetryAlarm(IoTaskPool::get().spawn(async move {

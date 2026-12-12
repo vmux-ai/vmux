@@ -151,12 +151,7 @@ fn wake(
         return;
     };
     if let Some(timer) = &mut settle.timer {
-        if std::future::Future::poll(
-            std::pin::Pin::new(timer),
-            &mut std::task::Context::from_waker(&wake.0),
-        )
-        .is_pending()
-        {
+        if vmux_ecs::JobWakeOps(&wake).poll_once(timer).is_pending() {
             return;
         }
         settle.timer = None;

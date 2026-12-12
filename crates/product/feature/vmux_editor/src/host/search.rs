@@ -1,9 +1,6 @@
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll, Waker};
 
 use bevy::prelude::*;
 use bevy::prelude::{App, Commands, Plugin};
@@ -13,7 +10,7 @@ use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
-    UiIpcEventPlugin,
+    TaskPoll, UiIpcEventPlugin,
 };
 
 use super::explorer::{
@@ -146,10 +143,9 @@ fn finish_project(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let waker = wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
-    let mut context = Context::from_waker(waker);
+    let poll = TaskPoll(wake.as_deref());
     for (operation, run, mut task, state) in &mut tasks {
-        let Poll::Ready(output) = Future::poll(Pin::new(&mut task.0), &mut context) else {
+        let Some(output) = poll.poll(&mut task.0) else {
             continue;
         };
         commands
