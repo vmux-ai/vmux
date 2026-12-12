@@ -10,7 +10,7 @@ use vmux_ui::components::progress::TaskSteps;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::components::switch::{Switch, SwitchSize};
-use vmux_ui::components::textarea::Textarea;
+use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
@@ -73,19 +73,45 @@ rsx! {
 }"#;
 
 const CODE_INPUT: &str = r#"use vmux_ui::components::input::{Input, InputSize};
-use vmux_ui::components::textarea::Textarea;
 
 rsx! {
-    Input { size: InputSize::Md, value: query(), placeholder: "Search...", oninput: move |e| query.set(e.value()) }
-    Textarea { rows: 3, value: notes(), oninput: move |e| notes.set(e.value()) }
+    Input {
+        size: InputSize::Md,
+        value: query(),
+        placeholder: "vmux://ui/",
+        oninput: move |e| query.set(e.value()),
+    }
 }"#;
 
-const CODE_SWITCH: &str = r#"use vmux_ui::components::checkbox::Checkbox;
-use vmux_ui::components::switch::Switch;
+const CODE_TEXTAREA: &str = r#"use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 
 rsx! {
-    Switch { checked: Some(auto_save()), on_checked_change: move |v| auto_save.set(v) }
-    Checkbox { checked: verified(), on_checked_change: move |v| verified.set(v) }
+    Textarea {
+        variant: TextareaVariant::Default,
+        rows: 3,
+        value: notes(),
+        oninput: move |e| notes.set(e.value()),
+    }
+}"#;
+
+const CODE_SWITCH: &str = r#"use vmux_ui::components::switch::{Switch, SwitchSize};
+
+rsx! {
+    Switch {
+        checked: Some(auto_save()),
+        size: SwitchSize::Md,
+        on_checked_change: move |v| auto_save.set(v),
+    }
+}"#;
+
+const CODE_CHECKBOX: &str = r#"use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
+
+rsx! {
+    Checkbox {
+        checked: verified(),
+        tone: CheckboxTone::Primary,
+        on_checked_change: move |v| verified.set(v),
+    }
 }"#;
 
 const CODE_SEGMENTED: &str = r#"use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
@@ -107,15 +133,19 @@ pub(super) fn PrimitivesFormsSections() -> Element {
     let mut btn_size = use_signal(|| ButtonSize::Md);
     let mut btn_disabled = use_signal(|| false);
     let mut badge_variant = use_signal(|| BadgeVariant::Soft);
+    let mut input_size = use_signal(|| InputSize::Md);
+    let mut input_disabled = use_signal(|| false);
     let mut query = use_signal(|| "vmux://ui/".to_string());
     let mut invalid_route = use_signal(|| "invalid://route".to_string());
+    let mut textarea_variant = use_signal(|| TextareaVariant::Default);
     let mut notes =
         use_signal(|| "Ship pure-data ECS plugins across Desktop, Web, and Mobile.".to_string());
     let mut auto_save = use_signal(|| true);
     let mut verified = use_signal(|| true);
     let mut neutral_check = use_signal(|| false);
     let mut switch_size = use_signal(|| SwitchSize::Md);
-    let mut controls_disabled = use_signal(|| false);
+    let mut switch_disabled = use_signal(|| false);
+    let mut check_disabled = use_signal(|| false);
     let mut segment = use_signal(|| "desktop".to_string());
 
     rsx! {
@@ -311,31 +341,103 @@ pub(super) fn PrimitivesFormsSections() -> Element {
         ShowcaseSection {
             slug: "input",
             category: "Forms",
-            title: "Input & Textarea",
-            description: "Themed single-line inputs and multi-line textareas with hover, focus ring, invalid, and disabled states.",
+            title: "Input",
+            description: "Single-line text fields with translucent hairline borders, restrained invalid tint, and crisp keyboard focus.",
             code: CODE_INPUT,
             preview: rsx! {
-                div { class: "space-y-4 rounded-2xl border border-border bg-surface/60 p-6",
-                    div { class: "grid gap-3 sm:grid-cols-2",
-                        Input {
-                            size: InputSize::Sm,
-                            value: query(),
-                            placeholder: "Small input...",
-                            oninput: move |e: FormEvent| query.set(e.value()),
+                div { class: "rounded-2xl border border-border bg-surface/60",
+                    div { class: "grid gap-4 px-6 py-8 sm:grid-cols-2",
+                        div { class: "space-y-1.5",
+                            label { class: "block text-xs font-medium text-text", "Route URL" }
+                            Input {
+                                size: input_size(),
+                                disabled: input_disabled(),
+                                value: query(),
+                                placeholder: "vmux://ui/",
+                                oninput: move |e: FormEvent| query.set(e.value()),
+                            }
                         }
-                        Input {
-                            size: InputSize::Md,
-                            invalid: !invalid_route().starts_with("vmux://"),
-                            value: invalid_route(),
-                            placeholder: "Invalid state",
-                            oninput: move |e: FormEvent| invalid_route.set(e.value()),
+                        div { class: "space-y-1.5",
+                            label { class: "block text-xs font-medium text-text", "Validated target" }
+                            Input {
+                                size: input_size(),
+                                disabled: input_disabled(),
+                                invalid: !invalid_route().starts_with("vmux://"),
+                                value: invalid_route(),
+                                placeholder: "vmux://...",
+                                oninput: move |e: FormEvent| invalid_route.set(e.value()),
+                            }
+                            if !invalid_route().starts_with("vmux://") {
+                                p { class: "text-[11px] text-destructive",
+                                    crate::ui_catalog::InlineText { text: "Must start with `vmux://`".to_string() }
+                                }
+                            }
                         }
                     }
-                    Textarea {
-                        rows: 3,
-                        value: notes(),
-                        placeholder: "Write a note...",
-                        oninput: move |e: FormEvent| notes.set(e.value()),
+                    div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
+                        div { class: "flex items-center gap-1.5",
+                            span { class: "font-mono text-[11px] text-text-faint", "size" }
+                            for (label, val) in [("sm", InputSize::Sm), ("md", InputSize::Md)] {
+                                Button {
+                                    key: "in-{label}",
+                                    variant: if input_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                    size: ButtonSize::Xs,
+                                    onclick: move |_| input_size.set(val),
+                                    "{label}"
+                                }
+                            }
+                        }
+                        div { class: "flex items-center gap-1.5",
+                            span { class: "font-mono text-[11px] text-text-faint", "disabled" }
+                            Button {
+                                variant: if input_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                onclick: move |_| input_disabled.set(!input_disabled()),
+                                if input_disabled() { "true" } else { "false" }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+
+        ShowcaseSection {
+            slug: "textarea",
+            category: "Forms",
+            title: "Textarea",
+            description: "Multi-line text surfaces supporting Default, Fade, Outline, and Ghost styles without raw browser resize handles.",
+            code: CODE_TEXTAREA,
+            preview: rsx! {
+                div { class: "rounded-2xl border border-border bg-surface/60",
+                    div { class: "space-y-1.5 px-6 py-8",
+                        div { class: "flex items-center justify-between text-xs",
+                            label { class: "font-medium text-text", "Release notes" }
+                            span { class: "font-mono text-[11px] text-text-faint", "{notes().chars().count()} chars" }
+                        }
+                        Textarea {
+                            variant: textarea_variant(),
+                            rows: 3,
+                            value: notes(),
+                            placeholder: "Write a note...",
+                            oninput: move |e: FormEvent| notes.set(e.value()),
+                        }
+                    }
+                    div { class: "flex flex-wrap items-center gap-1.5 border-t border-border px-5 py-3 text-xs",
+                        span { class: "font-mono text-[11px] text-text-faint", "variant" }
+                        for (label, val) in [
+                            ("default", TextareaVariant::Default),
+                            ("fade", TextareaVariant::Fade),
+                            ("outline", TextareaVariant::Outline),
+                            ("ghost", TextareaVariant::Ghost),
+                        ] {
+                            Button {
+                                key: "ta-{label}",
+                                variant: if textarea_variant() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                size: ButtonSize::Xs,
+                                onclick: move |_| textarea_variant.set(val),
+                                "{label}"
+                            }
+                        }
                     }
                 }
             },
@@ -344,8 +446,8 @@ pub(super) fn PrimitivesFormsSections() -> Element {
         ShowcaseSection {
             slug: "switch",
             category: "Forms",
-            title: "Switch & Checkbox",
-            description: "Accessible toggle switches and checkboxes with smooth spring-eased thumb and checkmark transitions.",
+            title: "Switch",
+            description: "Accessible toggle switches with spring-eased thumb glide and keyboard focus rings.",
             code: CODE_SWITCH,
             preview: rsx! {
                 div { class: "rounded-2xl border border-border bg-surface/60",
@@ -354,35 +456,18 @@ pub(super) fn PrimitivesFormsSections() -> Element {
                             Switch {
                                 checked: Some(auto_save()),
                                 size: switch_size(),
-                                disabled: controls_disabled(),
+                                disabled: switch_disabled(),
                                 on_checked_change: move |v| auto_save.set(v),
                             }
                             span { if auto_save() { "Auto-save enabled" } else { "Auto-save paused" } }
                         }
-                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
-                            Checkbox {
-                                checked: verified(),
-                                disabled: controls_disabled(),
-                                on_checked_change: move |v| verified.set(v),
-                            }
-                            span { if verified() { "Require explicit approvals" } else { "Approvals unchecked" } }
-                        }
-                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
-                            Checkbox {
-                                checked: neutral_check(),
-                                tone: CheckboxTone::Neutral,
-                                disabled: controls_disabled(),
-                                on_checked_change: move |v| neutral_check.set(v),
-                            }
-                            span { if neutral_check() { "Notify on completion" } else { "Silent background run" } }
-                        }
                     }
                     div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
                         div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "switch size" }
+                            span { class: "font-mono text-[11px] text-text-faint", "size" }
                             for (label, val) in [("sm", SwitchSize::Sm), ("md", SwitchSize::Md)] {
                                 Button {
-                                    key: "{label}",
+                                    key: "sw-{label}",
                                     variant: if switch_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                     size: ButtonSize::Xs,
                                     onclick: move |_| switch_size.set(val),
@@ -393,11 +478,51 @@ pub(super) fn PrimitivesFormsSections() -> Element {
                         div { class: "flex items-center gap-1.5",
                             span { class: "font-mono text-[11px] text-text-faint", "disabled" }
                             Button {
-                                variant: if controls_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                                variant: if switch_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                                 size: ButtonSize::Xs,
-                                onclick: move |_| controls_disabled.set(!controls_disabled()),
-                                if controls_disabled() { "true" } else { "false" }
+                                onclick: move |_| switch_disabled.set(!switch_disabled()),
+                                if switch_disabled() { "true" } else { "false" }
                             }
+                        }
+                    }
+                }
+            },
+        }
+
+        ShowcaseSection {
+            slug: "checkbox",
+            category: "Forms",
+            title: "Checkbox",
+            description: "Tactile checkboxes in Primary and Neutral tones with animated checkmark reveal.",
+            code: CODE_CHECKBOX,
+            preview: rsx! {
+                div { class: "rounded-2xl border border-border bg-surface/60",
+                    div { class: "flex flex-wrap items-center gap-8 px-6 py-8",
+                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
+                            Checkbox {
+                                checked: verified(),
+                                disabled: check_disabled(),
+                                on_checked_change: move |v| verified.set(v),
+                            }
+                            span { if verified() { "Require explicit approvals" } else { "Approvals unchecked" } }
+                        }
+                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
+                            Checkbox {
+                                checked: neutral_check(),
+                                tone: CheckboxTone::Neutral,
+                                disabled: check_disabled(),
+                                on_checked_change: move |v| neutral_check.set(v),
+                            }
+                            span { if neutral_check() { "Notify on completion" } else { "Silent background run" } }
+                        }
+                    }
+                    div { class: "flex flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-xs",
+                        span { class: "font-mono text-[11px] text-text-faint", "disabled" }
+                        Button {
+                            variant: if check_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
+                            size: ButtonSize::Xs,
+                            onclick: move |_| check_disabled.set(!check_disabled()),
+                            if check_disabled() { "true" } else { "false" }
                         }
                     }
                 }

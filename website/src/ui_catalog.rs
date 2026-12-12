@@ -139,8 +139,10 @@ fn sidebar_groups() -> Vec<SidebarGroup> {
                 icon_slug: None,
                 rail: false,
                 items: vec![
-                    item("input", "Input & Textarea"),
-                    item("switch", "Switch & Checkbox"),
+                    item("input", "Input"),
+                    item("textarea", "Textarea"),
+                    item("switch", "Switch"),
+                    item("checkbox", "Checkbox"),
                     item("segmented-control", "Segmented Control"),
                 ],
             }],
@@ -249,7 +251,75 @@ fn GettingStartedSections() -> Element {
                 SectionAnchorButton { id: "theming".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads semantic `oklch` CSS variables across Light, Dark, and 6 presets—try switching the Theme Picker in the top bar to preview every component on this page live.".to_string() }
+                InlineText { text: "Call `use_theme()` once in your root page component. Every `vmux_ui` primitive reads a parametric 10-step `oklch` neutral ramp plus muted semantic tokens across Light, Dark, and 6 presets—switch the Theme Picker in the top bar to inspect live tokens below.".to_string() }
+            }
+            div { class: "mt-5 space-y-4 rounded-2xl border border-border bg-surface/60 p-5",
+                div {
+                    div { class: "mb-2 flex items-center justify-between text-xs",
+                        span { class: "font-medium text-text", "Neutral ramp (OKLCH)" }
+                        span { class: "font-mono text-[11px] text-text-faint", "--gray-1 .. --gray-10" }
+                    }
+                    div { class: "grid grid-cols-5 gap-2 sm:grid-cols-10",
+                        for (step, var_expr) in [
+                            ("1", "var(--background)"),
+                            ("2", "var(--card)"),
+                            ("3", "var(--secondary)"),
+                            ("4", "var(--accent)"),
+                            ("5", "var(--muted)"),
+                            ("6", "var(--border)"),
+                            ("7", "var(--control-border)"),
+                            ("8", "var(--control-border-hover)"),
+                            ("9", "var(--muted-foreground)"),
+                            ("10", "var(--foreground)"),
+                        ] {
+                            div { key: "gray-{step}", class: "flex flex-col items-center gap-1.5",
+                                div {
+                                    class: "h-9 w-full rounded-lg ring-1 ring-inset ring-border",
+                                    style: "background:{var_expr};",
+                                }
+                                span { class: "font-mono text-[10px] text-text-faint", "{step}" }
+                            }
+                        }
+                    }
+                }
+                div { class: "border-t border-border/70 pt-4",
+                    div { class: "mb-2 flex items-center justify-between text-xs",
+                        span { class: "font-medium text-text", "Semantic accents" }
+                        span { class: "font-mono text-[11px] text-text-faint", "Restrained status roles" }
+                    }
+                    div { class: "grid grid-cols-2 gap-2 sm:grid-cols-5",
+                        for (name, var_expr) in [
+                            ("primary", "var(--primary)"),
+                            ("success", "var(--success)"),
+                            ("info", "var(--info)"),
+                            ("warning", "var(--warning)"),
+                            ("destructive", "var(--destructive)"),
+                        ] {
+                            div { key: "sem-{name}", class: "flex items-center gap-2 rounded-lg border border-border/70 bg-bg/80 px-2.5 py-2",
+                                span {
+                                    class: "size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-black/10",
+                                    style: "background:{var_expr};",
+                                }
+                                span { class: "truncate font-mono text-[11px] text-text", "{name}" }
+                            }
+                        }
+                    }
+                }
+                div { class: "grid gap-2.5 border-t border-border/70 pt-4 sm:grid-cols-2",
+                    for (title, detail) in [
+                        ("Surface hierarchy", "Bright canvas (`--background`), translucent frosted chrome (`--shell-surface`), and calm nested cards (`--card`)."),
+                        ("Alpha hairlines", "Use translucent `--border` and `--control-border` tokens instead of opaque grey strokes."),
+                        ("Zero-shift motion", "Keep font weight constant across active states and slide indicators with `cubic-bezier(0.22, 1, 0.36, 1)`."),
+                        ("Keyboard-first focus", "Show rings only on `:focus-visible` so pointer clicks stay clean without losing keyboard accessibility."),
+                    ] {
+                        div { key: "{title}", class: "rounded-xl border border-border/70 bg-bg/70 p-3",
+                            div { class: "text-xs font-semibold text-text", "{title}" }
+                            p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                                InlineText { text: detail.to_string() }
+                            }
+                        }
+                    }
+                }
             }
             div { class: "mt-5 space-y-4",
                 CodeBlock {
