@@ -42,9 +42,9 @@ impl bevy::prelude::Plugin for IngressPlugin {
                     subscribe_commands,
                     (
                         route_requests,
+                        project_approvals,
+                        bevy::ecs::schedule::ApplyDeferred,
                         project_statuses,
-                        route_approval_requests,
-                        project_approval_resolutions,
                         project_transcripts,
                     )
                         .chain()
@@ -79,26 +79,7 @@ fn project_transcripts(
     mut commands: Commands,
 ) {
     let mut pending = std::collections::HashMap::<Entity, (SessionId, Vec<Message>)>::new();
-    for inbound in delta_in.read() {
-        let Some((session, session_id)) = sessions
-            .iter()
-            .find(|(_, session_id)| session_id.0 == inbound.sid)
-        else {
-            continue;
-        };
-        let (_, messages) = pending
-            .entry(session)
-            .or_insert_with(|| (session_id.clone(), transcripts.get(session).messages));
-        match messages.last_mut() {
-            Some(Message::Assistant { blocks }) => match blocks.last_mut() {
-                Some(AssistantBlock::Text(text)) => text.push_str(&inbound.text),
-                _ => blocks.push(AssistantBlock::Text(inbound.text.clone())),
-            },
-            _ => messages.push(Message::Assistant {
-                blocks: vec![AssistantBlock::Text(inbound.text.clone())],
-            }),
-        }
-    }
+    let mut snapshotted = std::collections::HashSet::<Entity>::new();
     for inbound in snapshot_in.read() {
         let Some((session, session_id)) = sessions
             .iter()
@@ -116,7 +97,46 @@ fn project_transcripts(
         if inbound.messages.is_empty() && has_existing {
             continue;
         }
+        snapshotted.insert(session);
         pending.insert(session, (session_id.clone(), inbound.messages.clone()));
+    }
+    let mut deltas = std::collections::HashMap::<Entity, (SessionId, String)>::new();
+    for inbound in delta_in.read() {
+        let Some((session, session_id)) = sessions
+            .iter()
+            .find(|(_, session_id)| session_id.0 == inbound.sid)
+        else {
+            continue;
+        };
+        deltas
+            .entry(session)
+            .or_insert_with(|| (session_id.clone(), String::new()))
+            .1
+            .push_str(&inbound.text);
+    }
+    for (session, (session_id, delta_text)) in deltas {
+        if delta_text.is_empty() {
+            continue;
+        }
+        let (_, messages) = pending
+            .entry(session)
+            .or_insert_with(|| (session_id, transcripts.get(session).messages));
+        if snapshotted.contains(&session)
+            && let Some(Message::Assistant { blocks }) = messages.last()
+            && let Some(AssistantBlock::Text(text)) = blocks.last()
+            && text.ends_with(&delta_text)
+        {
+            continue;
+        }
+        match messages.last_mut() {
+            Some(Message::Assistant { blocks }) => match blocks.last_mut() {
+                Some(AssistantBlock::Text(text)) => text.push_str(&delta_text),
+                _ => blocks.push(AssistantBlock::Text(delta_text)),
+            },
+            _ => messages.push(Message::Assistant {
+                blocks: vec![AssistantBlock::Text(delta_text)],
+            }),
+        }
     }
     for (_, (session, messages)) in pending {
         snapshots.write(SnapshotReceived { session, messages });
@@ -161,15 +181,42 @@ fn route_requests(
     }
 }
 
-fn route_approval_requests(
-    mut inbound: MessageReader<InboundAgentAwaitingApproval>,
-    mut sessions: Query<(Entity, &SessionId, &mut RunState), With<Session>>,
+fn project_approvals(
+    mut resolved_in: MessageReader<AgentApprovalResolved>,
+    mut requested_in: MessageReader<InboundAgentAwaitingApproval>,
+    mut sessions: Query<
+        (
+            Entity,
+            &SessionId,
+            &mut RunState,
+            Option<&vmux_session::RunApproval>,
+        ),
+        With<Session>,
+    >,
     mut commands: Commands,
 ) {
-    for inbound in inbound.read() {
+    let mut resolved = std::collections::HashSet::<(String, String)>::new();
+    for inbound in resolved_in.read() {
+        resolved.insert((inbound.sid.clone(), inbound.call_id.clone()));
+        for (session, session_id, mut state, approval) in &mut sessions {
+            if session_id.0 == inbound.sid
+                && matches!(*state, RunState::AwaitingApproval)
+                && approval.is_some_and(|approval| approval.call_id == inbound.call_id)
+            {
+                *state = RunState::Streaming;
+                commands
+                    .entity(session)
+                    .remove::<vmux_session::RunApproval>();
+            }
+        }
+    }
+    for inbound in requested_in.read() {
+        if resolved.contains(&(inbound.sid.clone(), inbound.call_id.clone())) {
+            continue;
+        }
         let args = serde_json::Value::try_from(&inbound.args)
             .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
-        for (session, session_id, mut state) in &mut sessions {
+        for (session, session_id, mut state, _) in &mut sessions {
             if session_id.0 != inbound.sid {
                 continue;
             }
@@ -273,34 +320,6 @@ fn project_statuses(
                             .insert(vmux_session::RunError(message.clone()));
                     }
                 }
-            }
-        }
-    }
-}
-
-fn project_approval_resolutions(
-    mut inbound: MessageReader<AgentApprovalResolved>,
-    mut sessions: Query<
-        (
-            Entity,
-            &SessionId,
-            &mut RunState,
-            Option<&vmux_session::RunApproval>,
-        ),
-        With<Session>,
-    >,
-    mut commands: Commands,
-) {
-    for inbound in inbound.read() {
-        for (session, session_id, mut state, approval) in &mut sessions {
-            if session_id.0 == inbound.sid
-                && matches!(*state, RunState::AwaitingApproval)
-                && approval.is_some_and(|approval| approval.call_id == inbound.call_id)
-            {
-                *state = RunState::Streaming;
-                commands
-                    .entity(session)
-                    .remove::<vmux_session::RunApproval>();
             }
         }
     }

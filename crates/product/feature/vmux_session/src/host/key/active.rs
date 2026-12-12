@@ -6,6 +6,17 @@ use crate::event::{ChatComposerMenuKind, ChatListKind, SetLiveViewPolicy};
 
 impl ChatLists<'_, '_> {
     pub(super) fn active(&self, webview: Entity, draft: &str) -> Option<ActiveChatList> {
+        if let Ok(menu) = self.menus.get(webview)
+            && let Some(kind) = menu.menu
+        {
+            return Some(ActiveChatList {
+                kind: ChatListKind::Composer,
+                composer_menu: Some(kind),
+                identity: String::new(),
+                len: self.composer_rows(webview, kind),
+                initial: menu.index,
+            });
+        }
         if let Ok(snapshot) = self.snapshots.get(webview)
             && let Some(approval) = &snapshot.0.approval
         {
@@ -24,17 +35,6 @@ impl ChatLists<'_, '_> {
                 identity: ActiveChatList::key(&choice.question, &choice.options),
                 len: choice.options.len(),
                 initial: 0,
-            });
-        }
-        if let Ok(menu) = self.menus.get(webview)
-            && let Some(kind) = menu.menu
-        {
-            return Some(ActiveChatList {
-                kind: ChatListKind::Composer,
-                composer_menu: Some(kind),
-                identity: String::new(),
-                len: self.composer_rows(webview, kind),
-                initial: menu.index,
             });
         }
         if let Some(query) = InlineMediaQuery::parse(draft) {
