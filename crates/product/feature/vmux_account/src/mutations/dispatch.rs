@@ -60,7 +60,11 @@ fn propose(
         }
         let (target, name, binding, sync) =
             (capture.target, capture.name, capture.binding, capture.sync);
-        let revision = capture.revision.unwrap().0;
+        let Some(revision) = capture.revision.map(|revision| revision.0) else {
+            capture.captured.0 = Err("missing mutation revision".into());
+            commands.entity(capture.entity).insert(Writable);
+            continue;
+        };
         let mut value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
         if let Ok(records) = &mut value {
             let mut failure = None;
@@ -90,8 +94,10 @@ fn propose(
                     record.set(&registry, binding)
                 } else if let Some(sync) = sync {
                     record.set(&registry, sync)
+                } else if let Some(name) = name {
+                    record.set(&registry, name)
                 } else {
-                    record.set(&registry, name.unwrap())
+                    Err("missing profile rename payload".into())
                 };
                 if let Err(error) = result {
                     failure = Some(error);
@@ -139,35 +145,46 @@ fn write(
             continue;
         };
         let value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
-        let records = match value {
-            Ok(records) => records,
-            Err(error) => {
-                let failure = Failure::storage(error);
-                if initializing {
-                    commands.entity(root).insert(Error(failure));
-                } else {
-                    replies.write(MutationCompleted::failed(root, id, failure, creation));
-                }
-                commands
-                    .entity(root)
-                    .remove::<Writing>()
-                    .remove::<Loading>();
-                commands.entity(entity).despawn();
-                continue;
-            }
-        };
         let intent = if initializing {
-            serde_json::json!({"initialize": target.0}).to_string()
+            Some(serde_json::json!({"initialize": target.0}).to_string())
         } else if creation {
-            let name = name.unwrap().as_str();
-            serde_json::json!({"create": name}).to_string()
+            name.map(|l| serde_json::json!({"create": l.as_str()}).to_string())
         } else if let Some(binding) = binding {
-            serde_json::json!({"link": target.0, "binding": binding}).to_string()
+            Some(serde_json::json!({"link": target.0, "binding": binding}).to_string())
         } else if let Some(sync) = sync {
-            serde_json::json!({"sync": target.0, "enabled": sync.0}).to_string()
+            Some(serde_json::json!({"sync": target.0, "enabled": sync.0}).to_string())
         } else {
-            serde_json::json!({"rename": target.0, "name": name.unwrap().as_str()}).to_string()
+            name.map(|l| serde_json::json!({"rename": target.0, "name": l.as_str()}).to_string())
         };
+        let directory = if creation {
+            capture.directory.map(|dir| Some(dir.0.clone()))
+        } else {
+            Some(capture.ensure.map(|dir| dir.0.clone()))
+        };
+        let (records, operation_id, intent, directory) =
+            match (value, id.0.parse(), intent, directory) {
+                (Ok(records), Ok(operation_id), Some(intent), Some(directory)) => {
+                    (records, operation_id, intent, directory)
+                }
+                (Err(error), ..) => {
+                    let failure = Failure::storage(error);
+                    if initializing {
+                        commands.entity(root).insert(Error(failure));
+                    } else {
+                        replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    }
+                    commands.entity(root).remove::<(Writing, Loading)>();
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+                _ => {
+                    let failure = Failure::storage("incomplete mutation payload".into());
+                    replies.write(MutationCompleted::failed(root, id, failure, creation));
+                    commands.entity(root).remove::<(Writing, Loading)>();
+                    commands.entity(entity).despawn();
+                    continue;
+                }
+            };
         #[cfg(feature = "profile-sync")]
         let intent = if let (Some(scope), Some(checkpoint)) = (capture.scope, capture.checkpoint) {
             serde_json::json!({"profile_adopt": target.0, "name": name.map(|name| name.as_str()), "scope": scope, "checkpoint": checkpoint, "creation": creation}).to_string()
@@ -178,15 +195,11 @@ fn write(
             entity,
             root,
             generation: generation.0,
-            operation_id: id.0.parse().unwrap(),
+            operation_id,
             intent,
             target_id: target.0,
             records,
-            directory: if creation {
-                Some(capture.directory.unwrap().0.clone())
-            } else {
-                capture.ensure.map(|directory| directory.0.clone())
-            },
+            directory,
             exclusive: creation,
             #[cfg(feature = "profile-sync")]
             outbound: None,

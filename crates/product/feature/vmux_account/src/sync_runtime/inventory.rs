@@ -127,15 +127,16 @@ fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
         if previous == Some(&origin) && !refresh && inventory.is_none() {
             continue;
         }
-        let continuing = previous == Some(&origin) && inventory.is_some();
-        let inventory = if continuing {
-            *inventory.unwrap()
-        } else {
-            Inventory {
-                id: Uuid::new_v4(),
-                after: 0,
-                through: None,
-            }
+        let (continuing, inventory) = match inventory {
+            Some(existing) if previous == Some(&origin) => (true, *existing),
+            _ => (
+                false,
+                Inventory {
+                    id: Uuid::new_v4(),
+                    after: 0,
+                    through: None,
+                },
+            ),
         };
         let request = Load {
             data: path.0.clone(),

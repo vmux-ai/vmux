@@ -76,7 +76,9 @@ fn connect(
                 commands.entity(entity).despawn();
             }
         }
-        let (revision, binding) = account_state.get(account).unwrap();
+        let Ok((revision, binding)) = account_state.get(account) else {
+            continue;
+        };
         let generation = match binding {
             Some(binding) if crate::BindingState(binding).is_linked() => {
                 binding.credential_generation

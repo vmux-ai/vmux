@@ -336,10 +336,13 @@ fn reconcile(
             let Ok(location) = locations.get(root) else {
                 continue;
             };
+            let Ok(operation) = id.0.parse() else {
+                continue;
+            };
             let request = SaveConflict {
                 data: location.0.clone(),
                 origin: origin.clone(),
-                operation: id.0.parse().unwrap(),
+                operation,
                 current: Some(record.0.clone()),
             };
             commands.entity(outbound).insert((

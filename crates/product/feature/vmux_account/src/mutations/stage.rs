@@ -190,7 +190,9 @@ fn select(
         let Some((account, _)) = catalog.account(root) else {
             continue;
         };
-        let (account_revision, current_binding) = account_state.get(account).unwrap();
+        let Ok((account_revision, current_binding)) = account_state.get(account) else {
+            continue;
+        };
         let id = input.id;
         if expected.is_some_and(|expected| expected.0 != account_revision.0)
             || binding.is_some_and(|binding| {
@@ -308,45 +310,38 @@ fn prepare(
         if binding.is_some() {
             continue;
         }
-        let (target_id, directory, revision) = if creation {
-            let directory = catalog.available_directory(account, name.unwrap().as_str());
-            (
-                target.map_or_else(Uuid::new_v4, |target| target.0),
-                directory,
-                1,
-            )
+        let resolved = if creation {
+            name.ok_or_else(Failure::not_ready).map(|label| {
+                (
+                    target.map_or_else(Uuid::new_v4, |target| target.0),
+                    catalog.available_directory(account, label.as_str()),
+                    1,
+                )
+            })
         } else {
-            let target_id = target.unwrap().0;
-            let Some(entity) = catalog.profile(root, target_id) else {
-                replies.write(MutationCompleted::failed(
-                    root,
-                    id,
-                    Failure::unknown_profile(),
-                    false,
-                ));
+            target
+                .map(|target| target.0)
+                .and_then(|tid| catalog.profile(root, tid).map(|entity| (tid, entity)))
+                .and_then(|(tid, entity)| catalog.profiles.get(entity).ok().map(|p| (tid, p)))
+                .ok_or_else(Failure::unknown_profile)
+                .and_then(|(tid, (_, _, dir, _, _, rev, _))| {
+                    rev.0
+                        .checked_add(1)
+                        .filter(|r| *r <= i64::MAX as u64)
+                        .ok_or_else(Failure::not_ready)
+                        .map(|next| (tid, dir.0.clone(), next))
+                })
+        };
+        let (target_id, directory, revision) = match resolved {
+            Ok(parts) => parts,
+            Err(failure) => {
+                replies.write(MutationCompleted::failed(root, id, failure, creation));
                 commands.entity(operation).despawn();
                 continue;
-            };
-            let (_, _, directory, _, _, revision, _) = catalog.profiles.get(entity).unwrap();
-            let Some(revision) = revision
-                .0
-                .checked_add(1)
-                .filter(|revision| *revision <= i64::MAX as u64)
-            else {
-                replies.write(MutationCompleted::failed(
-                    root,
-                    id,
-                    Failure::not_ready(),
-                    false,
-                ));
-                commands.entity(operation).despawn();
-                continue;
-            };
-            (target_id, directory.0.clone(), revision)
+            }
         };
         let mut entities = catalog.entities(root);
-        if creation {
-            let label = name.unwrap().as_str();
+        if creation && let Some(label) = name.map(|name| name.as_str()) {
             let proposal = commands
                 .spawn((
                     Profile::bundle(scope, target_id, &directory, label, account),
