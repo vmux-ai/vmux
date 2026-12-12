@@ -226,6 +226,18 @@ mod tests {
         app
     }
 
+    fn spawn_focused_stack(app: &mut App) {
+        let stack = app.world_mut().spawn_empty().id();
+        app.world_mut().spawn(
+            vmux_layout::active_pane::ActiveStack {
+                tab: None,
+                pane: None,
+                stack: Some(stack),
+            }
+            .local_bundle(),
+        );
+    }
+
     fn probe_consumer() {}
 
     #[test]
@@ -272,15 +284,7 @@ mod tests {
             1
         );
 
-        let stack = app.world_mut().spawn_empty().id();
-        app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
-                tab: None,
-                pane: None,
-                stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+        spawn_focused_stack(&mut app);
         app.update();
         assert_eq!(
             app.world_mut()
@@ -430,15 +434,7 @@ mod tests {
                 ..default()
             })
             .id();
-        let stack = app.world_mut().spawn_empty().id();
-        app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
-                tab: None,
-                pane: None,
-                stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+        spawn_focused_stack(&mut app);
 
         for webview in [untrusted, spoofed_http, spoofed_suffix, spoofed_userinfo] {
             app.world_mut().trigger(Receive {
@@ -487,15 +483,7 @@ mod tests {
     fn internal_page_deep_links_dispatch_open_requests() {
         let mut app = test_app();
         app.world_mut().spawn(PrimaryWindow);
-        let stack = app.world_mut().spawn_empty().id();
-        app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
-                tab: None,
-                pane: None,
-                stack: Some(stack),
-            }
-            .local_bundle(),
-        );
+        spawn_focused_stack(&mut app);
         app.world_mut()
             .write_message(ExternalUrlOpened("vmux://debug/".to_string()));
         app.world_mut()
