@@ -232,6 +232,11 @@ impl LspResponseWriters<'_> {
         root: &Path,
         origin: LspOrigin,
     ) {
+        if value.get("error").is_none()
+            && value.get("result").is_some_and(serde_json::Value::is_null)
+        {
+            return;
+        }
         let payload = value.get("result").cloned().unwrap_or_default();
         let result = match serde_json::from_value::<Vec<lsp_types::TextEdit>>(payload) {
             Ok(edits) if edits.is_empty() => return,

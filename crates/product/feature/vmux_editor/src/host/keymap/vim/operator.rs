@@ -51,9 +51,16 @@ impl VimInput<'_> {
             return vec![];
         }
 
+        if key == "g" {
+            self.parser.pending_op = Some(operator);
+            self.parser.g_pending = true;
+            return vec![];
+        }
+
         let doubled = Self::single_char(key)
             .zip(self.parser.pending_op_key)
             .is_some_and(|(a, b)| a == b);
+        let has_count = self.parser.count.is_some() || self.parser.op_count.is_some();
         let count = self.take_operator_count();
         self.parser.pending_op_key = None;
 
@@ -62,7 +69,11 @@ impl VimInput<'_> {
         } else if let Some(m) = Self::motion_for(key) {
             Target::Motion(m, count)
         } else if key == "G" {
-            Target::Motion(Motion::DocEnd, 1)
+            if has_count {
+                Target::Motion(Motion::GotoLine(count.saturating_sub(1) as u32), 1)
+            } else {
+                Target::Motion(Motion::DocEnd, 1)
+            }
         } else {
             return vec![];
         };

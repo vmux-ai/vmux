@@ -19,6 +19,7 @@ impl VimInput<'_> {
             "<" => Some(self.visual_op(Operator::Outdent)),
             "c" | "s" => Some({
                 if self.mode == EditMode::VisualBlock {
+                    self.parser.block_text.clear();
                     self.parser.block_insert = Some(false);
                 }
                 self.enter_insert();
@@ -67,6 +68,7 @@ impl VimInput<'_> {
                 }]
             }),
             "I" | "A" if self.mode == EditMode::VisualBlock => Some({
+                self.parser.block_text.clear();
                 self.parser.block_insert = Some(key == "A");
                 self.mode = EditMode::Insert;
                 vec![BeginBlockInsert { after: key == "A" }]

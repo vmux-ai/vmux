@@ -15,10 +15,20 @@ impl VimInput<'_> {
         }
 
         if k.mods.ctrl && !k.mods.meta && !k.mods.alt {
+            let block = BlockInsertText(&mut self.parser.block_insert, &mut self.parser.block_text);
             return match k.key.to_ascii_lowercase().as_str() {
-                "w" => vec![DeleteWordBack],
-                "h" => vec![DeleteBack],
-                "u" => vec![self.op(Operator::Delete, Target::Motion(Motion::LineStart, 1))],
+                "w" => {
+                    block.pop_word();
+                    vec![DeleteWordBack]
+                }
+                "h" => {
+                    block.pop_char();
+                    vec![DeleteBack]
+                }
+                "u" => {
+                    block.clear();
+                    vec![self.op(Operator::Delete, Target::Motion(Motion::LineStart, 1))]
+                }
                 "t" => vec![self.op(Operator::Indent, Target::Line(1))],
                 "d" => vec![self.op(Operator::Outdent, Target::Line(1))],
                 "r" => {
@@ -34,29 +44,25 @@ impl VimInput<'_> {
             };
         }
 
-        match k.key.as_str() {
-            "Escape" => {
-                self.mode = EditMode::Normal;
-                let mut cmds = Vec::new();
-                if self.parser.block_insert.take().is_some() {
-                    cmds.push(FinishBlockInsert {
-                        text: std::mem::take(&mut self.parser.block_text),
-                    });
-                }
-                cmds.push(Move(Motion::LeftBounded));
-                cmds.push(SetMode(EditMode::Normal));
-                cmds
-            }
-            "Backspace" => vec![DeleteBack],
-            "Delete" => vec![DeleteForward],
-            "Enter" => vec![InsertNewline],
-            "Tab" => vec![InsertTab],
-            "ArrowLeft" => vec![Move(Motion::Left)],
-            "ArrowRight" => vec![Move(Motion::Right)],
-            "ArrowUp" => vec![Move(Motion::Up)],
-            "ArrowDown" => vec![Move(Motion::Down)],
-            _ => vec![],
+        if let Some(cmd) =
+            BlockInsertText(&mut self.parser.block_insert, &mut self.parser.block_text)
+                .nav_or_edit(k.key.as_str())
+        {
+            return vec![cmd];
         }
+        if k.key == "Escape" {
+            self.mode = EditMode::Normal;
+            let mut cmds = Vec::new();
+            if self.parser.block_insert.take().is_some() {
+                cmds.push(FinishBlockInsert {
+                    text: std::mem::take(&mut self.parser.block_text),
+                });
+            }
+            cmds.push(Move(Motion::LeftBounded));
+            cmds.push(SetMode(EditMode::Normal));
+            return cmds;
+        }
+        vec![]
     }
 
     pub(super) fn record_and_dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
@@ -96,5 +102,66 @@ impl VimInput<'_> {
             self.parser.pending_change.clear();
         }
         cmds
+    }
+}
+
+struct BlockInsertText<'a>(&'a mut Option<bool>, &'a mut String);
+
+impl BlockInsertText<'_> {
+    fn nav_or_edit(self, key: &str) -> Option<EditCommand> {
+        Some(match key {
+            "Backspace" => {
+                self.pop_char();
+                DeleteBack
+            }
+            "Delete" => {
+                self.clear();
+                DeleteForward
+            }
+            "Enter" => {
+                self.clear();
+                InsertNewline
+            }
+            "Tab" => InsertTab,
+            "ArrowLeft" => {
+                self.clear();
+                Move(Motion::Left)
+            }
+            "ArrowRight" => {
+                self.clear();
+                Move(Motion::Right)
+            }
+            "ArrowUp" => {
+                self.clear();
+                Move(Motion::Up)
+            }
+            "ArrowDown" => {
+                self.clear();
+                Move(Motion::Down)
+            }
+            _ => return None,
+        })
+    }
+
+    fn pop_char(self) {
+        if self.0.is_some() {
+            self.1.pop();
+        }
+    }
+
+    fn pop_word(self) {
+        if self.0.is_some() {
+            let trimmed = self.1.trim_end();
+            let cut = trimmed
+                .rfind(|c: char| !c.is_alphanumeric() && c != '_')
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            self.1.truncate(cut);
+        }
+    }
+
+    fn clear(self) {
+        *self.0 = None;
+        self.1.clear();
     }
 }
