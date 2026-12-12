@@ -185,6 +185,7 @@ pub struct RequesterReceiver(pub Receiver<CefRequest>);
 #[derive(Debug, Clone)]
 pub struct CefRequest {
     pub uri: String,
+    pub url: String,
     pub responser: Responser,
 }
 
@@ -371,6 +372,7 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
                 let _ = requester
                     .send(CefRequest {
                         uri: uri.clone(),
+                        url,
                         responser: Responser(tx),
                     })
                     .await;

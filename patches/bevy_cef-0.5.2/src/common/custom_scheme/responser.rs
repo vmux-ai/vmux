@@ -5,8 +5,12 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 const MAX_RETAINED_SCHEME_ASSETS: usize = 512;
+
+#[derive(Resource, Clone)]
+pub struct CustomSchemeProxy(pub Arc<dyn Fn(&str, Responser) -> bool + Send + Sync>);
 
 #[derive(Resource, Default)]
 struct LoadedSchemeAssets {
@@ -72,8 +76,15 @@ fn coming_request(
     mut commands: Commands,
     requester_receiver: Res<RequesterReceiver>,
     asset_server: Res<AssetServer>,
+    proxy: Option<Res<CustomSchemeProxy>>,
 ) {
     while let Ok(request) = requester_receiver.0.try_recv() {
+        if let Some(proxy) = proxy.as_deref()
+            && !request.url.is_empty()
+            && (proxy.0)(&request.url, request.responser.clone())
+        {
+            continue;
+        }
         commands.spawn((
             CefResponseHandle(asset_server.load(request.uri)),
             request.responser,
@@ -158,6 +169,7 @@ mod tests {
             .resource::<Requester>()
             .try_send(CefRequest {
                 uri: "test://index.css".to_string(),
+                url: String::new(),
                 responser: Responser(tx),
             })
             .unwrap();
@@ -182,5 +194,43 @@ mod tests {
         app.update();
 
         assert_eq!(policy.min_wake_interval(), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn custom_scheme_proxy_intercepts_matching_requests_before_asset_loader() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            LocalSchemeAssetLoaderPlugin,
+            ResponserPlugin,
+        ))
+        .insert_resource(CustomSchemeProxy(Arc::new(|url, responser| {
+            if url == "vmux://favicon/host/github.com.png" {
+                let _ = responser.0.send_blocking(CefResponse {
+                    mime_type: "image/png".to_string(),
+                    status_code: 200,
+                    data: b"\x89PNG".to_vec(),
+                });
+                return true;
+            }
+            false
+        })));
+        let (tx, rx) = async_channel::bounded(1);
+        app.world()
+            .resource::<Requester>()
+            .try_send(CefRequest {
+                uri: String::new(),
+                url: "vmux://favicon/host/github.com.png".to_string(),
+                responser: Responser(tx),
+            })
+            .unwrap();
+
+        app.update();
+
+        let response = rx.try_recv().expect("proxy should answer immediately");
+        assert_eq!(response.status_code, 200);
+        assert_eq!(response.mime_type, "image/png");
+        assert_eq!(response.data, b"\x89PNG");
     }
 }
