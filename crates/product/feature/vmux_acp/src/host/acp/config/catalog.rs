@@ -1,7 +1,7 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_command::{ContributedAgentModels, ContributedAgentModes};
+use vmux_ecs::UiEvent;
 
 use crate::host::model_selection::{
     AgentPreferences, Kind, ModelSelectionSet, RememberMode, RememberModel,
@@ -30,7 +30,7 @@ struct ModelContribution;
 struct ModeContribution;
 
 fn start_select_model(
-    trigger: On<UiInput<StartSelectModel>>,
+    trigger: On<UiEvent<StartSelectModel>>,
     mut remembered: MessageWriter<RememberModel>,
 ) {
     let request = &trigger.event().payload;
@@ -44,7 +44,7 @@ fn start_select_model(
 }
 
 fn start_select_mode(
-    trigger: On<UiInput<StartSelectMode>>,
+    trigger: On<UiEvent<StartSelectMode>>,
     mut remembered: MessageWriter<RememberMode>,
 ) {
     let request = &trigger.event().payload;

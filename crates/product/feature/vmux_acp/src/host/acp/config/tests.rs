@@ -79,8 +79,8 @@ fn model_selection_emits_remembered_state_before_response() {
         .id();
     let webview = app.world_mut().spawn(ChildOf(stack)).id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: SelectModel {
             model_id: "fable".into(),
         },
@@ -123,14 +123,14 @@ fn model_selection_emits_remembered_state_before_response() {
     assert_eq!(remembered[0].agent_id, "claude");
     assert_eq!(remembered[0].model_id, "fable");
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: SelectModel {
             model_id: "fable".into(),
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: SelectModel {
             model_id: "missing".into(),
         },
@@ -202,8 +202,8 @@ fn mode_selection_updates_cached_state_before_response() {
         .id();
     let webview = app.world_mut().spawn(ChildOf(stack)).id();
 
-    app.world_mut().trigger(UiInput {
-        webview,
+    app.world_mut().trigger(UiEvent {
+        page: webview,
         payload: SelectMode {
             mode_id: "auto".into(),
         },

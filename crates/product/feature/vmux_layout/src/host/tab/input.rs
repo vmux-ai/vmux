@@ -2,7 +2,7 @@ use crate::event::{TabActivateRequest, TabCloseRequest, TabCreateRequest, TabReo
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use bevy_cef::prelude::*;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_history::LastActivatedAt;
 
 use super::{CloseTabRequest, Tab, TabHandleSet};
@@ -12,7 +12,7 @@ pub(super) struct TabInputPlugin;
 impl Plugin for TabInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<CreateFromPageRequest>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 TabCreateRequest,
                 TabCloseRequest,
                 TabActivateRequest,
@@ -35,11 +35,11 @@ struct CreateFromPageRequest {
 }
 
 fn request_create(
-    trigger: On<UiInput<TabCreateRequest>>,
+    trigger: On<UiEvent<TabCreateRequest>>,
     mut requests: MessageWriter<CreateFromPageRequest>,
 ) {
     requests.write(CreateFromPageRequest {
-        origin: trigger.event().webview,
+        origin: trigger.event_target(),
     });
 }
 
@@ -85,7 +85,7 @@ fn create_from_page(
 }
 
 fn request_close(
-    trigger: On<UiInput<TabCloseRequest>>,
+    trigger: On<UiEvent<TabCloseRequest>>,
     targets: TabTargets,
     active_tab_param: crate::stack::ActiveTabParam,
     mut close_requests: MessageWriter<CloseTabRequest>,
@@ -93,11 +93,11 @@ fn request_close(
     let active_tab = active_tab_param.get();
     let requested = trigger.event().payload.tab_id.as_deref();
     let target = match requested {
-        Some(requested) => targets.resolve(requested, trigger.event().webview),
+        Some(requested) => targets.resolve(requested, trigger.event_target()),
         None => active_tab.filter(|tab| {
             targets
                 .scope
-                .contains_current_space(trigger.event().webview, *tab)
+                .contains_current_space(trigger.event_target(), *tab)
         }),
     };
     let Some(target) = target else { return };
@@ -105,11 +105,11 @@ fn request_close(
 }
 
 fn request_activate(
-    trigger: On<UiInput<TabActivateRequest>>,
+    trigger: On<UiEvent<TabActivateRequest>>,
     targets: TabTargets,
     mut commands: Commands,
 ) {
-    let Some(target) = targets.resolve(&trigger.event().payload.tab_id, trigger.event().webview)
+    let Some(target) = targets.resolve(&trigger.event().payload.tab_id, trigger.event_target())
     else {
         return;
     };
@@ -117,17 +117,17 @@ fn request_activate(
 }
 
 fn request_reorder(
-    trigger: On<UiInput<TabReorderRequest>>,
+    trigger: On<UiEvent<TabReorderRequest>>,
     targets: TabTargets,
     child_of: Query<&ChildOf>,
     children: Query<&Children>,
     mut order: SiblingOrder,
 ) {
     let request = &trigger.event().payload;
-    let Some(source) = targets.resolve(&request.tab_id, trigger.event().webview) else {
+    let Some(source) = targets.resolve(&request.tab_id, trigger.event_target()) else {
         return;
     };
-    let Some(target) = targets.resolve(&request.target_tab_id, trigger.event().webview) else {
+    let Some(target) = targets.resolve(&request.target_tab_id, trigger.event_target()) else {
         return;
     };
     if source == target {

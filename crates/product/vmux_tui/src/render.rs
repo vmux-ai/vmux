@@ -2,13 +2,12 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_cef::prelude::UiInput;
 #[cfg(test)]
 use vmux_api::space::{ProjectRow, ProjectRowKind};
-use vmux_ecs::UiState;
 use vmux_ecs::event::TermResizeEvent;
 #[cfg(test)]
 use vmux_ecs::event::TerminalViewportState;
+use vmux_ecs::{UiEvent, UiState};
 #[cfg(test)]
 use vmux_layout::state::LayoutUiState;
 use vmux_setting::state::SettingsUiState;
@@ -143,8 +142,8 @@ fn compose(
                     commands
                         .entity(terminal)
                         .insert(TerminalPtySize(size.0, size.1));
-                    commands.trigger(UiInput {
-                        webview: terminal,
+                    commands.trigger(UiEvent {
+                        page: terminal,
                         payload: TermResizeEvent {
                             char_width: 1.0,
                             char_height: 1.0,

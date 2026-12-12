@@ -174,8 +174,8 @@ fn activate(
         let Some(selected) = composer.model_options.get(index) else {
             return;
         };
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(UiEvent {
+            page: target,
             payload: StartSelectModel {
                 agent_key: composer.model_agent_key.clone(),
                 model_id: selected.id.clone(),
@@ -185,8 +185,8 @@ fn activate(
         let Some(selected) = composer.permission_modes.get(index) else {
             return;
         };
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(UiEvent {
+            page: target,
             payload: StartSelectMode {
                 agent_key: composer.permission_agent_key.clone(),
                 mode_id: selected.id.clone(),

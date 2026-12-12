@@ -1,10 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use unicode_width::UnicodeWidthChar;
-use vmux_ecs::JobWake;
 use vmux_ecs::event::{LinkRange, TermLine};
+use vmux_ecs::{JobWake, UiEvent, UiIpcEventPlugin};
 use vmux_layout::stack::OpenRequest;
 use vmux_path::NavigationText;
 
@@ -14,13 +13,13 @@ pub(super) struct LinkPlugin;
 
 impl Plugin for LinkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(TermLinkOpenRequest,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(TermLinkOpenRequest,)>::default())
             .add_observer(term_open);
     }
 }
 
 fn term_open(
-    trigger: On<UiInput<TermLinkOpenRequest>>,
+    trigger: On<UiEvent<TermLinkOpenRequest>>,
     mut stack_requests: MessageWriter<OpenRequest>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -215,8 +214,8 @@ mod tests {
             .add_systems(Update, capture);
         let webview = app.world_mut().spawn(vmux_ecs::team::User).id();
 
-        app.world_mut().trigger(UiInput::<TermLinkOpenRequest> {
-            webview,
+        app.world_mut().trigger(UiEvent::<TermLinkOpenRequest> {
+            page: webview,
             payload: TermLinkOpenRequest {
                 url: "https://vmux.ai".into(),
             },
@@ -363,8 +362,8 @@ mod tests {
             .add_systems(Update, capture);
         let webview = app.world_mut().spawn(vmux_ecs::team::User).id();
 
-        app.world_mut().trigger(UiInput::<TermLinkOpenRequest> {
-            webview,
+        app.world_mut().trigger(UiEvent::<TermLinkOpenRequest> {
+            page: webview,
             payload: TermLinkOpenRequest {
                 url: "javascript:alert(1)".into(),
             },

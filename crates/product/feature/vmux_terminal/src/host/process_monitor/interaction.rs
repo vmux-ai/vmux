@@ -2,11 +2,11 @@ use std::collections::HashSet;
 
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
 };
+use vmux_ecs::UiEvent;
 use vmux_ecs::service::ServiceRequest;
 use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
@@ -29,11 +29,11 @@ impl Plugin for MonitorInteractionPlugin {
 }
 
 fn search(
-    trigger: On<UiInput<ProcessSearchRequest>>,
+    trigger: On<UiEvent<ProcessSearchRequest>>,
     mut monitors: Query<&mut ProcessMonitorView>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     let Ok(mut monitor) = monitors.get_mut(target) else {
         return;
     };
@@ -46,7 +46,7 @@ fn search(
 }
 
 fn process_navigate(
-    trigger: On<UiInput<ProcessNavigateEvent>>,
+    trigger: On<UiEvent<ProcessNavigateEvent>>,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<&ChildOf, With<Terminal>>,
     tab_parent: Query<&ChildOf, With<Stack>>,
@@ -81,7 +81,7 @@ fn process_navigate(
 }
 
 fn process_kill(
-    trigger: On<UiInput<ProcessKillEvent>>,
+    trigger: On<UiEvent<ProcessKillEvent>>,
     service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
     runtime: Query<Entity, With<ProcessMonitor>>,
     process_index: Single<&TerminalProcessIndex>,
@@ -113,7 +113,7 @@ fn process_kill(
 }
 
 fn process_kill_all(
-    _trigger: On<UiInput<ProcessKillAllEvent>>,
+    _trigger: On<UiEvent<ProcessKillAllEvent>>,
     service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
     runtime: Query<Entity, With<ProcessMonitor>>,
     process_index: Single<&TerminalProcessIndex>,

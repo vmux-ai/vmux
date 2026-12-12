@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::Terminal;
 use crate::event::{MOD_ALT, MOD_CTRL, MOD_SHIFT, TermMouseEvent, TermSelectionRange};
@@ -14,7 +14,7 @@ pub(super) struct MousePlugin;
 
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(TermMouseEvent,)>::default())
+        app.add_plugins(UiIpcEventPlugin::<(TermMouseEvent,)>::default())
             .add_observer(term);
     }
 }
@@ -237,7 +237,7 @@ impl SgrMouse<'_> {
 }
 
 fn term(
-    trigger: On<UiInput<TermMouseEvent>>,
+    trigger: On<UiEvent<TermMouseEvent>>,
     mut terminals: Query<
         (
             &ProcessId,

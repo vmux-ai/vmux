@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::event::{TerminalHighlightRequest, TerminalHighlightUiState};
 
@@ -9,7 +8,7 @@ pub(super) struct HighlightPlugin;
 impl Plugin for HighlightPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<TerminalHighlightUiState>::default())
-            .add_plugins(UiEventPlugin::<(TerminalHighlightRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(TerminalHighlightRequest,)>::default())
             .add_observer(on_request)
             .add_systems(Update, project_ui);
     }
@@ -22,11 +21,11 @@ struct HighlightState {
 }
 
 fn on_request(
-    trigger: On<UiInput<TerminalHighlightRequest>>,
+    trigger: On<UiEvent<TerminalHighlightRequest>>,
     mut states: Query<&mut HighlightState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = &trigger.event().payload;
     let query = if payload.open {
         payload.query.clone()
