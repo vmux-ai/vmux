@@ -1,15 +1,24 @@
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-fn clamp_snap(value: f64, min: f64, max: f64, step: f64) -> f64 {
-    let step = if step.is_finite() && step > 0.0 {
-        step
-    } else {
-        1.0
-    };
-    let clamped = value.clamp(min, max);
-    let steps = ((clamped - min) / step).round();
-    (min + steps * step).clamp(min, max)
+#[derive(Clone, Copy)]
+struct SliderScale {
+    min: f64,
+    max: f64,
+    step: f64,
+}
+
+impl SliderScale {
+    fn clamp_snap(self, value: f64) -> f64 {
+        let step = if self.step.is_finite() && self.step > 0.0 {
+            self.step
+        } else {
+            1.0
+        };
+        let clamped = value.clamp(self.min, self.max);
+        let steps = ((clamped - self.min) / step).round();
+        (self.min + steps * step).clamp(self.min, self.max)
+    }
 }
 
 #[component]
@@ -26,14 +35,19 @@ pub fn Slider(
     #[props(default)] class: String,
 ) -> Element {
     let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
-    let span = (hi - lo).max(f64::EPSILON);
-    let current = clamp_snap(value, lo, hi, step);
-    let pct = ((current - lo) / span * 100.0).clamp(0.0, 100.0);
     let step_size = if step.is_finite() && step > 0.0 {
         step
     } else {
         1.0
     };
+    let scale = SliderScale {
+        min: lo,
+        max: hi,
+        step: step_size,
+    };
+    let span = (hi - lo).max(f64::EPSILON);
+    let current = scale.clamp_snap(value);
+    let pct = ((current - lo) / span * 100.0).clamp(0.0, 100.0);
     let formatted_value = if step_size.fract() == 0.0 {
         format!("{:.0}{unit}", current)
     } else {
@@ -76,7 +90,7 @@ pub fn Slider(
                         if let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
-                            on_change.call(clamp_snap(parsed, lo, hi, step_size));
+                            on_change.call(scale.clamp_snap(parsed));
                         }
                     },
                     onkeydown: move |event: KeyboardEvent| {
@@ -94,7 +108,7 @@ pub fn Slider(
                         };
                         if let Some(target) = next {
                             event.prevent_default();
-                            on_change.call(clamp_snap(target, lo, hi, step_size));
+                            on_change.call(scale.clamp_snap(target));
                         }
                     },
                 }
