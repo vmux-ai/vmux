@@ -29,6 +29,107 @@ pub struct TuiDom {
     rebuilt: bool,
 }
 
+impl TuiDomTree {
+    pub fn topmost_modal(&self) -> Option<ElementId> {
+        let mut best: Option<(i32, ElementId)> = None;
+        let mut stack = vec![(ElementId(0), 0i32)];
+        while let Some((id, base_z)) = stack.pop() {
+            let Some(node) = self.node(id) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
+            }
+            let z = base_z.saturating_add(node.spec.style.z_index);
+            if matches!(node.spec.kind, NodeKind::Modal { .. })
+                && best.is_none_or(|(best_z, _)| z >= best_z)
+            {
+                best = Some((z, id));
+            }
+            let mut ordered: Vec<(i32, ElementId)> = node
+                .children
+                .iter()
+                .filter_map(|&child_id| {
+                    let child = self.node(child_id)?;
+                    Some((child.spec.style.z_index, child_id))
+                })
+                .collect();
+            ordered.sort_by_key(|&(child_z, _)| child_z);
+            for (_, child_id) in ordered.into_iter().rev() {
+                stack.push((child_id, z));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
+    pub fn first_listener_within(&self, root: ElementId, event_name: &str) -> Option<ElementId> {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.node(id) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
+            }
+            if node.listeners.contains(event_name) {
+                return Some(id);
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        None
+    }
+
+    pub fn active_text_input(
+        &self,
+        focused: Option<ElementId>,
+        modal: Option<ElementId>,
+    ) -> Option<ElementId> {
+        let in_scope = |id: ElementId| modal.is_none_or(|m| self.is_descendant(id, m));
+        if let Some(id) = focused
+            && in_scope(id)
+            && self
+                .node(id)
+                .is_some_and(|node| matches!(node.spec.kind, NodeKind::TextInput { .. }))
+        {
+            return Some(id);
+        }
+        let mut stack = vec![ElementId(0)];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.node(id) else {
+                continue;
+            };
+            if matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }) && in_scope(id) {
+                return Some(id);
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        None
+    }
+
+    pub fn focusable_ancestor(
+        &self,
+        start: ElementId,
+        boundary: Option<ElementId>,
+    ) -> Option<ElementId> {
+        let mut cursor = Some(start);
+        while let Some(id) = cursor {
+            let node = self.node(id)?;
+            if node.spec.focusable {
+                return Some(id);
+            }
+            if boundary == Some(id) {
+                return None;
+            }
+            cursor = node.parent;
+        }
+        None
+    }
+}
+
 pub struct TuiDomMut<'a>(pub &'a mut TuiDom);
 
 impl TuiDom {
@@ -132,17 +233,12 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_key(self, key: TuiKeyEvent) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
-        if let Some(input_id) = self.0.tree.active_text_input(self.0.focused) {
-            let blocked_by_modal = self
-                .0
-                .tree
-                .topmost_modal()
-                .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal));
-            if !blocked_by_modal && TuiDomMut(&mut *self.0).handle_text_input_key(input_id, key) {
-                return true;
-            }
-        }
         let modal = self.0.tree.topmost_modal();
+        if let Some(input_id) = self.0.tree.active_text_input(self.0.focused, modal)
+            && TuiDomMut(&mut *self.0).handle_text_input_key(input_id, key)
+        {
+            return true;
+        }
         let modal_open = modal.is_some();
         let target = if let Some(modal) = modal {
             self.0
@@ -158,6 +254,7 @@ impl<'a> TuiDomMut<'a> {
                         .tree
                         .listener_target_within(Some(modal), Some(modal), KEY_EVENT)
                 })
+                .or_else(|| self.0.tree.first_listener_within(modal, KEY_EVENT))
         } else {
             self.0
                 .focused
@@ -178,17 +275,10 @@ impl<'a> TuiDomMut<'a> {
 
     pub fn dispatch_paste(self, pasted: &str) -> bool {
         let _scope = HostScope::enter(self.0.host.clone());
-        let Some(input_id) = self.0.tree.active_text_input(self.0.focused) else {
+        let modal = self.0.tree.topmost_modal();
+        let Some(input_id) = self.0.tree.active_text_input(self.0.focused, modal) else {
             return false;
         };
-        if self
-            .0
-            .tree
-            .topmost_modal()
-            .is_some_and(|modal| !self.0.tree.is_descendant(input_id, modal))
-        {
-            return false;
-        }
         let Some(node) = self.0.tree.node(input_id) else {
             return false;
         };

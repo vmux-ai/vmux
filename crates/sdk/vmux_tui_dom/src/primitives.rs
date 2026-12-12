@@ -106,7 +106,11 @@ pub fn TuiProgress(
     #[props(default = 20)] width: usize,
     #[props(default)] label: String,
 ) -> Element {
-    let ratio = (value / max.max(f64::EPSILON)).clamp(0.0, 1.0);
+    let ratio = if value.is_finite() && max.is_finite() && max > 0.0 {
+        (value / max).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let filled = ((ratio * width as f64).round() as usize).min(width);
     let empty = width.saturating_sub(filled);
     let bar = format!(

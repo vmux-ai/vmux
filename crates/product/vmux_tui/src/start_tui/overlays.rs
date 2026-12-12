@@ -319,7 +319,12 @@ pub fn PickerModal(
                 if items.is_empty() {
                     Text { text: translate("common-no-results"), fg: c.fg_muted, dim: true }
                 } else {
-                    for (index, (id, label)) in items.iter().take(10).enumerate() {
+                    for (index, (id, label)) in items
+                        .iter()
+                        .enumerate()
+                        .skip(selected.saturating_sub(9))
+                        .take(10)
+                    {
                         View {
                             direction: FlexDirection::Row,
                             column_gap: 1,

@@ -96,7 +96,9 @@ impl NavigatorRenderer<'_> {
         let dir_raw = self.0.current_dir.to_string_lossy();
         let clean_dir = crate::render::SanitizedTerminalText(&dir_raw).clean();
         let dir_text = Theme::fit_title(&clean_dir, path_budget);
-        let title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
+        let raw_title = format!(" ⌕ {mode_label} · {dir_text}{filter_tag} ");
+        let max_title = inner_w.saturating_sub(1 + Theme::display_width(right));
+        let title = Theme::truncate_ellipsis(&raw_title, max_title);
         let used = 1 + Theme::display_width(&title) + Theme::display_width(right);
         let fill = inner_w.saturating_sub(used);
         let _ = write!(

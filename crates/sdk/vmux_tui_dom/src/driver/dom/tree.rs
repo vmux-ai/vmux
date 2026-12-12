@@ -144,29 +144,6 @@ impl TuiDomTree {
             .map(|node| node.id)
     }
 
-    pub fn topmost_modal(&self) -> Option<ElementId> {
-        self.nodes
-            .values()
-            .filter(|node| matches!(node.spec.kind, NodeKind::Modal { .. }))
-            .max_by_key(|node| node.spec.style.z_index)
-            .map(|node| node.id)
-    }
-
-    pub fn active_text_input(&self, focused: Option<ElementId>) -> Option<ElementId> {
-        if let Some(id) = focused
-            && self
-                .nodes
-                .get(&id)
-                .is_some_and(|node| matches!(node.spec.kind, NodeKind::TextInput { .. }))
-        {
-            return Some(id);
-        }
-        self.nodes
-            .values()
-            .find(|node| matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }))
-            .map(|node| node.id)
-    }
-
     pub fn has_animation(&self) -> bool {
         self.nodes
             .values()
