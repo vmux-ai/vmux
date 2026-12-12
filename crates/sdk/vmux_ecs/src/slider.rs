@@ -63,29 +63,6 @@ pub struct SliderSetBoundsRequest {
     pub adjust_end: bool,
 }
 
-fn normalized_bounds(slider: &SliderEntry) -> Option<(f64, f64, f64)> {
-    if !slider.min.is_finite() || !slider.max.is_finite() {
-        return None;
-    }
-    let (min, max) = if slider.min <= slider.max {
-        (slider.min, slider.max)
-    } else {
-        (slider.max, slider.min)
-    };
-    let step = if slider.step.is_finite() && slider.step > 0.0 {
-        slider.step
-    } else {
-        1.0
-    };
-    Some((min, max, step))
-}
-
-fn snap(value: f64, min: f64, max: f64, step: f64) -> f64 {
-    let clamped = value.clamp(min, max);
-    let steps = ((clamped - min) / step).round();
-    (min + steps * step).clamp(min, max)
-}
-
 fn set_value(
     mut requests: MessageReader<SliderSetValueRequest>,
     mut sliders: Query<(&mut SliderEntry, Has<Disabled>)>,
@@ -95,14 +72,27 @@ fn set_value(
             continue;
         }
         for (mut slider, disabled) in &mut sliders {
-            if disabled || slider.id != request.id {
+            if disabled
+                || slider.id != request.id
+                || !slider.min.is_finite()
+                || !slider.max.is_finite()
+            {
                 continue;
             }
-            let Some((min, max, step)) = normalized_bounds(&slider) else {
-                continue;
+            let (min, max) = if slider.min <= slider.max {
+                (slider.min, slider.max)
+            } else {
+                (slider.max, slider.min)
+            };
+            let step = if slider.step.is_finite() && slider.step > 0.0 {
+                slider.step
+            } else {
+                1.0
             };
             let upper = slider.range_end.map_or(max, |end| end.clamp(min, max));
-            slider.value = snap(request.value, min, upper, step);
+            let clamped = request.value.clamp(min, upper);
+            let steps = ((clamped - min) / step).round();
+            slider.value = (min + steps * step).clamp(min, upper);
         }
     }
 }
@@ -116,14 +106,28 @@ fn set_range_end(
             continue;
         }
         for (mut slider, disabled) in &mut sliders {
-            if disabled || slider.id != request.id || slider.range_end.is_none() {
+            if disabled
+                || slider.id != request.id
+                || slider.range_end.is_none()
+                || !slider.min.is_finite()
+                || !slider.max.is_finite()
+            {
                 continue;
             }
-            let Some((min, max, step)) = normalized_bounds(&slider) else {
-                continue;
+            let (min, max) = if slider.min <= slider.max {
+                (slider.min, slider.max)
+            } else {
+                (slider.max, slider.min)
+            };
+            let step = if slider.step.is_finite() && slider.step > 0.0 {
+                slider.step
+            } else {
+                1.0
             };
             let lower = slider.value.clamp(min, max);
-            slider.range_end = Some(snap(request.range_end, lower, max, step));
+            let clamped = request.range_end.clamp(lower, max);
+            let steps = ((clamped - lower) / step).round();
+            slider.range_end = Some((lower + steps * step).clamp(lower, max));
         }
     }
 }
@@ -134,21 +138,36 @@ fn step_value(
 ) {
     for request in requests.read() {
         for (mut slider, disabled) in &mut sliders {
-            if disabled || slider.id != request.id {
+            if disabled
+                || slider.id != request.id
+                || !slider.min.is_finite()
+                || !slider.max.is_finite()
+            {
                 continue;
             }
-            let Some((min, max, step)) = normalized_bounds(&slider) else {
-                continue;
+            let (min, max) = if slider.min <= slider.max {
+                (slider.min, slider.max)
+            } else {
+                (slider.max, slider.min)
+            };
+            let step = if slider.step.is_finite() && slider.step > 0.0 {
+                slider.step
+            } else {
+                1.0
             };
             let delta = f64::from(request.steps) * step;
             if request.adjust_end {
                 if let Some(end) = slider.range_end {
                     let lower = slider.value.clamp(min, max);
-                    slider.range_end = Some(snap(end + delta, lower, max, step));
+                    let clamped = (end + delta).clamp(lower, max);
+                    let steps = ((clamped - lower) / step).round();
+                    slider.range_end = Some((lower + steps * step).clamp(lower, max));
                 }
             } else {
                 let upper = slider.range_end.map_or(max, |end| end.clamp(min, max));
-                slider.value = snap(slider.value + delta, min, upper, step);
+                let clamped = (slider.value + delta).clamp(min, upper);
+                let steps = ((clamped - min) / step).round();
+                slider.value = (min + steps * step).clamp(min, upper);
             }
         }
     }
@@ -160,11 +179,17 @@ fn set_bounds(
 ) {
     for request in requests.read() {
         for (mut slider, disabled) in &mut sliders {
-            if disabled || slider.id != request.id {
+            if disabled
+                || slider.id != request.id
+                || !slider.min.is_finite()
+                || !slider.max.is_finite()
+            {
                 continue;
             }
-            let Some((min, max, _)) = normalized_bounds(&slider) else {
-                continue;
+            let (min, max) = if slider.min <= slider.max {
+                (slider.min, slider.max)
+            } else {
+                (slider.max, slider.min)
             };
             if request.adjust_end {
                 if slider.range_end.is_some() {

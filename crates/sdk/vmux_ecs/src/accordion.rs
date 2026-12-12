@@ -69,75 +69,6 @@ pub struct AccordionCollapseAllRequest {
     pub group_id: String,
 }
 
-fn group_rules(groups: &Query<&AccordionGroup>) -> HashMap<String, (AccordionMode, bool)> {
-    let mut map = HashMap::new();
-    for group in groups {
-        map.insert(group.id.clone(), (group.mode, group.collapsible));
-    }
-    map
-}
-
-fn apply_group_state(
-    group_id: &str,
-    target_id: &str,
-    desired_open: bool,
-    mode: AccordionMode,
-    collapsible: bool,
-    items: &[(Entity, String, String, bool, bool)],
-    state: &mut HashMap<Entity, bool>,
-) {
-    let Some(&(target_entity, _, _, _, disabled)) = items
-        .iter()
-        .find(|(_, gid, iid, _, _)| gid == group_id && iid == target_id)
-    else {
-        return;
-    };
-    if disabled {
-        return;
-    }
-    if desired_open {
-        if mode == AccordionMode::Single {
-            for (entity, gid, _, _, _) in items {
-                if gid == group_id && *entity != target_entity {
-                    state.insert(*entity, false);
-                }
-            }
-        }
-        state.insert(target_entity, true);
-    } else {
-        if !collapsible {
-            let expanded_count = items
-                .iter()
-                .filter(|(entity, gid, _, orig, _)| {
-                    gid == group_id && *state.get(entity).unwrap_or(orig)
-                })
-                .count();
-            if expanded_count <= 1 {
-                return;
-            }
-        }
-        state.insert(target_entity, false);
-    }
-}
-
-fn commit_changes(
-    items: &[(Entity, String, String, bool, bool)],
-    state: HashMap<Entity, bool>,
-    commands: &mut Commands,
-) {
-    for (entity, desired) in state {
-        let was_expanded = items
-            .iter()
-            .find(|(candidate, _, _, _, _)| *candidate == entity)
-            .is_some_and(|(_, _, _, expanded, _)| *expanded);
-        if desired && !was_expanded {
-            commands.entity(entity).try_insert(AccordionExpanded);
-        } else if !desired && was_expanded {
-            commands.entity(entity).try_remove::<AccordionExpanded>();
-        }
-    }
-}
-
 fn toggle(
     mut requests: MessageReader<AccordionToggleRequest>,
     groups: Query<&AccordionGroup>,
@@ -149,7 +80,10 @@ fn toggle(
     )>,
     mut commands: Commands,
 ) {
-    let rules = group_rules(&groups);
+    let rules: HashMap<String, (AccordionMode, bool)> = groups
+        .iter()
+        .map(|group| (group.id.clone(), (group.mode, group.collapsible)))
+        .collect();
     let snapshot: Vec<(Entity, String, String, bool, bool)> = items
         .iter()
         .map(|(entity, item, expanded, disabled)| {
@@ -168,23 +102,48 @@ fn toggle(
             .get(&request.group_id)
             .copied()
             .unwrap_or((AccordionMode::Single, true));
-        let current = snapshot
+        let Some(&(target_entity, _, _, orig_open, disabled)) = snapshot
             .iter()
             .find(|(_, gid, iid, _, _)| gid == &request.group_id && iid == &request.id)
-            .map(|(entity, _, _, orig, _)| *state.get(entity).unwrap_or(orig));
-        if let Some(is_open) = current {
-            apply_group_state(
-                &request.group_id,
-                &request.id,
-                !is_open,
-                mode,
-                collapsible,
-                &snapshot,
-                &mut state,
-            );
+        else {
+            continue;
+        };
+        if disabled {
+            continue;
+        }
+        let desired_open = !*state.get(&target_entity).unwrap_or(&orig_open);
+        if desired_open {
+            if mode == AccordionMode::Single {
+                for (entity, gid, _, _, _) in &snapshot {
+                    if gid == &request.group_id && *entity != target_entity {
+                        state.insert(*entity, false);
+                    }
+                }
+            }
+            state.insert(target_entity, true);
+        } else {
+            let expanded_count = snapshot
+                .iter()
+                .filter(|(entity, gid, _, orig, _)| {
+                    gid == &request.group_id && *state.get(entity).unwrap_or(orig)
+                })
+                .count();
+            if collapsible || expanded_count > 1 {
+                state.insert(target_entity, false);
+            }
         }
     }
-    commit_changes(&snapshot, state, &mut commands);
+    for (entity, desired) in state {
+        let was_expanded = snapshot
+            .iter()
+            .find(|(candidate, _, _, _, _)| *candidate == entity)
+            .is_some_and(|(_, _, _, expanded, _)| *expanded);
+        if desired && !was_expanded {
+            commands.entity(entity).try_insert(AccordionExpanded);
+        } else if !desired && was_expanded {
+            commands.entity(entity).try_remove::<AccordionExpanded>();
+        }
+    }
 }
 
 fn set_expanded(
@@ -198,7 +157,10 @@ fn set_expanded(
     )>,
     mut commands: Commands,
 ) {
-    let rules = group_rules(&groups);
+    let rules: HashMap<String, (AccordionMode, bool)> = groups
+        .iter()
+        .map(|group| (group.id.clone(), (group.mode, group.collapsible)))
+        .collect();
     let snapshot: Vec<(Entity, String, String, bool, bool)> = items
         .iter()
         .map(|(entity, item, expanded, disabled)| {
@@ -217,17 +179,47 @@ fn set_expanded(
             .get(&request.group_id)
             .copied()
             .unwrap_or((AccordionMode::Single, true));
-        apply_group_state(
-            &request.group_id,
-            &request.id,
-            request.expanded,
-            mode,
-            collapsible,
-            &snapshot,
-            &mut state,
-        );
+        let Some(&(target_entity, _, _, _, disabled)) = snapshot
+            .iter()
+            .find(|(_, gid, iid, _, _)| gid == &request.group_id && iid == &request.id)
+        else {
+            continue;
+        };
+        if disabled {
+            continue;
+        }
+        if request.expanded {
+            if mode == AccordionMode::Single {
+                for (entity, gid, _, _, _) in &snapshot {
+                    if gid == &request.group_id && *entity != target_entity {
+                        state.insert(*entity, false);
+                    }
+                }
+            }
+            state.insert(target_entity, true);
+        } else {
+            let expanded_count = snapshot
+                .iter()
+                .filter(|(entity, gid, _, orig, _)| {
+                    gid == &request.group_id && *state.get(entity).unwrap_or(orig)
+                })
+                .count();
+            if collapsible || expanded_count > 1 {
+                state.insert(target_entity, false);
+            }
+        }
     }
-    commit_changes(&snapshot, state, &mut commands);
+    for (entity, desired) in state {
+        let was_expanded = snapshot
+            .iter()
+            .find(|(candidate, _, _, _, _)| *candidate == entity)
+            .is_some_and(|(_, _, _, expanded, _)| *expanded);
+        if desired && !was_expanded {
+            commands.entity(entity).try_insert(AccordionExpanded);
+        } else if !desired && was_expanded {
+            commands.entity(entity).try_remove::<AccordionExpanded>();
+        }
+    }
 }
 
 fn collapse_all(
@@ -236,14 +228,13 @@ fn collapse_all(
     expanded: Query<(Entity, &AccordionItem), With<AccordionExpanded>>,
     mut commands: Commands,
 ) {
-    let rules = group_rules(&groups);
+    let rules: HashMap<String, bool> = groups
+        .iter()
+        .map(|group| (group.id.clone(), group.collapsible))
+        .collect();
     let mut target_groups = HashSet::new();
     for request in requests.read() {
-        let collapsible = rules
-            .get(&request.group_id)
-            .map(|(_, collapsible)| *collapsible)
-            .unwrap_or(true);
-        if collapsible {
+        if rules.get(&request.group_id).copied().unwrap_or(true) {
             target_groups.insert(request.group_id.clone());
         }
     }

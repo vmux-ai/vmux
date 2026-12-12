@@ -85,25 +85,6 @@ type RovingItemRow<'a> = (
     Has<Disabled>,
 );
 
-fn commit_winners(
-    winners: &HashMap<String, Entity>,
-    items: &Query<RovingItemRow>,
-    commands: &mut Commands,
-) {
-    for (entity, item, _, focused, _) in items {
-        let Some(&winner) = winners.get(&item.group_id) else {
-            continue;
-        };
-        if entity == winner {
-            if !focused {
-                commands.entity(entity).try_insert(RovingFocused);
-            }
-        } else if focused {
-            commands.entity(entity).try_remove::<RovingFocused>();
-        }
-    }
-}
-
 fn focus(
     mut requests: MessageReader<RovingFocusRequest>,
     items: Query<RovingItemRow>,
@@ -118,8 +99,20 @@ fn focus(
             }
         }
     }
-    if !winners.is_empty() {
-        commit_winners(&winners, &items, &mut commands);
+    if winners.is_empty() {
+        return;
+    }
+    for (entity, item, _, focused, _) in &items {
+        let Some(&winner) = winners.get(&item.group_id) else {
+            continue;
+        };
+        if entity == winner {
+            if !focused {
+                commands.entity(entity).try_insert(RovingFocused);
+            }
+        } else if focused {
+            commands.entity(entity).try_remove::<RovingFocused>();
+        }
     }
 }
 
@@ -186,8 +179,20 @@ fn step(
         };
         winners.insert(request.group_id.clone(), entries[next_idx].0);
     }
-    if !winners.is_empty() {
-        commit_winners(&winners, &items, &mut commands);
+    if winners.is_empty() {
+        return;
+    }
+    for (entity, item, _, focused, _) in &items {
+        let Some(&winner) = winners.get(&item.group_id) else {
+            continue;
+        };
+        if entity == winner {
+            if !focused {
+                commands.entity(entity).try_insert(RovingFocused);
+            }
+        } else if focused {
+            commands.entity(entity).try_remove::<RovingFocused>();
+        }
     }
 }
 
@@ -245,8 +250,20 @@ fn typeahead(
             }
         }
     }
-    if !winners.is_empty() {
-        commit_winners(&winners, &items, &mut commands);
+    if winners.is_empty() {
+        return;
+    }
+    for (entity, item, _, focused, _) in &items {
+        let Some(&winner) = winners.get(&item.group_id) else {
+            continue;
+        };
+        if entity == winner {
+            if !focused {
+                commands.entity(entity).try_insert(RovingFocused);
+            }
+        } else if focused {
+            commands.entity(entity).try_remove::<RovingFocused>();
+        }
     }
 }
 
