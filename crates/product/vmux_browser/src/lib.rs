@@ -226,6 +226,9 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .map(|origin| origin.0.to_string())
             .collect();
         Self::configure_schedule(app)
+            .insert_resource(CustomSchemeProxy(std::sync::Arc::new(
+                handle_custom_scheme_proxy,
+            )))
             .configure_sets(
                 Update,
                 UiIpcSet::Dispatch
@@ -385,6 +388,62 @@ fn sync_cef_backend(
                 .remove::<PendingCommandBarReveal>();
         }
     }
+}
+
+fn handle_custom_scheme_proxy(url: &str, responser: bevy_cef::core::prelude::Responser) -> bool {
+    match driver::macos::favicon::FaviconProxyRequest::parse(url) {
+        Ok(Some(request)) => {
+            request.fetch(Box::new(move |status, mime, data| {
+                let _ = responser
+                    .0
+                    .send_blocking(bevy_cef::core::prelude::CefResponse {
+                        mime_type: mime.to_string(),
+                        status_code: u32::from(status),
+                        data,
+                    });
+            }));
+            return true;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            error!("favicon proxy asset rejected url={url}: {error}");
+            let _ = responser
+                .0
+                .send_blocking(bevy_cef::core::prelude::CefResponse {
+                    mime_type: "text/plain".to_string(),
+                    status_code: 400,
+                    data: error.as_bytes().to_vec(),
+                });
+            return true;
+        }
+    }
+    match driver::macos::map_tile::MapTileRequest::parse(url) {
+        Ok(Some(request)) => {
+            request.fetch(Box::new(move |status, mime, data| {
+                let _ = responser
+                    .0
+                    .send_blocking(bevy_cef::core::prelude::CefResponse {
+                        mime_type: mime.to_string(),
+                        status_code: u32::from(status),
+                        data,
+                    });
+            }));
+            return true;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            error!("map tile asset rejected url={url}: {error}");
+            let _ = responser
+                .0
+                .send_blocking(bevy_cef::core::prelude::CefResponse {
+                    mime_type: "text/plain".to_string(),
+                    status_code: 400,
+                    data: error.as_bytes().to_vec(),
+                });
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]

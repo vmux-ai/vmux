@@ -63,7 +63,7 @@ vmux_team = { version = "=0.0.35", path = "../../feature/vmux_team" }
 vmux_terminal = { version = "=0.0.35", path = "../../feature/vmux_terminal", optional = true }
 vmux_tui = { package = "vmux_tui_app", version = "=0.0.35", path = "../../vmux_tui", features = ["window"] }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
-vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["diagnostics", "relaunch", "shutdown-signal", "winit"] }
+vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["diagnostics", "dialog", "relaunch", "shutdown-signal", "winit"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

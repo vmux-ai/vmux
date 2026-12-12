@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
 use vmux_job::blocking::BlockingPool;
-use vmux_page::AssetReply;
 use vmux_path::{AtomicFile, BoundedFile};
+
+use super::favicon::ProxyReply;
 
 const MAX_TILE_BYTES: usize = 512 * 1024;
 const TILE_WORKER_COUNT: usize = 4;
@@ -52,7 +53,7 @@ impl MapTileTheme {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct MapTileRequest {
+pub(crate) struct MapTileRequest {
     theme: MapTileTheme,
     zoom: u8,
     x: u32,
@@ -60,7 +61,7 @@ pub(super) struct MapTileRequest {
 }
 
 impl MapTileRequest {
-    pub(super) fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
+    pub(crate) fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "map tile URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("map") {
             return Ok(None);
@@ -151,18 +152,18 @@ impl MapTileRequest {
         bytes
     }
 
-    pub(super) fn fetch(self, reply: AssetReply) {
+    pub(crate) fn fetch(self, reply: ProxyReply) {
         let slot = Arc::new(Mutex::new(Some(reply)));
         let task_slot = Arc::clone(&slot);
         if let Some(task) = TILE_POOL.spawn(None, move || {
             let bytes = self.load_or_fetch();
             if let Some(reply) = task_slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                reply.respond(200, "image/png", bytes);
+                reply(200, "image/png", bytes);
             }
         }) {
             std::mem::forget(task);
         } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            reply.respond(200, "image/png", TRANSPARENT_PNG.to_vec());
+            reply(200, "image/png", TRANSPARENT_PNG.to_vec());
         }
     }
 }

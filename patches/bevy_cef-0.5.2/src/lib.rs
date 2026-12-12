@@ -65,7 +65,8 @@ pub mod prelude {
     #[cfg(feature = "browser-process")]
     pub use crate::{
         CefPlugin, RunOnMainThread, cef_state::*,
-        common::custom_scheme::asset_loader::CefResponseHandle, loading_state::*, navigation::*,
+        common::custom_scheme::asset_loader::CefResponseHandle,
+        common::custom_scheme::responser::CustomSchemeProxy, loading_state::*, navigation::*,
         popup_state::*, renderer_state::*, webview::prelude::*,
     };
 }
