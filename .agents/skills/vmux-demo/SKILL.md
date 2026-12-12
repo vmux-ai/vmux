@@ -25,10 +25,11 @@ All website demos and feature captures are **declarative RON** driven natively i
    ```bash
    vmux dx demo --out-dir /tmp/vmux-demos-out --only containers,shopping
    ```
-4. **MANDATORY — QA Gate 2 (Post-Shooting Video QA — AFTER recording, BEFORE upload or manifest sync)**:
-   - Run the complete **Section 3 Post-Shooting Video QA Checklist** on EVERY recorded video, poster, screenshot, and `audit_<slug>.png` 2×2 per-chapter contact sheet using `read_file`.
-   - Record an explicit disposition per slug: **`PASS`**, **`RESHOOT`**, or **`PRUNE`**.
-   - Never upload to R2 or run `--sync-manifest` for any demo that has not passed Gate 2.
+4. **MANDATORY — QA Gate 2 (Independent Adversarial Critic — AFTER recording, BEFORE upload or manifest sync)**:
+   - The producing agent **MUST NOT self-approve** Gate 2. Launch a fresh read-only `research` subagent instructed to follow `.agents/skills/demo-critic/SKILL.md` on EVERY recorded video (`audit_<slug>.png` + poster), screenshot, and metadata entry.
+   - Any axis scored `< 4/5` by the independent critic is an automatic **`REJECT`** (must reshoot or prune; never argue past a failing axis).
+   - File Linear UX tickets for any real Vmux product friction surfaced by the critic's Axis 5 report instead of hiding product rough edges in demo scripts.
+   - Never upload to R2 or run `--sync-manifest` for any demo without a recorded critic **`PASS`**.
 5. **Publish immutable content-hashed MP4 + JPG objects** to Cloudflare R2 (`vmux-media`) and verify `HTTP/1.1 206 Partial Content`.
 6. **Sync `website/demos.ron`** directly from the generated manifest (`website/src/features.rs` reads chapter timestamps directly from `website/demos.ron`—zero duplicated `*_VIDEO_STARTS` constants):
    ```bash
@@ -83,6 +84,11 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
    - Leftover accumulated tabs in screenshot Stack 1 or a scrolled Side Sheet that clips/hides the top Space header card (every `feature-*.png` capture MUST run in its own clean isolated `VMUX_DATA_DIR`, keep Stack 1 to 1–2 tabs, preserve the default `vmux://` icon pins, and never leak bookmarks from another capture) or mismatched screenshot content (e.g. a blurry VM screen for `remote-iphone.png`)
    - Stray OS mouse cursor floating or drifting across captured screenshots or recorded demo videos (ScreenCaptureKit screenshots force `showsCursor = false` and `DemoRecorder` passes `show_cursor: false` to `record_start`)
    - Unstyled Side Sheet, dark-mode fallback, black transparent voids, clipped controls, or unreadable text
+   - **Aspect-ratio / framing mismatch**: Every `.media-window` screenshot MUST match `1568:964` within `±2%` (enforced mechanically by `every_website_screenshot_matches_media_window_aspect_ratio`) so `object-cover` NEVER clips top tab bars, bottom status bars, or side edges. Always verify top and bottom bars are 100% unclipped.
+   - **Unrelated surface substitution**: NEVER illustrate a layout/navigation concept with an unrelated page (e.g., showing Workflows to explain Side Sheet, or generic code diff / release checklist / terminal noise to explain Space/Tab/Pane/Stack). Each layout layer MUST literally display that layer's own chrome/manager (`vmux://spaces/` for Space, multi-tab strip for Tab, multi-pane splits for Pane, multi-page Stack in Side Sheet for Stack).
+   - **Authentic User-Flow First (No Artificial Pre-Staged Snapshots)**: Before scripting ANY demo or screenshot, trace how a real Vmux user actually performs the workflow from second 0. Never start artificially inside a pre-opened `router.rs` + `git diff` side-by-side when real users start an ACP Session first, split a pane to inspect the Git diff, and open the Code Editor as a Stack on the right pane to inspect the written file.
+   - **Demo Video Over Static Photo for Interactive Flows**: Whenever a showcase explains an interactive multi-step workflow (Desktop/TUI product showcase, Layout layer transitions, agentic workflows), record a real chaptered demo video rather than a single static screenshot. Reserve static screenshots strictly for single-state UI surfaces (Settings, Shortcuts, Vault, Inspector).
+   - **Desktop ↔ TUI 1:1 parity**: TUI product showcases MUST mirror the Desktop showcase's real workflow 1:1 (Session → split Git diff → Code Editor Stack in the same project Space) rather than empty/generic shells, so visitors immediately recognize Desktop ↔ TUI parity.
 3. **Explicit Disposition Per Demo**:
    - **`PASS`**: Relevant, crystal-clear to a first-time visitor, faithful to metadata, visually clean across all chapters -> eligible for R2 upload and `--sync-manifest`.
    - **`RESHOOT`**: Relevant demo with a scenario glitch or real desktop bug -> file/fix the underlying bug or scenario step, re-run Gate 1, re-record, and re-audit Gate 2.

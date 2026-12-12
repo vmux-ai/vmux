@@ -439,6 +439,11 @@ impl DemoRecorder<'_> {
                 internal_scheme: self.internal_scheme,
             }
             .execute(demo, step)?;
+            if let Some(expect) = &step.expect {
+                let layout_txt = self.session.call_checked("read_layout", json!({}))?;
+                let snap: Value = serde_json::from_str(&layout_txt)?;
+                expect.verify_layout(&snap, &format!("{}:{}", demo.slug, step.action))?;
+            }
             segments.push(RawSegment {
                 start_sec: seg_start,
                 end_sec: t0.elapsed().as_secs_f64(),

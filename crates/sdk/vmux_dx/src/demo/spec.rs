@@ -4,6 +4,7 @@ use serde::Deserialize;
 
 use crate::Result;
 
+use super::quality::StepExpect;
 pub(crate) use super::sync::ManifestSummary;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -120,6 +121,8 @@ pub(crate) struct StepSpec {
     pub mode: Option<String>,
     #[serde(default)]
     pub agent: Option<String>,
+    #[serde(default)]
+    pub expect: Option<StepExpect>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -187,6 +190,8 @@ pub(crate) struct ScreenshotSpec {
     pub mock_http: bool,
     #[serde(default)]
     pub steps: Vec<StepSpec>,
+    #[serde(default)]
+    pub expect: Option<StepExpect>,
 }
 
 impl ScreenshotSpec {

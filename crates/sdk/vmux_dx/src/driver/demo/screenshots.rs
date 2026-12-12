@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use crate::Result;
 use crate::demo::browser_actions::DemoBrowserActions;
+use crate::demo::quality::PngSurface;
 use crate::demo::session::{
     DemoPageActions, DemoSession, ScreenshotStager, SinglePaneNav, SpaceRenamer,
 };
@@ -255,8 +256,14 @@ impl ScreenshotDriver {
             session.call_checked(tool, serde_json::json!({}))?;
             thread::sleep(Duration::from_millis(900));
         }
+        if let Some(expect) = &shot.expect {
+            let layout_txt = session.call_checked("read_layout", serde_json::json!({}))?;
+            let snap: serde_json::Value = serde_json::from_str(&layout_txt)?;
+            expect.verify_layout(&snap, &shot.slug)?;
+        }
         DemoPageActions { session }.wait_pane_painted((0.22, 0.14, 0.98, 0.94), 10.0)?;
         let bytes = DemoPageActions { session }.screenshot_bytes()?;
+        PngSurface::decode(&bytes)?.verify_aspect_ratio(&shot.slug)?;
         let out_path = paths.resolve(Path::new(&shot.output));
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
