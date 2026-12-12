@@ -226,10 +226,6 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .map(|origin| origin.0.to_string())
             .collect();
         Self::configure_schedule(app)
-            .insert_resource(CustomSchemeProxy(std::sync::Arc::new(|url, responser| {
-                driver::macos::favicon::FaviconProxyRequest::handle_cef(url, responser.clone())
-                    || driver::macos::map_tile::MapTileRequest::handle_cef(url, responser)
-            })))
             .configure_sets(
                 Update,
                 UiIpcSet::Dispatch
