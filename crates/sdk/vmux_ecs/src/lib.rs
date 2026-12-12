@@ -25,6 +25,10 @@ pub use vmux_task::{
 };
 pub use vmux_time as time;
 
+pub use accordion::{
+    AccordionCollapseAllRequest, AccordionExpanded, AccordionGroup, AccordionItem, AccordionMode,
+    AccordionPlugin, AccordionSet, AccordionSetExpandedRequest, AccordionToggleRequest,
+};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
@@ -99,21 +103,37 @@ pub use palette::{
     PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
     PaletteState, PaletteStepDirection, PaletteStepSelectionRequest,
 };
+pub use popover::{
+    PopoverCloseRequest, PopoverDismissAllRequest, PopoverEntry, PopoverOpen, PopoverOpenRequest,
+    PopoverPlacement, PopoverPlugin, PopoverSet, PopoverToggleRequest,
+};
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]
 pub use process_id::ProcessId;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
+pub use radio::{
+    RadioChecked, RadioClearRequest, RadioGroup, RadioGroupPlugin, RadioGroupSet, RadioItem,
+    RadioOrientation, RadioSelectRequest, RadioStepDirection, RadioStepRequest,
+};
 pub use rename::{Icon, IconOps, RenamePlugin, RenameRequest, Renamed};
 pub use resource_path::{ContentDigest, ContentDigestOps, FilePath, FilePathOps};
 pub use revision::{BaseRevision, Revision};
+pub use roving::{
+    RovingClearRequest, RovingFocusPlugin, RovingFocusRequest, RovingFocusSet, RovingFocused,
+    RovingGroup, RovingItem, RovingStep, RovingStepRequest, RovingTypeaheadRequest,
+};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};
 pub use shutdown::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase, ShutdownPlugin,
     ShutdownRequest, ShutdownSet, ShutdownState, ShutdownStateMut, ShutdownStateOps,
     ShutdownTimeout,
+};
+pub use slider::{
+    SliderEntry, SliderPlugin, SliderSet, SliderSetBoundsRequest, SliderSetRangeEndRequest,
+    SliderSetValueRequest, SliderStepRequest,
 };
 pub use split::{
     SplitPaneKey, SplitPlugin, SplitRatio, SplitResetRequest, SplitResizeRequest, SplitSet,
@@ -161,6 +181,7 @@ pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
 
+mod accordion;
 #[cfg(all(host, feature = "host", feature = "product"))]
 pub mod address;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
@@ -204,17 +225,20 @@ pub mod page_metadata;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod page_open;
 mod palette;
+mod popover;
 mod primitives;
 #[cfg(feature = "contracts")]
 pub mod process_id;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod profile;
 mod profile_identity;
+mod radio;
 #[cfg(feature = "records")]
 pub mod record;
 mod rename;
 mod resource_path;
 pub mod revision;
+mod roving;
 mod schedule;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
@@ -223,6 +247,7 @@ mod selection;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod service;
 mod shutdown;
+mod slider;
 mod split;
 mod status;
 mod tabs;
