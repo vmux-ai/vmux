@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use std::time::Duration;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
@@ -28,7 +27,7 @@ pub(super) struct PaletteMediaPlugin;
 
 impl Plugin for PaletteMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteMediaMoveRequest,
             CommandPaletteMediaHighlightRequest,
             CommandPaletteMediaActivateRequest,
@@ -104,11 +103,11 @@ fn attach(pages: NewMediaPages, mut commands: Commands) {
 }
 
 fn update(
-    trigger: On<UiInput<CommandPaletteDraftRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteDraftRequest>>,
     mut palettes: Query<(&mut PaletteMedia, &mut PaletteSnapshot)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let request = &trigger.event().payload;
     let Ok((mut media, mut snapshot)) = palettes.get_mut(target) else {
         return;
@@ -153,8 +152,8 @@ fn move_selection(
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: target,
         payload: CommandPaletteMediaMoveRequest {
             open_id: snapshot.open_id,
             next,
@@ -175,8 +174,8 @@ fn choose(
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: target,
         payload: CommandPaletteMediaActivateRequest {
             open_id: snapshot.open_id,
             index: None,
@@ -197,8 +196,8 @@ fn close(
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: target,
         payload: CommandPaletteMediaDismissRequest {
             open_id: snapshot.open_id,
         },
@@ -206,11 +205,11 @@ fn close(
 }
 
 fn move_cursor(
-    trigger: On<UiInput<CommandPaletteMediaMoveRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaMoveRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let req = &trigger.event().payload;
-    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().webview)
+    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().page)
         && media.open.matches(req.open_id)
         && media.start
     {
@@ -224,11 +223,11 @@ fn move_cursor(
 }
 
 fn highlight(
-    trigger: On<UiInput<CommandPaletteMediaHighlightRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaHighlightRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let req = &trigger.event().payload;
-    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().webview)
+    if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().page)
         && media.open.matches(req.open_id)
         && media.start
     {
@@ -239,11 +238,11 @@ fn highlight(
 }
 
 fn activate(
-    trigger: On<UiInput<CommandPaletteMediaActivateRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaActivateRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteDraftInput, &PaletteSnapshot)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let request = &trigger.event().payload;
     let Ok((media, mut draft, snapshot)) = palettes.get_mut(target) else {
         return;
@@ -265,8 +264,8 @@ fn activate(
     let replacement = if entry.is_dir {
         format!("@{reference}/")
     } else {
-        commands.trigger(UiInput {
-            webview: target,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
             payload: ChatAttachPaths {
                 paths: vec![entry.path],
             },
@@ -284,11 +283,11 @@ fn activate(
 }
 
 fn dismiss(
-    trigger: On<UiInput<CommandPaletteMediaDismissRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaDismissRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteDraftInput, &PaletteSnapshot)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let request = &trigger.event().payload;
     let Ok((media, mut draft, _snapshot)) = palettes.get_mut(target) else {
         return;
@@ -307,11 +306,11 @@ fn dismiss(
 }
 
 fn remove_attachment(
-    trigger: On<UiInput<CommandPaletteRemoveAttachmentRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteRemoveAttachmentRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let request = &trigger.event().payload;
-    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().webview) else {
+    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().page) else {
         return;
     };
     if !media.open.matches(request.open_id) {
@@ -483,8 +482,8 @@ fn request(
                 generation: delay.0.generation,
                 query: delay.0.query.clone(),
             });
-        commands.trigger(UiInput {
-            webview: delay.0.target,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: delay.0.target,
             payload: ChatMediaListRequest {
                 request_id: delay.0.generation,
                 query: delay.0.query.clone(),
@@ -584,8 +583,8 @@ mod tests {
             ))
             .id();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: CommandPaletteMediaMoveRequest {
                 open_id,
                 next: false,
@@ -600,8 +599,8 @@ mod tests {
             0
         );
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
             payload: CommandPaletteMediaDismissRequest { open_id },
         });
         app.update();

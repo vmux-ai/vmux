@@ -36,8 +36,11 @@ impl CapturedPaletteOutputs {
         }
     }
 
-    fn capture_prompt(trigger: On<UiInput<PromptRequest>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_prompt(
+        trigger: On<vmux_ecs::UiEvent<PromptRequest>>,
+        mut captured: Query<&mut Self>,
+    ) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured.prompts.push(trigger.event().payload.clone());
         }
     }
@@ -60,8 +63,11 @@ impl CapturedPaletteOutputs {
         }
     }
 
-    fn capture_attach(trigger: On<UiInput<ChatAttachPaths>>, mut captured: Query<&mut Self>) {
-        if let Ok(mut captured) = captured.get_mut(trigger.event().webview) {
+    fn capture_attach(
+        trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>,
+        mut captured: Query<&mut Self>,
+    ) {
+        if let Ok(mut captured) = captured.get_mut(trigger.event().page) {
             captured
                 .attachments
                 .push(trigger.event().payload.paths.clone());
@@ -420,8 +426,8 @@ fn palette_history_is_recalled_in_host_state() {
         },
     ));
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteHistoryMoveRequest {
             open_id,
             older: true,
@@ -434,8 +440,8 @@ fn palette_history_is_recalled_in_host_state() {
     assert_eq!(input.history_scratch, "unfinished");
     assert_eq!(input.input_revision, 1);
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteHistoryMoveRequest {
             open_id,
             older: false,
@@ -508,21 +514,21 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
             .position(|row| row.url == url)
             .expect("the provider page must be selectable");
         if keyboard {
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page,
                 payload: CommandPaletteHighlightRequest {
                     open_id,
                     index: index as u32,
                 },
             });
             app.update();
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page,
                 payload: CommandPaletteSubmitRequest { open_id },
             });
         } else {
-            app.world_mut().trigger(UiInput {
-                webview: page,
+            app.world_mut().trigger(vmux_ecs::UiEvent {
+                page,
                 payload: CommandPaletteActivateRequest {
                     open_id,
                     index: index as u32,
@@ -593,8 +599,8 @@ fn submission_dispatches_the_projected_row_in_host_ecs() {
         },
     ));
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteSubmitRequest { open_id },
     });
     app.update();
@@ -659,8 +665,8 @@ fn submission_dispatches_prompt_ex_pick_switch_and_file_attachment() {
         },
     ));
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteSubmitRequest { open_id },
     });
     app.update();
@@ -695,8 +701,8 @@ fn submission_dispatches_prompt_ex_pick_switch_and_file_attachment() {
         },
     ));
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteSubmitRequest { open_id: ex_id },
     });
     app.update();
@@ -736,8 +742,8 @@ fn submission_dispatches_prompt_ex_pick_switch_and_file_attachment() {
         },
     ));
     app.update();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteSubmitRequest { open_id: pick_id },
     });
     app.update();
@@ -785,8 +791,8 @@ fn submission_dispatches_prompt_ex_pick_switch_and_file_attachment() {
         .get::<PaletteDraftInput>(page)
         .unwrap()
         .close_revision;
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteSubmitRequest { open_id: attach_id },
     });
     app.update();
@@ -827,8 +833,8 @@ fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
         },
     ));
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteHistoryMoveRequest {
             open_id,
             older: true,
@@ -838,8 +844,8 @@ fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
     assert_eq!(input.query, "only");
     assert_eq!(input.history_cursor, Some(0));
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: CommandPaletteHistoryMoveRequest {
             open_id,
             older: false,

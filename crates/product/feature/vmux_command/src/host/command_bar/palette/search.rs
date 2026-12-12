@@ -1,7 +1,6 @@
 use super::{OpenVersion, PaletteSnapshot};
 use bevy::prelude::Commands;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use std::time::Duration;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
@@ -83,11 +82,11 @@ fn attach(pages: NewSearchPages, mut commands: Commands) {
 }
 
 fn update(
-    trigger: On<UiInput<CommandPaletteDraftRequest>>,
+    trigger: On<UiEvent<CommandPaletteDraftRequest>>,
     mut palettes: Query<(&mut PaletteSearch, &mut PaletteSnapshot)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let request = &trigger.event().payload;
     let Ok((mut search, mut snapshot)) = palettes.get_mut(target) else {
         return;
@@ -176,8 +175,8 @@ fn receive_history(
 
 fn request_files(trigger: On<Ready<CompletionSearch>>, mut commands: Commands) {
     let ready = trigger.event();
-    commands.trigger(UiInput {
-        webview: ready.target,
+    commands.trigger(UiEvent {
+        page: ready.target,
         payload: PathCompleteRequest {
             request_id: ready.revision,
             query: ready.query.clone(),
@@ -225,8 +224,8 @@ mod tests {
             .id();
         app.update();
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: CommandPaletteDraftRequest {
                 open_id: OpenId(1),
                 query: "@main".to_string(),
@@ -242,8 +241,8 @@ mod tests {
             ..Default::default()
         }];
 
-        app.world_mut().trigger(UiInput {
-            webview: page,
+        app.world_mut().trigger(UiEvent {
+            page,
             payload: CommandPaletteDraftRequest {
                 open_id: OpenId(1),
                 query: "@main.r".to_string(),

@@ -46,8 +46,8 @@ impl ChatLists<'_, '_> {
                 let replacement = if entry.is_dir {
                     format!("@{reference}/")
                 } else {
-                    commands.trigger(UiInput {
-                        webview: caller,
+                    commands.trigger(vmux_ecs::UiEvent {
+                        page: caller,
                         payload: ChatAttachPaths {
                             paths: vec![entry.path.clone()],
                         },
@@ -68,13 +68,13 @@ impl ChatLists<'_, '_> {
                 let server = entries.get(selected)?;
                 let id = server.id.clone();
                 if server.status == McpServerStatus::Configured && !state.selected.contains(&id) {
-                    commands.trigger(UiInput {
-                        webview: caller,
+                    commands.trigger(vmux_ecs::UiEvent {
+                        page: caller,
                         payload: ToggleSessionMcpServer { id },
                     });
                 } else {
-                    commands.trigger(UiInput {
-                        webview: caller,
+                    commands.trigger(vmux_ecs::UiEvent {
+                        page: caller,
                         payload: McpServerSelectionRequest { id },
                     });
                 }
@@ -83,8 +83,8 @@ impl ChatLists<'_, '_> {
             ChatListKind::Session => {
                 let sessions = self.resumes.get(caller).ok()?;
                 let session = sessions.0.sessions.get(selected)?;
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload: ResumeSession {
                         kind: session.kind.clone(),
                         sid: session.sid.clone(),
@@ -117,8 +117,8 @@ impl ChatLists<'_, '_> {
                 let commands_list =
                     super::super::model::SlashCommandProjectionOps(command).filtered(query);
                 let command = commands_list.get(selected)?;
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload: ChatSlashCommandRequest {
                         command: command.command,
                     },
@@ -144,9 +144,9 @@ fn choose_shortcut(
     });
 }
 
-fn choose_from_ui(trigger: On<UiInput<ChatListChooseRequest>>, mut commands: Commands) {
+fn choose_from_ui(trigger: On<vmux_ecs::UiEvent<ChatListChooseRequest>>, mut commands: Commands) {
     commands.trigger(ChooseList {
-        target: trigger.event().webview,
+        target: trigger.event().page,
         index: Some(trigger.event().payload.index as usize),
     });
 }
@@ -203,8 +203,8 @@ fn choose(
                 2 => ApprovalDecision::Deny,
                 _ => return,
             };
-            commands.trigger(UiInput {
-                webview: caller,
+            commands.trigger(vmux_ecs::UiEvent {
+                page: caller,
                 payload: ChatApproval {
                     call_id: approval.call_id.clone(),
                     decision,
@@ -274,8 +274,8 @@ fn choose_number(
             2 => ApprovalDecision::Deny,
             _ => return,
         };
-        commands.trigger(UiInput {
-            webview: caller,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: caller,
             payload: ChatApproval {
                 call_id: approval.call_id.clone(),
                 decision,

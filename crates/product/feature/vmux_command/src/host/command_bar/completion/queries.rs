@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::{Browsers, UiEventPlugin, UiInput};
+use bevy_cef::prelude::Browsers;
 use std::path::Path;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest, PathCompleteResponse};
 use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
@@ -15,7 +15,7 @@ pub(super) struct QueriesPlugin;
 
 impl Plugin for QueriesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(PathCompleteRequest,)>::default())
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(PathCompleteRequest,)>::default())
             .add_observer(request)
             .add_systems(
                 Update,
@@ -56,14 +56,14 @@ struct RequestIndex<'w, 's> {
 }
 
 fn request(
-    trigger: On<UiInput<PathCompleteRequest>>,
+    trigger: On<vmux_ecs::UiEvent<PathCompleteRequest>>,
     sources: Sources,
     surface: CompletionSurface,
     state: RequestIndex,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let asking = trigger.event().webview;
+    let asking = trigger.event().page;
     if !surface.can_emit_to(&asking) {
         return;
     }

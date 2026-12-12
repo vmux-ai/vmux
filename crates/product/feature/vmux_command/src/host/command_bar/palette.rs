@@ -12,7 +12,6 @@ pub(super) use self::rows::PaletteOpenMode;
 use self::rows::PaletteRowsSnapshot;
 use crate::{CommandPaletteSurface, CommandRuntimePlugin};
 use bevy::prelude::*;
-use bevy_cef::prelude::UiEventPlugin;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandPaletteProjection, CommandPaletteRemoveAttachmentRequest,
@@ -57,7 +56,9 @@ impl Plugin for PalettePlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(UiEventPlugin::<(CommandPaletteRemoveAttachmentRequest,)>::default())
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+            CommandPaletteRemoveAttachmentRequest,
+        )>::default())
             .add_plugins((
                 DeadlinePlugin::<StartResultsDebounce>::default(),
                 DeadlinePlugin::<MediaRequestDebounce>::default(),

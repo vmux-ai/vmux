@@ -1,6 +1,5 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use vmux_api::chat::{ResumableSessionEntry, ResumableSessions, ResumeListRequest, ResumeSession};
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;
@@ -87,8 +86,8 @@ fn query(
         visible: Default::default(),
     });
     results.pending(event.target, 0);
-    results.commands.trigger(UiInput {
-        webview: event.target,
+    results.commands.trigger(vmux_ecs::UiEvent {
+        page: event.target,
         payload: ResumeListRequest {
             request_id,
             query: String::new(),
@@ -135,8 +134,8 @@ fn receive(
     state.offset = loaded;
     state.loading = true;
     results.pending(target, loaded as i32);
-    results.commands.trigger(UiInput {
-        webview: target,
+    results.commands.trigger(vmux_ecs::UiEvent {
+        page: target,
         payload: ResumeListRequest {
             request_id: state.request_id,
             query: String::new(),
@@ -173,8 +172,8 @@ fn activate(
         return;
     };
     let session = &contribution.0;
-    commands.trigger(UiInput {
-        webview: event.webview,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: event.webview,
         payload: ResumeSession {
             kind: session.kind.clone(),
             sid: session.sid.clone(),

@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
     CommandPaletteHighlightRequest, CommandPaletteHistoryMoveRequest, CommandPaletteSubmitRequest,
@@ -19,7 +18,7 @@ pub(super) struct PaletteInputPlugin;
 
 impl Plugin for PaletteInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteDraftRequest,
             CommandPaletteHighlightRequest,
             CommandPaletteHistoryMoveRequest,
@@ -74,8 +73,8 @@ fn open(
     };
     current.0.clone_from(opened);
     if draft.initialized && draft.open_id == opened.open_id {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: CommandPaletteDraftRequest {
                 open_id: opened.open_id,
                 query: draft.query.clone(),
@@ -107,8 +106,8 @@ fn open(
     draft.close_revision = 0;
     snapshot.open_id = opened.open_id;
     snapshot.projection = Default::default();
-    commands.trigger(UiInput {
-        webview,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: webview,
         payload: CommandPaletteDraftRequest {
             open_id: opened.open_id,
             query: opened.url.clone(),
@@ -118,11 +117,11 @@ fn open(
 }
 
 fn update(
-    trigger: On<UiInput<CommandPaletteDraftRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteDraftRequest>>,
     mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut draft)) = palettes.get_mut(target) else {
         return;
     };
@@ -154,10 +153,10 @@ fn update(
 }
 
 fn highlight(
-    trigger: On<UiInput<CommandPaletteHighlightRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteHighlightRequest>>,
     mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput, &PaletteSnapshot)>,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut input, snapshot)) = palettes.get_mut(target) else {
         return;
     };
@@ -171,10 +170,10 @@ fn highlight(
 }
 
 fn history(
-    trigger: On<UiInput<CommandPaletteHistoryMoveRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteHistoryMoveRequest>>,
     mut palettes: Query<(&PaletteOpen, &mut PaletteDraftInput, &PaletteSnapshot)>,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, mut input, snapshot)) = palettes.get_mut(target) else {
         return;
     };
@@ -306,8 +305,8 @@ fn submit(
     let Ok(opened) = palettes.get(target) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: target,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: target,
         payload: CommandPaletteSubmitRequest {
             open_id: opened.0.open_id,
         },

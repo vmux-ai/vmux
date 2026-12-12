@@ -55,7 +55,7 @@ impl bevy::app::Plugin for ControllerPlugin {
             .add_message::<LauncherDismissRequest>()
             .add_message::<vmux_ecs::ContributedCommandChosen>()
             .add_message::<RestoreKeyboardToStack>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 DismissRequest,
                 DeactivateRequest,
                 CommandBarReadyEvent,
@@ -468,8 +468,8 @@ fn reveal(mut commands: Commands, clock: Option<Res<Clock>>, mut query: RevealBa
             native_size.is_some(),
         ) {
             commands.entity(entity).remove::<PendingCommandBarReveal>();
-            commands.trigger(UiInput::<DismissRequest> {
-                webview: entity,
+            commands.trigger(vmux_ecs::UiEvent::<DismissRequest> {
+                page: entity,
                 payload: DismissRequest,
             });
             continue;
@@ -490,11 +490,11 @@ fn reveal(mut commands: Commands, clock: Option<Res<Clock>>, mut query: RevealBa
 }
 
 fn dismiss(
-    trigger: On<UiInput<DismissRequest>>,
+    trigger: On<vmux_ecs::UiEvent<DismissRequest>>,
     panels: Query<(), With<RendersLauncherPanel>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }

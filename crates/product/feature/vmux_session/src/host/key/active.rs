@@ -1,4 +1,3 @@
-use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::prompt_media::InlineMediaQuery;
 
@@ -99,8 +98,8 @@ impl ChatLists<'_, '_> {
         let Some(next) = crate::LiveViewPolicyOps(cur).toggle_row(row) else {
             return false;
         };
-        cmd.trigger(UiInput {
-            webview: caller,
+        cmd.trigger(vmux_ecs::UiEvent {
+            page: caller,
             payload: SetLiveViewPolicy::from(next),
         });
         true

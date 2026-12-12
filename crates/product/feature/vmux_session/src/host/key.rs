@@ -14,6 +14,7 @@ use crate::event::{
     ChatEscape, ChatListChooseRequest, ChatListSelectionChanged, ChatSubmit,
 };
 use bevy_app::{App, Plugin, Update};
+#[cfg(test)]
 use bevy_cef::prelude::UiInput;
 use bevy_ecs::prelude::*;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
@@ -45,8 +46,10 @@ impl Plugin for ChatKeyPlugin {
         app.add_plugins((
             bevy_cef::prelude::UiEventPlugin::<(
                 ChatListSelectionChanged,
-                ChatListChooseRequest,
                 ChatComposerMenuRequest,
+            )>::default(),
+            vmux_ecs::UiIpcEventPlugin::<(
+                ChatListChooseRequest,
                 ChatDismissSelectorRequest,
             )>::default(),
             DispatchPlugin,
@@ -154,8 +157,8 @@ fn submit(
     let Ok(composer) = composers.get(caller) else {
         return;
     };
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: ChatSubmit {
             text: super::composer::ComposerStateOps(composer)
                 .draft()
@@ -178,9 +181,12 @@ fn dismiss_command(
     });
 }
 
-fn dismiss_input(trigger: On<UiInput<ChatDismissSelectorRequest>>, mut commands: Commands) {
+fn dismiss_input(
+    trigger: On<vmux_ecs::UiEvent<ChatDismissSelectorRequest>>,
+    mut commands: Commands,
+) {
     commands.trigger(DismissSelector {
-        target: trigger.event().webview,
+        target: trigger.event().page,
     });
 }
 
@@ -241,8 +247,8 @@ fn interrupt(
     if !bindings.contains(trigger.event().command) || !views.contains(caller) {
         return;
     }
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: ChatEscape,
     });
 }
@@ -257,8 +263,8 @@ fn cancel(
     if !bindings.contains(trigger.event().command) || !views.contains(caller) {
         return;
     }
-    commands.trigger(UiInput {
-        webview: caller,
+    commands.trigger(vmux_ecs::UiEvent {
+        page: caller,
         payload: ChatCancel,
     });
 }

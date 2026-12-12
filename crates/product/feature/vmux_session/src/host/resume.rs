@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use bevy_app::{App, Plugin as BevyPlugin};
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{
@@ -33,7 +32,7 @@ impl BevyPlugin for ResumePlugin {
             app.add_plugins(crate::provider::ProviderPlugin);
         }
         app.init_resource::<ProviderSessionTombstones>()
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
                 PromptHistoryRequest,
                 ResumeListRequest,
                 ResumeSession,
@@ -327,7 +326,7 @@ impl ResumeCatalog<'_, '_> {
 }
 
 fn prompt_history(
-    trigger: On<UiInput<PromptHistoryRequest>>,
+    trigger: On<vmux_ecs::UiEvent<PromptHistoryRequest>>,
     sessions: Query<
         (Entity, &Cwd, &AgentId, &LastActivatedAt),
         (With<Session>, Without<SessionDuplicate>),
@@ -358,26 +357,26 @@ fn prompt_history(
         prompts.drain(..prompts.len() - 100);
     }
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &PromptHistory { prompts },
     ));
 }
 
 fn list(
-    trigger: On<UiInput<ResumeListRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ResumeListRequest>>,
     mut catalog: ResumeCatalog,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let response = catalog.page(request.request_id, &request.query, request.offset);
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
-        trigger.event().webview,
+        trigger.event().page,
         &response,
     ));
 }
 
 fn open(
-    trigger: On<UiInput<ResumeSession>>,
+    trigger: On<vmux_ecs::UiEvent<ResumeSession>>,
     parents: Query<&ChildOf>,
     sessions: Query<&SessionId, With<Session>>,
     mut opens: MessageWriter<PageOpenRequest>,
@@ -386,7 +385,7 @@ fn open(
     if request.kind != "session" || !sessions.iter().any(|session| session.0 == request.sid) {
         return;
     }
-    let Ok(parent) = parents.get(trigger.event().webview) else {
+    let Ok(parent) = parents.get(trigger.event().page) else {
         return;
     };
     opens.write(PageOpenRequest {
@@ -397,12 +396,12 @@ fn open(
 }
 
 fn query(
-    trigger: On<UiInput<ChatResumeQueryRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatResumeQueryRequest>>,
     mut catalog: ResumeCatalog,
     mut projections: Query<&mut ChatResumeProjection, With<SessionView>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let request = &trigger.event().payload;
     let Ok(mut projection) = projections.get_mut(webview) else {
         return;
@@ -506,23 +505,23 @@ mod tests {
             ChildOf(session),
         ));
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ResumeListRequest {
                 request_id: 9,
                 query: "vmux".into(),
                 offset: 0,
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: PromptHistoryRequest {
                 agent: "codex".into(),
                 cwd: "/work/vmux".into(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ResumeSession {
                 kind: "session".into(),
                 sid: "session-1".into(),
@@ -606,8 +605,8 @@ mod tests {
         app.update();
         let webview = app.world_mut().spawn_empty().id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ResumeListRequest {
                 request_id: 11,
                 query: String::new(),
@@ -631,8 +630,8 @@ mod tests {
         spawn_session(app.world_mut());
         let webview = app.world_mut().spawn(SessionView).id();
 
-        app.world_mut().trigger(UiInput {
-            webview,
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatResumeQueryRequest {
                 active: true,
                 query: "repair".into(),

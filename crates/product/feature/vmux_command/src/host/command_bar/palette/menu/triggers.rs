@@ -1,5 +1,4 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_api::command_bar::{
     CommandPaletteAgentMenuToggleRequest, CommandPaletteBranchMenuToggleRequest,
     CommandPaletteModelMenuToggleRequest, CommandPalettePermissionMenuToggleRequest,
@@ -15,7 +14,7 @@ pub(super) struct TriggersPlugin;
 
 impl Plugin for TriggersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteAgentMenuToggleRequest,
             CommandPaletteModelMenuToggleRequest,
             CommandPalettePermissionMenuToggleRequest,
@@ -31,11 +30,11 @@ impl Plugin for TriggersPlugin {
 }
 
 fn toggle_agent(
-    trigger: On<UiInput<CommandPaletteAgentMenuToggleRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteAgentMenuToggleRequest>>,
     palettes: Query<(&PaletteOpen, &PaletteSnapshot, Has<AgentMenuOpen>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, snapshot, active)) = palettes.get(target) else {
         return;
     };
@@ -63,11 +62,11 @@ fn toggle_agent(
 }
 
 fn toggle_model(
-    trigger: On<UiInput<CommandPaletteModelMenuToggleRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteModelMenuToggleRequest>>,
     palettes: Query<(&PaletteOpen, &PaletteSnapshot, Has<ModelMenuOpen>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, snapshot, active)) = palettes.get(target) else {
         return;
     };
@@ -95,11 +94,11 @@ fn toggle_model(
 }
 
 fn toggle_permission(
-    trigger: On<UiInput<CommandPalettePermissionMenuToggleRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPalettePermissionMenuToggleRequest>>,
     palettes: Query<(&PaletteOpen, &PaletteSnapshot, Has<PermissionMenuOpen>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, snapshot, active)) = palettes.get(target) else {
         return;
     };
@@ -127,11 +126,11 @@ fn toggle_permission(
 }
 
 fn toggle_project(
-    trigger: On<UiInput<CommandPaletteProjectMenuToggleRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteProjectMenuToggleRequest>>,
     palettes: Query<(&PaletteOpen, &PaletteSnapshot, Has<ProjectMenuOpen>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, snapshot, active)) = palettes.get(target) else {
         return;
     };
@@ -161,11 +160,11 @@ fn toggle_project(
 }
 
 fn toggle_branch(
-    trigger: On<UiInput<CommandPaletteBranchMenuToggleRequest>>,
+    trigger: On<vmux_ecs::UiEvent<CommandPaletteBranchMenuToggleRequest>>,
     palettes: Query<(&PaletteOpen, &PaletteSnapshot, Has<BranchMenuOpen>)>,
     mut commands: Commands,
 ) {
-    let target = trigger.event().webview;
+    let target = trigger.event().page;
     let Ok((opened, snapshot, active)) = palettes.get(target) else {
         return;
     };

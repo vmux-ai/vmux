@@ -224,8 +224,8 @@ fn pointer_choice_uses_the_same_host_selection_path() {
         ))
         .id();
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatListChooseRequest { index: 1 },
     });
     app.world_mut().flush();
@@ -279,8 +279,8 @@ fn ui_dismissal_uses_host_composer_state() {
     )
     .update("/resume previous");
 
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatDismissSelectorRequest,
     });
     app.world_mut().flush();
@@ -348,8 +348,8 @@ fn composer_selection_dispatches_to_its_page_and_restores_the_draft() {
     });
     app.world_mut().flush();
     app.world_mut().resource_mut::<ComposerEffects>().0.clear();
-    app.world_mut().trigger(UiInput {
-        webview: page,
+    app.world_mut().trigger(vmux_ecs::UiEvent {
+        page,
         payload: ChatListChooseRequest { index: 0 },
     });
     app.world_mut().flush();

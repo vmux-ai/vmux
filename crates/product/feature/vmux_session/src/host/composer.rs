@@ -3,10 +3,6 @@ use vmux_api::chat::SlashCommand;
 use vmux_api::prompt_media::InlineMediaQuery;
 
 #[cfg(host)]
-use bevy_app::{App, Plugin};
-#[cfg(host)]
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-
 #[cfg(host)]
 use super::session::SessionView;
 #[cfg(host)]
@@ -15,6 +11,8 @@ use crate::event::{ChatComposerDraft, ChatComposerEffect};
 #[cfg(host)]
 use crate::event::{ChatPickFiles, ChatResumeQueryRequest, ChatSlashCommandRequest};
 use crate::selector::SelectorMode;
+#[cfg(host)]
+use bevy_app::{App, Plugin};
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
 #[derive(Component, Default)]
@@ -122,7 +120,10 @@ pub struct ChatComposerPlugin;
 #[cfg(host)]
 impl Plugin for ChatComposerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiEventPlugin::<(ChatDraftChanged, ChatSlashCommandRequest)>::default())
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+            ChatDraftChanged,
+            ChatSlashCommandRequest,
+        )>::default())
             .add_observer(draft_changed)
             .add_observer(slash_command)
             .add_observer(project_queries);
@@ -131,12 +132,12 @@ impl Plugin for ChatComposerPlugin {
 
 #[cfg(host)]
 fn draft_changed(
-    trigger: On<UiInput<ChatDraftChanged>>,
+    trigger: On<vmux_ecs::UiEvent<ChatDraftChanged>>,
     mut composers: Query<&mut ComposerState, With<SessionView>>,
     targets: super::session::SessionViews,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
@@ -151,11 +152,11 @@ fn draft_changed(
 
 #[cfg(host)]
 fn slash_command(
-    trigger: On<UiInput<ChatSlashCommandRequest>>,
+    trigger: On<vmux_ecs::UiEvent<ChatSlashCommandRequest>>,
     mut composers: Query<&mut ComposerState, With<SessionView>>,
     mut commands: Commands,
 ) {
-    let webview = trigger.event().webview;
+    let webview = trigger.event().page;
     let command = trigger.event().payload.command;
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
@@ -165,8 +166,8 @@ fn slash_command(
         .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
     commands.trigger(ComposerChanged::new(webview));
     match command {
-        SlashCommand::Upload => commands.trigger(UiInput {
-            webview,
+        SlashCommand::Upload => commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatPickFiles,
         }),
         SlashCommand::Resume | SlashCommand::Mcp | SlashCommand::Model => {}
@@ -208,8 +209,8 @@ fn project_queries(
     if selectors.resume_active != resume_active || selectors.resume_query != resume_query {
         selectors.resume_active = resume_active;
         selectors.resume_query.clone_from(&resume_query);
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ChatResumeQueryRequest {
                 active: resume_active,
                 query: resume_query,

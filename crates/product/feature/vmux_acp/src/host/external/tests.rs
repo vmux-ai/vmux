@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
-use bevy_cef::prelude::UiInput;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpProviderSession;
@@ -293,8 +292,8 @@ impl ImportFixture {
     }
 
     fn open(&mut self, webview: Entity, open: Option<OpenTarget>) {
-        self.app.world_mut().trigger(UiInput {
-            webview,
+        self.app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: ResumeSession {
                 kind: "acp:codex".into(),
                 sid: "provider-session".into(),
