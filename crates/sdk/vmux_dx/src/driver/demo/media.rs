@@ -192,13 +192,15 @@ impl MediaDriver {
         for (idx, fp) in frames.iter().take(marks.len().max(1)).enumerate() {
             if let Ok(bytes) = fs::read(fp)
                 && let Ok(surface) = PngSurface::decode(&bytes)
-                && surface.is_blank_pane((0.48, 0.14, 0.98, 0.88))
             {
-                blank_chapters.push(format!(
-                    "chapter {} ({:.0}% uniform)",
-                    idx + 1,
-                    surface.blank_ratio((0.48, 0.14, 0.98, 0.88)) * 100.0
-                ));
+                surface.verify_aspect_ratio(slug)?;
+                if surface.is_blank_pane((0.48, 0.14, 0.98, 0.88)) {
+                    blank_chapters.push(format!(
+                        "chapter {} ({:.0}% uniform)",
+                        idx + 1,
+                        surface.blank_ratio((0.48, 0.14, 0.98, 0.88)) * 100.0
+                    ));
+                }
             }
         }
         let rows = frames.len() / 2;

@@ -2,10 +2,98 @@ use std::collections::BTreeMap;
 use std::io::Read;
 
 use flate2::read::ZlibDecoder;
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::Result;
 
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct StepExpect {
+    #[serde(default)]
+    pub min_tabs: Option<usize>,
+    #[serde(default)]
+    pub min_panes: Option<usize>,
+    #[serde(default)]
+    pub min_stacks: Option<usize>,
+    #[serde(default)]
+    pub urls_contain: Vec<String>,
+}
+
+impl StepExpect {
+    pub(crate) fn verify_layout(&self, snap: &Value, label: &str) -> Result<()> {
+        let tabs = snap.get("tabs").and_then(Value::as_array);
+        let tab_count = tabs.map_or(0, Vec::len);
+        if let Some(min_tabs) = self.min_tabs
+            && tab_count < min_tabs
+        {
+            return Err(format!(
+                "[{label}] Gate 2 expect failed: expected >= {min_tabs} tabs, got {tab_count}"
+            )
+            .into());
+        }
+        let active_root = tabs
+            .and_then(|list| {
+                list.iter()
+                    .find(|t| t.get("is_active").and_then(Value::as_bool) == Some(true))
+                    .or_else(|| list.first())
+            })
+            .and_then(|tab| tab.get("root"));
+        let mut panes = 0usize;
+        let mut stacks = 0usize;
+        let mut urls = Vec::new();
+        if let Some(root) = active_root {
+            Self::collect_nodes(root, &mut panes, &mut stacks, &mut urls);
+        }
+        if let Some(min_panes) = self.min_panes
+            && panes < min_panes
+        {
+            return Err(format!(
+                "[{label}] Gate 2 expect failed: expected >= {min_panes} panes, got {panes}"
+            )
+            .into());
+        }
+        if let Some(min_stacks) = self.min_stacks
+            && stacks < min_stacks
+        {
+            return Err(format!(
+                "[{label}] Gate 2 expect failed: expected >= {min_stacks} stacks, got {stacks}"
+            )
+            .into());
+        }
+        for needle in &self.urls_contain {
+            if !urls.iter().any(|url| url.contains(needle.as_str())) {
+                return Err(format!(
+                    "[{label}] Gate 2 expect failed: no live stack URL contains '{needle}' (active URLs: {urls:?})"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_nodes(node: &Value, panes: &mut usize, stacks: &mut usize, urls: &mut Vec<String>) {
+        if node.get("kind").and_then(Value::as_str) == Some("pane") {
+            *panes += 1;
+            if let Some(list) = node.get("stacks").and_then(Value::as_array) {
+                *stacks += list.len();
+                for stack in list {
+                    if let Some(url) = stack.get("url").and_then(Value::as_str) {
+                        urls.push(url.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            for child in children {
+                Self::collect_nodes(child, panes, stacks, urls);
+            }
+        }
+    }
+}
+
 const BLANK_DOMINANCE_THRESHOLD: f32 = 0.975;
+const MEDIA_WINDOW_ASPECT_RATIO: f64 = 1568.0 / 964.0;
+const MEDIA_WINDOW_ASPECT_TOLERANCE: f64 = 0.02;
 const MAX_THINKING_SPEED: f64 = 6.0;
 const MAX_THINKING_OUTPUT_SEC: f64 = 3.5;
 
@@ -334,6 +422,24 @@ impl PngSurface {
     pub(crate) fn is_blank_pane(&self, region: (f32, f32, f32, f32)) -> bool {
         self.blank_ratio(region) >= BLANK_DOMINANCE_THRESHOLD
     }
+
+    pub(crate) fn verify_aspect_ratio(&self, label: &str) -> Result<()> {
+        if self.width == 0 || self.height == 0 {
+            return Err(format!("[{label}] Gate 2 rejected zero-dimension frame").into());
+        }
+        let ratio = self.width as f64 / self.height as f64;
+        let rel_err = (ratio - MEDIA_WINDOW_ASPECT_RATIO).abs() / MEDIA_WINDOW_ASPECT_RATIO;
+        if rel_err > MEDIA_WINDOW_ASPECT_TOLERANCE {
+            return Err(format!(
+                "[{label}] Gate 2 rejected aspect ratio {}x{} ({ratio:.3}, {:.1}% off .media-window 1568:964) — object-cover would clip bars",
+                self.width,
+                self.height,
+                rel_err * 100.0
+            )
+            .into());
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -394,6 +500,57 @@ mod tests {
         });
         let rich = PngSurface::decode(&rich_png).unwrap();
         assert!(!rich.is_blank_pane((0.5, 0.1, 0.98, 0.95)));
+    }
+
+    #[test]
+    fn png_surface_rejects_mismatched_media_window_aspect_ratio() {
+        let valid = PngSurface {
+            width: 1568,
+            height: 964,
+            channels: 3,
+            pixels: Vec::new(),
+        };
+        assert!(valid.verify_aspect_ratio("valid").is_ok());
+
+        let clipped = PngSurface {
+            width: 1568,
+            height: 1047,
+            channels: 3,
+            pixels: Vec::new(),
+        };
+        assert!(clipped.verify_aspect_ratio("clipped").is_err());
+    }
+
+    #[test]
+    fn step_expect_enforces_tabs_panes_stacks_and_urls() {
+        let snap = serde_json::json!({
+            "tabs": [
+                {
+                    "is_active": true,
+                    "root": {
+                        "kind": "split",
+                        "children": [
+                            { "kind": "pane", "stacks": [{ "url": "vmux://spaces/" }] },
+                            { "kind": "pane", "stacks": [{ "url": "vmux://git/" }, { "url": "file:///router.rs" }] }
+                        ]
+                    }
+                },
+                { "is_active": false, "root": { "kind": "pane", "stacks": [] } }
+            ]
+        });
+        let ok = StepExpect {
+            min_tabs: Some(2),
+            min_panes: Some(2),
+            min_stacks: Some(3),
+            urls_contain: vec!["vmux://spaces/".into(), "vmux://git/".into()],
+        };
+        assert!(ok.verify_layout(&snap, "layout").is_ok());
+
+        let missing_url = StepExpect {
+            urls_contain: vec!["vmux://workflows/".into()],
+            ..Default::default()
+        };
+        assert!(missing_url.verify_layout(&snap, "side-sheet").is_err());
     }
 
     #[test]
