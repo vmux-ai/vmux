@@ -28,6 +28,44 @@ impl Drop for ToggleListenerGuard {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+struct OutsideDismissGuard {
+    doc: web_sys::Document,
+    pointer_cb: Rc<RefCell<Option<Closure<dyn FnMut(web_sys::Event)>>>>,
+    key_cb: Rc<RefCell<Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl OutsideDismissGuard {
+    fn detach(
+        doc: &web_sys::Document,
+        pointer_cb: &Rc<RefCell<Option<Closure<dyn FnMut(web_sys::Event)>>>>,
+        key_cb: &Rc<RefCell<Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>>>,
+    ) {
+        if let Some(cb) = pointer_cb.borrow_mut().take() {
+            let _ = doc.remove_event_listener_with_callback_and_bool(
+                "pointerdown",
+                cb.as_ref().unchecked_ref(),
+                true,
+            );
+        }
+        if let Some(cb) = key_cb.borrow_mut().take() {
+            let _ = doc.remove_event_listener_with_callback_and_bool(
+                "keydown",
+                cb.as_ref().unchecked_ref(),
+                true,
+            );
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for OutsideDismissGuard {
+    fn drop(&mut self) {
+        Self::detach(&self.doc, &self.pointer_cb, &self.key_cb);
+    }
+}
+
 pub struct WebPageHost;
 
 impl PageHost for WebPageHost {
@@ -75,9 +113,12 @@ impl PageHost for WebPageHost {
                 let _ = func.call0(&html);
             }
             let _ = el.class_list().remove_1("invisible");
-            if let Some(parent) = el.parent_element()
-                && let Ok(Some(trigger)) = parent.query_selector("[data-vmux-dropdown-trigger]")
-            {
+            if let Some(parent) = el.parent_element() {
+                let trigger = parent
+                    .query_selector("[data-vmux-dropdown-trigger]")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(parent);
                 let rect = trigger.get_bounding_client_rect();
                 let popup_rect = html.get_bounding_client_rect();
                 let vw = window
@@ -200,6 +241,93 @@ impl PageHost for WebPageHost {
         }
         #[cfg(not(target_arch = "wasm32"))]
         let _ = (element_id, top);
+    }
+
+    fn write_to_clipboard(&self, text: &str) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(window) = web_sys::window() {
+                let clipboard = window.navigator().clipboard();
+                let _ = clipboard.write_text(text);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = text;
+    }
+
+    fn watch_outside_dismiss(&self, root_id: &str, open_attr: Option<&str>) -> DismissAnswer {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let root_id = root_id.to_string();
+            let _ = open_attr;
+            Box::pin(async move {
+                let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+                    return false;
+                };
+                let pointer_cb: Rc<RefCell<Option<Closure<dyn FnMut(web_sys::Event)>>>> =
+                    Rc::new(RefCell::new(None));
+                let key_cb: Rc<RefCell<Option<Closure<dyn FnMut(web_sys::KeyboardEvent)>>>> =
+                    Rc::new(RefCell::new(None));
+                let _guard = OutsideDismissGuard {
+                    doc: doc.clone(),
+                    pointer_cb: Rc::clone(&pointer_cb),
+                    key_cb: Rc::clone(&key_cb),
+                };
+                let promise = js_sys::Promise::new(&mut |resolve, _| {
+                    let resolve_ptr = resolve.clone();
+                    let doc_ptr = doc.clone();
+                    let root_ptr = root_id.clone();
+                    let ptr_holder = Rc::clone(&pointer_cb);
+                    let key_holder = Rc::clone(&key_cb);
+                    let on_pointer =
+                        Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+                            let inside = event
+                                .target()
+                                .and_then(|t| t.dyn_into::<web_sys::Node>().ok())
+                                .zip(doc_ptr.get_element_by_id(&root_ptr))
+                                .is_some_and(|(node, root)| root.contains(Some(&node)));
+                            if !inside {
+                                OutsideDismissGuard::detach(&doc_ptr, &ptr_holder, &key_holder);
+                                let _ =
+                                    resolve_ptr.call1(&wasm_bindgen::JsValue::NULL, &true.into());
+                            }
+                        });
+                    let doc_key = doc.clone();
+                    let ptr_holder_k = Rc::clone(&pointer_cb);
+                    let key_holder_k = Rc::clone(&key_cb);
+                    let on_key = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+                        move |event: web_sys::KeyboardEvent| {
+                            if event.key() == "Escape" {
+                                OutsideDismissGuard::detach(&doc_key, &ptr_holder_k, &key_holder_k);
+                                let _ = resolve.call1(&wasm_bindgen::JsValue::NULL, &true.into());
+                            }
+                        },
+                    );
+                    let _ = doc.add_event_listener_with_callback_and_bool(
+                        "pointerdown",
+                        on_pointer.as_ref().unchecked_ref(),
+                        true,
+                    );
+                    let _ = doc.add_event_listener_with_callback_and_bool(
+                        "keydown",
+                        on_key.as_ref().unchecked_ref(),
+                        true,
+                    );
+                    *pointer_cb.borrow_mut() = Some(on_pointer);
+                    *key_cb.borrow_mut() = Some(on_key);
+                });
+                wasm_bindgen_futures::JsFuture::from(promise)
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false)
+            })
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (root_id, open_attr);
+            Box::pin(std::future::ready(false))
+        }
     }
 
     fn select_element_text(&self, element_id: &str) {

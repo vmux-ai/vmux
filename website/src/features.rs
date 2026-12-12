@@ -167,8 +167,6 @@ fn step_shortcut(slug: &str, idx: usize) -> &'static str {
         ("layout", 3) => "Ctrl+B % · \"",
         ("layout", 4) => "⌘N · ⌘⇧J/K",
         ("layout", 5) => "⌘⇧S",
-        ("layout-chrome", 0) => "⌘L",
-        ("layout-chrome", 1) => "⌘B",
         ("command-bar", 0) => "⌘K · ⌘P",
         ("command-bar", 1) => "⌘L",
         ("command-bar", 2) => "⌘/",

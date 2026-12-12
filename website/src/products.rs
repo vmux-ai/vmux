@@ -223,7 +223,7 @@ fn QuickstartSection() -> Element {
 
             div { class: "mt-5",
                 if current == 0 {
-                    div { class: "code-surface overflow-hidden rounded-xl border",
+                    div { class: "code-surface group overflow-hidden rounded-xl border",
                         div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
                             div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
                                 span { class: "select-none text-white/40", "$" }
@@ -375,7 +375,7 @@ pub fn ProductFeatureSections() -> Element {
                         }
                     },
                     ProductVisual::Terminal { label, lines } => rsx! {
-                        div { class: "code-surface overflow-hidden rounded-xl border",
+                        div { class: "code-surface group overflow-hidden rounded-xl border",
                             div { class: "border-b border-white/10 bg-white/[0.04] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                                 "{label}"
                             }

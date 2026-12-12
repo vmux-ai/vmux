@@ -19,7 +19,7 @@ pub const SIDEBAR_LINK_IDLE: &str = "action-spring group flex items-center gap-2
 
 pub fn related_link_label_for(locale: i18n::Locale, href: &str, fallback: &str) -> String {
     let key = if href == "/ui" {
-        Some("ui-browse-components".to_string())
+        Some("ui-title".to_string())
     } else if let Some(slug) = href.strip_prefix("/features#") {
         Some(format!("feat-{slug}-title"))
     } else if let Some(slug) = href.strip_prefix("/use-cases#") {
