@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::{EntityTarget, OperationState, PageMetadata};
+use vmux_ecs::{EntityTarget, OperationState, PageMetadata, UiEvent};
 
 use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};
 use crate::state::{
@@ -59,7 +58,7 @@ impl Plugin for OperationHostPlugin {
 }
 
 fn request<R>(
-    trigger: On<UiInput<R>>,
+    trigger: On<UiEvent<R>>,
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut pages: Query<&mut ToolPageState>,
     metadata: Query<&PageMetadata>,
@@ -68,7 +67,7 @@ fn request<R>(
     R: Clone + Send + Sync + 'static,
     ToolOperationKey: From<R>,
 {
-    let target = trigger.event().webview;
+    let target = trigger.event_target();
     let Ok(metadata) = metadata.get(target) else {
         return;
     };

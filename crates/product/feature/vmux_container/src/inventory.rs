@@ -5,9 +5,8 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
-use vmux_ecs::{JobWake, Revision, TaskPoll};
+use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
 use crate::driver::inventory::Cache;
@@ -32,8 +31,8 @@ impl Plugin for InventoryPlugin {
             app.add_plugins(TimePlugin);
         }
         app.add_plugins(DeadlinePlugin::<InventoryPollDeadline>::default())
-            .add_plugins(UiEventPlugin::<ContainerChangeOperationRequests>::default())
-            .add_plugins(UiEventPlugin::<(ContainerInspectRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<ContainerChangeOperationRequests>::default())
+            .add_plugins(UiIpcEventPlugin::<(ContainerInspectRequest,)>::default())
             .add_plugins((InventoryControlPlugin, ContainerLogsPlugin))
             .configure_sets(
                 Update,

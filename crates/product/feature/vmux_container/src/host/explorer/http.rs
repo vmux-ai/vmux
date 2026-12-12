@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{JobWake, TaskPoll, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
+};
 
 use crate::driver::explorer::{ExplorerDriver, RawHttpOutput};
 use crate::explorer::{
@@ -25,7 +26,7 @@ impl Plugin for HttpExplorerPlugin {
                 )),
         )
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             HttpExplorerDraftRequest,
             HttpExplorerSendRequest,
             HttpExplorerTabRequest,
@@ -66,11 +67,11 @@ pub(in crate::host) struct HttpExplorerTask {
 }
 
 fn on_draft(
-    trigger: On<UiInput<HttpExplorerDraftRequest>>,
+    trigger: On<UiEvent<HttpExplorerDraftRequest>>,
     mut states: Query<&mut HttpExplorerState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = trigger.event().payload.clone();
     if let Ok(mut state) = states.get_mut(page) {
         state.initialized = true;
@@ -91,11 +92,11 @@ fn on_draft(
 }
 
 fn on_tab(
-    trigger: On<UiInput<HttpExplorerTabRequest>>,
+    trigger: On<UiEvent<HttpExplorerTabRequest>>,
     mut states: Query<&mut HttpExplorerState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = trigger.event().payload;
     if let Ok(mut state) = states.get_mut(page) {
         if let Some(tab) = payload.request_tab {
@@ -114,13 +115,13 @@ fn on_tab(
 }
 
 fn on_send(
-    trigger: On<UiInput<HttpExplorerSendRequest>>,
+    trigger: On<UiEvent<HttpExplorerSendRequest>>,
     mut states: Query<&mut HttpExplorerState>,
     existing_tasks: Query<(Entity, &HttpExplorerTask)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = trigger.event().payload.clone();
     let (request_id, request_tab, response_tab, history) = states
         .get(page)

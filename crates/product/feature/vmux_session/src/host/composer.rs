@@ -221,8 +221,8 @@ fn project_queries(
         SelectorMode::Mcp(_)
     );
     if !selectors.mcp_open && mcp_open {
-        commands.trigger(UiInput {
-            webview,
+        commands.trigger(vmux_ecs::UiEvent {
+            page: webview,
             payload: vmux_api::mcp::McpServersRequest,
         });
     }

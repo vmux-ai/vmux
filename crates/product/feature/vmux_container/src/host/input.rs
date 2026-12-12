@@ -1,9 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::page::PageReady;
-use vmux_ecs::{PageMetadata, Revision};
+use vmux_ecs::{PageMetadata, Revision, UiEvent, UiPageReady};
 use vmux_vm::Settings;
 
 use crate::ContainerPlugin;
@@ -27,11 +25,11 @@ impl Plugin for HostInputPlugin {
 }
 
 fn page_ready(
-    trigger: On<UiInput<PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<(&PageMetadata, Option<&Revision>)>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok((page, revision)) = pages.get(entity) else {
         return;
     };
@@ -68,13 +66,13 @@ type ConfiguredEngines<'w, 's> = Query<
 >;
 
 fn start(
-    trigger: On<UiInput<ContainerStartRequest>>,
+    trigger: On<UiEvent<ContainerStartRequest>>,
     pages: Query<(), With<PageView>>,
     engines: ConfiguredEngines,
     mut commands: Commands,
 ) {
-    let event = trigger.event();
-    if !pages.contains(event.webview) {
+    let page = trigger.event_target();
+    if !pages.contains(page) {
         return;
     }
     let Ok((entity, settings, _, _)) = engines.single() else {
@@ -85,20 +83,21 @@ fn start(
         target: Target {
             reply: entity,
             settings: settings.clone(),
-            requester: event.webview,
+            requester: page,
         },
         ownership: Ownership::Application,
     });
 }
 
 fn configure(
-    trigger: On<UiInput<ContainerSettingsRequest>>,
+    trigger: On<UiEvent<ContainerSettingsRequest>>,
     pages: Query<(), With<PageView>>,
     engines: ConfiguredEngines,
     mut commands: Commands,
 ) {
+    let page = trigger.event_target();
     let event = trigger.event();
-    if !pages.contains(event.webview) {
+    if !pages.contains(page) {
         return;
     }
     let Ok((entity, settings, observed, busy)) = engines.single() else {
@@ -116,18 +115,18 @@ fn configure(
         target: Target {
             reply: entity,
             settings: requested,
-            requester: event.webview,
+            requester: page,
         },
     });
 }
 
 fn stop(
-    trigger: On<UiInput<ContainerStopRequest>>,
+    trigger: On<UiEvent<ContainerStopRequest>>,
     pages: Query<(), With<PageView>>,
     engines: Query<(Entity, &Settings), With<EngineView>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     if !pages.contains(page) {
         return;
     }
@@ -145,12 +144,12 @@ fn stop(
 }
 
 fn logs(
-    trigger: On<UiInput<ContainerLogsRequest>>,
+    trigger: On<UiEvent<ContainerLogsRequest>>,
     pages: Query<(), With<PageView>>,
     engines: Query<(Entity, &Settings), With<EngineView>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     if !pages.contains(page) {
         return;
     }

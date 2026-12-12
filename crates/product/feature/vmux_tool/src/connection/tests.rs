@@ -5,12 +5,11 @@ use super::{
 };
 use crate::driver::oauth::{DeviceToken, OauthCallbackTarget, OauthTransport};
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
 use parking_lot::Mutex;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,
 };
-use vmux_ecs::{EntityTarget, OperationTarget};
+use vmux_ecs::{EntityTarget, OperationTarget, UiEvent, UiPageReady};
 use vmux_feature::manifest::FeatureManifestOps;
 
 #[test]
@@ -33,8 +32,8 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
             ..Default::default()
         })
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: target,
+    app.world_mut().trigger(UiEvent {
+        page: target,
         payload: McpLinkOpenRequest {
             url: url.into(),
             external: false,
@@ -48,8 +47,8 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
         .collect::<Vec<_>>();
     assert_eq!(opens.len(), 1);
     assert!(opens[0].source == target && opens[0].url == url);
-    app.world_mut().trigger(UiInput {
-        webview: target,
+    app.world_mut().trigger(UiEvent {
+        page: target,
         payload: McpLinkOpenRequest {
             url: url.into(),
             external: true,
@@ -78,8 +77,8 @@ fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
         "file:///tmp/private",
         "javascript:alert(1)",
     ] {
-        app.world_mut().trigger(UiInput {
-            webview: target,
+        app.world_mut().trigger(UiEvent {
+            page: target,
             payload: McpLinkOpenRequest {
                 url: url.into(),
                 external: false,
@@ -188,10 +187,7 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
         app.world_mut()
             .entity_mut(target)
             .insert(EntityTarget::<McpConnectionOperation>::new(operation));
-        app.world_mut().trigger(UiInput {
-            webview: target,
-            payload: vmux_api::PageReady {},
-        });
+        app.world_mut().trigger(UiPageReady { page: target });
         app.world_mut().flush();
         assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
         let state = app.world().get::<McpPageState>(target).unwrap();
@@ -328,10 +324,7 @@ fn only_connector_pages_load_account_connections_on_page_ready() {
                 ..Default::default()
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: target,
-            payload: vmux_api::PageReady {},
-        });
+        app.world_mut().trigger(UiPageReady { page: target });
         app.update();
         assert_eq!(
             app.world().get::<McpPageState>(target).is_some(),
@@ -444,14 +437,14 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
                 ..Default::default()
             })
             .id();
-        app.world_mut().trigger(UiInput {
-            webview: target,
+        app.world_mut().trigger(UiEvent {
+            page: target,
             payload: McpServerRequest {
                 id: "linear".into(),
             },
         });
-        app.world_mut().trigger(UiInput {
-            webview: target,
+        app.world_mut().trigger(UiEvent {
+            page: target,
             payload: McpServerRequest {
                 id: "linear".into(),
             },
@@ -537,14 +530,14 @@ fn one_server_binding_refuses_a_second_page_admission() {
             ..Default::default()
         })
         .id();
-    app.world_mut().trigger(UiInput {
-        webview: first,
+    app.world_mut().trigger(UiEvent {
+        page: first,
         payload: McpServerRequest {
             id: "linear".into(),
         },
     });
-    app.world_mut().trigger(UiInput {
-        webview: second,
+    app.world_mut().trigger(UiEvent {
+        page: second,
         payload: McpServerRequest {
             id: "linear".into(),
         },
@@ -617,8 +610,8 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
         .insert(super::McpServerClaim {
             operation: Some(operation),
         });
-    app.world_mut().trigger(UiInput {
-        webview: view,
+    app.world_mut().trigger(UiEvent {
+        page: view,
         payload: McpServerCancelRequest,
     });
     app.update();

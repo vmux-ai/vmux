@@ -7,7 +7,6 @@ use crate::state::{
 use crate::{ToolStore, ToolsManifest};
 use std::time::{Duration, Instant};
 use vmux_ecs::PageOpenRequest;
-use vmux_ecs::page::PageReady;
 
 #[derive(Component)]
 struct Captured(ToolsUiState);
@@ -134,10 +133,7 @@ impl Fixture {
                 ..Default::default()
             })
             .id();
-        self.app.world_mut().trigger(UiInput {
-            webview: page,
-            payload: PageReady {},
-        });
+        self.app.world_mut().trigger(UiPageReady { page });
         self.app.update();
         page
     }
@@ -154,8 +150,8 @@ impl Fixture {
     pub(crate) fn import(&mut self, page: Entity, name: &str) {
         let path = self.directory.path().join(format!("{name}.json"));
         std::fs::write(&path, format!("{{\"dependencies\":{{\"{name}\":\"1\"}}}}")).unwrap();
-        self.app.world_mut().trigger(UiInput {
-            webview: page,
+        self.app.world_mut().trigger(UiEvent {
+            page,
             payload: ToolImportRequest {
                 provider: ToolProvider::new("npm"),
                 value: path.to_string_lossy().into_owned(),
@@ -199,8 +195,8 @@ fn canonical_items_determine_filter_order_and_independent_page_routes() {
     assert_eq!(names, ["Zebra", "Alpha", "beta", "Gamma"]);
     assert_eq!(fixture.state(first).view.visible_count, 4);
     assert!(fixture.state(second).view.show_brewfile);
-    fixture.app.world_mut().trigger(UiInput {
-        webview: first,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: first,
         payload: ToolsFilterRequest {
             query: "  BeTa  ".into(),
         },
@@ -209,8 +205,8 @@ fn canonical_items_determine_filter_order_and_independent_page_routes() {
     assert_eq!(fixture.state(first).view.visible_count, 1);
     assert_eq!(fixture.state(first).view.categories[0].items[0].id, "beta");
     assert_eq!(fixture.state(second).view.query, "");
-    fixture.app.world_mut().trigger(UiInput {
-        webview: first,
+    fixture.app.world_mut().trigger(UiEvent {
+        page: first,
         payload: ToolsNavigateRequest {
             url: "vmux://tools/homebrew".into(),
         },
@@ -298,10 +294,7 @@ fn recreating_a_page_refuses_old_delivery_while_accepted_background_work_finishe
         .get_mut::<PageMetadata>(page)
         .unwrap()
         .url = "vmux://tools/npm".into();
-    fixture.app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: PageReady {},
-    });
+    fixture.app.world_mut().trigger(UiPageReady { page });
     fixture.app.update();
     assert!(fixture.state(page).pending.is_empty());
     drop(lease);
@@ -416,10 +409,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
         })
         .id();
     let lease = crate::ToolStoreOps(&store).lease().unwrap();
-    app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page });
     app.update();
     let initial = &app.world().get::<Captured>(page).unwrap().0;
     let routes: Vec<_> = initial
@@ -439,10 +429,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
         .query_filtered::<Entity, With<crate::tool_inventory::Scan>>()
         .single(app.world())
         .unwrap();
-    app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page });
     app.update();
     assert_eq!(
         app.world().get::<Registry>(registry).unwrap().generation,
@@ -458,10 +445,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
         );
         std::thread::sleep(Duration::from_millis(2));
     }
-    app.world_mut().trigger(UiInput {
-        webview: page,
-        payload: PageReady {},
-    });
+    app.world_mut().trigger(UiPageReady { page });
     app.update();
     assert!(!app.world().get::<Registry>(registry).unwrap().dirty);
     assert!(
@@ -480,15 +464,15 @@ fn mcp_draft_updates_project_into_ui_state_and_clear_on_register() {
     assert_eq!(fixture.state(page).mcp_draft.transport, "http");
     assert!(fixture.state(page).mcp_draft.id.is_empty());
 
-    fixture.app.world_mut().trigger(UiInput {
-        webview: page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page,
         payload: McpDraftUpdateRequest {
             id: Some("my-mcp".into()),
             ..Default::default()
         },
     });
-    fixture.app.world_mut().trigger(UiInput {
-        webview: page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page,
         payload: McpDraftUpdateRequest {
             transport: Some("stdio".into()),
             target: Some("npx".into()),
@@ -503,8 +487,8 @@ fn mcp_draft_updates_project_into_ui_state_and_clear_on_register() {
     assert_eq!(updated.target, "npx");
     assert_eq!(updated.args, "-y @scope/mcp");
 
-    fixture.app.world_mut().trigger(UiInput {
-        webview: page,
+    fixture.app.world_mut().trigger(UiEvent {
+        page,
         payload: crate::state::McpRegisterRequest {
             id: "my-mcp".into(),
             transport: "stdio".into(),

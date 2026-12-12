@@ -3,9 +3,8 @@ use std::time::Instant;
 
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::UiEventPlugin;
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{Revision, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin, UiStateWrite};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_vm::{Phase, Settings, Status};
 
@@ -46,7 +45,7 @@ impl Plugin for ContainerPlugin {
                     .hosted(HostedPage::subtree(crate::Containers::url(), "Containers")),
             ))
             .add_plugins(UiStatePlugin::<ContainerUiState>::default())
-            .add_plugins(UiEventPlugin::<(
+            .add_plugins(UiIpcEventPlugin::<(
                 ContainerStartRequest,
                 ContainerStopRequest,
                 ContainerLogsRequest,

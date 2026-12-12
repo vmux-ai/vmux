@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
-use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
 pub(super) use http::{HttpExplorerState, HttpExplorerTask};
@@ -26,7 +25,7 @@ impl Plugin for ExplorerPlugin {
                 super::explorer_query::ExplorerQueryPlugin,
             ))
             .add_plugins(UiStatePlugin::<ContainerLogFilterUiState>::default())
-            .add_plugins(UiEventPlugin::<(ContainerLogFilterRequest,)>::default())
+            .add_plugins(UiIpcEventPlugin::<(ContainerLogFilterRequest,)>::default())
             .add_observer(on_log_filter)
             .add_systems(Update, project_log_filter_ui.in_set(ExplorerSet::Project));
         #[cfg(ui)]
@@ -43,11 +42,11 @@ struct ContainerLogFilterState {
 }
 
 fn on_log_filter(
-    trigger: On<UiInput<ContainerLogFilterRequest>>,
+    trigger: On<UiEvent<ContainerLogFilterRequest>>,
     mut filters: Query<&mut ContainerLogFilterState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let pattern = trigger.event().payload.pattern.clone();
     if let Ok(mut filter) = filters.get_mut(page) {
         filter.pattern = pattern;

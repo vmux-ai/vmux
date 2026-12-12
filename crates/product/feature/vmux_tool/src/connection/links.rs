@@ -5,9 +5,8 @@ use std::task::{Context, Poll, Waker};
 use bevy::app::{App, Plugin, Update};
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
-use bevy_cef::prelude::UiInput;
 use vmux_api::mcp::McpLinkOpenRequest;
-use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget};
+use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent};
 
 use super::{ConnectionSet, McpCatalogServer, McpPageState, snapshot};
 
@@ -51,7 +50,7 @@ impl SystemBrowser {
 }
 
 fn open(
-    trigger: On<UiInput<McpLinkOpenRequest>>,
+    trigger: On<UiEvent<McpLinkOpenRequest>>,
     states: Query<&McpPageState>,
     catalog: Query<&McpCatalogServer>,
     mut opens: MessageWriter<PageOpenRequest>,
@@ -63,7 +62,7 @@ fn open(
     if !url::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https") {
         return;
     }
-    let sign_in = states.get(event.webview).is_ok_and(|state| {
+    let sign_in = states.get(event.page).is_ok_and(|state| {
         state
             .authorization
             .as_ref()
@@ -79,11 +78,11 @@ fn open(
         commands.spawn((
             Name::new("Open connector link externally"),
             ExternalLink(url.clone()),
-            ChildOf(event.webview),
+            ChildOf(event.page),
         ));
     } else if sign_in {
         browsers.write(vmux_ecs::browser::BrowserOpenRequest {
-            source: event.webview,
+            source: event.page,
             url: url.clone(),
         });
     } else {

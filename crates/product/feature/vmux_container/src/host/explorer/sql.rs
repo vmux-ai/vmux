@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use bevy_cef::prelude::{UiEventPlugin, UiInput};
 use vmux_ecs::page::HostedPage;
-use vmux_ecs::{JobWake, TaskPoll, UiState, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
+};
 
 use crate::driver::explorer::{ExplorerDriver, SqlExplorerOutput};
 use crate::explorer::{
@@ -24,7 +25,7 @@ impl Plugin for SqlExplorerPlugin {
                 )),
         )
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
-        .add_plugins(UiEventPlugin::<(
+        .add_plugins(UiIpcEventPlugin::<(
             SqlExplorerDraftRequest,
             SqlExplorerRunRequest,
         )>::default())
@@ -58,11 +59,11 @@ pub(in crate::host) struct SqlExplorerTask {
 }
 
 fn on_draft(
-    trigger: On<UiInput<SqlExplorerDraftRequest>>,
+    trigger: On<UiEvent<SqlExplorerDraftRequest>>,
     mut states: Query<&mut SqlExplorerState>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = trigger.event().payload.clone();
     if let Ok(mut state) = states.get_mut(page) {
         state.initialized = true;
@@ -79,13 +80,13 @@ fn on_draft(
 }
 
 fn on_run(
-    trigger: On<UiInput<SqlExplorerRunRequest>>,
+    trigger: On<UiEvent<SqlExplorerRunRequest>>,
     mut states: Query<&mut SqlExplorerState>,
     existing_tasks: Query<(Entity, &SqlExplorerTask)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let page = trigger.event().webview;
+    let page = trigger.event_target();
     let payload = trigger.event().payload.clone();
     let (request_id, history) = states
         .get(page)

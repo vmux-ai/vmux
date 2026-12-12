@@ -1,6 +1,5 @@
 use bevy::prelude::*;
-use bevy_cef::prelude::UiInput;
-use vmux_ecs::{PageMetadata, UiState, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiEvent, UiPageReady, UiState, UiStateWrite};
 
 use crate::catalog::{Catalog, Inventory, ProjectionSet};
 use crate::route::ToolRoute;
@@ -188,13 +187,13 @@ pub(crate) struct Context {
 }
 
 fn ready(
-    trigger: On<UiInput<vmux_ecs::page::PageReady>>,
+    trigger: On<UiPageReady>,
     pages: Query<&PageMetadata>,
     mut states: Query<&mut State>,
     mut registries: Query<(Entity, &crate::ToolStore, &mut Sequence), With<Registry>>,
     mut commands: Commands,
 ) {
-    let entity = trigger.event().webview;
+    let entity = trigger.event().page;
     let Ok(page) = pages.get(entity) else {
         return;
     };
@@ -227,27 +226,27 @@ fn ready(
     }
 }
 
-fn filter(trigger: On<UiInput<ToolsFilterRequest>>, mut states: Query<&mut State>) {
-    if let Ok(mut state) = states.get_mut(trigger.event().webview) {
+fn filter(trigger: On<UiEvent<ToolsFilterRequest>>, mut states: Query<&mut State>) {
+    if let Ok(mut state) = states.get_mut(trigger.event_target()) {
         StateMut(&mut state).filter(&trigger.event().payload.query);
     }
 }
 
-fn update_mcp_draft(trigger: On<UiInput<McpDraftUpdateRequest>>, mut states: Query<&mut State>) {
-    if let Ok(mut state) = states.get_mut(trigger.event().webview) {
+fn update_mcp_draft(trigger: On<UiEvent<McpDraftUpdateRequest>>, mut states: Query<&mut State>) {
+    if let Ok(mut state) = states.get_mut(trigger.event_target()) {
         StateMut(&mut state).patch_mcp_draft(&trigger.event().payload);
     }
 }
 
 fn navigate(
-    trigger: On<UiInput<ToolsNavigateRequest>>,
+    trigger: On<UiEvent<ToolsNavigateRequest>>,
     mut states: Query<&mut State>,
     mut pages: Query<&mut PageMetadata>,
 ) {
     let Some(route) = ToolRoute::from_request(&trigger.event().payload) else {
         return;
     };
-    let entity = trigger.event().webview;
+    let entity = trigger.event_target();
     let Ok(mut page) = pages.get_mut(entity) else {
         return;
     };
@@ -261,13 +260,13 @@ fn navigate(
 }
 
 fn refresh(
-    trigger: On<UiInput<ToolsRefreshRequest>>,
+    trigger: On<UiEvent<ToolsRefreshRequest>>,
     mut registry: Query<(Entity, &crate::ToolStore, &mut Sequence), With<Registry>>,
     pages: Query<&PageMetadata>,
     states: Query<(), With<State>>,
     mut commands: Commands,
 ) {
-    let Ok(page) = pages.get(trigger.event().webview) else {
+    let Ok(page) = pages.get(trigger.event_target()) else {
         return;
     };
     let Some(route) = ToolRoute::parse(&page.url) else {
@@ -276,12 +275,12 @@ fn refresh(
     let Ok((registry, store, mut sequence)) = registry.single_mut() else {
         return;
     };
-    if !states.contains(trigger.event().webview) {
+    if !states.contains(trigger.event_target()) {
         let generation = SequenceMut(&mut sequence).next();
         let mut state = State::new(generation);
         StateMut(&mut state).bind(registry, store, generation);
         StateMut(&mut state).navigate(&route);
-        commands.entity(trigger.event().webview).insert(state);
+        commands.entity(trigger.event_target()).insert(state);
     }
     commands.trigger(crate::tool_inventory::RefreshRequest {
         entity: registry,
