@@ -165,17 +165,7 @@ pub(crate) fn ManagementPreview(state: GalleryUiState) -> Element {
                 onselect: move |choice| { let _ = send(&GalleryChoiceRequest { revision, choice }); },
             }
             ManagerExpandableSearch { open: state.menu == "manager-search", active: !state.text.is_empty(), label: "ManagerExpandableSearch",
-                ontoggle: {
-                    let is_open = state.menu == "manager-search";
-                    move |_| {
-                        let menu = if is_open {
-                            String::new()
-                        } else {
-                            "manager-search".into()
-                        };
-                        let _ = send(&GalleryMenuRequest { revision, menu });
-                    }
-                },
+                ontoggle: { let menu: String = if state.menu == "manager-search" { String::new() } else { "manager-search".into() }; move |_| { let _ = send(&GalleryMenuRequest { revision, menu: menu.clone() }); } },
                 ondismiss: move |_| { let _ = send(&GalleryMenuRequest { revision, menu: String::new() }); },
                 ManagerSearch { value: state.text.clone(), placeholder: translate("gallery-search"),
                     onsearch: move |text| { let _ = send(&GalleryTextRequest { revision, text }); },
