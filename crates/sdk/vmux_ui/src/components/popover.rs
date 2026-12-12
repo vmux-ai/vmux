@@ -35,6 +35,7 @@ pub fn Popover(
     children: Element,
 ) -> Element {
     let presence = use_presence(open, 140);
+    let root_id = use_hook(|| format!("vmux-popover-{}", dioxus::core::current_scope_id().0));
     Dismissal::use_listener(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
@@ -42,6 +43,7 @@ pub fn Popover(
 
     rsx! {
         div {
+            id: "{root_id}",
             "data-slot": "popover",
             "data-state": presence.state,
             class: cn(["relative inline-flex", class.as_str()]),
@@ -51,6 +53,12 @@ pub fn Popover(
                     on_open_change.call(false);
                 }
             },
+            if open {
+                PopoverOutsideDismiss {
+                    root_id: root_id.clone(),
+                    ondismiss: move |()| on_open_change.call(false),
+                }
+            }
             div {
                 aria_expanded: open,
                 aria_haspopup: "dialog",
@@ -77,6 +85,19 @@ pub fn Popover(
             }
         }
     }
+}
+
+#[component]
+fn PopoverOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element {
+    use_future(move || {
+        let root_id = root_id.clone();
+        async move {
+            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+                ondismiss.call(());
+            }
+        }
+    });
+    rsx! {}
 }
 
 #[cfg(test)]

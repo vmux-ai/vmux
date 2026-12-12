@@ -46,6 +46,7 @@ pub fn Accordion(
                     let click_id = item.id.clone();
                     let key_id = item.id.clone();
                     let nav_ids = enabled_ids.clone();
+                    let nav_prefix = prefix.to_string();
                     let disabled = item.disabled;
                     let chevron_class = if is_open {
                         "size-4 shrink-0 text-muted-foreground rotate-180 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
@@ -88,7 +89,9 @@ pub fn Accordion(
                                         };
                                         if let Some(target_idx) = next_idx {
                                             event.prevent_default();
-                                            on_toggle.call(nav_ids[target_idx].clone());
+                                            let target =
+                                                format!("{nav_prefix}-trigger-{}", nav_ids[target_idx]);
+                                            crate::transport::Host::focus_element(&target);
                                         }
                                     },
                                     div { class: "min-w-0 flex-1",

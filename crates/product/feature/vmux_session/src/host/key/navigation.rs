@@ -56,8 +56,8 @@ impl ChatLists<'_, '_> {
                     agent_key: model.0.agent_key.clone(),
                     level,
                 };
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload,
                 });
             }
@@ -73,8 +73,8 @@ impl ChatLists<'_, '_> {
                 let payload = SelectMode {
                     mode_id: mode.id.clone(),
                 };
-                commands.trigger(UiInput {
-                    webview: caller,
+                commands.trigger(vmux_ecs::UiEvent {
+                    page: caller,
                     payload,
                 });
             }

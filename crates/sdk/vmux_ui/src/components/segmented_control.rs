@@ -31,6 +31,7 @@ pub fn SegmentedControl(
     onselect: EventHandler<String>,
     #[props(default)] class: String,
 ) -> Element {
+    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
     let count = items.len();
     let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
     let active_index = items.iter().position(|item| item.id == active);
@@ -55,12 +56,14 @@ pub fn SegmentedControl(
             for item in items {
                 {
                     let is_active = item.id == active;
+                    let seg_id = format!("vmux-seg-{scope_id}-{}", item.id);
                     let click_id = item.id.clone();
                     let key_id = item.id.clone();
                     let nav_ids = item_ids.clone();
                     rsx! {
                         button {
                             key: "{item.id}",
+                            id: "{seg_id}",
                             r#type: "button",
                             role: "tab",
                             tabindex: if is_active { "0" } else { "-1" },
@@ -91,7 +94,10 @@ pub fn SegmentedControl(
                                 };
                                 if let Some(target_idx) = next_idx {
                                     event.prevent_default();
-                                    onselect.call(nav_ids[target_idx].clone());
+                                    let target = nav_ids[target_idx].clone();
+                                    let target_id = format!("vmux-seg-{scope_id}-{target}");
+                                    onselect.call(target);
+                                    crate::transport::Host::focus_element(&target_id);
                                 }
                             },
                             if let Some(icon) = item.icon {

@@ -37,7 +37,7 @@ impl bevy_app::Plugin for OnboardingPlugin {
             UiStatePlugin::<vmux_api::session::SetupReadinessUiState>::default(),
             UiStatePlugin::<crate::onboarding::KeyEntryUiState>::default(),
             UiIpcEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default(),
-            UiIpcEventPlugin::<(ChatKeyEntryChanged,)>::default(),
+            UiIpcEventPlugin::<(ChatKeyEntryChanged, crate::event::ChatRetrySession)>::default(),
             DraftPlugin,
             ViewsPlugin,
         ))
@@ -368,12 +368,12 @@ fn cancelled(
 }
 
 fn resumed(
-    input: On<UiInput<crate::event::ChatRetrySession>>,
+    input: On<UiEvent<crate::event::ChatRetrySession>>,
     views: super::SessionViews,
     sessions: Query<&crate::SessionId, With<crate::Session>>,
     mut drafts: Query<&mut Draft>,
 ) {
-    let Some(session) = views.session(input.event().webview) else {
+    let Some(session) = views.session(input.event().page) else {
         return;
     };
     let Ok(id) = sessions.get(session) else {

@@ -168,6 +168,7 @@ struct MountedSparseImage {
     rw_dmg_base: PathBuf,
     device: String,
     mount_dir: String,
+    detached: std::sync::atomic::AtomicBool,
 }
 
 impl MountedSparseImage {
@@ -200,6 +201,15 @@ impl MountedSparseImage {
             .arg(&rw_dmg_path)
             .output()
             .map_err(Error::Io)?;
+        if !mount_output.status.success() {
+            let _ = fs::remove_file(&rw_dmg_path);
+            let _ = fs::remove_file(&rw_dmg_base);
+            let stderr = String::from_utf8_lossy(&mount_output.stderr);
+            return Err(crate::Error::CreateDmgFailed(std::io::Error::new(
+                std::io::ErrorKind::Other,
+                format!("hdiutil attach failed: {}", stderr.trim()),
+            )));
+        }
 
         let mount_stdout = String::from_utf8_lossy(&mount_output.stdout);
         let device = mount_stdout
@@ -207,6 +217,8 @@ impl MountedSparseImage {
             .next()
             .and_then(|l| l.split_whitespace().next())
             .ok_or_else(|| {
+                let _ = fs::remove_file(&rw_dmg_path);
+                let _ = fs::remove_file(&rw_dmg_base);
                 crate::Error::CreateDmgFailed(std::io::Error::new(
                     std::io::ErrorKind::Other,
                     "Failed to parse hdiutil attach output",
@@ -219,6 +231,11 @@ impl MountedSparseImage {
             .filter_map(|l| l.find("/Volumes/").map(|idx| l[idx..].to_string()))
             .next()
             .ok_or_else(|| {
+                let _ = Command::new("hdiutil")
+                    .args(["detach", &device, "-quiet"])
+                    .output();
+                let _ = fs::remove_file(&rw_dmg_path);
+                let _ = fs::remove_file(&rw_dmg_base);
                 crate::Error::CreateDmgFailed(std::io::Error::new(
                     std::io::ErrorKind::Other,
                     "Failed to find mount point in hdiutil attach output",
@@ -230,15 +247,25 @@ impl MountedSparseImage {
             rw_dmg_base,
             device,
             mount_dir,
+            detached: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
     fn detach_and_cleanup(&self) {
+        if self.detached.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
         let _ = Command::new("hdiutil")
             .args(["detach", &self.device, "-quiet"])
             .output();
         let _ = fs::remove_file(&self.rw_dmg_path);
         let _ = fs::remove_file(&self.rw_dmg_base);
+    }
+}
+
+impl Drop for MountedSparseImage {
+    fn drop(&mut self) {
+        self.detach_and_cleanup();
     }
 }
 
