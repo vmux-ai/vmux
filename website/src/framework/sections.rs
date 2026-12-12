@@ -459,7 +459,7 @@ pub fn ClientVariantStage(variant: ClientDemoVariant) -> Element {
                     class: "animate-panel-reveal block h-auto w-full".to_string(),
                 }
             } else {
-                div { class: "code-surface overflow-hidden rounded-xl border",
+                div { class: "code-surface group overflow-hidden rounded-xl border",
                     div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.03] px-4 py-2 font-mono text-xs text-[#9ca3af]",
                         span { "{variant.client.label()} · {variant.alt}" }
                     }
@@ -509,7 +509,7 @@ pub fn ExamplesGrid() -> Element {
 
     rsx! {
         div { class: "mt-6 space-y-4",
-            div { class: "code-surface overflow-hidden rounded-xl border",
+            div { class: "code-surface group overflow-hidden rounded-xl border",
                 div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.04] px-4 py-2 font-mono text-[11px] text-[#9ca3af]",
                     span { "src/todo.rs · Shared ECS domain (reused unchanged across every client)" }
                     CopyButton {
@@ -550,7 +550,7 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
     let highlighted = markdown::highlight_code("rust", example.code);
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
-            div { class: "code-surface border-b border-border/80 px-4 py-3.5",
+            div { class: "code-surface group border-b border-border/80 px-4 py-3.5",
                 div { class: "mb-2 flex items-center justify-between font-mono text-[11px] text-[#9ca3af]",
                     span { "{source_path}" }
                     CopyButton {

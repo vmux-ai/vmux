@@ -1710,4 +1710,304 @@
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/support" />
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/support" />
   </url>
+  <url>
+    <loc>https://vmux.ai/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/ja/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/de/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/es/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/fr/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/it/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/ko/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/nl/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/pl/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/pt-br/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/ru/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/uk/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/ar/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/zh-hans/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://vmux.ai/zh-hant/ui</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://vmux.ai/ui"/>
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/ui"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/ui"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/ui"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/ui"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/ui"/>
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/ui"/>
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/ui"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/ui"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/ui"/>
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/ui"/>
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/ui"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/ui"/>
+    <priority>0.8</priority>
+  </url>
 </urlset>

@@ -980,4 +980,32 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn ui_catalog_toast_action_copy_groups_locale_links_and_sitemap_parity() {
+        let ui_html = render_route("/ui");
+        assert!(
+            ui_html.contains("Logs"),
+            "/ui ToastStack showcase must wire on_action so the Logs button renders"
+        );
+        let sdk_html = render_route("/sdk");
+        assert!(
+            !sdk_html.contains("class=\"code-surface overflow-hidden")
+                && !sdk_html.contains("class=\"code-surface border-b"),
+            "/sdk code-surface containers holding CopyButton must include group"
+        );
+        let ja_ui_label =
+            crate::site::related_link_label_for(Locale::Ja, "/ui", "Component gallery");
+        assert_ne!(
+            ja_ui_label, "Component gallery",
+            "localized /ui related link must resolve in Japanese"
+        );
+        assert!(
+            Locale::EnUs.lookup("lg-space-see-desc").contains("⌘⇧S"),
+            "layout guide Side Sheet shortcut must use ⌘⇧S"
+        );
+        let sitemap = include_str!("../public/sitemap.xml");
+        assert!(sitemap.contains("<loc>https://vmux.ai/ui</loc>"));
+        assert!(sitemap.contains("<loc>https://vmux.ai/ja/ui</loc>"));
+    }
 }

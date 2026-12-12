@@ -123,6 +123,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
         }]
     });
     let mut toast_seq = use_signal(|| 1usize);
+    let mut toast_action = use_signal(|| "none".to_string());
     let mut notice_kind = use_signal(|| NoticeKind::Info);
     let mut retry_count = use_signal(|| 0usize);
 
@@ -183,7 +184,14 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
                         Button {
                             variant: if !acc_multiple() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
                             size: ButtonSize::Xs,
-                            onclick: move |_| acc_multiple.set(false),
+                            onclick: move |_| {
+                                acc_multiple.set(false);
+                                let mut expanded = acc_expanded();
+                                if expanded.len() > 1 {
+                                    expanded.truncate(1);
+                                    acc_expanded.set(expanded);
+                                }
+                            },
                             "single"
                         }
                         Button {
@@ -373,12 +381,16 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
                     }
                     ToastStack {
                         items: toasts(),
+                        on_action: move |id: String| {
+                            toast_action.set(id);
+                        },
                         on_dismiss: move |id: String| {
                             let mut next = toasts();
                             next.retain(|item| item.id != id);
                             toasts.set(next);
                         },
                     }
+                    span { class: "block font-mono text-[11px] text-text-faint", "last action: {toast_action}" }
                 }
             },
         }
