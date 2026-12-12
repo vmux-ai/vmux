@@ -250,13 +250,9 @@ impl AcpDriver {
                     break;
                 }
                 cancel = cancels.recv() => {
-                    if cancel.is_none() {
-                        break;
-                    }
+                    if cancel.is_none() { break; }
                     shared.cancel_requested.store(true, Ordering::SeqCst);
-                    for (_, (_, tx)) in shared.pending_perms.lock().unwrap().drain() {
-                        let _ = tx.send(ApprovalDecision::Deny);
-                    }
+                    shared.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).clear();
                     if let Some(sid) = &session_id {
                         let _ = cx.send_notification(CancelNotification::new(sid.clone()));
                     }

@@ -44,7 +44,7 @@ impl Plugin for SpaceSurfacePlugin {
 struct SpacesListSent;
 
 #[derive(Component)]
-pub(super) struct SpaceForm(pub(super) SpaceFormState);
+pub(crate) struct SpaceForm(pub(super) SpaceFormState);
 
 #[derive(Component)]
 pub(super) struct OpenSpaceForm;

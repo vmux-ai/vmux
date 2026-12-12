@@ -5,6 +5,7 @@ use vmux_ecs::UiStateWrite;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
+use super::plugin::SpaceForm;
 use super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
 use crate::event::{SpaceAttachRequest, SpaceDeleteRequest, SpacesUiState};
 
@@ -39,7 +40,10 @@ struct SpaceDeleteBinding;
 fn select_next(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SpaceNextBinding>>,
-    mut pages: Query<(&mut SpaceSelection, &mut SpacesPageSnapshot), With<Spaces>>,
+    mut pages: Query<
+        (&mut SpaceSelection, &mut SpacesPageSnapshot),
+        (With<Spaces>, Without<SpaceForm>),
+    >,
     mut commands: Commands,
 ) {
     if bindings.get(trigger.event().command).is_err() {
@@ -60,7 +64,10 @@ fn select_next(
 fn select_previous(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SpacePreviousBinding>>,
-    mut pages: Query<(&mut SpaceSelection, &mut SpacesPageSnapshot), With<Spaces>>,
+    mut pages: Query<
+        (&mut SpaceSelection, &mut SpacesPageSnapshot),
+        (With<Spaces>, Without<SpaceForm>),
+    >,
     mut commands: Commands,
 ) {
     if bindings.get(trigger.event().command).is_err() {
@@ -81,7 +88,7 @@ fn select_previous(
 fn attach_selected(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SpaceAttachBinding>>,
-    pages: Query<&SpacesPageSnapshot, With<Spaces>>,
+    pages: Query<&SpacesPageSnapshot, (With<Spaces>, Without<SpaceForm>)>,
     mut commands: Commands,
 ) {
     if bindings.get(trigger.event().command).is_err() {
@@ -105,7 +112,7 @@ fn attach_selected(
 fn delete_selected(
     trigger: On<CommandDispatch>,
     bindings: Query<(), With<SpaceDeleteBinding>>,
-    pages: Query<&SpacesPageSnapshot, With<Spaces>>,
+    pages: Query<&SpacesPageSnapshot, (With<Spaces>, Without<SpaceForm>)>,
     mut commands: Commands,
 ) {
     if bindings.get(trigger.event().command).is_err() {
