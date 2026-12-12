@@ -92,6 +92,16 @@ impl PageHost for WebPageHost {
         let _ = element_id;
     }
 
+    fn run_script(&self, script: String) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let func = js_sys::Function::new_no_args(&script);
+            let _ = func.call0(&wasm_bindgen::JsValue::NULL);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = script;
+    }
+
     fn show_element_popover(&self, element_id: &str) {
         #[cfg(target_arch = "wasm32")]
         {
