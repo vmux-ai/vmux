@@ -71,7 +71,9 @@ fn mutate(
         }
         let (mut collapsed, mut revision) = match found {
             Some(entity) => {
-                let (_, _, _, collapsed, revision) = records.get(entity).unwrap();
+                let Ok((_, _, _, collapsed, revision)) = records.get(entity) else {
+                    continue;
+                };
                 (collapsed.clone(), revision.copied().unwrap_or_default())
             }
             None => (Collapsed::default(), Revision::default()),
@@ -100,7 +102,9 @@ fn mutate(
         }
         match found {
             Some(entity) => {
-                let (_, _, _, mut current, current_revision) = records.get_mut(entity).unwrap();
+                let Ok((_, _, _, mut current, current_revision)) = records.get_mut(entity) else {
+                    continue;
+                };
                 *current = collapsed;
                 match current_revision {
                     Some(mut current) => *current = revision,
