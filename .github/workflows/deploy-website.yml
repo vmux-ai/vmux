@@ -95,6 +95,14 @@ jobs:
           cp target/dx/vmux_website/release/web/public/_home/index.html target/dx/vmux_website/release/web/public/index.html
           rm -rf target/dx/vmux_website/release/web/public/_home
 
+      - name: Run headless Chromium E2E QA (/ui, /features, /ar/ui)
+        if: steps.target.outputs.should_run == 'true'
+        run: |
+          mkdir -p /tmp/vmux-e2e
+          npm --prefix /tmp/vmux-e2e install --no-audit --no-fund playwright
+          /tmp/vmux-e2e/node_modules/.bin/playwright install chromium --with-deps
+          NODE_PATH=/tmp/vmux-e2e/node_modules node website/tests/e2e-qa.mjs website/target/dx/vmux_website/release/web/public
+
       - name: Copy static host files to dist
         if: steps.target.outputs.should_run == 'true'
         run: |
