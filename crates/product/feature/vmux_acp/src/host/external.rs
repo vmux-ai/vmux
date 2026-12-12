@@ -228,6 +228,18 @@ struct SourcePaths {
 
 impl SourcePaths {
     fn current() -> Option<Self> {
+        let isolated = std::env::var_os("VMUX_DEMO_ISOLATED")
+            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        if isolated {
+            let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from)?;
+            let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
+            let vibe = std::env::var_os("VIBE_HOME").map(PathBuf::from)?;
+            return Some(Self {
+                codex,
+                claude,
+                vibe,
+            });
+        }
         let home = std::env::var_os("HOME").map(PathBuf::from)?;
         Some(Self {
             codex: std::env::var_os("CODEX_HOME")

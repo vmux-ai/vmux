@@ -2,6 +2,7 @@ use dioxus::prelude::*;
 
 use crate::feature_catalog::FeatureItem;
 use crate::i18n::{t, t_or};
+use crate::lightbox::ExpandVideoButton;
 use crate::live_components::MultiWindowStage;
 use crate::mdx::render::InlineText;
 use crate::site::TryInVmuxButton;
@@ -207,7 +208,7 @@ pub fn FeatureChapterVideo(
                     class: if show_multi_window {
                         "media-window pointer-events-none invisible absolute inset-0"
                     } else {
-                        "media-window"
+                        "media-window group relative"
                     },
                     video {
                         id: "{video_id}",
@@ -221,6 +222,14 @@ pub fn FeatureChapterVideo(
                         preload: "metadata",
                         aria_label: "{alt}",
                         onclick: move |_| crate::video_hooks::toggle_play(&click_video_id),
+                    }
+                    if !show_multi_window {
+                        ExpandVideoButton {
+                            src: src.clone(),
+                            poster: poster.clone(),
+                            alt: alt.clone(),
+                            video_id: Some(video_id.clone()),
+                        }
                     }
                 }
             }

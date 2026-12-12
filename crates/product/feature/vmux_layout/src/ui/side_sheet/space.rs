@@ -131,7 +131,7 @@ fn SideSheetSpaceRow(
                                         });
                                     },
                                     LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0".to_string() }
-                                    span { class: "@max-[13rem]:hidden", {translate("space-offline-badge")} }
+                                    span { class: "@max-[18rem]:hidden", {translate("space-offline-badge")} }
                                 }
                             }
                             div { class: "pointer-events-auto",
