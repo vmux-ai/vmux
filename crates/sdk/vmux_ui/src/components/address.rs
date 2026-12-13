@@ -180,13 +180,14 @@ fn AddressMenu(
     #[props(default)] preserve_name: bool,
     #[props(default)] navigate_on_click: bool,
 ) -> Element {
-    let direct = !crumb
+    let has_other_option = crumb
         .options
         .iter()
-        .any(|option| option.intent.is_some() && option.intent != crumb.entry.intent)
+        .any(|option| option.intent.is_some() && option.intent != crumb.entry.intent);
+    let direct = !has_other_option
         && crumb.tabs.is_empty()
-        && crumb.on_open.is_none()
-        && crumb.on_more.is_none();
+        && crumb.on_more.is_none()
+        && (crumb.on_open.is_none() || (!crumb.pending && !crumb.options.is_empty()));
     let direct_id = id.clone();
     use_effect(use_reactive!(|(direct, direct_id)| {
         if direct && open.peek().as_ref() == Some(&direct_id) {
@@ -194,7 +195,9 @@ fn AddressMenu(
         }
     }));
     if direct {
-        let intent = crumb.entry.intent.clone();
+        let intent = (!crumb.active)
+            .then(|| crumb.entry.intent.clone())
+            .flatten();
         let onclick = intent.map(|intent| {
             EventHandler::new(move |_| {
                 open.set(None);
@@ -257,7 +260,7 @@ fn AddressMenu(
                     }
                 }
             }
-            div { class: "max-h-72 overflow-y-auto",
+            div { class: "flex max-h-72 flex-col gap-0.5 overflow-y-auto",
                 onscroll: move |event: Event<ScrollData>| {
                     if !crumb.pending && crate::scroll::ScrollPreload::LIST.reached(&event)
                         && let Some(intent) = &more

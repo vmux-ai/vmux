@@ -45,7 +45,9 @@ impl Chat {
     }
 
     pub(in super::super) fn setup_prompt(&self) -> Option<QueuedPromptSnapshot> {
-        if !self.setup_pending() || !self.transcript.current().items.is_empty() {
+        if (!self.setup_pending() && !self.setup_busy())
+            || !self.transcript.current().items.is_empty()
+        {
             return None;
         }
         self.queue.queued().first().cloned()
@@ -56,11 +58,10 @@ impl Chat {
             return false;
         }
         let status = self.status();
-        if matches!(
-            status.as_str(),
-            "authentication" | "preparing" | "installing"
-        ) || self.installing_splash()
-        {
+        if matches!(status.as_str(), "authentication" | "installing") || self.installing_splash() {
+            return true;
+        }
+        if status == "preparing" && self.identity.snapshot.value.read().setup_pending {
             return true;
         }
         status == "errored"

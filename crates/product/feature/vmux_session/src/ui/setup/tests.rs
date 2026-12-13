@@ -111,6 +111,7 @@ fn Login(
         state.set(ChatUiState {
             snapshot: ChatSnapshot {
                 status,
+                setup_pending: true,
                 agent_id: "mistral-vibe".into(),
                 agent_name: "Test ACP".into(),
                 header_name: "Test ACP".into(),
