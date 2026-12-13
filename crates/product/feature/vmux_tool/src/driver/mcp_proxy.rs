@@ -4,9 +4,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::blocking::{Client, Response};
 use serde_json::Value;
 use url::Url;
+use vmux_http::StatusCode;
+use vmux_http::client::{
+    AsyncHttpClient, HttpClient as Client, HttpClientConfig, HttpClientRequest,
+    HttpClientResponse as Response, RedirectPolicy,
+};
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::driver::proxy::ProxyTransport;
@@ -28,11 +32,11 @@ impl McpProxy {
         paths: ProfilePaths,
         workspace_root: Option<PathBuf>,
     ) -> Result<Self, String> {
-        let client = Client::builder()
-            .timeout(Duration::from_secs(120))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())?;
+        let client = Client::new(HttpClientConfig {
+            timeout: Duration::from_secs(120),
+            redirect: RedirectPolicy::None,
+            ..Default::default()
+        })?;
         let oauth = if server.spec.oauth_config().is_some() {
             Some(McpOauthFlow::for_profile(profile, paths)?)
         } else {
@@ -210,7 +214,7 @@ impl McpProxy {
             false,
             body,
         )?;
-        let response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
+        let response = if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
             self.send_http_once(
                 post_url,
                 resource_url,
@@ -235,7 +239,7 @@ impl McpProxy {
                 .unwrap_or_else(|error| error.into_inner()) = Some(session.to_string());
         }
         let status = response.status();
-        if status == reqwest::StatusCode::NOT_FOUND {
+        if status == StatusCode::NOT_FOUND {
             *self
                 .session_id
                 .lock()
@@ -243,7 +247,7 @@ impl McpProxy {
         }
         let content_type = response
             .headers()
-            .get(reqwest::header::CONTENT_TYPE)
+            .get("content-type")
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
             .to_ascii_lowercase();
@@ -261,7 +265,7 @@ impl McpProxy {
         if !status.is_success() {
             return Err(format!("MCP HTTP error ({status}): {text}"));
         }
-        if status == reqwest::StatusCode::ACCEPTED || text.trim().is_empty() {
+        if status == StatusCode::ACCEPTED || text.trim().is_empty() {
             return Ok(Vec::new());
         }
         if content_type.contains("text/event-stream") {
@@ -285,21 +289,17 @@ impl McpProxy {
         force_refresh: bool,
         body: &str,
     ) -> Result<Response, String> {
-        let mut request = self
-            .client
-            .post(post_url)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(
-                reqwest::header::ACCEPT,
-                "application/json, text/event-stream",
-            );
+        let parsed = Url::parse(post_url).map_err(|error| error.to_string())?;
+        let mut request = HttpClientRequest::post(parsed)
+            .header_str("Content-Type", "application/json")?
+            .header_str("Accept", "application/json, text/event-stream")?;
         if let Some(session_id) = self
             .session_id
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .as_deref()
         {
-            request = request.header("Mcp-Session-Id", session_id);
+            request = request.header_str("Mcp-Session-Id", session_id)?;
         }
         for (name, value) in self.build_headers(
             resource_url,
@@ -309,12 +309,9 @@ impl McpProxy {
             is_oauth,
             force_refresh,
         )? {
-            request = request.header(name, value);
+            request = request.header_str(&name, &value)?;
         }
-        request
-            .body(body.to_string())
-            .send()
-            .map_err(|error| error.to_string())
+        self.client.send(request.body(body.as_bytes().to_vec()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -329,14 +326,10 @@ impl McpProxy {
         writer: Arc<Mutex<W>>,
     ) -> Result<(), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
-        let stream_client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())?;
+        let stream_client = AsyncHttpClient::new(Duration::from_secs(15))?;
         let built = self.build_headers(url, headers, header_env, bearer_env, is_oauth, false)?;
         let response = ProxyTransport::open_async_sse_stream(&stream_client, url, &built)?;
-        let mut response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
+        let mut response = if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
             let refreshed = self.build_headers(url, headers, header_env, bearer_env, true, true)?;
             ProxyTransport::open_async_sse_stream(&stream_client, url, &refreshed)?
         } else {
@@ -582,7 +575,7 @@ mod tests {
         let proxy = McpProxy {
             server,
             oauth: Some(oauth),
-            client: Client::builder().build().unwrap(),
+            client: Client::new(HttpClientConfig::default()).unwrap(),
             workspace_root: None,
             session_id: Mutex::new(None),
         };
@@ -704,7 +697,7 @@ mod tests {
         let proxy = McpProxy {
             server,
             oauth: Some(oauth),
-            client: Client::builder().build().unwrap(),
+            client: Client::new(HttpClientConfig::default()).unwrap(),
             workspace_root: None,
             session_id: Mutex::new(None),
         };

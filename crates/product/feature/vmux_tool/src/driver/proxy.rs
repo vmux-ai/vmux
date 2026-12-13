@@ -91,27 +91,22 @@ impl ProxyTransport {
     }
 
     pub(crate) fn open_async_sse_stream(
-        stream_client: &reqwest::Client,
+        stream_client: &vmux_http::client::AsyncHttpClient,
         url: &str,
         built: &[(String, String)],
-    ) -> Result<reqwest::Response, String> {
+    ) -> Result<vmux_http::client::AsyncHttpResponse, String> {
+        let mut headers = Vec::with_capacity(built.len() + 1);
+        headers.push(("Accept".to_string(), "text/event-stream".to_string()));
+        headers.extend(built.iter().cloned());
         Self::blocking_handle().block_on(async {
-            tokio::time::timeout(Duration::from_secs(60), async {
-                let mut get = stream_client
-                    .get(url)
-                    .header(reqwest::header::ACCEPT, "text/event-stream");
-                for (name, value) in built {
-                    get = get.header(name, value);
-                }
-                get.send().await.map_err(|error| error.to_string())
-            })
-            .await
-            .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+            tokio::time::timeout(Duration::from_secs(60), stream_client.get(url, &headers))
+                .await
+                .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
         })
     }
 
     pub(crate) async fn read_sse_endpoint_async(
-        response: &mut reqwest::Response,
+        response: &mut vmux_http::client::AsyncHttpResponse,
         base_url: &Url,
     ) -> Result<(Url, Vec<u8>), String> {
         const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
@@ -173,7 +168,7 @@ impl ProxyTransport {
     }
 
     pub(crate) async fn pump_sse_response(
-        mut response: reqwest::Response,
+        mut response: vmux_http::client::AsyncHttpResponse,
         mut buffer: Vec<u8>,
         sender: Sender<Value>,
     ) {

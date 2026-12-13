@@ -84,7 +84,7 @@ impl UpdateDriver {
                     Err("update redirect must use https".into())
                 }
             })),
-            extra_root_certs_der: Vec::new(),
+            ..Default::default()
         })
     }
 

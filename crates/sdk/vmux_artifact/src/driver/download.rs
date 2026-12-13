@@ -193,7 +193,7 @@ impl RemoteArtifact {
                     Err("redirect URL must use HTTPS".into())
                 }
             })),
-            extra_root_certs_der: Vec::new(),
+            ..Default::default()
         })
     }
 

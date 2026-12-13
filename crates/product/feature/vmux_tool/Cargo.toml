@@ -40,10 +40,10 @@ base64 = "0.22"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
 libc = "0.2"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 ring = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
+vmux_http = { version = "=0.0.35", path = "../../../sdk/vmux_http", default-features = false, features = ["client-async"] }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]

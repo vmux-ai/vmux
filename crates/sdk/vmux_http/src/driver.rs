@@ -370,3 +370,86 @@ impl ClientSocket {
         }
     }
 }
+
+#[cfg(feature = "client-async")]
+pub(crate) struct AsyncClientSocket;
+
+#[cfg(feature = "client-async")]
+impl AsyncClientSocket {
+    pub(crate) async fn get(
+        connect_timeout: Duration,
+        tls: &Arc<rustls::ClientConfig>,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<(StatusCode, http::HeaderMap, Incoming), String> {
+        let parsed = url::Url::parse(url).map_err(|error| error.to_string())?;
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| "HTTP URL missing host".to_string())?
+            .to_string();
+        let port = parsed
+            .port_or_known_default()
+            .ok_or_else(|| "unsupported URL scheme".to_string())?;
+        let tcp = tokio::time::timeout(
+            connect_timeout,
+            tokio::net::TcpStream::connect((host.as_str(), port)),
+        )
+        .await
+        .map_err(|_| "HTTP connect timed out".to_string())?
+        .map_err(|error| error.to_string())?;
+        let path = match parsed.query() {
+            Some(query) => format!("{}?{query}", parsed.path()),
+            None => parsed.path().to_string(),
+        };
+        let host_header = match parsed.port() {
+            Some(p) => format!("{host}:{p}"),
+            None => host.clone(),
+        };
+        let mut builder = hyper::Request::builder()
+            .method(http::Method::GET)
+            .uri(path)
+            .header(http::header::HOST, host_header);
+        for (name, value) in headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let req = builder
+            .body(Full::new(Bytes::new()))
+            .map_err(|error| error.to_string())?;
+        let response = match parsed.scheme() {
+            "http" => {
+                let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+                    .await
+                    .map_err(|error| error.to_string())?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|error| error.to_string())?
+            }
+            "https" => {
+                let server_name = rustls::pki_types::ServerName::try_from(host)
+                    .map_err(|_| "invalid TLS server name".to_string())?;
+                let tls_stream = tokio_rustls::TlsConnector::from(Arc::clone(tls))
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let (mut sender, conn) =
+                    hyper::client::conn::http1::handshake(TokioIo::new(tls_stream))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                tokio::spawn(async move {
+                    let _ = conn.await;
+                });
+                sender
+                    .send_request(req)
+                    .await
+                    .map_err(|error| error.to_string())?
+            }
+            other => return Err(format!("unsupported URL scheme '{other}'")),
+        };
+        let (parts, body) = response.into_parts();
+        Ok((parts.status, parts.headers, body))
+    }
+}

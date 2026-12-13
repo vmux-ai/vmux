@@ -5,10 +5,11 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded};
-use reqwest::Client;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use url::Url;
+use vmux_http::StatusCode;
+use vmux_http::client::{AsyncHttpClient, AsyncHttpResponse};
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_profile::{Profile, ProfilePaths};
 
@@ -403,11 +404,7 @@ impl ExternalConnection {
         auth: &McpAuthSpec,
     ) -> Result<(String, Receiver<Value>, JoinHandle<()>), String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
-        let stream_client = Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())?;
+        let stream_client = AsyncHttpClient::new(Duration::from_secs(15))?;
         let handle = ProxyTransport::blocking_handle();
         let initial_headers =
             proxy.build_headers(url, headers, header_env, bearer_env, is_oauth, false)?;
@@ -419,7 +416,7 @@ impl ExternalConnection {
             .await
             .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
         })?;
-        let mut response = if response.status() == reqwest::StatusCode::UNAUTHORIZED && is_oauth {
+        let mut response = if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
             let refreshed =
                 proxy.build_headers(url, headers, header_env, bearer_env, true, true)?;
             handle.block_on(async {
@@ -456,17 +453,14 @@ impl ExternalConnection {
     }
 
     async fn send_sse_request(
-        client: &Client,
+        client: &AsyncHttpClient,
         url: &str,
         headers: &[(String, String)],
-    ) -> Result<reqwest::Response, String> {
-        let mut request = client
-            .get(url)
-            .header(reqwest::header::ACCEPT, "text/event-stream");
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        request.send().await.map_err(|error| error.to_string())
+    ) -> Result<AsyncHttpResponse, String> {
+        let mut all_headers = Vec::with_capacity(headers.len() + 1);
+        all_headers.push(("Accept".to_string(), "text/event-stream".to_string()));
+        all_headers.extend(headers.iter().cloned());
+        client.get(url, &all_headers).await
     }
 
     fn resolve_cwd(cwd: Option<&str>, workspace_root: Option<&Path>) -> Option<PathBuf> {

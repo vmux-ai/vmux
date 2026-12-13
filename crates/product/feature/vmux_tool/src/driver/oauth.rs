@@ -1,4 +1,3 @@
-use std::io::Read;
 #[cfg(test)]
 use std::io::{BufRead, BufReader, Write};
 #[cfg(test)]
@@ -8,10 +7,13 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bevy::prelude::Component;
-use reqwest::blocking::{Client, Response};
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use url::Url;
+use vmux_http::client::{
+    HttpClient as Client, HttpClientConfig, HttpClientRequest, HttpClientResponse as Response,
+    RedirectPolicy,
+};
 use vmux_profile::mcp_credentials::McpOauthCredentials;
 
 #[cfg(test)]
@@ -110,16 +112,16 @@ struct OauthHttpDriver<'a>(&'a Client);
 
 impl OauthHttpDriver<'_> {
     fn build_client() -> Result<Client, String> {
-        Client::builder()
-            .timeout(Duration::from_secs(30))
-            .user_agent("Vmux")
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())
+        Client::new(HttpClientConfig {
+            timeout: Duration::from_secs(30),
+            user_agent: Some("Vmux".into()),
+            redirect: RedirectPolicy::None,
+            ..Default::default()
+        })
     }
 
     fn get_json<T: for<'de> Deserialize<'de>>(&self, url: Url) -> Result<T, String> {
-        self.decode_json(self.0.get(url).send())
+        self.decode_json(self.0.send(HttpClientRequest::get(url)))
     }
 
     fn get_bearer_json<T: for<'de> Deserialize<'de>>(
@@ -127,7 +129,8 @@ impl OauthHttpDriver<'_> {
         url: Url,
         token: &str,
     ) -> Result<T, String> {
-        self.decode_json(self.0.get(url).bearer_auth(token).send())
+        let req = HttpClientRequest::get(url).bearer_auth(token)?;
+        self.decode_json(self.0.send(req))
     }
 
     fn post_json<B: Serialize, T: for<'de> Deserialize<'de>>(
@@ -135,7 +138,8 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         body: &B,
     ) -> Result<T, String> {
-        self.decode_json(self.0.post(endpoint).json(body).send())
+        let req = HttpClientRequest::post(endpoint).json(body)?;
+        self.decode_json(self.0.send(req))
     }
 
     fn post_form<T: for<'de> Deserialize<'de>>(
@@ -143,7 +147,8 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         form: &[(&str, String)],
     ) -> Result<T, String> {
-        self.decode_json(self.0.post(endpoint).form(form).send())
+        let req = HttpClientRequest::post(endpoint).form(form);
+        self.decode_json(self.0.send(req))
     }
 
     fn post_form_accept_json<T: for<'de> Deserialize<'de>>(
@@ -151,26 +156,16 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         form: &[(&str, &str)],
     ) -> Result<T, String> {
-        self.decode_json(
-            self.0
-                .post(endpoint)
-                .header("Accept", "application/json")
-                .form(form)
-                .send(),
-        )
+        let req = HttpClientRequest::post(endpoint)
+            .header_str("Accept", "application/json")?
+            .form(form);
+        self.decode_json(self.0.send(req))
     }
 
     const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 
-    fn read_bounded_body(&self, mut response: Response) -> Result<String, String> {
-        let mut bytes = Vec::new();
-        (&mut response)
-            .take(Self::MAX_RESPONSE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > Self::MAX_RESPONSE_BYTES {
-            return Err("OAuth response exceeds size limit".to_string());
-        }
+    fn read_bounded_body(&self, response: Response) -> Result<String, String> {
+        let bytes = response.read_bounded(Self::MAX_RESPONSE_BYTES as usize, "OAuth response")?;
         String::from_utf8(bytes).map_err(|error| error.to_string())
     }
 
@@ -179,22 +174,19 @@ impl OauthHttpDriver<'_> {
         endpoint: Url,
         form: &[(&str, &str)],
     ) -> Result<DeviceToken, String> {
-        let response = self
-            .0
-            .post(endpoint)
-            .header("Accept", "application/json")
-            .form(form)
-            .send()
-            .map_err(|error| error.to_string())?;
+        let req = HttpClientRequest::post(endpoint)
+            .header_str("Accept", "application/json")?
+            .form(form);
+        let response = self.0.send(req)?;
         let body = self.read_bounded_body(response)?;
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
 
     fn decode_json<T: for<'de> Deserialize<'de>>(
         &self,
-        response: Result<Response, reqwest::Error>,
+        response: Result<Response, String>,
     ) -> Result<T, String> {
-        let response = response.map_err(|error| error.to_string())?;
+        let response = response?;
         let status = response.status();
         let body = self.read_bounded_body(response)?;
         if !status.is_success() {
