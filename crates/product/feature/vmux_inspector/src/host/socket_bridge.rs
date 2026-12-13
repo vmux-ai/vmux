@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
     ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
     PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, RuntimeKind, RuntimeTargetRow,

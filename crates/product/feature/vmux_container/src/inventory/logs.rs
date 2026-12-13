@@ -1,8 +1,9 @@
 use std::io;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_vm::{DockerClient, Settings};

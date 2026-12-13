@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Instant;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{IoTask, PageMetadata};
 use vmux_git::worktree::{CheckoutInfo, WorktreeRegistration};
 use vmux_git::{GitRuntime, GitTask, RepositorySource};

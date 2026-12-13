@@ -1,8 +1,9 @@
 use super::{
     AccountBinding, AgentRenameProfile, ProfileFormState, ProfileSwitchRequested, TeamPlugin,
 };
-use bevy::prelude::*;
 use bevy_app::Plugin;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_account::{CreateRequest, MutationCompleted, RenameRequest};
 use vmux_api::protocol::AgentCommandResult;
@@ -382,7 +383,7 @@ mod tests {
                         Stack::default(),
                         PageMetadata {
                             url: TeamPlugin::url().to_string(),
-                            ..default()
+                            ..Default::default()
                         },
                         ChildOf(space),
                     ))
@@ -428,7 +429,7 @@ mod tests {
                 Stack::default(),
                 PageMetadata {
                     url: "https://example.com".to_string(),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(space),
             ))

@@ -82,7 +82,7 @@ fn shutdown(
     lifetime.owner.cancel();
     for settings in &configured {
         if let Err(error) = EngineClient::new(settings.clone()).stop_owned(&lifetime.owner) {
-            bevy::log::error!(%error, "application-owned VM shutdown failed");
+            tracing::error!(%error, "application-owned VM shutdown failed");
         }
     }
 }

@@ -13,7 +13,8 @@ use crate::driver::vault::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
 };
 use crate::storage::{VaultRepositoryPath, VaultSync};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;

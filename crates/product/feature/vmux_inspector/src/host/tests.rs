@@ -1,7 +1,8 @@
 #[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::inspect::{
     AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, PluginGraphSnapshot,
@@ -37,7 +38,7 @@ use super::InspectorSession;
 fn build_inspector_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
         vmux_ecs::PrimitivesPlugin,
         vmux_ecs::OperationPlugin,
         JobsPlugin,
@@ -149,7 +150,7 @@ fn open_source_and_agent_actions_emit_expected_requests() {
 
     let opens: Vec<PageOpenRequest> = app
         .world_mut()
-        .resource_mut::<bevy::ecs::message::Messages<PageOpenRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<PageOpenRequest>>()
         .drain()
         .collect();
     assert_eq!(opens.len(), 1);
@@ -158,7 +159,7 @@ fn open_source_and_agent_actions_emit_expected_requests() {
 
     let tabs: Vec<NewTabRequest> = app
         .world_mut()
-        .resource_mut::<bevy::ecs::message::Messages<NewTabRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<NewTabRequest>>()
         .drain()
         .collect();
     assert_eq!(tabs.len(), 1);
@@ -218,7 +219,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
 
     let responses: Vec<ServiceRequest> = app
         .world_mut()
-        .resource_mut::<bevy::ecs::message::Messages<ServiceRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<ServiceRequest>>()
         .drain()
         .collect();
     assert!(responses.iter().any(|req| matches!(
@@ -245,7 +246,7 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
     app.update();
     let tabs: Vec<NewTabRequest> = app
         .world_mut()
-        .resource_mut::<bevy::ecs::message::Messages<NewTabRequest>>()
+        .resource_mut::<bevy_ecs::message::Messages<NewTabRequest>>()
         .drain()
         .collect();
     assert_eq!(tabs.len(), 1);
@@ -638,7 +639,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     let mut app = App::new();
     app.init_resource::<SeenCaptureIds>()
         .add_plugins((
-            MinimalPlugins,
+            bevy_app::TaskPoolPlugin::default(),
             InspectProbePlugin,
             super::service_bridge::ServiceInspectPlugin,
             super::socket_bridge::SocketInspectPlugin,

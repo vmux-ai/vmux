@@ -1,6 +1,7 @@
 use std::sync::atomic::Ordering;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{
     Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll, UiIpcEventPlugin,
 };
@@ -85,7 +86,7 @@ impl VaultOperationOutput {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct OperationSubscribers<'w, 's> {
     subscribers: Query<'w, 's, &'static mut VaultSubscriber>,
 }
@@ -361,7 +362,7 @@ mod tests {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex, mpsc};
 
-    use bevy::tasks::IoTaskPool;
+    use bevy_tasks::IoTaskPool;
 
     use crate::state::VaultOperationKind;
     use crate::storage::GeneratedRecoveryKey;
@@ -445,7 +446,7 @@ mod tests {
 
     #[test]
     fn automatic_sync_does_not_cancel_active_github_authorization() {
-        IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let mut app = App::new();
         app.add_systems(Update, cancel_superseded);
         let canceled = Arc::new(AtomicBool::new(false));
@@ -563,7 +564,7 @@ mod tests {
 
     #[test]
     fn drain_wakes_job_loop_when_operation_finishes() {
-        IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
         let mut app = App::new();
         app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))

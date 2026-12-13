@@ -4,7 +4,7 @@
 pub use host::StartPlugin;
 
 #[cfg(host)]
-use bevy::prelude::{Component, Entity};
+use bevy_ecs::prelude::{Component, Entity};
 
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;

@@ -14,7 +14,8 @@ use super::{
 use crate::driver::vault::{ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultWake};
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
 use crate::storage::VaultRecovery;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

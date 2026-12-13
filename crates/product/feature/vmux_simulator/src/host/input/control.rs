@@ -9,7 +9,8 @@ use super::keyboard::{AxeKeyboardStep, SimulatorKeyboard};
 use super::{ControlInputSet, SimulatorInputRequest};
 use crate::driver::hid::{HidBroker, HidBrokerIo, HidRequest};
 use crate::event::HardwareButton;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 pub(super) struct SimulatorControlPlugin;
 

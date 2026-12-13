@@ -13,7 +13,6 @@ default = ["host"]
 host = [
     "vmux_feature/page-binding",
     "vmux_ecs/host",
-    "dep:bevy",
     "dep:bevy_cef",
     "dep:ron",
     "dep:vmux_page",
@@ -36,12 +35,8 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["c
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
-
-[target.'cfg(not(target_os = "ios"))'.dev-dependencies]
-bevy = { workspace = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true }

@@ -11,7 +11,8 @@ use crate::event::{
     SimulatorInputModifiedKeyRequest, SimulatorInputTextRequest, SimulatorSoftwareKeyboard,
     SimulatorTouch, SimulatorTouchPhase,
 };
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 pub(super) use clipboard::SimulatorClipboard;
 use clipboard::SimulatorClipboardInput;
 use control::SimulatorControlPlugin;
@@ -336,7 +337,7 @@ fn send_clipboard_requests(
             continue;
         }
         if clipboard.sender.send(request.input).is_err() {
-            error!("simulator clipboard worker stopped");
+            tracing::error!("simulator clipboard worker stopped");
         }
     }
 }
@@ -359,7 +360,7 @@ fn send_key_requests(
             continue;
         };
         if keyboard.sender.send(request.input.clone()).is_err() {
-            error!("simulator keyboard worker stopped");
+            tracing::error!("simulator keyboard worker stopped");
         }
     }
 }

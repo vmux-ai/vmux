@@ -295,8 +295,8 @@ fn apply(
 #[cfg(all(test, feature = "host"))]
 mod system_tests {
     use super::*;
-    use bevy::ecs::message::Messages;
-    use bevy::prelude::{MinimalPlugins, default};
+    use bevy_ecs::message::Messages;
+
     use bevy_cef::core::prelude::{
         CefTransitionCore, CefTransitionQualifiers, WebviewCommittedNavigationEvent,
     };
@@ -305,17 +305,21 @@ mod system_tests {
     #[test]
     fn cancellation_after_an_earlier_visit_prevents_later_pending_writes() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PrimitivesPlugin, HistorySpawnPlugin))
-            .add_message::<WebviewCommittedNavigationEvent>()
-            .add_observer(
-                |_: On<Add<Visit>>, mut operations: Query<&mut OperationState, With<Recording>>| {
-                    for mut state in &mut operations {
-                        if *state == OperationState::Pending {
-                            *state = OperationState::Canceled;
-                        }
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            PrimitivesPlugin,
+            HistorySpawnPlugin,
+        ))
+        .add_message::<WebviewCommittedNavigationEvent>()
+        .add_observer(
+            |_: On<Add<Visit>>, mut operations: Query<&mut OperationState, With<Recording>>| {
+                for mut state in &mut operations {
+                    if *state == OperationState::Pending {
+                        *state = OperationState::Canceled;
                     }
-                },
-            );
+                }
+            },
+        );
         for _ in 0..2 {
             app.world_mut()
                 .write_message(vmux_ecs::event::RecordVisitRequest {
@@ -392,8 +396,12 @@ mod system_tests {
     impl Fixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, PrimitivesPlugin, HistorySpawnPlugin))
-                .add_message::<WebviewCommittedNavigationEvent>();
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                PrimitivesPlugin,
+                HistorySpawnPlugin,
+            ))
+            .add_message::<WebviewCommittedNavigationEvent>();
             Self { app }
         }
 
@@ -540,7 +548,7 @@ mod system_tests {
     #[test]
     fn ready_vmux_page_is_recorded_but_history_shell_is_not() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(PrimitivesPlugin)
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_plugins(HistorySpawnPlugin);
@@ -548,7 +556,7 @@ mod system_tests {
             PageMetadata {
                 url: "vmux://team/".into(),
                 title: "Team".into(),
-                ..default()
+                ..Default::default()
             },
             PageReady {},
         ));
@@ -556,7 +564,7 @@ mod system_tests {
             PageMetadata {
                 url: "vmux://history/".into(),
                 title: "History".into(),
-                ..default()
+                ..Default::default()
             },
             PageReady {},
         ));
@@ -579,7 +587,7 @@ mod system_tests {
     #[test]
     fn record_request_spawns_url_with_title() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(PrimitivesPlugin)
             .add_message::<vmux_ecs::event::RecordVisitRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()

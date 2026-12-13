@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, TaskPoll};
 use vmux_window::dialog::FolderPickResult;
 
@@ -9,8 +10,7 @@ use crate::driver::vault::{
 use crate::state::VaultChooseCloudFolderRequest;
 use crate::storage::VaultRepositoryPath;
 
-use super::super::VaultOperationRequest;
-use super::super::key::AcceptedStorage;
+use super::super::{VaultOperationRequest, key::AcceptedStorage};
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectCanceling, ConnectCommitMessage,
     ConnectCreateMode, ConnectEnsureRepo, ConnectFolderCheckBare, ConnectFolderInitBare,

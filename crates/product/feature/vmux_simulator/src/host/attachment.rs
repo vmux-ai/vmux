@@ -5,9 +5,10 @@ use super::{DevicePixels, DevicePoints};
 use crate::driver::hid::HidBroker;
 use crate::event::SimulatorUiState;
 use crate::url::{IosVersion, SimulatorRoute};
-use bevy::app::{App, Plugin};
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
 use std::collections::VecDeque;
@@ -112,7 +113,7 @@ fn retire(
             }
         }
         if let Some(failure) = failure {
-            error!("could not attach an iOS Simulator: {}", failure.0);
+            tracing::error!("could not attach an iOS Simulator: {}", failure.0);
             commands.trigger(OperationCompleted {
                 entity,
                 result: Err(failure.0.clone()),

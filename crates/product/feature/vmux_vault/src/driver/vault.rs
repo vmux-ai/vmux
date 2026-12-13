@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::task::Waker;
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::JobWake;
 
 use crate::host::VaultOperationOutput;

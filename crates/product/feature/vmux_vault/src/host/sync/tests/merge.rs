@@ -3,7 +3,6 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::{IsolatedKeyFixture, VaultHarness};
 use crate::storage::{INDEX_FILE, MANIFEST_FILE, RonMap, VaultRepositoryPath};
-use bevy::prelude::*;
 
 #[test]
 fn initialization_commits_only_encrypted_paths_and_content() {

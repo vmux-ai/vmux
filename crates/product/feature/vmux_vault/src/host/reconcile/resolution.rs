@@ -7,7 +7,8 @@ use super::{
 use crate::driver::reconcile::ReconcileIo;
 use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use vmux_ecs::OperationTarget;

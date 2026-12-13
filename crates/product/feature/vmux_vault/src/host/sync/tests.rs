@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, TaskPool};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{
     Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
 };

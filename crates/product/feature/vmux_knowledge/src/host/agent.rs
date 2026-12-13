@@ -1,6 +1,7 @@
 use crate::outline::{NoteOutline, NotePatcher};
 use crate::{KnowledgeGraph, KnowledgeVault, VaultIo};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
@@ -68,7 +69,7 @@ impl Plugin for KnowledgeAgentPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct AgentPaneQuery<'w, 's> {
     agents: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
     child_of: Query<'w, 's, &'static ChildOf>,

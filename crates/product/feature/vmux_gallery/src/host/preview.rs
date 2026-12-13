@@ -1,9 +1,9 @@
 use super::args::PreviewArgsPlugin;
 use super::interaction::PreviewInteractionPlugin;
 use super::{GalleryPlugin, Preview, PreviewMutation};
-use bevy::prelude::{
-    Add, App, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Plugin, Query,
-    Update,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Add, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Query,
 };
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::{PageMetadata, UiIpcSet, UiStatePlugin, UiStateWrite};

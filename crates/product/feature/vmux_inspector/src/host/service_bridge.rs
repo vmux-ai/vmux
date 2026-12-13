@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
     ConnectionStatus, InspectRemoteRequest, InspectRemoteResponse, RuntimeTargetRow, TraceBoundary,
     TraceQuery, WorldInspectQuery,
@@ -41,7 +42,7 @@ pub(super) struct ServiceRuntimeCatalog {
     pub(super) probe_generation: u64,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct RuntimeScope<'w, 's> {
     pub(super) service: Res<'w, ServiceRuntimeCatalog>,
     pub(super) external: Res<'w, super::socket_bridge::ExternalRuntimeCatalog>,
@@ -91,7 +92,7 @@ struct RemoteInspectOperation {
     generation: u64,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct RemoteSender<'w, 's> {
     seq: ResMut<'w, RemoteInspectSeq>,
     outbound: MessageWriter<'w, ServiceRequest>,

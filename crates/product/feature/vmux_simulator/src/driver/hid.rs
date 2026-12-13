@@ -1,5 +1,5 @@
 use crate::host::{Axe, SimulatorDevice};
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -40,7 +40,7 @@ pub struct HidBrokerIo<'a>(pub &'a HidBroker);
 impl HidBrokerIo<'_> {
     pub fn dispatch(&self, request: HidRequest) {
         if self.0.sender.send(request).is_err() {
-            error!("simulator input worker stopped");
+            tracing::error!("simulator input worker stopped");
         }
     }
 }
@@ -274,7 +274,7 @@ impl HidBrokerClient {
 
     fn run(self, mut receiver: tokio::sync::mpsc::UnboundedReceiver<HidRequest>) {
         if let Err(error) = self.exchange(Vec::new(), Self::BASE_READ_TIMEOUT) {
-            warn!("could not warm simulator input: {error}");
+            tracing::warn!("could not warm simulator input: {error}");
         }
         let mut pending = None;
         loop {
@@ -297,7 +297,7 @@ impl HidBrokerClient {
             }
             let read_timeout = request.read_timeout();
             if let Err(error) = self.exchange(request.primitives, read_timeout) {
-                warn!("fast simulator input failed: {error}");
+                tracing::warn!("fast simulator input failed: {error}");
                 self.fallback(request.fallback);
             }
         }
@@ -375,8 +375,8 @@ impl HidBrokerClient {
         command.args(arguments).args(["--udid", &self.udid]);
         match command.status() {
             Ok(status) if status.success() => {}
-            Ok(status) => warn!("simulator input fallback failed: {status}"),
-            Err(error) => warn!("simulator input fallback failed: {error}"),
+            Ok(status) => tracing::warn!("simulator input fallback failed: {status}"),
+            Err(error) => tracing::warn!("simulator input fallback failed: {error}"),
         }
     }
 

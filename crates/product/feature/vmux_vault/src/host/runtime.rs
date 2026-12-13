@@ -3,8 +3,9 @@ use std::task::Waker;
 use std::time::Duration;
 
 use crate::storage::VaultStorage;
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{Generation, JobWake, SequenceCounter, TaskPoll};
 use vmux_path::PathIdentity;
@@ -85,7 +86,7 @@ impl VaultWatch {
                 }
             })
         {
-            warn!("Vault auto-sync worker init failed: {error}");
+            tracing::warn!("Vault auto-sync worker init failed: {error}");
         }
         if let Err(error) = std::thread::Builder::new()
             .name("vmux-vault-remote-sync".to_string())
@@ -101,7 +102,7 @@ impl VaultWatch {
                 }
             })
         {
-            warn!("Vault remote-sync worker init failed: {error}");
+            tracing::warn!("Vault remote-sync worker init failed: {error}");
         }
         Self {
             debounce_tx,
@@ -671,7 +672,7 @@ mod tests {
 
     #[test]
     fn drain_scan_wakes_job_loop_on_completion() {
-        IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
         let mut app = App::new();
         app.insert_resource(JobWake(Waker::from(counter.clone())))

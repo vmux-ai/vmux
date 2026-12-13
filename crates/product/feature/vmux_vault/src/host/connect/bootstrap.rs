@@ -10,7 +10,8 @@ use super::{
 };
 use crate::driver::vault::VaultWake;
 use crate::storage::{Hex, RecoveryEnvelope, VaultRepositoryPath};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation, OperationRetained, TaskPoll};
 use zeroize::Zeroizing;
 

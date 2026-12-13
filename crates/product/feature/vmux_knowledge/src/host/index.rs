@@ -1,7 +1,8 @@
 use std::result::Result;
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{JobWake, TaskPoll};
 use vmux_path::PathIdentity;
@@ -37,14 +38,14 @@ fn initialize(mut commands: Commands) {
         ))
         .id();
     if let Err(error) = crate::VaultIo::ensure(&vault.root) {
-        warn!("knowledge vault initialization failed: {error}");
+        tracing::warn!("knowledge vault initialization failed: {error}");
         return;
     }
     if let Err(error) = crate::VaultIo::ensure_repository(&vault.root) {
-        warn!("knowledge Git initialization failed: {error}");
+        tracing::warn!("knowledge Git initialization failed: {error}");
     }
     if let Err(error) = crate::driver::AgentConfigPaths::sync_vault(&vault) {
-        warn!("external agent Knowledge sync failed: {error}");
+        tracing::warn!("external agent Knowledge sync failed: {error}");
     }
     commands
         .entity(entity)
@@ -169,7 +170,7 @@ fn finish(
                     snapshot,
                 });
             }
-            Err(error) => warn!("knowledge index refresh failed: {error}"),
+            Err(error) => tracing::warn!("knowledge index refresh failed: {error}"),
         }
     }
 }
@@ -195,7 +196,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path().canonicalize().unwrap();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_app::TaskPoolPlugin::default())
                 .add_plugins(KnowledgeIndexPlugin);
             let owner = app
                 .world_mut()

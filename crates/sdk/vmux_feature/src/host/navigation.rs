@@ -1,5 +1,5 @@
-use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
 use vmux_job::{JobRequest, JobSet};
 

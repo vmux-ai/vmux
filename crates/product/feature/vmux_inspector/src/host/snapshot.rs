@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use bevy::prelude::{
-    App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
-    MessageWriter, On, Plugin, Query, ResMut, Update, With,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader, MessageWriter,
+    On, Query, ResMut, With,
 };
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
 use vmux_ecs::{Operation, OperationTarget, UiEvent};

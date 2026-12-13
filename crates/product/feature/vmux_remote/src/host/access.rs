@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use super::observe::AccountRelayAccess;
 use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,

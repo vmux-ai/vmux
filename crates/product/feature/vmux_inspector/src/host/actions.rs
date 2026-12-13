@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use bevy::prelude::{App, EntityEvent, MessageWriter, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
 use vmux_api::inspect::{AgentPromptKind, InspectorEffectKind};
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_layout::NewTabRequest;

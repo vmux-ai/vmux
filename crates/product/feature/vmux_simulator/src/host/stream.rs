@@ -1,6 +1,6 @@
 use super::device::{Axe, SimulatorDevice};
 use crate::driver::stream::StreamSocketDriver;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -414,16 +414,16 @@ impl SharedStream {
                     continue;
                 }
                 Err(error) => {
-                    warn!("simulator stream listener stopped: {error}");
+                    tracing::warn!("simulator stream listener stopped: {error}");
                     return;
                 }
             };
             if let Err(error) = StreamSocketDriver::set_blocking(&socket) {
-                warn!("simulator stream socket could not become blocking: {error}");
+                tracing::warn!("simulator stream socket could not become blocking: {error}");
                 continue;
             }
             if !Self::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
-                warn!("simulator stream pipe limit reached");
+                tracing::warn!("simulator stream pipe limit reached");
                 continue;
             }
             let (stream, capability, pipes) =
@@ -439,7 +439,7 @@ impl SharedStream {
                 .is_err()
             {
                 active_pipes.fetch_sub(1, Ordering::AcqRel);
-                warn!("could not spawn a stream thread");
+                tracing::warn!("could not spawn a stream thread");
             }
         }
     }
@@ -466,7 +466,7 @@ impl SharedStream {
             return;
         }
         if let Err(error) = socket.write_all(&frame) {
-            warn!("simulator frame write failed: {error}");
+            tracing::warn!("simulator frame write failed: {error}");
         }
     }
 }

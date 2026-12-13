@@ -10,7 +10,8 @@ use crate::driver::vault::{
 use crate::storage::{
     INDEX_FILE, MANIFEST_FILE, OBJECTS_DIR, RECOVERY_DIR, RECOVERY_FILE, RemoteManifest,
 };
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct InspectPlugin;

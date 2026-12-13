@@ -1,10 +1,9 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use bevy::prelude::{
-    App, Commands, Entity, Has, IntoScheduleConfigs, Last, Name, Plugin, Query, Res, Update, With,
-};
-use bevy::time::Time;
+use bevy_app::prelude::{App, Last, Plugin, Update};
+use bevy_ecs::prelude::{Commands, Entity, Has, IntoScheduleConfigs, Name, Query, Res, With};
+use bevy_time::Time;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{UiStateEmitSet, UiStateWrite};
@@ -197,7 +196,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy::prelude::MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             super::super::board::BoardPlugin,
             SyncPlugin,
         ));

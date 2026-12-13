@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use bridge::{DiscoveryOutput, RefsOutput, RegistrationsOutput};
 use lifecycle::BranchLifecyclePlugin;
 use pipeline::BranchPipelinePlugin;

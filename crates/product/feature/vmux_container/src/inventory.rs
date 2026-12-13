@@ -2,9 +2,10 @@ use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
@@ -306,7 +307,7 @@ fn poll(
             Err(error) => {
                 if task.origin == Origin::Cache {
                     if error.kind() != io::ErrorKind::NotFound {
-                        warn!(%error, "could not restore container inventory");
+                        tracing::warn!(%error, "could not restore container inventory");
                     }
                 } else {
                     inventory.error = error.to_string();
@@ -394,7 +395,7 @@ fn poll_save(
         };
         commands.entity(entity).remove::<SaveTask>();
         if let Err(error) = result {
-            warn!(%error, "could not cache container inventory");
+            tracing::warn!(%error, "could not cache container inventory");
         }
     }
 }

@@ -1,6 +1,7 @@
 use super::{RemotePairingInfo, RemotePairingRegistration, RemoteState, RemoteUpdateSet};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::remote::RemotePhase;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
 use vmux_ecs::{Active, Ready};
@@ -98,7 +99,7 @@ fn sync_account_credential(
                     &DeviceId::new(device_id.to_string()),
                     compact,
                 ) {
-                    bevy::log::warn!(%error, "remote: failed to persist account relay assertion");
+                    tracing::warn!(%error, "remote: failed to persist account relay assertion");
                     continue;
                 }
             }

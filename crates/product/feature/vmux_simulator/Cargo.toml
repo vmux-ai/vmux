@@ -27,8 +27,10 @@ vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true }
+bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_input = { workspace = true }
+bevy_tasks = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 libc = "0.2"
 serde_json = { workspace = true }

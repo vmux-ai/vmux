@@ -2,8 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
 use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;

@@ -1,4 +1,4 @@
-use bevy::prelude::{App, Plugin};
+use bevy_app::prelude::{App, Plugin};
 pub(crate) use session::WorkflowSession;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::manifest::FeaturePlugin;

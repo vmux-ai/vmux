@@ -1,4 +1,5 @@
-use bevy::prelude::{App, Plugin, Resource};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Resource;
 pub(crate) use session::InspectorSession;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_feature::manifest::FeaturePlugin;

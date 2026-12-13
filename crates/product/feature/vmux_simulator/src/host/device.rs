@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::string::String;
 
-#[derive(bevy::prelude::Component, Clone)]
+#[derive(bevy_ecs::prelude::Component, Clone)]
 pub struct Axe {
     pub path: PathBuf,
 }
@@ -25,18 +25,16 @@ impl AxeTool<'_> {
     }
 
     pub fn run_detached(mut command: Command) {
-        bevy::tasks::IoTaskPool::get()
+        bevy_tasks::IoTaskPool::get()
             .spawn(async move {
                 let command_debug = format!("{command:?}");
                 match command.status() {
                     Ok(status) if status.success() => {}
                     Ok(status) => {
-                        bevy::log::error!("simulator command failed ({status}): {command_debug}")
+                        tracing::error!("simulator command failed ({status}): {command_debug}")
                     }
                     Err(error) => {
-                        bevy::log::error!(
-                            "could not run simulator command: {error}: {command_debug}"
-                        )
+                        tracing::error!("could not run simulator command: {error}: {command_debug}")
                     }
                 }
             })
@@ -44,7 +42,7 @@ impl AxeTool<'_> {
     }
 }
 
-#[derive(bevy::prelude::Component, Debug, Clone, PartialEq, Eq)]
+#[derive(bevy_ecs::prelude::Component, Debug, Clone, PartialEq, Eq)]
 pub struct SimulatorDevice {
     pub udid: String,
     pub name: String,

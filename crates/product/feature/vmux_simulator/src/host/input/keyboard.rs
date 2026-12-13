@@ -1,6 +1,6 @@
 use super::super::device::{Axe, SimulatorDevice};
 use crate::event::{HardwareButton, SimulatorKeyModifiers};
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -79,7 +79,7 @@ impl SimulatorKeyboardRunner {
         while let Ok(first) = receiver.recv() {
             let batch = SimulatorKeyboardBatch::from_receiver(first, &receiver);
             if let Err(error) = self.execute(batch) {
-                error!("simulator keyboard failed: {error}");
+                tracing::error!("simulator keyboard failed: {error}");
             }
         }
     }

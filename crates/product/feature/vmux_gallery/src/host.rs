@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{App, Component, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Component, Query};
+use bevy_ecs::system::SystemParam;
 use preview::PreviewPlugin;
 use vmux_ecs::{UiIpcEventPlugin, UiState};
 use vmux_feature::manifest::FeaturePlugin;
