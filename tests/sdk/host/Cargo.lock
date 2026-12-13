@@ -1686,7 +1686,6 @@ name = "vmux_app"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
- "libc",
  "vmux_feature",
  "vmux_macro",
  "vmux_profile",
@@ -1698,7 +1697,6 @@ version = "0.0.35"
 dependencies = [
  "chrono",
  "inventory",
- "libc",
  "ron",
  "semver",
  "serde",

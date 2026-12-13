@@ -35,6 +35,8 @@ mod sdk_publish;
 mod ui_state;
 #[path = "conventions/ui_tokens.rs"]
 mod ui_tokens;
+#[path = "conventions/unused_deps.rs"]
+mod unused_deps;
 
 struct Workspace(PathBuf);
 

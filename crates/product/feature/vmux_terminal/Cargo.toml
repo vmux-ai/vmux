@@ -32,7 +32,6 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
-portable-pty = { workspace = true }
 sysinfo = "0.38"
 tokio = { workspace = true }
 url = { workspace = true }

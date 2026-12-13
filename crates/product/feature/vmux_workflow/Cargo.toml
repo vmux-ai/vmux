@@ -15,7 +15,6 @@ host = [
     "vmux_ecs/host",
     "vmux_feature/page-binding",
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:bevy_ecs",
     "dep:vmux_layout",
     "dep:vmux_page",
@@ -38,7 +37,6 @@ libc = "0.2"
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]

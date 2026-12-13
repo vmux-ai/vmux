@@ -3499,7 +3499,6 @@ name = "vmux_app"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
- "libc",
  "vmux_api",
  "vmux_ecs",
  "vmux_extension",
@@ -3572,7 +3571,6 @@ dependencies = [
  "bevy_ecs",
  "chrono",
  "inventory",
- "libc",
  "ron",
  "semver",
  "serde",
@@ -3656,7 +3654,6 @@ dependencies = [
  "url",
  "uuid",
  "vmux_ecs",
- "web-time",
 ]
 
 [[package]]
@@ -3808,7 +3805,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tracing",
  "url",
  "vmux_api",
  "vmux_profile",

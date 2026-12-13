@@ -20,7 +20,6 @@ app = [
     "dep:bevy_cef",
     "dep:chrono",
     "dep:dioxus",
-    "dep:futures-lite",
     "dep:vmux_markdown",
     "dep:vmux_window",
     "dep:similar",
@@ -73,7 +72,6 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["b
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
-futures-lite = { version = "2", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff"], optional = true }
 ignore = "0.4"
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
