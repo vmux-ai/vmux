@@ -19,21 +19,34 @@ use crate::event::LayoutOverlayEvent;
 
 #[derive(Clone, Copy)]
 pub(super) struct ToolbarAnchor {
-    node: Signal<Option<Rc<MountedData>>>,
+    state: Signal<(Option<Rc<MountedData>>, PopupPlacement)>,
 }
 
 impl ToolbarAnchor {
     pub(super) fn provide() {
-        let node = use_signal(|| None);
-        use_context_provider(|| Self { node });
+        let state = use_signal(|| (None, PopupPlacement::new(100000, 40)));
+        use_context_provider(|| Self { state });
     }
 
     fn mount(mut self, node: Rc<MountedData>) {
-        self.node.set(Some(node));
+        let placement = self.state.peek().1;
+        self.state.set((Some(node), placement));
+    }
+
+    pub(super) fn placement(self) -> PopupPlacement {
+        (self.state)().1
+    }
+
+    pub(super) async fn refresh_placement(mut self) -> Option<PopupPlacement> {
+        let anchor = self.measure().await?;
+        let next = PopupPlacement::new(anchor.right, anchor.bottom);
+        let node = self.state.peek().0.clone();
+        self.state.set((node, next));
+        Some(next)
     }
 
     pub(super) async fn measure(self) -> Option<ExtensionPopupAnchor> {
-        let node = self.node.peek().clone()?;
+        let node = self.state.peek().0.clone()?;
         let rect = node.get_client_rect().await.ok()?;
         if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
             return None;

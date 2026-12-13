@@ -28,6 +28,12 @@ Vmux implements a **tmux-like layout model** for web pages, agent Sessions, and 
 - Connected agents can inspect and rearrange the current Space while preserving open pages and edited files.
 - Layout updates are rejected if the workspace state changed concurrently or if a targeted page cannot close safely.
 
+## Toolbar and Chrome Stability
+
+- Interactive toolbar controls preserve fixed box dimensions across idle, hover, active, open, and badged states. Toggling a control or showing a count badge must never shift neighboring icons (use inset rings and positioned overlay badges rather than conditional widths, borders, or inline counters).
+- Right-anchored toolbar modals (Chrome extension popups, browser authentication modals, and the Agent Workflow panel) share the same right-aligned floating panel placement (`ToolbarAnchor`) and rounded elevated surface.
+- Header action panels keep primary actions scannable as single-line click-to-run rows without auto-expanding configuration panels or repeating verbose multi-line descriptions inline.
+
 ## Pins and Bookmark Folders
 
 - **Pins** stay anchored at the top of the sidebar for single-click access across Spaces.

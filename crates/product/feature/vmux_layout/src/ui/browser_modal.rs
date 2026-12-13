@@ -1,6 +1,4 @@
-use super::extension::ToolbarAnchor;
-use super::popup::{PopupLayer, PopupPlacement};
-use crate::event::{LayoutOverlayEvent, LayoutOverlayKind};
+use super::popup::ToolbarPopupPanel;
 use dioxus::prelude::*;
 use std::rc::Rc;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
@@ -11,15 +9,6 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 #[component]
 pub(super) fn BrowserModal(popup: BrowserModalState) -> Element {
     let id = popup.id.clone();
-    let toolbar = use_context::<ToolbarAnchor>();
-    let mut placement = use_signal(|| PopupPlacement::new(100000, 40));
-    use_effect(move || {
-        spawn(async move {
-            if let Some(anchor) = toolbar.measure().await {
-                placement.set(PopupPlacement::new(anchor.right, anchor.bottom));
-            }
-        });
-    });
     let region = BrowserModalRegion {
         id: id.clone(),
         node: use_signal(|| None),
@@ -27,54 +16,33 @@ pub(super) fn BrowserModal(popup: BrowserModalState) -> Element {
     let mut mounted = region.clone();
     let resized = region.clone();
     let viewport = region.clone();
-    use_effect(move || {
-        let _ = placement();
-        region.publish();
-    });
     let close = BrowserModalClose { id: id.clone() };
     let dismiss = close.clone();
-    let overlay = format!("browser-modal-{id}");
-    let opened = overlay.clone();
-    use_effect(move || {
-        let _ = send(&LayoutOverlayEvent {
-            id: opened.clone(),
-            active: true,
-            kind: LayoutOverlayKind::Panel,
-        });
-    });
+    let overlay_id = format!("browser-modal-{id}");
     use_drop(move || {
-        let _ = send(&LayoutOverlayEvent {
-            id: overlay,
-            active: false,
-            kind: LayoutOverlayKind::Panel,
-        });
         let _ = send(&BrowserModalCloseRequest { id });
     });
     rsx! {
-        PopupLayer { label: popup.title.clone(), on_close: move |_| dismiss.close(),
-            on_resize: Some(EventHandler::new(move |_| {
-                viewport.publish();
-                spawn(async move { if let Some(anchor) = toolbar.measure().await { placement.set(PopupPlacement::new(anchor.right, anchor.bottom)); } });
-            })),
+        ToolbarPopupPanel {
+            overlay_id,
+            label: popup.title.clone(),
+            fixed_height: true,
+            on_close: move |_| dismiss.close(),
+            on_resize: Some(EventHandler::new(move |_| viewport.publish())),
+            header { class: "flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3",
+                if let Some(icon) = popup.icon { img { src: icon, alt: "", class: "size-5 shrink-0 object-contain" } }
+                div { class: "min-w-0 flex-1",
+                    p { class: "truncate text-xs font-semibold text-foreground", "{popup.title}" }
+                    p { class: "truncate font-mono text-[10px] text-muted-foreground", "{popup.origin}" }
+                }
+                button { r#type: "button", aria_label: translate("common-close"), class: "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground", onclick: move |_| close.close(),
+                    LineIconView { icon: LineIcon::X, class: "size-3.5".to_string() }
+                }
+            }
             div {
-                class: "absolute flex flex-col overflow-hidden rounded-[12px] bg-background text-foreground shadow-lg ring-1 ring-foreground/10",
-                style: placement().style(360.0, 600.0),
-                onpointerdown: move |event| event.stop_propagation(),
-                header { class: "flex h-10 shrink-0 items-center gap-2 px-3",
-                    if let Some(icon) = popup.icon { img { src: icon, alt: "", class: "size-5 shrink-0 object-contain" } }
-                    div { class: "min-w-0 flex-1",
-                        p { class: "truncate text-sm font-medium", "{popup.title}" }
-                        p { class: "truncate text-[11px] opacity-60", "{popup.origin}" }
-                    }
-                    button { r#type: "button", aria_label: translate("common-close"), class: "flex size-7 items-center justify-center rounded-md opacity-60 hover:bg-current/10 hover:opacity-100", onclick: move |_| close.close(),
-                        LineIconView { icon: LineIcon::X, class: "size-4".to_string() }
-                    }
-                }
-                div {
-                    class: "pointer-events-none min-h-0 w-full flex-1",
-                    onmounted: move |event: MountedEvent| mounted.mount(event.data()),
-                    onresize: move |_: ResizeEvent| resized.publish(),
-                }
+                class: "pointer-events-none min-h-0 w-full flex-1",
+                onmounted: move |event: MountedEvent| mounted.mount(event.data()),
+                onresize: move |_: ResizeEvent| resized.publish(),
             }
         }
     }

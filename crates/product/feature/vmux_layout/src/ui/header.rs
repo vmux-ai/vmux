@@ -15,7 +15,7 @@ use super::tab_drag::TabDrag;
 use super::window_drag::WindowDragRegion;
 use crate::event::{
     HeaderBackRequest, HeaderForwardRequest, HeaderPrivacyMaskToggleRequest, HeaderReloadRequest,
-    HeaderStopRequest, LayoutOverlayEvent, LayoutOverlayKind, StackNavigationState, TabStripState,
+    HeaderStopRequest, StackNavigationState, TabStripState,
 };
 use controls::{HeaderAddressBar, NavButton, TeamFacepile};
 use tab::{NewTabButton, Tab};
@@ -261,11 +261,24 @@ fn HeaderContent() -> Element {
                         button {
                             r#type: "button",
                             aria_pressed: mask_active,
-                            title: translate("browser-privacy-mask-hint"),
-                            class: if mask_active {
-                                "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-foreground/[0.08] px-2 text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.12]"
+                            aria_label: if mask_active {
+                                translate("browser-privacy-readonly")
                             } else {
-                                "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
+                                translate("browser-privacy-mask-hint")
+                            },
+                            title: if mask_active {
+                                format!(
+                                    "{} — {}",
+                                    translate("browser-privacy-readonly"),
+                                    translate("browser-privacy-mask-hint")
+                                )
+                            } else {
+                                translate("browser-privacy-mask-hint")
+                            },
+                            class: if mask_active {
+                                "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-foreground/[0.08] text-foreground ring-1 ring-inset ring-border/70 transition-colors hover:bg-foreground/[0.12]"
+                            } else {
+                                "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
                             },
                             onclick: move |_| {
                                 let _ = send(&HeaderPrivacyMaskToggleRequest);
@@ -279,7 +292,7 @@ fn HeaderContent() -> Element {
                                 class: "size-3.5 shrink-0".to_string(),
                             }
                             if mask_active {
-                                span { class: "hidden sm:inline", {translate("browser-privacy-readonly")} }
+                                span { class: "pointer-events-none absolute right-1 top-1 size-1.5 rounded-full bg-foreground" }
                             }
                         }
                     }
@@ -329,33 +342,6 @@ fn HeaderContent() -> Element {
                                 }
                             }
                         }
-                    }
-                    vmux_annotation::AnnotationTray {
-                        active_url: active_url.clone(),
-                        active_title: active_row
-                            .as_ref()
-                            .map(|row| row.title.clone())
-                            .unwrap_or_default(),
-                        page_kind: if active_url.starts_with("git://")
-                            || active_url.starts_with("vmux://git")
-                        {
-                            "git".to_string()
-                        } else if active_url.starts_with("file://") {
-                            "file".to_string()
-                        } else if active_url.starts_with("http://") || active_url.starts_with("https://") {
-                            "browser".to_string()
-                        } else {
-                            "page".to_string()
-                        },
-                        dismiss_revision: LayoutUi::current()
-                            .use_selector(|ui| ui.overlay_dismiss_revision)(),
-                        on_overlay_active: move |active| {
-                            let _ = send(&LayoutOverlayEvent {
-                                id: "annotation-tray".to_string(),
-                                active,
-                                kind: LayoutOverlayKind::Popover,
-                            });
-                        },
                     }
                     super::workflow::AgentWorkflowMenu {
                         workflows,

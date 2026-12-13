@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Query, Res, ResMut,
+    Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Query, ResMut,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
@@ -19,6 +19,7 @@ use vmux_ecs::UiEvent;
 
 use super::enrich::{
     AnnotationHoverSnapshotRequest, CachedDomNode, HoverCacheLookup, HoverSnapshotCache,
+    NormalizedUrl,
 };
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -52,6 +53,7 @@ impl Plugin for IntakePlugin {
 fn read_commands(
     mut invocations: MessageReader<CommandInvocation>,
     mut state: ResMut<AnnotationState>,
+    mut cache: ResMut<HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     for invocation in invocations.read() {
@@ -62,6 +64,7 @@ fn read_commands(
                 state.drag_preview = None;
                 state.hover_target = None;
                 state.draft = None;
+                cache.last_pointer = None;
             } else {
                 hover_requests.write(AnnotationHoverSnapshotRequest);
             }
@@ -73,6 +76,7 @@ fn read_commands(
 fn on_mode_toggle(
     trigger: On<UiEvent<AnnotationModeToggleRequest>>,
     mut state: ResMut<AnnotationState>,
+    mut cache: ResMut<HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     let req = &trigger.event().payload;
@@ -86,6 +90,7 @@ fn on_mode_toggle(
         state.drag_preview = None;
         state.hover_target = None;
         state.draft = None;
+        cache.last_pointer = None;
     } else {
         state.tray_open = false;
         hover_requests.write(AnnotationHoverSnapshotRequest);
@@ -120,7 +125,7 @@ fn on_drag_start(
 
 fn on_pointer_move(
     trigger: On<UiEvent<AnnotationPointerMoveRequest>>,
-    cache: Res<HoverSnapshotCache>,
+    mut cache: ResMut<HoverSnapshotCache>,
     cached_nodes: Query<&CachedDomNode>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
     mut state: ResMut<AnnotationState>,
@@ -159,11 +164,13 @@ fn on_pointer_move(
     }
     let is_web = req.url.starts_with("http://") || req.url.starts_with("https://");
     if state.tool != AnnotationTool::Auto || !is_web {
+        cache.last_pointer = None;
         if state.hover_target.take().is_some() {
             state.dirty_ui = true;
         }
         return;
     }
+    cache.last_pointer = Some((req.url.clone(), x, y));
     let now = WallTimestamp(SystemTime::now()).secs();
     let lookup = HoverCacheLookup(&cache);
     if lookup.needs_refresh(&req.url, now) {
@@ -178,8 +185,10 @@ fn on_pointer_move(
 
 fn on_hover_clear(
     _trigger: On<UiEvent<AnnotationHoverClearRequest>>,
+    mut cache: ResMut<HoverSnapshotCache>,
     mut state: ResMut<AnnotationState>,
 ) {
+    cache.last_pointer = None;
     if state.hover_target.take().is_some() {
         state.dirty_ui = true;
     }
@@ -206,7 +215,7 @@ fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut
         state
             .hover_target
             .take()
-            .filter(|hover| hover.url == req.url)
+            .filter(|hover| NormalizedUrl(&hover.url).matches(&req.url))
     } else {
         state.hover_target = None;
         None

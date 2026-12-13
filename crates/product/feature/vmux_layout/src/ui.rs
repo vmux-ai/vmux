@@ -4,6 +4,7 @@ use self::extension::{ExtensionPopupModal, ToolbarAnchor};
 use self::header::HeaderView;
 use self::side_sheet::SideSheetView;
 use self::state::LayoutUi;
+use self::workflow::{WorkflowModalHandle, WorkflowPopup};
 use dioxus::prelude::*;
 #[cfg(host)]
 pub(crate) use error::ErrorPage;
@@ -44,6 +45,7 @@ pub struct LayoutPage;
 pub fn Page() -> Element {
     use_theme();
     ToolbarAnchor::provide();
+    WorkflowModalHandle::provide();
     let layout_ui = LayoutUi::use_state();
     layout_ui.provide();
     let layout = layout_ui.use_selector(|state| state.layout.unwrap_or_default());
@@ -98,6 +100,7 @@ pub fn Page() -> Element {
             }
             ExtensionPopup {}
             AuthenticationPopup {}
+            WorkflowPopup {}
         }
     }
 }

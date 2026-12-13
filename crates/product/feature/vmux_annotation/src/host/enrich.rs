@@ -60,6 +60,23 @@ pub(super) struct HoverSnapshotCache {
     pub(super) url: String,
     pub(super) fetched_at_secs: u64,
     pub(super) inflight: bool,
+    pub(super) last_pointer: Option<(String, u16, u16)>,
+}
+
+pub(super) struct NormalizedUrl<'a>(pub(super) &'a str);
+
+impl NormalizedUrl<'_> {
+    pub(super) fn canonical(self) -> String {
+        let trimmed = self.0.trim();
+        let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
+        without_fragment.trim_end_matches('/').to_string()
+    }
+
+    pub(super) fn matches(self, other: &str) -> bool {
+        let left = self.canonical();
+        let right = NormalizedUrl(other).canonical();
+        !left.is_empty() && left == right
+    }
 }
 
 #[derive(Component, Clone, Debug)]
@@ -85,7 +102,8 @@ impl HoverCacheLookup<'_> {
         if self.0.inflight {
             return false;
         }
-        self.0.url != url || now_secs.saturating_sub(self.0.fetched_at_secs) >= HOVER_CACHE_TTL_SECS
+        !NormalizedUrl(&self.0.url).matches(url)
+            || now_secs.saturating_sub(self.0.fetched_at_secs) >= HOVER_CACHE_TTL_SECS
     }
 
     pub(super) fn pick<'a>(
@@ -95,7 +113,7 @@ impl HoverCacheLookup<'_> {
         x_bp: u16,
         y_bp: u16,
     ) -> Option<AnnotationHoverTarget> {
-        if self.0.url != url {
+        if !NormalizedUrl(&self.0.url).matches(url) {
             return None;
         }
         let mut best: Option<(u32, &CachedDomNode)> = None;
@@ -285,6 +303,17 @@ fn apply(
                 }
                 cache.url = url;
                 cache.fetched_at_secs = now;
+                if state.mode_active
+                    && state.draft.is_none()
+                    && state.drag_origin.is_none()
+                    && let Some((ptr_url, px, py)) = cache.last_pointer.as_ref()
+                {
+                    let next_hover = HoverCacheLookup(&cache).pick(&nodes, ptr_url, *px, *py);
+                    if state.hover_target != next_hover {
+                        state.hover_target = next_hover;
+                        state.dirty_ui = true;
+                    }
+                }
                 for node in nodes {
                     commands.spawn(node);
                 }
@@ -328,7 +357,7 @@ fn apply(
             if let AnnotationAnchor::VisualRegion {
                 url, title, region, ..
             } = record.item.anchor.clone()
-                && snapshot_url == url
+                && NormalizedUrl(&snapshot_url).matches(&url)
             {
                 let dom_path = if hit.accessible_name.is_empty() {
                     hit.role.clone()
@@ -513,11 +542,77 @@ mod tests {
             url: url.clone(),
             fetched_at_secs: 1,
             inflight: false,
+            last_pointer: None,
         };
         assert!(
             HoverCacheLookup(&cache)
                 .pick(&nodes, &url, 5000, 5000)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn hover_snapshot_matches_trailing_slash_and_highlights_pointer_on_arrival() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.world_mut().resource_mut::<AnnotationState>().store_root =
+            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .insert_resource(ActiveAnnotationSpace("instant-hover".to_string()));
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
+            payload: AnnotationModeToggleRequest {
+                active: Some(true),
+                tool: Some(AnnotationTool::Auto),
+            },
+        });
+        app.update();
+
+        app.world_mut().trigger(UiEvent {
+            page: Entity::PLACEHOLDER,
+            payload: AnnotationPointerMoveRequest {
+                x_bp: 5000,
+                y_bp: 4500,
+                url: "https://example.com".into(),
+                page_kind: "browser".into(),
+            },
+        });
+        app.update();
+        assert!(
+            app.world()
+                .resource::<AnnotationState>()
+                .hover_target
+                .is_none()
+        );
+
+        let hover_req_id = {
+            let mut q = app.world_mut().query::<&PendingHoverSnapshot>();
+            q.single(app.world()).unwrap().request_id
+        };
+        let snapshot_json = serde_json::json!({
+            "url": "https://example.com/",
+            "viewport": { "width": 1000, "height": 800 },
+            "nodes": [
+                { "ref": 4, "role": "button", "name": "Search", "bbox": [400, 320, 200, 80], "inViewport": true }
+            ]
+        })
+        .to_string();
+        app.world_mut().write_message(BrowserSnapshotResponse {
+            request_id: hover_req_id,
+            result: Ok(snapshot_json),
+        });
+        app.update();
+
+        let hover = app
+            .world()
+            .resource::<AnnotationState>()
+            .hover_target
+            .as_ref()
+            .expect("snapshot arrival should immediately highlight cached pointer");
+        assert_eq!(hover.ref_id, 4);
+        assert_eq!(hover.accessible_name, "Search");
     }
 }

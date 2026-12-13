@@ -6,7 +6,7 @@ use vmux_api::annotation::{
     AnnotationDeleteRequest, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationDraft,
     AnnotationDraftBodyRequest, AnnotationDraftCancelRequest, AnnotationDraftCommitRequest,
     AnnotationItem, AnnotationJumpRequest, AnnotationModeToggleRequest,
-    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest,
+    AnnotationQuickNoteBodyRequest, AnnotationStatus, AnnotationStatusRequest, AnnotationTool,
     AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
 use vmux_ui::components::dropdown::{Dropdown, DropdownAlign, DropdownPopup};
@@ -51,11 +51,11 @@ pub fn AnnotationTray(
     });
 
     let trigger_class = if mode_active {
-        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/15 px-1.5 text-foreground transition-colors hover:bg-primary/20"
+        "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-primary/15 text-foreground ring-1 ring-inset ring-primary/40 transition-colors hover:bg-primary/20"
     } else if tray_open {
-        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md bg-foreground/[0.09] px-1.5 text-foreground transition-colors"
+        "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-foreground/[0.09] text-foreground transition-colors"
     } else if open_count > 0 {
-        "relative flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-foreground transition-colors hover:bg-glass-hover"
+        "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-foreground transition-colors hover:bg-glass-hover"
     } else {
         "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-glass-hover hover:text-foreground"
     };
@@ -76,14 +76,18 @@ pub fn AnnotationTray(
                 r#type: "button",
                 "data-vmux-dropdown-trigger": "true",
                 aria_label: translate("annotate-title"),
+                aria_pressed: mode_active,
                 title: format!("{} (\u{2318}\u{21E7}A)", translate("annotate-title")),
                 class: "{trigger_class}",
                 onclick: move |_| {
-                    let _ = send(&AnnotationTrayToggleRequest { open: None });
+                    let _ = send(&AnnotationModeToggleRequest {
+                        active: Some(!mode_active),
+                        tool: Some(AnnotationTool::Auto),
+                    });
                 },
-                LineIconView { icon: LineIcon::Pencil, class: "size-3.5 shrink-0".to_string() }
+                LineIconView { icon: LineIcon::SquareMousePointer, class: "size-3.5 shrink-0".to_string() }
                 if open_count > 0 {
-                    span { class: "rounded-full bg-foreground/[0.12] px-1 font-mono text-[10px] font-semibold leading-tight text-foreground",
+                    span { class: "pointer-events-none absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-foreground px-1 font-mono text-[9px] font-semibold leading-none text-background",
                         "{open_count}"
                     }
                 }
@@ -94,7 +98,7 @@ pub fn AnnotationTray(
                     class: "w-96 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-border/70 bg-popover p-0 shadow-xl",
                     header { class: "flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5",
                         div { class: "flex min-w-0 items-center gap-2",
-                            LineIconView { icon: LineIcon::Pencil, class: "size-3.5 shrink-0 text-muted-foreground".to_string() }
+                            LineIconView { icon: LineIcon::SquareMousePointer, class: "size-3.5 shrink-0 text-muted-foreground".to_string() }
                             span { class: "truncate text-xs font-semibold text-foreground",
                                 "{translate(\"annotate-title\")}"
                             }
