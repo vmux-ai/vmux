@@ -476,7 +476,6 @@ mod tests {
     fn every_feature_crate_is_covered_by_demo_or_explicit_accounting() {
         const ACCOUNTED_SIBLING_OR_INFRA: &[&str] = &[
             "vmux_account",
-            "vmux_annotation",
             "vmux_bookmark",
             "vmux_cli",
             "vmux_feature",

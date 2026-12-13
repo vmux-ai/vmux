@@ -43,6 +43,7 @@ vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features
 percent-encoding = "2"
 rkyv = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = "0.10"
 url = { workspace = true }
 bevy_app = { workspace = true, optional = true }

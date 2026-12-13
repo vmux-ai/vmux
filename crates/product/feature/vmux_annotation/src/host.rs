@@ -3,8 +3,9 @@ use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
     AnnotationDraftCommitRequest, AnnotationDraftOpenRequest, AnnotationDragEndRequest,
-    AnnotationDragStartRequest, AnnotationJumpRequest, AnnotationModeToggleRequest,
-    AnnotationQuickNoteBodyRequest, AnnotationStatusRequest, AnnotationTrayToggleRequest,
+    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationJumpRequest,
+    AnnotationModeToggleRequest, AnnotationPointerMoveRequest, AnnotationQuickNoteBodyRequest,
+    AnnotationReconcileRequest, AnnotationStatusRequest, AnnotationTrayToggleRequest,
     AnnotationUiState, AnnotationUpdateRequest,
 };
 use vmux_ecs::{UiIpcEventPlugin, UiStatePlugin};
@@ -18,6 +19,7 @@ mod capture;
 mod dispatch;
 mod enrich;
 mod intake;
+mod reconcile;
 mod store;
 mod tool;
 
@@ -54,6 +56,8 @@ impl Plugin for AnnotationPlugin {
                 AnnotationModeToggleRequest,
                 AnnotationTrayToggleRequest,
                 AnnotationDragStartRequest,
+                AnnotationPointerMoveRequest,
+                AnnotationHoverClearRequest,
                 AnnotationDragEndRequest,
                 AnnotationDraftOpenRequest,
                 AnnotationDraftBodyRequest,
@@ -69,10 +73,12 @@ impl Plugin for AnnotationPlugin {
                 AnnotationJumpRequest,
                 AnnotationClearResolvedRequest,
                 AnnotationDispatchSessionRequest,
+                AnnotationReconcileRequest,
             )>::default(),
             store::StorePlugin,
             capture::CapturePlugin,
             enrich::EnrichPlugin,
+            reconcile::ReconcilePlugin,
             intake::IntakePlugin,
             dispatch::DispatchPlugin,
             AnnotationToolPlugin,

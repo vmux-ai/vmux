@@ -6,13 +6,16 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
-    AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
-    AnnotationItem, AnnotationModeToggleRequest, AnnotationStatus, AnnotationTool,
+    AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragPreview,
+    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationHoverTarget, AnnotationItem,
+    AnnotationModeToggleRequest, AnnotationPointerMoveRequest, AnnotationStatus, AnnotationTool,
     AnnotationUiState, VisualRegion,
 };
 use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+
+const POINTER_MOVE_THRESHOLD_BP: u16 = 35;
 
 #[component]
 pub fn AnnotationOverlay(
@@ -29,6 +32,7 @@ pub fn AnnotationOverlay(
     let state = ui.read().clone();
     let mode_active = state.mode_active;
     let canvas_size = use_hook(|| Rc::new(Cell::new((1000.0_f64, 700.0_f64))));
+    let last_pointer = use_hook(|| Rc::new(Cell::new((u16::MAX, u16::MAX))));
 
     use_effect(use_reactive!(|(mode_active)| {
         on_overlay_active.call(mode_active);
@@ -48,12 +52,22 @@ pub fn AnnotationOverlay(
         .collect();
     let size_resize = Rc::clone(&canvas_size);
     let size_down = Rc::clone(&canvas_size);
+    let size_move = Rc::clone(&canvas_size);
     let size_up = Rc::clone(&canvas_size);
+    let move_prev = Rc::clone(&last_pointer);
+    let leave_prev = Rc::clone(&last_pointer);
+    let move_url = active_url.clone();
+    let move_kind = page_kind.clone();
     let up_url = active_url.clone();
     let up_title = active_title.clone();
     let up_kind = page_kind.clone();
     let current_tool = state.tool;
     let has_draft = state.draft.is_some();
+    let drag_preview = state.drag_preview.clone();
+    let hover_target = state
+        .hover_target
+        .clone()
+        .filter(|_| drag_preview.is_none() && !has_draft);
 
     rsx! {
         div {
@@ -91,6 +105,31 @@ pub fn AnnotationOverlay(
                 let (x_bp, y_bp) = CanvasPoint(size_down.get()).to_bp(coords.x, coords.y);
                 let _ = send(&AnnotationDragStartRequest { x_bp, y_bp });
             },
+            onmousemove: move |event: MouseEvent| {
+                if has_draft {
+                    return;
+                }
+                let coords = event.element_coordinates();
+                let (x_bp, y_bp) = CanvasPoint(size_move.get()).to_bp(coords.x, coords.y);
+                let (px, py) = move_prev.get();
+                if px != u16::MAX
+                    && x_bp.abs_diff(px) < POINTER_MOVE_THRESHOLD_BP
+                    && y_bp.abs_diff(py) < POINTER_MOVE_THRESHOLD_BP
+                {
+                    return;
+                }
+                move_prev.set((x_bp, y_bp));
+                let _ = send(&AnnotationPointerMoveRequest {
+                    x_bp,
+                    y_bp,
+                    url: move_url.clone(),
+                    page_kind: move_kind.clone(),
+                });
+            },
+            onmouseleave: move |_| {
+                leave_prev.set((u16::MAX, u16::MAX));
+                let _ = send(&AnnotationHoverClearRequest);
+            },
             onmouseup: move |event: MouseEvent| {
                 if has_draft {
                     return;
@@ -106,6 +145,12 @@ pub fn AnnotationOverlay(
                 });
             },
             AnnotationToolbar { tool: current_tool }
+            if let Some(target) = hover_target {
+                HoverTargetOverlay { target }
+            }
+            if let Some(preview) = drag_preview {
+                DragPreviewOverlay { preview }
+            }
             for item in visible_items {
                 AnnotationMarker { key: "{item.id}", item }
             }
@@ -155,12 +200,60 @@ impl<'a> AnchorMatchesUrl<'a> {
 }
 
 #[component]
+fn DragPreviewOverlay(preview: AnnotationDragPreview) -> Element {
+    let left_pct = f32::from(preview.x_bp) / 100.0;
+    let top_pct = f32::from(preview.y_bp) / 100.0;
+    let width_pct = f32::from(preview.width_bp) / 100.0;
+    let height_pct = f32::from(preview.height_bp) / 100.0;
+    let style = format!(
+        "left:{left_pct:.2}%;top:{top_pct:.2}%;width:{width_pct:.2}%;height:{height_pct:.2}%;"
+    );
+    rsx! {
+        div {
+            "data-vmux-annotation-drag-preview": "true",
+            class: "pointer-events-none absolute rounded-md border-2 border-dashed border-primary bg-primary/15 shadow-sm",
+            style: "{style}",
+            span { class: "absolute -top-5 left-0 rounded bg-primary px-1.5 py-px font-mono text-[10px] font-medium text-primary-foreground shadow",
+                "{width_pct:.0}% × {height_pct:.0}%"
+            }
+        }
+    }
+}
+
+#[component]
+fn HoverTargetOverlay(target: AnnotationHoverTarget) -> Element {
+    let left_pct = f32::from(target.x_bp) / 100.0;
+    let top_pct = f32::from(target.y_bp) / 100.0;
+    let width_pct = f32::from(target.width_bp) / 100.0;
+    let height_pct = f32::from(target.height_bp) / 100.0;
+    let style = format!(
+        "left:{left_pct:.2}%;top:{top_pct:.2}%;width:{width_pct:.2}%;height:{height_pct:.2}%;"
+    );
+    let chip = if target.accessible_name.is_empty() {
+        target.role.clone()
+    } else {
+        format!("{} · {}", target.role, target.accessible_name)
+    };
+    rsx! {
+        div {
+            "data-vmux-annotation-hover-target": "true",
+            class: "pointer-events-none absolute rounded-md border-2 border-primary/85 bg-primary/[0.08] ring-2 ring-primary/20 transition-all duration-75",
+            style: "{style}",
+            span { class: "absolute -top-5 left-0 max-w-60 truncate rounded bg-popover/95 px-1.5 py-px font-mono text-[10px] font-medium text-foreground shadow ring-1 ring-border/70",
+                "{chip}"
+            }
+        }
+    }
+}
+
+#[component]
 fn AnnotationToolbar(tool: AnnotationTool) -> Element {
     rsx! {
         div {
             class: "pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/70 bg-popover/95 px-2.5 py-1 shadow-lg backdrop-blur-md",
             onmousedown: move |event: MouseEvent| event.stop_propagation(),
             onmouseup: move |event: MouseEvent| event.stop_propagation(),
+            onmousemove: move |event: MouseEvent| event.stop_propagation(),
             LineIconView { icon: LineIcon::Pencil, class: "size-3 text-primary".to_string() }
             span { class: "text-[11px] font-medium text-foreground",
                 "{translate(\"annotate-overlay-hint\")}"
@@ -208,6 +301,7 @@ fn AnnotationMarker(item: AnnotationItem) -> Element {
     let Some(region) = AnchorMatchesUrl(&item.anchor).region() else {
         return rsx! {};
     };
+    let stale = item.status == AnnotationStatus::Stale;
     let left_pct = f32::from(region.x_bp) / 100.0;
     let top_pct = f32::from(region.y_bp) / 100.0;
     if region.width_bp > 0 && region.height_bp > 0 {
@@ -216,20 +310,33 @@ fn AnnotationMarker(item: AnnotationItem) -> Element {
         let box_style = format!(
             "left:{left_pct:.2}%;top:{top_pct:.2}%;width:{width_pct:.2}%;height:{height_pct:.2}%;"
         );
+        let box_class = if stale {
+            "pointer-events-none absolute rounded-md border-2 border-dashed border-warning/75 bg-warning/10 opacity-70"
+        } else {
+            "pointer-events-none absolute rounded-md border-2 border-primary bg-primary/10"
+        };
+        let badge_class = if stale {
+            "absolute -left-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1 font-mono text-[10px] font-semibold text-background shadow"
+        } else {
+            "absolute -left-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground shadow"
+        };
         rsx! {
             div {
-                class: "pointer-events-none absolute rounded-md border-2 border-primary bg-primary/10",
+                class: "{box_class}",
                 style: "{box_style}",
-                span { class: "absolute -left-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground shadow",
-                    "{item.number}"
-                }
+                span { class: "{badge_class}", "{item.number}" }
             }
         }
     } else {
         let pin_style = format!("left:{left_pct:.2}%;top:{top_pct:.2}%;");
+        let pin_class = if stale {
+            "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-background bg-warning px-1 font-mono text-[10px] font-semibold text-background opacity-75 shadow-md"
+        } else {
+            "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-background bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground shadow-md"
+        };
         rsx! {
             div {
-                class: "pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-6 min-w-6 items-center justify-center rounded-full border-2 border-background bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground shadow-md",
+                class: "{pin_class}",
                 style: "{pin_style}",
                 "{item.number}"
             }
@@ -277,6 +384,7 @@ fn InlineAnnotationPopover(draft: AnnotationDraft) -> Element {
             style: "{popover_style}",
             onmousedown: move |event: MouseEvent| event.stop_propagation(),
             onmouseup: move |event: MouseEvent| event.stop_propagation(),
+            onmousemove: move |event: MouseEvent| event.stop_propagation(),
             textarea {
                 autofocus: true,
                 rows: 3,

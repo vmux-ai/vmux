@@ -67,4 +67,20 @@
             prompt: "Call annotation_list to inspect every open annotation in the active Space, implement the requested fixes across code and UI, run targeted verification, and call annotation_resolve for each completed item.",
         ),
     ],
+    demos: [
+        (
+            slug: "annotations",
+            category: Developers,
+            tags: ["annotations", "review", "git", "github", "session", "acp"],
+            title: "Review diffs side by side with your coding agent and GitHub",
+            lead: "Keep your Session and vmux://git/ side by side, drop inline comments right on changed lines or visual pins on any page, send feedback straight to the agent, or sync and submit GitHub PR reviews.",
+            prompt: "Review the current branch diff beside the active Session, address inline annotations on src/router.rs, and sync the updated GitHub PR review.",
+            chapters: [
+                (title: "Session + Git side by side", detail: "Keep the ACP Session on the left and vmux://git/ on the right, opening a full file as a Stack on top of Git only when deeper context is needed."),
+                (title: "Inline diff comments & visual pins", detail: "Click + on any diff line to leave a GitHub-style inline comment, or press Cmd+Shift+A on a live preview to snap elements with crop and numbered context PNGs."),
+                (title: "Send feedback to the agent", detail: "Dispatch individual inline notes or the full Annotation Tray to your Session so the agent fixes each item and resolves it via MCP."),
+                (title: "Sync & submit GitHub PR review", detail: "Pull existing GitHub PR review comments into vmux://git/, submit Comment/Approve/Request Changes reviews, or open the GitHub PR page directly for team collaboration."),
+            ],
+        ),
+    ],
 )

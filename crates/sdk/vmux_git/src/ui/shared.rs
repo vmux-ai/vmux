@@ -20,6 +20,7 @@ use section_body::{DiffNextRequest, DiffNextRequestKey, DiffRenderWindow, Visibl
 pub use section_header::GitFooter;
 pub(super) use section_header::ListPager;
 
+mod diff_comments;
 mod geometry;
 mod layout;
 mod layout_update;

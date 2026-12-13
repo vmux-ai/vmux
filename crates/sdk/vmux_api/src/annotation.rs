@@ -100,6 +100,28 @@ pub struct AnnotationDragOrigin {
 }
 
 #[vmux_api::contract(Default, Eq)]
+pub struct AnnotationDragPreview {
+    pub x_bp: u16,
+    pub y_bp: u16,
+    pub width_bp: u16,
+    pub height_bp: u16,
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct AnnotationHoverTarget {
+    pub url: String,
+    pub ref_id: u32,
+    pub css_selector: String,
+    pub role: String,
+    pub accessible_name: String,
+    pub text_excerpt: String,
+    pub x_bp: u16,
+    pub y_bp: u16,
+    pub width_bp: u16,
+    pub height_bp: u16,
+}
+
+#[vmux_api::contract(Default, Eq)]
 pub struct AnnotationItem {
     pub id: String,
     pub number: u32,
@@ -120,6 +142,8 @@ pub struct AnnotationUiState {
     pub open_count: u32,
     pub items: Vec<AnnotationItem>,
     pub drag_origin: Option<AnnotationDragOrigin>,
+    pub drag_preview: Option<AnnotationDragPreview>,
+    pub hover_target: Option<AnnotationHoverTarget>,
     pub draft: Option<AnnotationDraft>,
     pub quick_note_draft: String,
     pub last_error: Option<String>,
@@ -141,6 +165,20 @@ pub struct AnnotationDragStartRequest {
     pub x_bp: u16,
     pub y_bp: u16,
 }
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct AnnotationPointerMoveRequest {
+    pub x_bp: u16,
+    pub y_bp: u16,
+    pub url: String,
+    pub page_kind: String,
+}
+
+#[vmux_api::ui_event(Copy, Default, Eq)]
+pub struct AnnotationHoverClearRequest;
+
+#[vmux_api::ui_event(Copy, Default, Eq)]
+pub struct AnnotationReconcileRequest;
 
 #[vmux_api::ui_event(Default, Eq)]
 pub struct AnnotationDragEndRequest {

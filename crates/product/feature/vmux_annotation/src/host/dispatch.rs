@@ -128,6 +128,9 @@ impl AnchorDetails<'_> {
                 if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str(&format!("   - Crop: {path}\n"));
                 }
+                if let Some(path) = region.context_path.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!("   - Context: {path}\n"));
+                }
             }
             AnnotationAnchor::DiffLine {
                 hunk_header,
@@ -157,6 +160,9 @@ impl AnchorDetails<'_> {
             | AnnotationAnchor::ImageRegion { region, .. } => {
                 if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
                     out.push_str(&format!("   - Crop: {path}\n"));
+                }
+                if let Some(path) = region.context_path.as_deref().filter(|s| !s.is_empty()) {
+                    out.push_str(&format!("   - Context: {path}\n"));
                 }
             }
         }
@@ -218,35 +224,42 @@ fn on_session(
     });
     let mut attachments = Vec::<ChatSubmitAttachment>::new();
     for item in &selected {
-        let crop_path = match &item.anchor {
+        let region = match &item.anchor {
             AnnotationAnchor::VisualRegion { region, .. }
             | AnnotationAnchor::ImageRegion { region, .. }
-            | AnnotationAnchor::BrowserElement { region, .. } => region.crop_path.as_deref(),
+            | AnnotationAnchor::BrowserElement { region, .. } => Some(region),
             AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => None,
         };
-        let Some(path) = crop_path.filter(|s| !s.is_empty()) else {
+        let Some(region) = region else {
             continue;
         };
-        if attachments.iter().any(|existing| existing.path == path) {
-            continue;
+        for maybe_path in [region.crop_path.as_deref(), region.context_path.as_deref()] {
+            let Some(path) = maybe_path.filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            if attachments.iter().any(|existing| existing.path == path) {
+                continue;
+            }
+            let name = path
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("annotation-crop.png")
+                .to_string();
+            attachments.push(ChatSubmitAttachment {
+                path: path.to_string(),
+                name,
+                mime_type: "image/png".to_string(),
+                size: 0,
+            });
         }
-        let name = path
-            .rsplit('/')
-            .next()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("annotation-crop.png")
-            .to_string();
-        attachments.push(ChatSubmitAttachment {
-            path: path.to_string(),
-            name,
-            mime_type: "image/png".to_string(),
-            size: 0,
-        });
     }
     let prompt = AnnotationPromptFormatter(&selected).format(req.extra_instruction.as_deref());
     state.mode_active = false;
     state.tray_open = false;
     state.drag_origin = None;
+    state.drag_preview = None;
+    state.hover_target = None;
     state.draft = None;
     state.dirty_store = true;
     state.dirty_ui = true;
