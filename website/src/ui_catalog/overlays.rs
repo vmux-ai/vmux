@@ -8,13 +8,13 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
 use vmux_ui::components::dropdown::{ActionMenu, MenuItem, MenuSeparator};
 use vmux_ui::components::error_state::{EmptyState, ErrorState};
-use vmux_ui::components::notice::{Notice, NoticeKind};
 use vmux_ui::components::popover::{Popover, PopoverPlacement};
 use vmux_ui::components::toast::{ToastItem, ToastStack, ToastTone};
 use vmux_ui::components::tooltip::{Tooltip, TooltipPlacement};
 use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
+use super::storybook::NoticeStorybookSection;
 
 const CODE_ACCORDION: &str = r#"use dioxus::prelude::*;
 use vmux_ui::components::accordion::{Accordion, AccordionSection};
@@ -159,16 +159,6 @@ fn BuildToasts() -> Element {
     }
 }"#;
 
-const CODE_NOTICE: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::notice::{Notice, NoticeKind};
-
-#[component]
-fn VmStatusNotice() -> Element {
-    rsx! {
-        Notice { kind: NoticeKind::Info, message: "Linux VM ready on localhost:8080".into() }
-    }
-}"#;
-
 const CODE_EMPTY_STATE: &str = r#"use dioxus::prelude::*;
 use vmux_ui::components::error_state::EmptyState;
 use vmux_ui::icon::LineIcon;
@@ -220,7 +210,6 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
     });
     let mut toast_seq = use_signal(|| 1usize);
     let mut toast_action = use_signal(|| "none".to_string());
-    let mut notice_kind = use_signal(|| NoticeKind::Info);
     let mut retry_count = use_signal(|| 0usize);
 
     rsx! {
@@ -491,37 +480,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
             },
         }
 
-        ShowcaseSection {
-            slug: "notice",
-            category: "Feedback",
-            title: "Notice",
-            description: "Inline status banners for Info, Warning, and Error messages.",
-            code: CODE_NOTICE,
-            preview: rsx! {
-                div { class: "space-y-4 rounded-2xl border border-border bg-surface/60 p-6",
-                    Notice {
-                        kind: notice_kind(),
-                        message: match notice_kind() {
-                            NoticeKind::Info => "Linux VM running · Docker ready on localhost:8080".to_string(),
-                            NoticeKind::Warning => "Unstaged changes detected in 2 files before branch switch.".to_string(),
-                            NoticeKind::Error => "Connection to remote relay timed out after 10s.".to_string(),
-                        },
-                    }
-                    div { class: "flex items-center gap-1.5 text-xs",
-                        span { class: "font-mono text-[11px] text-text-faint", "kind" }
-                        for (label, val) in [("info", NoticeKind::Info), ("warning", NoticeKind::Warning), ("error", NoticeKind::Error)] {
-                            Button {
-                                key: "{label}",
-                                variant: if notice_kind() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| notice_kind.set(val),
-                                "{label}"
-                            }
-                        }
-                    }
-                }
-            },
-        }
+        NoticeStorybookSection {}
 
         ShowcaseSection {
             slug: "empty-state",

@@ -131,7 +131,7 @@ async function main() {
         assert.equal(audit.dir, "rtl", `[${route}] must set dir=rtl`);
       }
       if (route === "/ui") {
-        assert.ok(audit.sectionCount >= 67, `[/ui] expected >= 67 sections, got ${audit.sectionCount}`);
+        assert.ok(audit.sectionCount >= 66, `[/ui] expected >= 66 sections, got ${audit.sectionCount}`);
         const presetColors = await page.evaluate(() => {
           const ocean = document.querySelector('#preset-matrix [data-preset="ocean"] .vmux-primary-action');
           const sakura = document.querySelector('#preset-matrix [data-preset="sakura"] .vmux-primary-action');
@@ -152,13 +152,17 @@ async function main() {
           presetColors.ocean,
           "[/ui#preset-matrix] Sakura and Ocean Primary buttons must render distinct preset accents"
         );
-        await page.locator("#playground button", { hasText: "Destructive" }).first().click();
+        await page.locator("#button button", { hasText: "Destructive" }).first().click();
+        await page.waitForTimeout(100);
+        await page.locator('#button [role="tab"]', { hasText: "Code" }).click();
         await page.waitForTimeout(150);
-        const generatedText = await page.locator('[data-playground-code="true"]').innerText();
+        const generatedText = await page.locator('[data-storybook-code="button"]').innerText();
         assert.ok(
           generatedText.includes("ButtonVariant::Destructive"),
-          "[/ui#playground] clicking Destructive must update generated RSX code live"
+          "[/ui#button] clicking Destructive must update generated RSX code live"
         );
+        await page.locator('#button [role="tab"]', { hasText: "Preview" }).click();
+        await page.waitForTimeout(100);
 
         await page.locator("#dialog button", { hasText: "Open Dialog" }).click();
         await page.locator('[role="dialog"]').first().waitFor({ state: "visible", timeout: 4000 });
