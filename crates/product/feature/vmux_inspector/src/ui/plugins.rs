@@ -118,7 +118,7 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
                     {translate("inspector-view-in-ecs")}
                 }
                 Button {
-                    variant: ButtonVariant::Ghost,
+                    variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
                         let _ = send(&InspectorAgentActionRequest {
@@ -129,7 +129,7 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
                     {translate("inspector-agent-explain")}
                 }
                 Button {
-                    variant: ButtonVariant::Ghost,
+                    variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
                         let _ = send(&InspectorAgentActionRequest {

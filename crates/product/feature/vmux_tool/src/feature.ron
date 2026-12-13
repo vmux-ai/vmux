@@ -190,16 +190,16 @@
                                 id: "tool.mcp.doctor",
                                 name: "doctor",
                                 arguments: [
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
                                 ],
                             ),
                             (
                                 id: "tool.mcp.sync",
                                 name: "sync",
                                 arguments: [
-                                    (id: "agent", long: Some("agent"), required: true, value_name: Some("AGENT")),
-                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
-                                    (id: "dry_run", long: Some("dry-run"), flag: true),
+                                    (id: "agent", long: Some("agent"), required: true, value_name: Some("AGENT"), help: Some("Target ACP agent config to sync (claude, codex, gemini, vibe)")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
+                                    (id: "dry_run", long: Some("dry-run"), flag: true, help: Some("Print rendered agent MCP config without writing to disk")),
                                 ],
                             ),
                         ],
