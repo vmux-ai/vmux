@@ -1,7 +1,7 @@
 use super::*;
 use crate::event::{ChatComposerEffect, ModelOptionEntry, ModelState};
 use crate::state::ChatUiState;
-use bevy::MinimalPlugins;
+use bevy_time::TimePlugin;
 use vmux_command::CommandInvocation;
 use vmux_ecs::UiStateWrite;
 
@@ -95,7 +95,7 @@ impl Echo {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            TimePlugin,
             FeaturePlugin::<crate::Feature>::default(),
             ChatKeyPlugin,
         ))

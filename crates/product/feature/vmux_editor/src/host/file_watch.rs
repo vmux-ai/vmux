@@ -2,7 +2,8 @@ use std::collections::HashSet;
 #[cfg(test)]
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::watch::{FileWatch, FileWatchPlugin, FileWatchSet};
 use vmux_path::PathIdentity;
 
@@ -104,9 +105,12 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let (sender, wake) = mpsc::channel();
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, FileLifecyclePlugin))
-                .insert_non_send(Browsers::default())
-                .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                FileLifecyclePlugin,
+            ))
+            .insert_non_send(Browsers::default())
+            .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
             Self {
                 app,
                 directory,

@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
 use vmux_ecs::event::*;
 
 use super::{
@@ -69,7 +70,7 @@ type DirectoryQuery<'w, 's> = Query<
     ),
 >;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct ExplorerTreeLookup<'w, 's> {
     trees: Query<'w, 's, &'static ExplorerTree>,
     directories: Query<
@@ -118,7 +119,7 @@ impl ExplorerTreeLookup<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct ExplorerTreeActions<'w, 's> {
     trees: Query<'w, 's, (Entity, &'static mut ExplorerTree)>,
     directories: DirectoryQuery<'w, 's>,

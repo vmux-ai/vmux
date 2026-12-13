@@ -13,9 +13,12 @@ struct StartFixture(App);
 impl StartFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((bevy::MinimalPlugins, ChatHostPlugin))
-            .add_message::<CreateRequest>()
-            .add_message::<PageOpenRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ChatHostPlugin,
+        ))
+        .add_message::<CreateRequest>()
+        .add_message::<PageOpenRequest>();
         Self(app)
     }
 
@@ -339,7 +342,7 @@ fn a_launcher_uses_its_selected_directory_when_another_pane_is_active() {
         ))
         .id();
     let modal = app.world_mut().spawn_empty().id();
-    let mut state = bevy::ecs::system::SystemState::<PromptTarget>::new(app.world_mut());
+    let mut state = bevy_ecs::system::SystemState::<PromptTarget>::new(app.world_mut());
     let target = state.get(app.world()).unwrap();
     assert_eq!(
         target.cwd(launcher, stack),
@@ -395,7 +398,7 @@ impl Published {
 fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
-        bevy::prelude::MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::history::HistoryPlugin,
         crate::QueuePlugin,
         vmux_ecs::OperationPlugin,

@@ -1,4 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
@@ -45,7 +47,7 @@ mod tests;
 
 pub(super) struct TranscriptPlugin;
 
-impl bevy::prelude::Plugin for TranscriptPlugin {
+impl bevy_app::prelude::Plugin for TranscriptPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<DeadlinePlugin<StreamFlush>>() {
             app.add_plugins(DeadlinePlugin::<StreamFlush>::default());
@@ -77,7 +79,7 @@ impl bevy::prelude::Plugin for TranscriptPlugin {
                 track_turn_duration,
                 reset_navigated,
                 attach,
-                bevy::ecs::schedule::ApplyDeferred,
+                bevy_ecs::schedule::ApplyDeferred,
                 push_to_page,
             )
                 .chain()
@@ -209,7 +211,7 @@ pub(super) struct ChatProjection {
 }
 
 fn track_turn_duration(
-    real_time: Option<Res<Time<bevy::time::Real>>>,
+    real_time: Option<Res<Time<bevy_time::Real>>>,
     virtual_time: Option<Res<Time>>,
     mut sessions: Query<(&RunState, &mut AgentTurnMeta), Changed<RunState>>,
 ) {

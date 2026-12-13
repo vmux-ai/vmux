@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::{JobWake, OperationCompleted, OperationState, TaskPoll};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::{FolderPickResult, NativeDialogSet};

@@ -2,8 +2,9 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use vmux_ecs::UiPageReady;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::knowledge::{
     MarkdownRevisionDiffState, MarkdownRevisionRow, MarkdownRevisionRowKind,
 };

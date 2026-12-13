@@ -2,7 +2,7 @@ use super::LspOrigin;
 use crate::lsp::OpenDoc;
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_lsp::Transport;
 use vmux_path::PathIdentity;
 

@@ -1,5 +1,6 @@
 use crate::text::DisplayCells;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::*;
 
@@ -240,6 +241,7 @@ impl EditReadOnlyItem<'_, '_> {
 mod tests {
     use super::*;
     use crate::host::editor::FileView;
+    use bevy_time::Time;
 
     #[test]
     fn dirty_views_flush_on_their_own_interval_and_release_the_timer() {

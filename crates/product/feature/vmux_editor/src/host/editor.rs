@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::wrap::WrapView;
 use crate::host::edit::EditCore;
@@ -226,7 +226,7 @@ impl EditorBundle {
     }
 }
 
-#[derive(bevy::ecs::query::QueryData)]
+#[derive(bevy_ecs::query::QueryData)]
 #[query_data(mutable)]
 pub(crate) struct Edit {
     pub core: EditCore,

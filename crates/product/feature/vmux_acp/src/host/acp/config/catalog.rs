@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_command::{ContributedAgentModels, ContributedAgentModes};
 use vmux_ecs::UiEvent;
@@ -9,7 +10,7 @@ use crate::host::model_selection::{
 
 pub(super) struct CatalogPlugin;
 
-impl bevy::prelude::Plugin for CatalogPlugin {
+impl bevy_app::prelude::Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(start_select_model)
             .add_observer(start_select_mode)

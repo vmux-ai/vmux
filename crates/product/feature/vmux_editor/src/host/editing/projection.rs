@@ -1,6 +1,7 @@
 use super::document::Edited;
 use super::*;
-use bevy::prelude::{App, Commands, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Commands, On, Query};
 
 pub(super) struct ProjectionPlugin;
 

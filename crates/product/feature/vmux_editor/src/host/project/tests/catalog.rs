@@ -1,4 +1,4 @@
-use bevy::tasks::IoTaskPool;
+use bevy_tasks::IoTaskPool;
 use std::collections::HashMap;
 use std::path::Path;
 use vmux_ecs::UiPageReady;

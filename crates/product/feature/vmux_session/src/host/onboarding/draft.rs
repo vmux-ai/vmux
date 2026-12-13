@@ -169,6 +169,6 @@ fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
         });
     match result {
         Ok(()) => draft.dirty = false,
-        Err(error) => bevy::log::warn!("agent setup could not be saved: {error}"),
+        Err(error) => tracing::warn!("agent setup could not be saved: {error}"),
     }
 }

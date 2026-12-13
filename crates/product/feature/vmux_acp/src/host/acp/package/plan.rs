@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_artifact::archive::ArchiveKind;
 use vmux_artifact::package_path::{PackageName, PackagePath};

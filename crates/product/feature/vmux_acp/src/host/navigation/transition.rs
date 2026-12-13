@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{PageMetadata, PageOpenTask, UiState};
 use vmux_session::Route;
 use vmux_session::event::{ChatSnapshot, ChatTranscriptState};
@@ -123,22 +123,22 @@ impl TransitionProjection<'_, '_> {
             Route::Setup => PageMetadata {
                 url: Route::Setup.url(),
                 title: translate("onboarding-setup"),
-                ..default()
+                ..Default::default()
             },
             Route::Manager => PageMetadata {
                 url: Route::manager_url(url).unwrap_or_else(|| Route::Manager.url()),
                 title: translate("sessions-title"),
-                ..default()
+                ..Default::default()
             },
             Route::Session(id) => PageMetadata {
                 url: Route::Session(id.clone()).url(),
                 title: id.0.clone(),
-                ..default()
+                ..Default::default()
             },
             Route::Provider { .. } => PageMetadata {
                 url: url.to_string(),
                 title: translate("sessions-title"),
-                ..default()
+                ..Default::default()
             },
         }
     }

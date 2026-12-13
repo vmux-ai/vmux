@@ -41,10 +41,14 @@ libc = "0.2"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 base64 = "0.22"
-bevy = { workspace = true }
+bevy_app = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
+bevy_math = { workspace = true }
 bevy_reflect = { workspace = true }
+bevy_tasks = { workspace = true }
+bevy_time = { workspace = true }
+bevy_transform = { workspace = true }
 chardetng = "1"
 crossbeam-channel = { workspace = true }
 encoding_rs = "0.8"

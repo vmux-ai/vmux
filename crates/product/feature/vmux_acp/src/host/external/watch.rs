@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::task::Waker;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
 use vmux_ecs::{EntityTarget, JobWake};
@@ -27,7 +28,7 @@ use super::{ConversationSource, ExternalPhase, SourcePaths};
 
 pub(super) struct WatchPlugin;
 
-impl bevy::prelude::Plugin for WatchPlugin {
+impl bevy_app::prelude::Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

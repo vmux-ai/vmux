@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
 use vmux_job::{JobRequest, JobResult};
@@ -478,7 +479,8 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{Add, App, Commands, Entity, Name, On, Plugin, Query, Res, Resource, With};
+    use bevy_app::prelude::{App, Plugin};
+    use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, Resource, With};
     use vmux_tool::io::{DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes};
 
     #[derive(Resource)]

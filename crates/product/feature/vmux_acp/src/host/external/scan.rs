@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
 use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
 use vmux_session::provider::{
@@ -24,7 +25,7 @@ use crate::AcpSessionId;
 
 pub(super) struct ScanPlugin;
 
-impl bevy::prelude::Plugin for ScanPlugin {
+impl bevy_app::prelude::Plugin for ScanPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

@@ -1,6 +1,7 @@
 use super::document::Edited;
 use super::*;
-use bevy::prelude::{App, Commands, Entity, EntityEvent, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Commands, Entity, EntityEvent, On, Query};
 
 pub(super) struct EffectsPlugin;
 

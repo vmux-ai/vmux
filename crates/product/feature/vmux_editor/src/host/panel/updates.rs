@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::{CompletionResult, FilePanel, FilePanelMut, ReferencesResult};
 use crate::host::editor::{EditReadOnly, Editor, FileView};

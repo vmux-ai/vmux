@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::time::Duration;
 use vmux_ecs::event::{
@@ -78,7 +79,7 @@ impl PackageNoticeExpiry {
     const FAILED: Duration = Duration::from_millis(6_000);
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PackageTargets<'w, 's> {
     views: Query<'w, 's, (Entity, &'static crate::host::editor::FileView)>,
     registry: Single<'w, 's, &'static LspRegistry>,
@@ -116,7 +117,7 @@ impl PackageTargets<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PackageNotices<'w, 's> {
     active: Query<'w, 's, (Entity, &'static PackageNotice)>,
     clock: Option<Res<'w, Clock>>,

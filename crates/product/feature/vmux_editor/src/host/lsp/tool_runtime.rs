@@ -2,8 +2,9 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 use vmux_tool::{ToolProviderTarget, ToolStoreTarget};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::CurrentProfile;
 use vmux_tool::{ToolProviderId, ToolStore};
 

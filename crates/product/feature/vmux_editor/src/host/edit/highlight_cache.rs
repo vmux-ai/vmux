@@ -7,7 +7,7 @@ use vmux_ecs::event::{FileLine, StyledSpan};
 
 use crate::host::highlight::Highlighter;
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct HighlightCache {
     syntax: &'static SyntaxReference,
     theme: &'static Theme,

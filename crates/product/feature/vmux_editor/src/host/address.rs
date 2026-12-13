@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressRequest,
     PageAddressUiState, PageAddressUiStatePatch,
@@ -528,13 +528,16 @@ mod tests {
         let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(Entity, String)>::new()));
         let recorded = opened.clone();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AddressPlugin))
-            .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
-                recorded
-                    .lock()
-                    .unwrap()
-                    .push((event.page, event.payload.path.clone()));
-            });
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AddressPlugin,
+        ))
+        .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
+            recorded
+                .lock()
+                .unwrap()
+                .push((event.page, event.payload.path.clone()));
+        });
         let page = app
             .world_mut()
             .spawn((
@@ -605,7 +608,10 @@ mod tests {
     #[test]
     fn file_breadcrumbs_stay_relative_without_workspace_context() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AddressPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AddressPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((

@@ -1,6 +1,7 @@
 use super::{ProjectCatalogTask, ProjectCollectionViews, ProjectPageCatalog, ProjectPageRevision};
 use crate::project::{ProjectCatalogView, ProjectUiState, ProjectView};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{
     JobWake, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision, TaskPoll,
 };

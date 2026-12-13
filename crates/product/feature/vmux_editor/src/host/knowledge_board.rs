@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::knowledge::{
     KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
     KnowledgeKanbanMoveRequest, KnowledgeKanbanState, KnowledgePropertyKind,
@@ -356,7 +357,10 @@ mod tests {
         )
         .unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            KnowledgeBoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(FileView {
@@ -392,7 +396,10 @@ mod tests {
         fs::write(&outside, "---\nstatus: Keep\n---\nSecret\n").unwrap();
         let traversal = board_dir.join("..").join("outside.md");
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            KnowledgeBoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(FileView {
@@ -421,7 +428,10 @@ mod tests {
         let note = dir.path().join("pipeline.md");
         fs::write(&note, "---\ntitle: Deal\nstage: Applied\n---\n\nBody.\n").unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            KnowledgeBoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(FileView {
@@ -446,7 +456,10 @@ mod tests {
     #[test]
     fn page_ready_marks_board_mode_dirty() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, KnowledgeBoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            KnowledgeBoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(DirectoryBoardMode {

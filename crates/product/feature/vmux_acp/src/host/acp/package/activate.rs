@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_artifact::activation::{
     self, Completed as ActivationComplete, Request as Activation, RestoreFailed,
 };

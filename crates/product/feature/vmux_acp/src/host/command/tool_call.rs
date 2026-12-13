@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
 use vmux_ecs::JsonArguments;
 use vmux_ecs::service::ServiceRequest;
@@ -13,7 +14,7 @@ use super::CommandSet;
 
 pub(super) struct ToolCallPlugin;
 
-impl bevy::prelude::Plugin for ToolCallPlugin {
+impl bevy_app::prelude::Plugin for ToolCallPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
             .add_systems(
@@ -186,7 +187,7 @@ mod tests {
     fn agent_tools_dispatch_through_the_owning_world() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::<TestFeature>::default(),
             ToolRegistryPlugin,
         ))

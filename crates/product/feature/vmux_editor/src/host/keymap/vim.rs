@@ -55,7 +55,7 @@ impl Recorded {
     }
 }
 
-#[derive(bevy::prelude::Component, Default, Clone)]
+#[derive(bevy_ecs::prelude::Component, Default, Clone)]
 pub struct VimKeymap {
     pub(crate) applied_config: Option<crate::keymap::KeymapConfig>,
     count: Option<usize>,

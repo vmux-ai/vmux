@@ -4,8 +4,8 @@ use crate::host::editor::EditReadOnly;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use bevy::ecs::system::Command;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
 use vmux_ecs::Order;
 
 use super::fold_preferences::FileId;
@@ -86,7 +86,7 @@ impl Command for EvictDeletedBuffers {
 #[derive(Component)]
 pub(super) struct Modified(Option<SystemTime>);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Buffers<'w, 's> {
     owners: Query<'w, 's, ()>,
     children: Query<'w, 's, &'static Children>,

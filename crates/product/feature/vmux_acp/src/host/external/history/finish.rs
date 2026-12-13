@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_session::history::{
     Committed as HistoryCommitted, Read as HistoryRead, Ready as HistoryReady,
@@ -18,7 +19,7 @@ use crate::host::external::state::{
 
 pub(super) struct FinishPlugin;
 
-impl bevy::prelude::Plugin for FinishPlugin {
+impl bevy_app::prelude::Plugin for FinishPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, finish.in_set(HistoryPhase::Finish))
             .add_systems(Update, commit.after(HistoryReady));
@@ -122,7 +123,7 @@ fn commit(
             .remove::<(ConversationLoadPending, EntityTarget<HistoryRead>)>();
         if page.is_some() {
             if let Err(error) = &completed.result {
-                bevy::log::warn!("failed to read older provider history: {error}");
+                tracing::warn!("failed to read older provider history: {error}");
             }
             commands.entity(operation).despawn();
             continue;
@@ -166,7 +167,7 @@ fn commit(
             }
             Ok(false) => {}
             Err(error) if source_matches => {
-                bevy::log::warn!("failed to read provider conversation: {error}");
+                tracing::warn!("failed to read provider conversation: {error}");
                 commands.entity(session).remove::<TranscriptLoading>();
             }
             Err(_) => {}

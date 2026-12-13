@@ -1,7 +1,8 @@
 use super::{Activating, CleanupFailed, CleanupFor, Downloading, Released, RetriedCleanup};
 use crate::lsp::activation;
 use crate::lsp::install_io::{Download, Prepare};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationState, OperationTarget};

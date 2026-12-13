@@ -2,7 +2,8 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
@@ -281,7 +282,7 @@ fn request_save(
         let bytes = match record.encode() {
             Ok(bytes) => bytes,
             Err(error) => {
-                bevy::log::warn!("acp: failed to encode handoff metadata: {error}");
+                tracing::warn!("acp: failed to encode handoff metadata: {error}");
                 continue;
             }
         };
@@ -304,7 +305,7 @@ fn apply_save(
 ) {
     for (operation, result) in &completed {
         if let Err(error) = &result.0 {
-            bevy::log::warn!("acp: failed to persist handoff metadata: {error}");
+            tracing::warn!("acp: failed to persist handoff metadata: {error}");
         }
         commands.entity(operation).despawn();
     }
@@ -314,7 +315,7 @@ fn apply_save(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
     use vmux_api::session::{AssistantBlock, Message};
 
     use super::*;
@@ -328,8 +329,11 @@ mod tests {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, HandoffPlugin))
-                .add_message::<crate::host::event::AcpSessionCreated>();
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                HandoffPlugin,
+            ))
+            .add_message::<crate::host::event::AcpSessionCreated>();
             app.world_mut()
                 .spawn(HandoffRoot(directory.path().to_path_buf()));
             app.update();

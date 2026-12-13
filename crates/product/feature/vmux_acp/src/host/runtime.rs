@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AcpSessionConfig, ClientMessage, SharedMessage};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::team::Profile;
@@ -25,7 +26,7 @@ pub(super) struct AcpSessionConfigSet;
 
 pub(super) struct RuntimePlugin;
 
-impl bevy::prelude::Plugin for RuntimePlugin {
+impl bevy_app::prelude::Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
@@ -117,7 +118,7 @@ fn workspace(
             std::path::Path::new(&event.workspace_cwd),
             &event.branch,
         ) else {
-            bevy::log::warn!(sid = %event.sid, "ignored invalid ACP worktree metadata");
+            tracing::warn!(sid = %event.sid, "ignored invalid ACP worktree metadata");
             continue;
         };
         let cwd = validated.cwd;

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::editor::KeymapKind;
 use vmux_command::CommandInvocation;
 use vmux_ecs::event::FileViewMode;
@@ -45,7 +46,7 @@ fn decode_fixture(
     decode(trigger, documents, modes, preview, dispatch);
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct CommandDispatch<'w, 's> {
     commands: Commands<'w, 's>,
 }

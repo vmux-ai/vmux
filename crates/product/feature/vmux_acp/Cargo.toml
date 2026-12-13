@@ -35,10 +35,12 @@ app = [
     "approvals",
     "vmux_ecs/host",
     "dep:base64",
-    "dep:bevy",
     "dep:bevy_cef",
     "dep:bevy_ecs",
     "dep:bevy_reflect",
+    "dep:bevy_tasks",
+    "dep:bevy_time",
+    "dep:bevy_window",
     "dep:chrono",
     "dep:crossbeam-channel",
     "dep:image",
@@ -91,9 +93,11 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 agent-client-protocol = { version = "1.0.1", optional = true }
 base64 = { version = "0.22", optional = true }
-bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 bevy_reflect = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
+bevy_time = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 rusqlite = { workspace = true, optional = true }

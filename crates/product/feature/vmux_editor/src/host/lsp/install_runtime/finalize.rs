@@ -3,7 +3,8 @@ use crate::host::lsp::install_io::{Link, MakeExecutable, WriteReceipt};
 use vmux_ecs::{Operation, OperationTarget};
 use vmux_tool::io::TemporaryTransfer;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_job::{JobRequest, JobResult};

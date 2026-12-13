@@ -1,5 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 

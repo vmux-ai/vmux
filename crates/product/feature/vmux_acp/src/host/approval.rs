@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
@@ -10,7 +11,7 @@ use crate::host::event::{AgentApprovalReply, ApprovalDecision};
 
 pub(super) struct ApprovalPlugin;
 
-impl bevy::prelude::Plugin for ApprovalPlugin {
+impl bevy_app::prelude::Plugin for ApprovalPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<crate::approval::ApprovalPlugin>() {
             app.add_plugins(crate::approval::ApprovalPlugin);

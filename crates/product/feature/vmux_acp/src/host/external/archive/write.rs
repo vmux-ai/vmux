@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::task::Waker;
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
@@ -18,7 +19,7 @@ pub(super) struct ArchiveRetryDeadline;
 
 pub(super) struct WritePlugin;
 
-impl bevy::prelude::Plugin for WritePlugin {
+impl bevy_app::prelude::Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
@@ -338,7 +339,7 @@ fn finish(
                         .insert(RefreshRequested);
                 }
                 Err(error) => {
-                    bevy::log::warn!("failed to archive Codex session: {}", error.message);
+                    tracing::warn!("failed to archive Codex session: {}", error.message);
                     commands
                         .entity(operation)
                         .insert(vmux_ecs::OperationState::Failed);

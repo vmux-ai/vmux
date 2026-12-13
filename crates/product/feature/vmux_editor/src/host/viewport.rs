@@ -1,8 +1,10 @@
 use crate::host::editor::{Edit, EditItem};
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
 #[cfg(test)]
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     FileCursorEvent, FileFoldToggle, FileResizeEvent, FileScrollByEvent, FileScrollEvent,
     FileViewportPatch,
@@ -628,8 +630,11 @@ mod tests {
                 crate::host::fold::FoldState::default(),
             );
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ViewportPlugin))
-                .insert_non_send(Browsers::default());
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ViewportPlugin,
+            ))
+            .insert_non_send(Browsers::default());
             let entity = app
                 .world_mut()
                 .spawn((

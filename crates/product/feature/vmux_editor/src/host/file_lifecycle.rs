@@ -5,8 +5,10 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use vmux_ecs::UiPageReady;
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
 use vmux_ecs::event::*;
 use vmux_ecs::watch::{FileWatchEvent, FileWatchReconciled};
 
@@ -272,8 +274,11 @@ mod tests {
     impl FileView {
         fn test_app() -> App {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, FileLifecyclePlugin))
-                .insert_non_send(Browsers::default());
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                FileLifecyclePlugin,
+            ))
+            .insert_non_send(Browsers::default());
             app
         }
 

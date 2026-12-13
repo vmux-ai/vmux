@@ -2,9 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};

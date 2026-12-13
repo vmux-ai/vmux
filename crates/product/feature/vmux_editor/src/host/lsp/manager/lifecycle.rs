@@ -4,11 +4,11 @@ use crate::host::markdown::ParsedNote;
 use crate::lsp::OpenDoc;
 use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::EditorCapability;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};

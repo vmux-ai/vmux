@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::prelude::{Added, App, Commands, Component, Entity, Plugin, Query, With};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query, With};
 use serde::Deserialize;
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps, FeatureManifestOwner};
 #[cfg(test)]
@@ -183,7 +184,7 @@ mod tests {
     fn load_ignores_other_feature_policies() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::<crate::Feature>::default(),
             FeaturePlugin::<ForeignFeature>::default(),
         ));

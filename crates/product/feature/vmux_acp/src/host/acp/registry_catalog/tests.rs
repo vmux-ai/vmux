@@ -3,7 +3,8 @@ use crate::host::acp::{
     AcpInstallJob, AcpInstallOutcome, AcpInstallRequest, AcpInstallResult, AcpInstallWaiter,
     AcpLaunchStarted, InstallState,
 };
-use bevy::prelude::{App, Entity, Name};
+use bevy_app::prelude::App;
+use bevy_ecs::prelude::{Entity, Name};
 use vmux_ecs::profile::{ActiveProfile, Profile};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};

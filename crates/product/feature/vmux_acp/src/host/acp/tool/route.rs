@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};

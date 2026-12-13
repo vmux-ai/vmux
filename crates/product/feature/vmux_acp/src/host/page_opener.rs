@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::{
     Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
@@ -421,7 +422,7 @@ impl PageOpener<'_, '_> {
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
 
     use super::*;
 

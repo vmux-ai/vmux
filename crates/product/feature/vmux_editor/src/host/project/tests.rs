@@ -53,7 +53,7 @@ impl ProjectPage {
     fn at(root: &Path, url: &str) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))
@@ -67,7 +67,7 @@ impl ProjectPage {
             vmux_ecs::profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
         ));
         let mut registrations =
-            bevy::ecs::system::SystemState::<Registrations>::new(app.world_mut());
+            bevy_ecs::system::SystemState::<Registrations>::new(app.world_mut());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             app.update();

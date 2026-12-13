@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     FileBreadcrumbRequest, FileBreadcrumbState, FileDirEntry, FileDirectoryActivateRequest,
     FileDirectoryAscendRequest, FileDirectoryBackRequest, FileDirectoryDescendRequest,
@@ -227,7 +228,7 @@ mod tests {
             fs::write(root.path().join("child/file.rs"), "").unwrap();
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 DirectoryPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_ecs::event::FileUiState>::default(),
             ))

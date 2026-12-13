@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_ecs::{CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged};
 
@@ -9,7 +10,7 @@ struct EditorContribution(String);
 
 pub(super) struct CommandBarPlugin;
 
-impl bevy::app::Plugin for CommandBarPlugin {
+impl bevy_app::Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(contribute)
             .add_observer(open_path)

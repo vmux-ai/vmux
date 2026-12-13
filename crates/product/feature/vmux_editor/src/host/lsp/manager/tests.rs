@@ -84,7 +84,7 @@ impl DocumentFixture {
     }
 
     pub(crate) fn origin(&self, world: &mut World, owner: Entity, path: &Path) -> LspOrigin {
-        let mut state = bevy::ecs::system::SystemState::<LspManager>::new(world);
+        let mut state = bevy_ecs::system::SystemState::<LspManager>::new(world);
         let manager = state.get_mut(world).unwrap();
         let stamp = manager.request_stamp(owner, path).unwrap();
         let snapshot = manager.buffer_snapshot(stamp.core.server);
@@ -180,7 +180,7 @@ impl RestartFixture {
         })).unwrap());
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::lsp::server_request::ServerRequestPlugin,
             vmux_lsp::LspPlugin,
@@ -474,7 +474,7 @@ impl RequestFixture {
             .core
             .content_version();
         let (buffers, request) = {
-            let mut state = bevy::ecs::system::SystemState::<LspManager>::new(self.app.world_mut());
+            let mut state = bevy_ecs::system::SystemState::<LspManager>::new(self.app.world_mut());
             let manager = state.get_mut(self.app.world_mut()).unwrap();
             (
                 manager.buffer_snapshot(self.server),
@@ -491,7 +491,7 @@ impl RequestFixture {
         };
         let sender = self.replies.lock().unwrap().take().unwrap();
         let mut lookup =
-            bevy::ecs::system::SystemState::<vmux_lsp::Lookup>::new(self.app.world_mut());
+            bevy_ecs::system::SystemState::<vmux_lsp::Lookup>::new(self.app.world_mut());
         let core = lookup
             .get_mut(self.app.world_mut())
             .unwrap()

@@ -164,27 +164,15 @@ impl ServerCommand<'_> {
             .stderr(Stdio::piped())
             .spawn()
     }
-}
-
-impl ServerClient {
-    pub fn spawn(
-        spec: &ServerSpec,
-        root: &std::path::Path,
-        diagnostics: LspDiagnosticsSender,
-        inputs: ServerInputSender,
-    ) -> std::io::Result<Self> {
-        Self::spawn_with_wake(spec, root, diagnostics, inputs, None)
-    }
-
-    pub fn spawn_with_wake(
-        spec: &ServerSpec,
+    fn launch(
+        &self,
         root: &std::path::Path,
         diagnostics: LspDiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
-    ) -> std::io::Result<Self> {
-        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new);
-        let mut child = ServerCommand(spec).spawn(root)?;
+    ) -> std::io::Result<ServerClient> {
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let mut child = self.spawn(root)?;
 
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -195,7 +183,6 @@ impl ServerClient {
         };
 
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
-
         let (outgoing, out_rx) = mpsc::channel::<serde_json::Value>();
         let identity = uuid::Uuid::new_v4();
         let diagnostics = diagnostics.with_transport(identity);
@@ -216,7 +203,7 @@ impl ServerClient {
             .with_wake(wake);
         let reader = std::thread::spawn(move || dispatcher.run(stdout));
 
-        let cmd_name = spec.command.clone();
+        let cmd_name = self.0.command.clone();
         let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
 
         let mut client = ServerClient {
@@ -231,43 +218,36 @@ impl ServerClient {
             _stderr: stderr_thread,
         };
 
-        client.capabilities = client.initialize(root)?;
+        client.capabilities = RpcChannel(&client).initialize(root)?;
         Ok(client)
     }
+}
 
-    pub fn provides(&self, method: &str) -> bool {
-        self.capabilities.allows(method)
-    }
+struct RpcChannel<'a>(&'a ServerClient);
 
-    pub(crate) fn into_transport(self) -> vmux_lsp::Transport {
-        let identity = self.identity;
-        vmux_lsp::Transport::with_identity(self, identity)
-    }
-
-    pub fn semantic_legend(&self) -> Option<&crate::lsp::semantic::SemanticLegend> {
-        self.capabilities.semantic_legend()
-    }
-
+impl RpcChannel<'_> {
     fn notify(&self, method: &str, params: serde_json::Value) {
-        let _ = self.outgoing.send(serde_json::json!({
+        let _ = self.0.outgoing.send(serde_json::json!({
             "jsonrpc": "2.0",
             "method": method,
             "params": params,
         }));
     }
 
-    pub fn send_request(
+    fn send_request(
         &self,
         method: &str,
         params: serde_json::Value,
     ) -> (i64, crossbeam_channel::Receiver<serde_json::Value>) {
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = self.0.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = crossbeam_channel::unbounded();
-        self.pending
+        self.0
+            .pending
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .insert(id, tx);
         if self
+            .0
             .outgoing
             .send(serde_json::json!({
                 "jsonrpc": "2.0",
@@ -277,7 +257,8 @@ impl ServerClient {
             }))
             .is_err()
         {
-            self.pending
+            self.0
+                .pending
                 .lock()
                 .unwrap_or_else(|error| error.into_inner())
                 .remove(&id);
@@ -285,8 +266,9 @@ impl ServerClient {
         (id, rx)
     }
 
-    pub fn cancel_request(&self, id: i64) {
+    fn cancel_request(&self, id: i64) {
         let removed = self
+            .0
             .pending
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -305,7 +287,8 @@ impl ServerClient {
     ) -> std::io::Result<serde_json::Value> {
         let (id, rx) = self.send_request(method, params);
         rx.recv_timeout(timeout).map_err(|_| {
-            self.pending
+            self.0
+                .pending
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&id);
@@ -332,9 +315,55 @@ impl ServerClient {
         self.notify("initialized", serde_json::json!({}));
         Ok(Capabilities::from(&reply))
     }
+}
+
+impl ServerClient {
+    pub fn spawn(
+        spec: &ServerSpec,
+        root: &std::path::Path,
+        diagnostics: LspDiagnosticsSender,
+        inputs: ServerInputSender,
+    ) -> std::io::Result<Self> {
+        ServerCommand(spec).launch(root, diagnostics, inputs, None)
+    }
+
+    pub fn spawn_with_wake(
+        spec: &ServerSpec,
+        root: &std::path::Path,
+        diagnostics: LspDiagnosticsSender,
+        inputs: ServerInputSender,
+        wake: Option<std::task::Waker>,
+    ) -> std::io::Result<Self> {
+        ServerCommand(spec).launch(root, diagnostics, inputs, wake)
+    }
+
+    pub fn provides(&self, method: &str) -> bool {
+        self.capabilities.allows(method)
+    }
+
+    pub(crate) fn into_transport(self) -> vmux_lsp::Transport {
+        let identity = self.identity;
+        vmux_lsp::Transport::with_identity(self, identity)
+    }
+
+    pub fn semantic_legend(&self) -> Option<&crate::lsp::semantic::SemanticLegend> {
+        self.capabilities.semantic_legend()
+    }
+
+    pub fn send_request(
+        &self,
+        method: &str,
+        params: serde_json::Value,
+    ) -> (i64, crossbeam_channel::Receiver<serde_json::Value>) {
+        RpcChannel(self).send_request(method, params)
+    }
+
+    pub fn cancel_request(&self, id: i64) {
+        RpcChannel(self).cancel_request(id);
+    }
 
     pub fn did_open(&self, uri: &str, language_id: &str, version: i32, text: &str) {
-        self.notify(
+        RpcChannel(self).notify(
             "textDocument/didOpen",
             serde_json::json!({
                 "textDocument": {
@@ -348,7 +377,7 @@ impl ServerClient {
     }
 
     pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        self.notify(
+        RpcChannel(self).notify(
             "textDocument/didChange",
             serde_json::json!({
                 "textDocument": { "uri": uri, "version": version },
@@ -358,7 +387,7 @@ impl ServerClient {
     }
 
     pub fn did_close(&self, uri: &str) {
-        self.notify(
+        RpcChannel(self).notify(
             "textDocument/didClose",
             serde_json::json!({ "textDocument": { "uri": uri } }),
         );
@@ -377,8 +406,9 @@ impl ServerClient {
     }
 
     pub fn shutdown(&mut self) {
-        let _ = self.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
-        self.notify("exit", serde_json::json!({}));
+        let rpc = RpcChannel(self);
+        let _ = rpc.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
+        rpc.notify("exit", serde_json::json!({}));
         if let Some(child) = self
             .child
             .get_mut()
@@ -404,7 +434,7 @@ impl Drop for ServerClient {
             .take()
         {
             let _ = child.kill();
-            bevy::tasks::IoTaskPool::get()
+            bevy_tasks::IoTaskPool::get()
                 .spawn(async move {
                     let _ = child.wait();
                 })
@@ -420,7 +450,7 @@ impl vmux_lsp::TransportIo for ServerClient {
     }
 
     fn notify(&self, method: &str, params: serde_json::Value) {
-        self.notify(method, params);
+        RpcChannel(self).notify(method, params);
     }
 
     fn cancel(&self, id: i64) {

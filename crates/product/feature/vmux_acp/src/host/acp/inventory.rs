@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::profile::{CurrentProfile, ProfilePaths};

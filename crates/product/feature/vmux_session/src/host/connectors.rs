@@ -1,5 +1,7 @@
-use bevy::app::App;
-use bevy::prelude::*;
+use bevy_app::App;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_reflect::prelude::*;
 use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
@@ -13,7 +15,7 @@ use super::session::{SessionView, SessionViews};
 
 pub(super) struct SessionConnectorsPlugin;
 
-impl bevy::app::Plugin for SessionConnectorsPlugin {
+impl bevy_app::Plugin for SessionConnectorsPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<crate::Session, Connectors>()
             .register_stored::<Connectors>()
@@ -227,7 +229,7 @@ mod tests {
                 result,
                 ..Default::default()
             };
-            let mut writer = bevy::ecs::system::SystemState::<
+            let mut writer = bevy_ecs::system::SystemState::<
                 vmux_ecs::UiStateWriter<McpServersUiState>,
             >::new(app.world_mut());
             writer.get_mut(app.world_mut()).unwrap().restore(

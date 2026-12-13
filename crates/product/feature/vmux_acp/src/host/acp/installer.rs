@@ -110,7 +110,7 @@ impl AcpLaunch {
         let mcp = spec
             .resolve()
             .inspect_err(|error| {
-                bevy::log::warn!(
+                tracing::warn!(
                     "acp: vmux sidecar unresolved; managed MCP proxy unavailable: {error}"
                 );
             })

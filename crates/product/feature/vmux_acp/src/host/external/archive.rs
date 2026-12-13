@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_session::provider::Source;
 use vmux_session::{ProviderArchiveCompleted, ProviderArchiveWriteRequest};
 
@@ -9,7 +10,7 @@ mod write;
 
 pub(super) struct ArchivePlugin;
 
-impl bevy::prelude::Plugin for ArchivePlugin {
+impl bevy_app::prelude::Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProviderArchiveWriteRequest>()
             .add_message::<ProviderArchiveCompleted>()
@@ -20,7 +21,7 @@ impl bevy::prelude::Plugin for ArchivePlugin {
 #[derive(Component)]
 pub(super) struct RefreshRequested;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct StorageReads<'w, 's> {
     paths: Option<Single<'w, 's, &'static SourcePaths>>,
     sources: Query<'w, 's, (Entity, &'static SourceKind), With<Source>>,
@@ -50,7 +51,7 @@ impl StorageReads<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct ContextReads<'w, 's> {
     sources: Query<'w, 's, (), With<Source>>,
     contexts: Query<'w, 's, Option<&'static vmux_session::provider::NativeContext>>,
@@ -80,7 +81,7 @@ mod tests {
     use std::collections::HashMap;
     use std::time::Instant;
 
-    use bevy::tasks::IoTaskPool;
+    use bevy_tasks::IoTaskPool;
     use vmux_ecs::EntityTarget;
     use vmux_session::provider::{ArchiveRead, ArchiveWrite};
     use vmux_session::{ArchiveState, ProviderKind, ProviderSessionId};
@@ -97,7 +98,7 @@ mod tests {
         connection.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER, archived_at INTEGER, updated_at INTEGER); INSERT INTO threads VALUES ('busy', 0, NULL, 1); BEGIN EXCLUSIVE;").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -171,7 +172,7 @@ mod tests {
     fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -243,7 +244,7 @@ mod tests {
     fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -303,7 +304,7 @@ mod tests {
         ] {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 vmux_session::provider::ProviderPlugin,
                 ArchivePlugin,
             ));

@@ -1,6 +1,8 @@
 use crate::host::editor::EditReadOnly;
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
 use vmux_ecs::event::{OutlineEvent, OutlineRow};
 
 use super::OutlineDirty;
@@ -183,10 +185,13 @@ mod tests {
     impl OutlinePage {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, OutlinePlugin))
-                .init_non_send::<Browsers>()
-                .init_resource::<Published>()
-                .add_observer(Published::capture);
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                OutlinePlugin,
+            ))
+            .init_non_send::<Browsers>()
+            .init_resource::<Published>()
+            .add_observer(Published::capture);
             let path = std::path::PathBuf::from("/repo/one.md");
             let editor = Self::editor(path.clone(), "# One\nbody\n## Child\ntext\n");
             let page = app

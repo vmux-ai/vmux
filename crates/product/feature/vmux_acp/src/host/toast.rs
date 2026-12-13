@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::UiIpcEventPlugin;
 #[cfg(test)]
 use vmux_session::Session;
@@ -77,7 +78,10 @@ mod tests {
     #[test]
     fn an_active_writer_refusal_does_not_emit_an_error_toast() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("busy".into()),
@@ -112,7 +116,10 @@ mod tests {
     #[test]
     fn errored_transition_fires_toast() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("abc".into()),
@@ -122,7 +129,7 @@ mod tests {
         app.update();
         let events = app
             .world_mut()
-            .resource_mut::<bevy::ecs::message::Messages<AgentToast>>()
+            .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
@@ -134,7 +141,10 @@ mod tests {
     #[test]
     fn acp_errored_transition_fires_toast() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("acp1".into()),
@@ -144,7 +154,7 @@ mod tests {
         app.update();
         let events = app
             .world_mut()
-            .resource_mut::<bevy::ecs::message::Messages<AgentToast>>()
+            .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
@@ -155,7 +165,10 @@ mod tests {
     #[test]
     fn no_op_when_state_kind_unchanged() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("abc".into()),
@@ -166,7 +179,7 @@ mod tests {
         app.update();
         assert!(
             app.world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<AgentToast>>()
+                .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
                 .drain()
                 .next()
                 .is_none()

@@ -2,8 +2,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Component, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Commands, Component};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::ToolProviderBinding;
 

@@ -197,7 +197,7 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
         let path = fixture.roots[0].join("main.rs");
         let origin = {
             let mut state =
-                bevy::ecs::system::SystemState::<LspManager>::new(fixture.app.world_mut());
+                bevy_ecs::system::SystemState::<LspManager>::new(fixture.app.world_mut());
             let manager = state.get_mut(fixture.app.world_mut()).unwrap();
             LspOrigin {
                 owner,

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::ServiceRequest;
 use vmux_setting::AcpAgentConfig;

@@ -1,9 +1,9 @@
 use super::*;
 use crate::{CreateRequest, DomainPlugin, RenameRequest, SnapshotReceived};
 #[cfg(feature = "app")]
-use bevy::MinimalPlugins;
+use bevy_asset::AssetPlugin;
 #[cfg(feature = "app")]
-use bevy::asset::AssetPlugin;
+use bevy_time::TimePlugin;
 #[cfg(feature = "app")]
 use moonshine_save::load::TriggerLoad;
 #[cfg(feature = "app")]
@@ -508,7 +508,7 @@ fn legacy_session_without_task_components_remains_in_catalog() {
   },
 )"#;
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+    app.add_plugins((TimePlugin, AssetPlugin::default()))
         .add_plugins((vmux_ecs::PrimitivesPlugin, DomainPlugin))
         .add_observer(load_on_default_event);
     app.update();

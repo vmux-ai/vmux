@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{ChildOf, Entity, Query};
+use bevy_ecs::prelude::{ChildOf, Entity, Query};
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{AcpModeOption, AcpSessionConfig};
 use vmux_session::event::{ModeState, ModelOptionEntry, ModelState};
 use vmux_session::{AgentId, Session};
@@ -14,7 +14,7 @@ pub(super) struct AcpConfigProjection<'w, 's> {
         'w,
         's,
         (&'static AgentId, Option<&'static AcpSessionConfigState>),
-        bevy::prelude::With<Session>,
+        bevy_ecs::prelude::With<Session>,
     >,
     pending: Query<'w, 's, (&'static ChildOf, &'static PendingAcpSessionConfig)>,
     initial: Query<'w, 's, (&'static ChildOf, &'static InitialAcpSessionConfig)>,

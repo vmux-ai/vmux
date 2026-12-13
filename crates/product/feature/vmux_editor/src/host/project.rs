@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use vmux_api::avatar::IdenticonSpec;
 use vmux_session::host::ScopeProjectionRequest;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::Task;
 use vmux_ecs::{JobWake, OperationPlugin, UiIpcEventPlugin};
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{FolderPickRequest, NativeDialog, NativeDialogPlugin};

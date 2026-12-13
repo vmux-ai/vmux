@@ -1,7 +1,9 @@
 use std::time::Duration;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::prelude::*;
 use vmux_ecs::event::{ExplorerNotice, ExplorerNoticeDismissRequest, FileEditNotice};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 
@@ -13,7 +15,7 @@ const NOTICE_DURATION: Duration = Duration::from_millis(2400);
 
 pub(super) struct FeedbackPlugin;
 
-impl bevy::app::Plugin for FeedbackPlugin {
+impl bevy_app::Plugin for FeedbackPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
@@ -196,7 +198,10 @@ mod tests {
     #[test]
     fn reactive_deadlines_expire_edit_failure_and_explorer_notice() {
         let mut app = App::new();
-        app.add_plugins((bevy::time::TimePlugin, FeedbackPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            FeedbackPlugin,
+        ));
         let clock = Clock::fake(1_000);
         app.insert_resource(clock.clone());
         let target = app.world_mut().spawn_empty().id();

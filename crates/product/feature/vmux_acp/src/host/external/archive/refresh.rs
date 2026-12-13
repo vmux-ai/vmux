@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::task::Waker;
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
 use vmux_session::ArchiveState;
 use vmux_session::provider::{ArchiveRead, ArchivesReceived, Generation, Source, Started};
@@ -14,7 +15,7 @@ use crate::host::external::{ExternalPhase, SourceKind, codex};
 
 pub(super) struct RefreshPlugin;
 
-impl bevy::prelude::Plugin for RefreshPlugin {
+impl bevy_app::prelude::Plugin for RefreshPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

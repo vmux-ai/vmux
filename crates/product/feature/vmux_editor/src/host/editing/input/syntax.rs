@@ -1,5 +1,5 @@
 use crate::host::markdown::ParsedNote;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::editor::KeymapKind;
 use vmux_ecs::event::NoteBlock;
 

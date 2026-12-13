@@ -53,7 +53,7 @@ pub(super) struct SessionDetailView;
 #[require(SessionCatalogView, SessionScopeUiStateComponent)]
 pub(super) struct SessionScopeView(pub(super) PathBuf);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct ManagerLocations<'w, 's> {
     pub(super) parents: Query<'w, 's, &'static ChildOf>,
     pub(super) targets: Query<'w, 's, &'static EntityTarget<Session>>,
@@ -63,7 +63,7 @@ pub(super) struct ManagerLocations<'w, 's> {
     pub(super) page_containers: Query<'w, 's, &'static PageMetadata, Without<HostsPage>>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct ManagerChanges<'w, 's> {
     pub(super) changed_views: Query<'w, 's, Entity, (With<HostsPage>, Changed<PageMetadata>)>,
     pub(super) changed_containers:
@@ -273,7 +273,7 @@ impl CatalogEntities<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct CatalogContent<'w, 's> {
     pub(super) sources: crate::catalog::CatalogSources<'w, 's>,
     pub(super) catalog: Res<'w, CatalogSnapshot>,

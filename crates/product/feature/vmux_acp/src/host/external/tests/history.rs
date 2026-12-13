@@ -174,7 +174,10 @@ impl PagingFixture {
         }
         std::fs::write(&file, body).unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, HistoryReadPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            HistoryReadPlugin,
+        ));
         app.world_mut().spawn(SourcePaths {
             codex: directory.path().join("codex"),
             claude: directory.path().to_path_buf(),
@@ -458,7 +461,7 @@ impl FailedReadFixture {
             release.push(release_tx);
         }
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .insert_resource(workers)
             .add_plugins((vmux_session::history::HistoryPlugin, HistoryReadPlugin));
         app.world_mut().spawn(SourcePaths {

@@ -3,8 +3,9 @@ use crate::driver::fold::FileStore;
 use crate::host::edit::{EditMode, highlight_cache::HighlightCache};
 use crate::host::fold::{FoldRegion, FoldState};
 use crate::host::fold_preferences::{LoadRequest, Snapshot};
-use bevy::app::Plugin as BevyPlugin;
-use bevy::prelude::{App, Commands, Component, Entity, Query, World};
+use bevy_app::Plugin as BevyPlugin;
+use bevy_app::prelude::App;
+use bevy_ecs::prelude::{Commands, Component, Entity, Query, World};
 
 struct Fixture {
     app: App,

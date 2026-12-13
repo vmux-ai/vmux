@@ -1,4 +1,4 @@
-use bevy::prelude::Resource;
+use bevy_ecs::prelude::Resource;
 
 pub(crate) use crate::driver::highlight::{Highlighter, LoadError};
 

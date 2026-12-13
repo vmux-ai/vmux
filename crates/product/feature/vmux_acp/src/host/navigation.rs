@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::SwapStackSession;
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenSet,
@@ -46,7 +47,7 @@ pub(super) struct SwapSet;
 
 pub(super) struct NavigationPlugin;
 
-impl bevy::prelude::Plugin for NavigationPlugin {
+impl bevy_app::prelude::Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vmux_git::GitRuntime>()
             .add_message::<vmux_session::preferences::RetryPreferences>()
@@ -351,16 +352,16 @@ fn swap(
     for ev in reader.read() {
         let id = ev.target_agent.as_str();
         if !settings.agent.acp.iter().any(|cfg| cfg.id == id) && catalog.agent(id).is_none() {
-            bevy::log::warn!("swap: ACP agent unavailable for '{id}'");
+            tracing::warn!("swap: ACP agent unavailable for '{id}'");
             continue;
         };
         let Ok(target) = targets.get(ev.stack) else {
-            bevy::log::warn!("swap: stack has no Session target");
+            tracing::warn!("swap: stack has no Session target");
             continue;
         };
         let session_entity = vmux_ecs::EntityTargetOps(*target).entity();
         let Ok((session_id, session_name, cwd)) = sessions.get(session_entity) else {
-            bevy::log::warn!("swap: Session target is unavailable");
+            tracing::warn!("swap: Session target is unavailable");
             continue;
         };
         let imported = ev.handoff.as_ref().map(|handoff| {

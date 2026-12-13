@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, UiPageReady};
 use vmux_session::Session;
 use vmux_session::host::{ChatModeStateChanged, ChatModelStateChanged, SessionView, SessionViews};
@@ -8,7 +9,7 @@ use crate::host::runtime::AcpSessionConfigState;
 
 pub(super) struct SurfacePlugin;
 
-impl bevy::prelude::Plugin for SurfacePlugin {
+impl bevy_app::prelude::Plugin for SurfacePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(sync_page_model_state)
             .add_systems(Update, (push_state_to_page, remove_state));

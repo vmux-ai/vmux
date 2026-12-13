@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 use super::file_lifecycle::FileChangesSet;
 use super::fold_preferences::FileId;
@@ -146,7 +147,7 @@ mod tests {
         std::fs::write(&path, "one two three\n").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FileLifecyclePlugin,
             EditExecutionPlugin,
             WorkspaceEditPlugin,
@@ -212,7 +213,7 @@ mod tests {
             "replacement two three\n"
         );
         app.update();
-        let mut receipts = bevy::ecs::system::SystemState::<WriteReceipts>::new(app.world_mut());
+        let mut receipts = bevy_ecs::system::SystemState::<WriteReceipts>::new(app.world_mut());
         assert!(
             receipts
                 .get(app.world())
@@ -296,9 +297,13 @@ mod tests {
         let path = directory.path().join("file.txt");
         std::fs::write(&path, "original\n").unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, FileLifecyclePlugin, EditExecutionPlugin))
-            .insert_non_send(Browsers::default())
-            .insert_resource(ClipboardHandle(false));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            FileLifecyclePlugin,
+            EditExecutionPlugin,
+        ))
+        .insert_non_send(Browsers::default())
+        .insert_resource(ClipboardHandle(false));
         let view = app
             .world_mut()
             .spawn((

@@ -133,7 +133,10 @@ impl ExplorerApp {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, TreePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            TreePlugin,
+        ));
         app
     }
 }

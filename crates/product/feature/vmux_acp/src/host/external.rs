@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::watch::{
     FileWatch, FileWatchEvent, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode,
 };
@@ -36,7 +37,7 @@ mod watch_state;
 
 pub(super) struct ExternalPlugin;
 
-impl bevy::prelude::Plugin for ExternalPlugin {
+impl bevy_app::prelude::Plugin for ExternalPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);

@@ -1,5 +1,5 @@
-use bevy::app::{App, Plugin, Update};
-use bevy::ecs::prelude::*;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 
 use super::{

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_artifact::activation;
 use vmux_artifact::archive::ArchiveKind;
 use vmux_artifact::download::RemoteArtifact;

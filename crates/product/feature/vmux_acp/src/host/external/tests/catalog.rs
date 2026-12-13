@@ -107,8 +107,11 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
         version: None,
     }];
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CatalogPlugin))
-        .insert_resource(settings);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CatalogPlugin,
+    ))
+    .insert_resource(settings);
     app.world_mut().spawn((SessionManagerView, PageReady));
     app.update();
     let source = app
@@ -171,7 +174,10 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
 #[test]
 fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CatalogPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CatalogPlugin,
+    ));
     app.world_mut().spawn((SessionManagerView, PageReady));
     app.world_mut().spawn(ServiceConnected);
     let source = app
@@ -308,13 +314,16 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
     let (change_sender, _) = mpsc::channel();
     let (_, receiver) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, FileWatchPlugin))
-        .add_systems(
-            Update,
-            reconcile_targets
-                .after(FileWatchSet::Receive)
-                .before(FileWatchSet::Reconcile),
-        );
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        FileWatchPlugin,
+    ))
+    .add_systems(
+        Update,
+        reconcile_targets
+            .after(FileWatchSet::Receive)
+            .before(FileWatchSet::Reconcile),
+    );
     let runtime = app
         .world_mut()
         .spawn((
@@ -383,13 +392,16 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
     let (change_sender, _) = mpsc::channel();
     let (_, receiver) = mpsc::channel();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, FileWatchPlugin))
-        .add_systems(
-            Update,
-            reconcile_targets
-                .after(FileWatchSet::Receive)
-                .before(FileWatchSet::Reconcile),
-        );
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        FileWatchPlugin,
+    ))
+    .add_systems(
+        Update,
+        reconcile_targets
+            .after(FileWatchSet::Receive)
+            .before(FileWatchSet::Reconcile),
+    );
     let runtime = app
         .world_mut()
         .spawn((
@@ -682,7 +694,10 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
 #[test]
 fn provider_waiting_page_retains_catalog_work_without_a_manager() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CatalogPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        CatalogPlugin,
+    ));
     app.world_mut().spawn(ServiceConnected);
     let source = app
         .world_mut()

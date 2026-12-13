@@ -1,5 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
+
+#[cfg(ui)]
+use bevy_app::PreStartup;
 use vmux_ecs::UiEvent;
 
 use super::*;
@@ -9,7 +12,10 @@ use crate::host::editor::FileView;
 #[cfg(ui)]
 fn editor_page_allows_explorer_section_toggles() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::ui::FilePage::plugin()));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        crate::ui::FilePage::plugin(),
+    ));
     app.world_mut().run_schedule(PreStartup);
     let mut permissions = app.world_mut().query::<&UiEventPermissions>();
     let permissions = permissions.iter(app.world()).collect::<Vec<_>>();
@@ -32,7 +38,7 @@ fn editor_page_allows_explorer_section_toggles() {
 fn projects_page_allows_every_shared_editor_action() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::ui::FilePage::plugin(),
         crate::ui::ProjectsPage::plugin(),
     ));
@@ -161,7 +167,7 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
             },
         ]),
     ));
-    let mut state = bevy::ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
+    let mut state = bevy_ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
     let lookup = state.get(app.world()).unwrap();
     assert_eq!(lookup.create_parent(tree, &source), Some(source.clone()));
     assert_eq!(
@@ -175,7 +181,7 @@ fn a_new_entry_uses_the_root_without_a_live_selection() {
     let root = PathBuf::from("/r");
     let mut app = ExplorerApp::hidden();
     let tree = app.world_mut().spawn(ExplorerTree::new(root.clone())).id();
-    let mut state = bevy::ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
+    let mut state = bevy_ecs::system::SystemState::<ExplorerTreeLookup>::new(app.world_mut());
     let lookup = state.get(app.world()).unwrap();
     assert_eq!(
         lookup.create_parent(tree, Path::new("")),
@@ -289,7 +295,10 @@ fn pruning_drops_the_stalest_idle_trees_and_never_a_live_one() {
         width: 240,
         loaded: true,
     });
-    app.add_plugins((MinimalPlugins, TreePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TreePlugin,
+    ));
     let roots: Vec<PathBuf> = (0..ExplorerTree::IDLE_CAPACITY + 2)
         .map(|n| PathBuf::from(format!("/project{n}")))
         .collect();

@@ -1,6 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, NonSend, Query, Res, With};
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::{Entity, NonSend, Query, Res, With};
+use bevy_ecs::system::SystemParam;
 
 use super::edit::document::Revision;
 use super::editing::ClipboardHandle;

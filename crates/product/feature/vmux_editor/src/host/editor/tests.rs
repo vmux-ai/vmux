@@ -1,4 +1,5 @@
 use super::*;
+use bevy_app::App;
 use bevy_cef::prelude::Browsers;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::UiEvent;
@@ -57,7 +58,7 @@ impl Session {
     fn open(first: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(NavigationPlugin)
             .add_plugins(FileLifecyclePlugin)
             .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));

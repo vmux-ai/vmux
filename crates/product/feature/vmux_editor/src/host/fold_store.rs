@@ -7,8 +7,10 @@ use crate::host::fold_preferences::{
     FileId, FoldPlugin, FoldSet, Mutation, Preferences, RetryRequest, Root, State, Ticket,
     UpdateRequest,
 };
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::{JobWake, Revision};
 

@@ -2,8 +2,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Plugin};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     ExplorerCloseEditor, ExplorerCollapseAll, ExplorerFilesToggle, ExplorerOpenEditorsToggle,
     ExplorerOutlineToggle, ExplorerPanelSetVisible, ExplorerPanelViewSet,

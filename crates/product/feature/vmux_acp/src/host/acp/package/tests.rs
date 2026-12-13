@@ -1,9 +1,8 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
-use bevy::prelude::{
-    Add, App, Commands, Entity, Name, On, Plugin, Query, Res, ResMut, Resource, With,
-};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 use vmux_artifact::activation::{Request as Activation, RestoreFailed};
 use vmux_artifact::activation_io::{Activate, Backup, Restore};
 use vmux_ecs::{Operation, OperationRetained};

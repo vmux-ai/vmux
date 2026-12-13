@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::profile::CurrentProfile;
 
 pub(super) use vmux_session::preferences::{
@@ -8,7 +9,7 @@ pub(super) use vmux_session::preferences::{
 
 pub(super) struct ModelSelectionPlugin;
 
-impl bevy::prelude::Plugin for ModelSelectionPlugin {
+impl bevy_app::prelude::Plugin for ModelSelectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ProfileRequested>()
             .add_systems(

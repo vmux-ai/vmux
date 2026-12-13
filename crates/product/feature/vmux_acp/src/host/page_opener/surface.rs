@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_session::host::{SessionManagerView, SessionView, SetupView};
@@ -59,7 +59,7 @@ impl PageOpener<'_, '_> {
                 url: url.to_string(),
                 title: title.to_string(),
                 bg_color: None,
-                icon: default(),
+                icon: Default::default(),
             });
         view
     }
@@ -96,7 +96,7 @@ impl PageOpener<'_, '_> {
                     url: task.url.clone(),
                     title,
                     bg_color: None,
-                    icon: default(),
+                    icon: Default::default(),
                 },
                 SessionView,
             ));

@@ -1,5 +1,5 @@
 use super::super::prompt_workspace::AcpWorkspaceState;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::AcpSessionConfigValue;
 use vmux_ecs::Cwd;
 use vmux_ecs::ProcessId;
@@ -35,7 +35,7 @@ impl DispatchFixture {
         let mut app = App::new();
         let directory = tempfile::tempdir().unwrap();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_time::TimePlugin,
             vmux_session::QueuePlugin,
             vmux_session::preferences::PreferencesPlugin,
             super::RuntimePlugin,
@@ -295,7 +295,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
     lock.lock().unwrap();
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
         vmux_session::preferences::PreferencesPlugin,
         vmux_session::QueuePlugin,
         super::RuntimePlugin,
@@ -592,7 +592,7 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
     let worktree_dir = worktree.canonicalize().unwrap();
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        bevy_time::TimePlugin,
         vmux_session::SessionDomainPlugin,
         super::RuntimePlugin,
     ));
@@ -675,7 +675,7 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
 #[test]
 fn live_acp_identity_updates_only_matching_profile() {
     let mut app = App::new();
-    app.add_plugins(bevy::app::TaskPoolPlugin::default());
+    app.add_plugins(bevy_app::TaskPoolPlugin::default());
     app.add_plugins(super::RuntimePlugin);
     let matching = app
         .world_mut()
@@ -731,7 +731,7 @@ fn live_acp_identity_updates_only_matching_profile() {
 #[test]
 fn live_acp_config_state_updates_only_matching_session() {
     let mut app = App::new();
-    app.add_plugins(bevy::app::TaskPoolPlugin::default());
+    app.add_plugins(bevy_app::TaskPoolPlugin::default());
     app.add_plugins(super::RuntimePlugin);
     let matching = app
         .world_mut()
@@ -926,7 +926,7 @@ fn config_results_preserve_latest_pending_selection() {
 #[test]
 fn plugin_builds_and_runs_without_panic() {
     let mut app = App::new();
-    app.add_plugins(bevy::app::TaskPoolPlugin::default());
+    app.add_plugins(bevy_app::TaskPoolPlugin::default());
     app.add_plugins(super::RuntimePlugin);
     app.world_mut()
         .spawn(TestSession::bundle("vibe-acp", "s1", "/tmp"));

@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, ProviderSessionKey};
 
 use super::{ConversationSource, SourceKind, codex};
@@ -79,7 +79,7 @@ impl ConversationWatch {
                 }
             });
         if let Err(error) = worker {
-            bevy::log::warn!("ACP conversation watch init failed: {error}");
+            tracing::warn!("ACP conversation watch init failed: {error}");
         }
         Self {
             sender,
@@ -151,7 +151,7 @@ impl SourceWatchEvents {
                 }
             });
         if let Err(error) = worker {
-            bevy::log::warn!("ACP provider watch debounce init failed: {error}");
+            tracing::warn!("ACP provider watch debounce init failed: {error}");
         }
         Self {
             sender: input_tx,

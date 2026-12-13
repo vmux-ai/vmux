@@ -1,8 +1,10 @@
 use std::time::Duration;
 use vmux_ecs::{UiEvent, UiIpcSet};
 
-use bevy::prelude::*;
-use bevy::time::Real;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::Real;
+use bevy_time::prelude::*;
 use vmux_ecs::event::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 

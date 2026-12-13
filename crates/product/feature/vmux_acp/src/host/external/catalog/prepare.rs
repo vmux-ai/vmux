@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::ServiceConnected;
 use vmux_session::provider::{
@@ -21,7 +22,7 @@ use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct PreparePlugin;
 
-impl bevy::prelude::Plugin for PreparePlugin {
+impl bevy_app::prelude::Plugin for PreparePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
@@ -195,7 +196,7 @@ fn configured(
         let launch = match AcpLaunch::configured_catalog(config, &batch.shell) {
             Ok(launch) => launch,
             Err(error) => {
-                bevy::log::debug!("configured ACP catalog skipped for {}: {error}", config.id);
+                tracing::debug!("configured ACP catalog skipped for {}: {error}", config.id);
                 commands.entity(source).insert(CatalogCapability::Failed);
                 if let Ok(error) = vmux_ecs::OperationError::new(error) {
                     commands.entity(source).insert(error);

@@ -1,8 +1,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::FileEncoding;
 use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
 use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
