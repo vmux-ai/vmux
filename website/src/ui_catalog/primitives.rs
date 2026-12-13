@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use vmux_ui::components::avatar::Avatar;
-use vmux_ui::components::badge::{Badge, BadgeSize, BadgeTone, BadgeVariant};
+use vmux_ui::components::badge::{Badge, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize};
 use vmux_ui::components::card::{Card, SectionCard};
 use vmux_ui::components::copy::CopyButton;
@@ -12,20 +12,7 @@ use vmux_ui::components::slider::Slider;
 use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
-
-const CODE_BUTTON: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
-
-#[component]
-fn ActionButtons() -> Element {
-    rsx! {
-        Button { variant: ButtonVariant::Primary, size: ButtonSize::Md, "Deploy" }
-        Button { variant: ButtonVariant::Secondary, "Cancel" }
-        Button { variant: ButtonVariant::Outline, "Preview" }
-        Button { variant: ButtonVariant::Ghost, "Dismiss" }
-        Button { variant: ButtonVariant::Destructive, "Delete" }
-    }
-}"#;
+use super::storybook::{BadgeStorybookSection, ButtonStorybookSection};
 
 const CODE_ICON_BUTTON: &str = r#"use dioxus::prelude::*;
 use vmux_ui::components::button::{ButtonVariant, IconButton, IconButtonSize};
@@ -37,18 +24,6 @@ fn ToolbarIcons() -> Element {
         IconButton { icon: LineIcon::Plus, label: "New item".into(), variant: ButtonVariant::Secondary, size: IconButtonSize::Md }
         IconButton { icon: LineIcon::Check, label: "Verify".into(), active: true }
         IconButton { icon: LineIcon::Trash, label: "Delete".into(), destructive: true }
-    }
-}"#;
-
-const CODE_BADGE: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::badge::{Badge, BadgeTone, BadgeVariant};
-
-#[component]
-fn StatusBadges() -> Element {
-    rsx! {
-        Badge { tone: BadgeTone::Success, dot: true, pulse: true, "Online" }
-        Badge { tone: BadgeTone::Info, variant: BadgeVariant::Outline, "Synced" }
-        Badge { tone: BadgeTone::Destructive, variant: BadgeVariant::Solid, "Failed" }
     }
 }"#;
 
@@ -159,58 +134,13 @@ fn InstallCopy() -> Element {
 
 #[component]
 pub(super) fn PrimitivesSections() -> Element {
-    let mut btn_size = use_signal(|| ButtonSize::Md);
-    let mut btn_disabled = use_signal(|| false);
     let mut icon_active = use_signal(|| true);
-    let mut badge_variant = use_signal(|| BadgeVariant::Soft);
     let mut progress_value = use_signal(|| 68.0_f64);
     let mut indeterminate = use_signal(|| false);
     let mut copy_count = use_signal(|| 0usize);
 
     rsx! {
-        ShowcaseSection {
-            slug: "button",
-            category: "Primitives",
-            title: "Button",
-            description: "Primary, Secondary, Outline, Ghost, and Destructive actions with tactile press scale and keyboard-only focus rings.",
-            code: CODE_BUTTON,
-            preview: rsx! {
-                div { class: "rounded-2xl border border-border bg-surface/60",
-                    div { class: "px-6 py-8",
-                        fieldset { disabled: btn_disabled(), class: "flex flex-wrap items-center gap-2.5",
-                            Button { variant: ButtonVariant::Primary, size: btn_size(), "Primary" }
-                            Button { variant: ButtonVariant::Secondary, size: btn_size(), "Secondary" }
-                            Button { variant: ButtonVariant::Outline, size: btn_size(), "Outline" }
-                            Button { variant: ButtonVariant::Ghost, size: btn_size(), "Ghost" }
-                            Button { variant: ButtonVariant::Destructive, size: btn_size(), "Destructive" }
-                        }
-                    }
-                    div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "size" }
-                            for (label, val) in [("xs", ButtonSize::Xs), ("sm", ButtonSize::Sm), ("md", ButtonSize::Md), ("lg", ButtonSize::Lg)] {
-                                Button {
-                                    key: "{label}",
-                                    variant: if btn_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| btn_size.set(val),
-                                    "{label}"
-                                }
-                            }
-                        }
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "disabled" }
-                            Button {
-                                variant: if btn_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| btn_disabled.set(!btn_disabled()),
-                                if btn_disabled() { "true" } else { "false" }
-                            }
-                        }
-                    }
-                }
-            },
-        }
+        ButtonStorybookSection {}
 
         ShowcaseSection {
             slug: "icon-button",
@@ -228,37 +158,7 @@ pub(super) fn PrimitivesSections() -> Element {
             },
         }
 
-        ShowcaseSection {
-            slug: "badge",
-            category: "Primitives",
-            title: "Badge",
-            description: "Semantic status pills backed by 3-step tone ramps in Soft, Outline, and Solid variants with optional pulsing dots.",
-            code: CODE_BADGE,
-            preview: rsx! {
-                div { class: "rounded-2xl border border-border bg-surface/60",
-                    div { class: "flex flex-wrap items-center gap-2.5 px-6 py-8",
-                        Badge { tone: BadgeTone::Primary, variant: badge_variant(), "Primary" }
-                        Badge { tone: BadgeTone::Success, variant: badge_variant(), dot: true, pulse: true, "Online" }
-                        Badge { tone: BadgeTone::Info, variant: badge_variant(), dot: true, "Synced" }
-                        Badge { tone: BadgeTone::Warning, variant: badge_variant(), "Pending" }
-                        Badge { tone: BadgeTone::Destructive, variant: badge_variant(), "Error" }
-                        Badge { tone: BadgeTone::Neutral, variant: badge_variant(), size: BadgeSize::Md, "v0.0.35" }
-                    }
-                    div { class: "flex flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-xs",
-                        span { class: "font-mono text-[11px] text-text-faint", "variant" }
-                        for (label, val) in [("soft", BadgeVariant::Soft), ("outline", BadgeVariant::Outline), ("solid", BadgeVariant::Solid)] {
-                            Button {
-                                key: "{label}",
-                                variant: if badge_variant() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| badge_variant.set(val),
-                                "{label}"
-                            }
-                        }
-                    }
-                }
-            },
-        }
+        BadgeStorybookSection {}
 
         ShowcaseSection {
             slug: "avatar",

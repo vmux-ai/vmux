@@ -16,7 +16,6 @@ use self::guides::DesignSystemGuidesSections;
 use self::navigation::NavigationLayoutSections;
 use self::overlays::OverlaysFeedbackSections;
 use self::parity::ParityAdvancedSections;
-use self::playground::InteractivePlaygroundSection;
 use self::primitives::PrimitivesSections;
 
 mod agent_logos;
@@ -28,8 +27,8 @@ mod guides;
 mod navigation;
 mod overlays;
 mod parity;
-mod playground;
 mod primitives;
+mod storybook;
 
 const CODE_THEME_RUST: &str = r#"use dioxus::prelude::*;
 use vmux_ui::hooks::use_theme;
@@ -122,7 +121,6 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("typography", "Typography"),
             ("elevation", "Elevation"),
             ("accessibility", "Accessibility"),
-            ("playground", "Playground"),
         ],
     ),
     (
@@ -469,8 +467,8 @@ pub fn UiCatalog() -> Element {
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                href: "#playground",
-                                "Props Playground"
+                                href: "#button",
+                                "Components"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
@@ -497,7 +495,6 @@ pub fn UiCatalog() -> Element {
                     div { class: "min-w-0 divide-y divide-border pb-16",
                         GettingStartedSections {}
                         DesignSystemGuidesSections {}
-                        InteractivePlaygroundSection {}
                         PrimitivesSections {}
                         FormsSections {}
                         OverlaysFeedbackSections {}
@@ -523,7 +520,6 @@ mod tests {
             rsx! {
                 dioxus_primitives::toast::ToastProvider {
                     DesignSystemGuidesSections {}
-                    InteractivePlaygroundSection {}
                     PrimitivesSections {}
                     FormsSections {}
                     OverlaysFeedbackSections {}
@@ -537,10 +533,14 @@ mod tests {
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
         assert!(
-            html.contains("data-playground-code=\"true\"")
-                && html.contains("ButtonVariant")
-                && html.contains("Primary"),
-            "InteractivePlaygroundSection must render live generated RSX code"
+            !html.contains("id=\"playground\""),
+            "standalone #playground section should not exist; controls belong inline per component"
+        );
+        assert!(
+            html.contains("id=\"button\"")
+                && html.contains("Deploy release")
+                && html.contains("Controls"),
+            "Button section must render inline Storybook controls"
         );
         for src in [
             include_str!("ui_catalog/primitives.rs"),

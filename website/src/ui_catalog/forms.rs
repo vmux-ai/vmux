@@ -3,32 +3,16 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::field::{FieldLayout, FormField};
 use vmux_ui::components::inline_edit::EditableText;
-use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::input::Input;
 use vmux_ui::components::radio::{RadioGroup, RadioGroupOrientation, RadioOption};
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::components::select::{SelectField, SelectOptionItem, SelectSize};
 use vmux_ui::components::slider::Slider;
-use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
-
-const CODE_INPUT: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::input::{Input, InputSize};
-
-#[component]
-fn RouteInput() -> Element {
-    let mut query = use_signal(|| "vmux://ui/".to_string());
-    rsx! {
-        Input {
-            size: InputSize::Md,
-            value: query(),
-            placeholder: "vmux://ui/",
-            oninput: move |e: FormEvent| query.set(e.value()),
-        }
-    }
-}"#;
+use super::storybook::{InputStorybookSection, SwitchStorybookSection};
 
 const CODE_TEXTAREA: &str = r#"use dioxus::prelude::*;
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
@@ -85,21 +69,6 @@ fn WorkspaceField() -> Element {
                 value: name(),
                 oninput: move |e: FormEvent| name.set(e.value()),
             }
-        }
-    }
-}"#;
-
-const CODE_SWITCH: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::switch::{Switch, SwitchSize};
-
-#[component]
-fn AutoSaveToggle() -> Element {
-    let mut auto_save = use_signal(|| true);
-    rsx! {
-        Switch {
-            checked: Some(auto_save()),
-            size: SwitchSize::Md,
-            on_checked_change: move |next| auto_save.set(next),
         }
     }
 }"#;
@@ -200,21 +169,14 @@ fn WorkspaceTitle() -> Element {
 
 #[component]
 pub(super) fn FormsSections() -> Element {
-    let mut input_size = use_signal(|| InputSize::Md);
-    let mut input_disabled = use_signal(|| false);
-    let mut query = use_signal(|| "vmux://ui/".to_string());
-    let mut invalid_route = use_signal(|| "invalid://route".to_string());
     let mut textarea_variant = use_signal(|| TextareaVariant::Default);
     let mut notes =
         use_signal(|| "Ship pure-data ECS plugins across Desktop, Web, and Mobile.".to_string());
     let mut provider = use_signal(|| "claude".to_string());
     let mut select_size = use_signal(|| SelectSize::Md);
     let mut field_name = use_signal(|| "pulse-api".to_string());
-    let mut auto_save = use_signal(|| true);
     let mut verified = use_signal(|| true);
     let mut neutral_check = use_signal(|| false);
-    let mut switch_size = use_signal(|| SwitchSize::Md);
-    let mut switch_disabled = use_signal(|| false);
     let mut check_disabled = use_signal(|| false);
     let mut density = use_signal(|| "comfortable".to_string());
     let mut radio_orientation = use_signal(|| RadioGroupOrientation::Vertical);
@@ -253,55 +215,7 @@ pub(super) fn FormsSections() -> Element {
     ];
 
     rsx! {
-        ShowcaseSection {
-            slug: "input",
-            category: "Forms",
-            title: "Input",
-            description: "Single-line text fields with translucent hairline borders, restrained invalid tint, and crisp keyboard focus.",
-            code: CODE_INPUT,
-            preview: rsx! {
-                div { class: "rounded-2xl border border-border bg-surface/60",
-                    div { class: "grid gap-4 px-6 py-8 sm:grid-cols-2",
-                        div { class: "space-y-1.5",
-                            label { class: "block text-xs font-medium text-text", "Route URL" }
-                            Input { size: input_size(), disabled: input_disabled(), value: query(), placeholder: "vmux://ui/", oninput: move |e: FormEvent| query.set(e.value()) }
-                        }
-                        div { class: "space-y-1.5",
-                            label { class: "block text-xs font-medium text-text", "Validated target" }
-                            Input { size: input_size(), disabled: input_disabled(), invalid: !invalid_route().starts_with("vmux://"), value: invalid_route(), placeholder: "vmux://...", oninput: move |e: FormEvent| invalid_route.set(e.value()) }
-                            if !invalid_route().starts_with("vmux://") {
-                                p { class: "text-[11px] text-destructive",
-                                    crate::ui_catalog::InlineText { text: "Must start with `vmux://`".to_string() }
-                                }
-                            }
-                        }
-                    }
-                    div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "size" }
-                            for (label, val) in [("sm", InputSize::Sm), ("md", InputSize::Md)] {
-                                Button {
-                                    key: "in-{label}",
-                                    variant: if input_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| input_size.set(val),
-                                    "{label}"
-                                }
-                            }
-                        }
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "disabled" }
-                            Button {
-                                variant: if input_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| input_disabled.set(!input_disabled()),
-                                if input_disabled() { "true" } else { "false" }
-                            }
-                        }
-                    }
-                }
-            },
-        }
+        InputStorybookSection {}
 
         ShowcaseSection {
             slug: "textarea",
@@ -398,46 +312,7 @@ pub(super) fn FormsSections() -> Element {
             },
         }
 
-        ShowcaseSection {
-            slug: "switch",
-            category: "Forms",
-            title: "Switch",
-            description: "Accessible toggle switches with spring-eased thumb glide and keyboard focus rings.",
-            code: CODE_SWITCH,
-            preview: rsx! {
-                div { class: "rounded-2xl border border-border bg-surface/60",
-                    div { class: "flex flex-wrap items-center gap-8 px-6 py-8",
-                        label { class: "inline-flex cursor-pointer select-none items-center gap-2.5 text-sm text-text",
-                            Switch { checked: Some(auto_save()), size: switch_size(), disabled: switch_disabled(), on_checked_change: move |v| auto_save.set(v) }
-                            span { if auto_save() { "Auto-save enabled" } else { "Auto-save paused" } }
-                        }
-                    }
-                    div { class: "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-3 text-xs",
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "size" }
-                            for (label, val) in [("sm", SwitchSize::Sm), ("md", SwitchSize::Md)] {
-                                Button {
-                                    key: "sw-{label}",
-                                    variant: if switch_size() == val { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                    size: ButtonSize::Xs,
-                                    onclick: move |_| switch_size.set(val),
-                                    "{label}"
-                                }
-                            }
-                        }
-                        div { class: "flex items-center gap-1.5",
-                            span { class: "font-mono text-[11px] text-text-faint", "disabled" }
-                            Button {
-                                variant: if switch_disabled() { ButtonVariant::Secondary } else { ButtonVariant::Ghost },
-                                size: ButtonSize::Xs,
-                                onclick: move |_| switch_disabled.set(!switch_disabled()),
-                                if switch_disabled() { "true" } else { "false" }
-                            }
-                        }
-                    }
-                }
-            },
-        }
+        SwitchStorybookSection {}
 
         ShowcaseSection {
             slug: "checkbox",
