@@ -566,7 +566,7 @@ feat-connectors-s4-head = 상태 점검 및 즉시 재연결
 feat-connectors-s4-detail = 단일 화면에서 커넥터 상태를 확인하고 만료된 자격 증명을 갱신하거나 액세스를 취소하세요.
 
 fw-nav-architecture = 아키텍처
-fw-nav-ecs-architecture = 순수 데이터 ECS
+fw-nav-ecs-architecture = 데이터 기반 ECS
 fw-nav-testing = 테스트 및 디버그
 fw-arch-title = 아키텍처 및 멘탈 모델
 fw-arch-body = 하나의 Bevy ECS 월드가 모든 정규 상태를 소유하며, 선언적 Dioxus UI와 무상태 IO 드라이버는 타입이 지정된 계약으로만 통신합니다.
@@ -582,7 +582,7 @@ fw-arch-primitives-title = 8가지 핵심 프리미티브 (React / 웹 대응)
 fw-arch-col-primitive = 프리미티브
 fw-arch-col-role = Vmux에서의 역할
 fw-arch-col-react = 친숙한 웹 대응 개념
-fw-ecs-title = 순수 데이터 ECS 및 플러그인 합성
+fw-ecs-title = 데이터 기반 ECS 및 플러그인 합성
 fw-ecs-body = ECS에서는 Entity와 Component가 상태(State), System이 동작(Behavior)입니다. `Component`, `Resource`, `Message`는 순수 데이터 구조체로 유지하고, 외부 OS·라이브러리 핸들도 얇은 `Resource`/`Component`로 감싸 비공개 System에서 직접 변경합니다.
 fw-ecs-layer-data-title = 1. 상태: Entity + `Component` / `Resource`
 fw-ecs-layer-data-body = Entity는 단순한 ID(탭, 노트, 작업 등)이며 순수 데이터 구조체인 `Component`를 붙여 상태를 표현합니다. 메서드나 숨은 부작용이 없습니다.

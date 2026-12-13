@@ -566,7 +566,7 @@ feat-connectors-s4-head = 狀態檢查與即時重連
 feat-connectors-s4-detail = 在單一控制介面檢視連接器健康狀態、重新整理過期憑證或撤銷存取權限。
 
 fw-nav-architecture = 架構概覽
-fw-nav-ecs-architecture = 純資料 ECS
+fw-nav-ecs-architecture = 資料驅動 ECS
 fw-nav-testing = 測試與除錯
 fw-arch-title = 架構與心智模型
 fw-arch-body = 單一 Bevy ECS 世界擁有全部規範狀態，宣告式 Dioxus 視圖與無狀態 IO 驅動僅透過強型別契約通訊。
@@ -582,7 +582,7 @@ fw-arch-primitives-title = 八大核心原語（React / Web 對應概念）
 fw-arch-col-primitive = 原語
 fw-arch-col-role = 在 Vmux 中的角色
 fw-arch-col-react = 熟悉的 Web 對應概念
-fw-ecs-title = 純資料 ECS 與外掛組合
+fw-ecs-title = 資料驅動 ECS 與外掛組合
 fw-ecs-body = 在 ECS 中，Entity 加上其 Components 就是狀態（State），Systems 就是行為（Behavior）。保持 `Component`、`Resource` 與 `Message` 為純資料結構——將外部系統或第三方函式庫控制代碼包裝在極薄的 `Resource`/`Component` 中，並由私有 System 直接更新。
 fw-ecs-layer-data-title = 1. 狀態：Entity + `Component` / `Resource`
 fw-ecs-layer-data-body = Entity 只是一個 ID（分頁、筆記或任務），掛載純資料 `Component` 結構即可定義其狀態——不含方法或隱藏副作用。

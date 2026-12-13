@@ -566,7 +566,7 @@ feat-connectors-s4-head = Statuscontrole & direct opnieuw verbinden
 feat-connectors-s4-detail = Bekijk de connectorstatus, vernieuw verlopen inloggegevens of trek toegang in vanaf één plek.
 
 fw-nav-architecture = Architectuur
-fw-nav-ecs-architecture = Pure-Data ECS
+fw-nav-ecs-architecture = Data-Driven ECS
 fw-nav-testing = Testen & Debug
 fw-arch-title = Architectuur & mentaal model
 fw-arch-body = Eén Bevy ECS-wereld bezit alle canonieke state, terwijl declaratieve Dioxus-views en stateless IO-drivers strikt via getypeerde contracten communiceren.
@@ -582,7 +582,7 @@ fw-arch-primitives-title = Acht bouwstenen (React-/webvergelijking)
 fw-arch-col-primitive = Bouwsteen
 fw-arch-col-role = Rol in Vmux
 fw-arch-col-react = Bekend webequivalent
-fw-ecs-title = Pure-Data ECS & plugincompositie
+fw-ecs-title = Data-Driven ECS & plugincompositie
 fw-ecs-body = In ECS vormen een Entity plus zijn Components je state, en Systems zijn je gedrag. Houd `Component`, `Resource` en `Message` als pure datastructs—wikkel externe OS- of bibliotheekhandles in dunne `Resource`/`Component`-types en muteer ze direct vanuit private systems.
 fw-ecs-layer-data-title = 1. Staat: Entity + `Component` / `Resource`
 fw-ecs-layer-data-body = Een Entity is alleen een ID (tabblad, notitie of taak); gekoppelde `Component`-structs bepalen de staat — zonder methoden of verborgen bijwerkingen.

@@ -566,7 +566,7 @@ feat-connectors-s4-head = Verificação de status e reconexão imediata
 feat-connectors-s4-detail = Inspecione o status dos conectores, renove credenciais expiradas ou revogue o acesso em uma única tela.
 
 fw-nav-architecture = Arquitetura
-fw-nav-ecs-architecture = ECS de dados puros
+fw-nav-ecs-architecture = ECS orientado a dados
 fw-nav-testing = Testes e debug
 fw-arch-title = Arquitetura e modelo mental
 fw-arch-body = Um único mundo Bevy ECS detém todo o estado canônico, enquanto views declarativas Dioxus e drivers de IO sem estado comunicam-se apenas por contratos tipados.
@@ -582,7 +582,7 @@ fw-arch-primitives-title = Oito primitivas (modelo mental React / web)
 fw-arch-col-primitive = Primitiva
 fw-arch-col-role = Papel no Vmux
 fw-arch-col-react = Equivalente web familiar
-fw-ecs-title = ECS de dados puros e composição de plugins
+fw-ecs-title = ECS orientado a dados e composição de plugins
 fw-ecs-body = No ECS, uma Entity mais seus Components formam o estado e os Systems definem o comportamento. Mantenha `Component`, `Resource` e `Message` como structs de dados puros—envolva handles externos do SO ou de bibliotecas em `Resource`/`Component` finos e mute-os diretamente em sistemas privados.
 fw-ecs-layer-data-title = 1. Estado: Entity + `Component` / `Resource`
 fw-ecs-layer-data-body = Uma Entity é apenas um ID (aba, nota ou tarefa); anexar structs `Component` define seu estado, sem métodos ou efeitos colaterais ocultos.

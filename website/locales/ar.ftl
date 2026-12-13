@@ -566,7 +566,7 @@ feat-connectors-s4-head = فحص الحالة وإعادة الاتصال الف
 feat-connectors-s4-detail = راقب حالة الموصلات وجدّد بيانات الاعتماد المنتهية أو ألغِ الوصول من لوحة تحكم واحدة.
 
 fw-nav-architecture = البنية المعمارية
-fw-nav-ecs-architecture = بيانات ECS الصافية
+fw-nav-ecs-architecture = ECS المبني على البيانات
 fw-nav-testing = الاختبار والتشخيص
 fw-arch-title = البنية المعمارية والنموذج الذهني
 fw-arch-body = يمتلك عالم Bevy ECS واحد كل الحالة المرجعية، بينما تتواصل واجهات Dioxus التصريحية ومشغّلات IO عديمة الحالة حصريًا عبر عقود مُنمّطة.
@@ -582,7 +582,7 @@ fw-arch-primitives-title = العناصر الثمانية الأساسية (م�
 fw-arch-col-primitive = العنصر
 fw-arch-col-role = الدور في Vmux
 fw-arch-col-react = المقابل المألوف في الويب
-fw-ecs-title = بيانات ECS الصافية وتركيب الإضافات
+fw-ecs-title = ECS المبني على البيانات وتركيب الإضافات
 fw-ecs-body = في ECS تمثّل Entity مع مكوناتها Components الحالة (State)، بينما تمثّل Systems السلوك (Behavior). أبقِ `Component` و`Resource` و`Message` هياكل بيانات خالصة—غلّف مقابض نظام التشغيل والمكتبات الخارجية داخل `Resource`/`Component` رقيقة وعدّلها مباشرةً من الأنظمة الخاصة.
 fw-ecs-layer-data-title = 1. الحالة: Entity + `Component` / `Resource`
 fw-ecs-layer-data-body = Entity مجرد معرّف (تبويب أو ملاحظة أو مهمة)؛ وإرفاق هياكل `Component` بها يحدد حالتها دون دوال أو آثار جانبية خفية.
