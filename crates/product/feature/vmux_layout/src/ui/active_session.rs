@@ -15,7 +15,7 @@ use crate::event::{
 };
 
 use super::LayoutDropdown;
-use super::stack::StackIcon;
+use super::stack::{StackIcon, StackTitle};
 use super::state::LayoutUi;
 
 #[component]
@@ -155,10 +155,11 @@ fn CurrentPagePath(url: String) -> Element {
         .or_else(|| vmux_git::GitUrl::parse(&url))
         .map(vmux_path::DisplayPath::project)
         .unwrap_or_else(|| url.clone());
+    let truncate_class = StackTitle::truncate_class(&label);
     rsx! {
         div { class: "min-w-0 overflow-hidden pl-10 pr-2 pb-1 @max-[12rem]:pl-8 @max-[12rem]:pr-1",
             div { class: "inline-flex max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: url,
-                span { class: "min-w-0 truncate whitespace-nowrap font-mono", dir: "ltr",
+                span { class: "min-w-0 {truncate_class} font-mono",
                     "{label}"
                 }
             }
@@ -469,5 +470,22 @@ mod tests {
             let html = dioxus_ssr::render(&dom);
             assert!(html.contains(&translate("agent-project-select")), "{url}");
         }
+    }
+
+    #[test]
+    fn current_page_path_uses_start_fade_for_file_and_git_paths() {
+        let mut dom = VirtualDom::new_with_props(
+            Controls,
+            ControlsProps {
+                url: "file:///tmp/vmux-demo-shot/pulse-api/src/router.rs".into(),
+            },
+        );
+        dom.provide_root_context(HostBinding(Rc::new(Host)));
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("truncate-fade-start"),
+            "deep file paths should preserve trailing filename via truncate-fade-start: {html}"
+        );
     }
 }

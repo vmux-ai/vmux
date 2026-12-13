@@ -236,13 +236,18 @@ impl ScreenshotDriver {
         };
         std::thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
-            let tool = match mode {
-                "commands" => "command_bar_open_commands",
-                "path" => "command_bar_open_path",
-                "edit" => "command_bar_edit_page",
-                _ => "command_bar_open",
-            };
-            session.call_checked(tool, serde_json::json!({}))?;
+            if mode == "edit" {
+                session.call_checked("command_bar_edit_page", serde_json::json!({}))?;
+            } else {
+                let normalized = match mode {
+                    "commands" | "path" => mode,
+                    _ => "default",
+                };
+                session.call_checked(
+                    "open_command_bar",
+                    serde_json::json!({ "mode": normalized }),
+                )?;
+            }
             std::thread::sleep(Duration::from_millis(900));
         }
         if let Some(expect) = &shot.expect {
