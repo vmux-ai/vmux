@@ -352,10 +352,14 @@ mod tests {
                 && light_glass > light_shell,
             "light glass & shell polarity must step lighter = forward"
         );
-        let dark_shell = 0.22_f64;
+        let dark_shell = 0.155_f64;
         let dark_glass = 0.27_f64;
         let dark_glass_hover = 0.33_f64;
         let dark_glass_active = 0.38_f64;
+        assert!(
+            light_shell < 0.958 && dark_shell < 0.175,
+            "shell surface must be recessed darker than page canvas in both Light and Dark"
+        );
         assert!(
             dark_glass_active > dark_glass_hover
                 && dark_glass_hover > dark_glass
