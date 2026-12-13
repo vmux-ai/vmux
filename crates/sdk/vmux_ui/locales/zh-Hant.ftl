@@ -1800,3 +1800,4 @@ explorer-sql-results = 結果
 explorer-sql-clear = 清除
 common-decrease = 減少
 common-increase = 增加
+gallery-category-guidelines = 設計規範

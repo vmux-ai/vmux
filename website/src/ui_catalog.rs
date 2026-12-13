@@ -9,21 +9,25 @@ use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton};
 
 use self::data::DataViewersSections;
+pub use self::desktop::UiDesktopGallery;
 use self::extended::ExtendedParitySections;
 use self::forms::FormsSections;
 use self::guides::DesignSystemGuidesSections;
 use self::navigation::NavigationLayoutSections;
 use self::overlays::OverlaysFeedbackSections;
 use self::parity::ParityAdvancedSections;
+use self::playground::InteractivePlaygroundSection;
 use self::primitives::PrimitivesSections;
 
 mod data;
+mod desktop;
 mod extended;
 mod forms;
 mod guides;
 mod navigation;
 mod overlays;
 mod parity;
+mod playground;
 mod primitives;
 
 const CODE_THEME_RUST: &str = r#"use dioxus::prelude::*;
@@ -112,9 +116,11 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("quickstart", "Quickstart"),
             ("theming", "Theming & Tokens"),
             ("stories", "Stories & Gallery"),
+            ("design-principles", "Design Principles"),
             ("preset-matrix", "6-Preset Matrix"),
             ("typography-elevation", "Typography & Elevation"),
             ("accessibility", "Accessibility & ECS"),
+            ("playground", "Props Playground"),
         ],
     ),
     (
@@ -453,8 +459,13 @@ pub fn UiCatalog() -> Element {
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                                href: "#button",
-                                "Component gallery"
+                                href: "#playground",
+                                "Props Playground"
+                            }
+                            a {
+                                class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
+                                href: "{localize_href(\"/ui/desktop\")}",
+                                "Vmux Desktop Gallery →"
                             }
                             a {
                                 class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
@@ -476,6 +487,7 @@ pub fn UiCatalog() -> Element {
                     div { class: "min-w-0 divide-y divide-border pb-16",
                         GettingStartedSections {}
                         DesignSystemGuidesSections {}
+                        InteractivePlaygroundSection {}
                         PrimitivesSections {}
                         FormsSections {}
                         OverlaysFeedbackSections {}
@@ -501,6 +513,7 @@ mod tests {
             rsx! {
                 dioxus_primitives::toast::ToastProvider {
                     DesignSystemGuidesSections {}
+                    InteractivePlaygroundSection {}
                     PrimitivesSections {}
                     FormsSections {}
                     OverlaysFeedbackSections {}
@@ -513,6 +526,29 @@ mod tests {
         });
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
+        assert!(
+            html.contains("data-playground-code=\"true\"")
+                && html.contains("ButtonVariant")
+                && html.contains("Primary"),
+            "InteractivePlaygroundSection must render live generated RSX code"
+        );
+        for src in [
+            include_str!("ui_catalog/primitives.rs"),
+            include_str!("ui_catalog/forms.rs"),
+            include_str!("ui_catalog/overlays.rs"),
+            include_str!("ui_catalog/navigation.rs"),
+            include_str!("ui_catalog/parity.rs"),
+            include_str!("ui_catalog/extended.rs"),
+            include_str!("ui_catalog/data.rs"),
+        ] {
+            for chunk in src.split("const CODE_").skip(1) {
+                let snippet = chunk.split("\";").next().unwrap_or(chunk);
+                assert!(
+                    snippet.contains("#[component]"),
+                    "every CODE_* snippet must be a self-contained #[component] example: {snippet}"
+                );
+            }
+        }
         assert!(
             !html.contains("tabs-close") && html.contains('×'),
             "Tabs showcase must render translated close buttons without raw Fluent keys"

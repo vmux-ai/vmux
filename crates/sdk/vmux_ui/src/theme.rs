@@ -214,23 +214,84 @@ mod tests {
 
     #[test]
     fn oklch_scale_and_semantic_tokens_meet_wcag_aa_for_all_presets() {
-        let presets: [(&str, f64, f64, f64); 6] = [
-            ("default", 255.0, 0.003, 0.003),
-            ("paper", 78.0, 0.012, 0.010),
-            ("latte", 62.0, 0.018, 0.014),
-            ("sakura", 12.0, 0.014, 0.015),
-            ("ocean", 235.0, 0.015, 0.018),
-            ("studio-dusk", 280.0, 0.015, 0.018),
+        type PresetSpec = (
+            &'static str,
+            f64,
+            f64,
+            f64,
+            f64,
+            (f64, f64, f64),
+            (f64, f64, f64),
+        );
+        let presets: [PresetSpec; 6] = [
+            (
+                "default",
+                255.0,
+                255.0,
+                0.003,
+                0.003,
+                (0.185, 0.003, 255.0),
+                (0.945, 0.003, 255.0),
+            ),
+            (
+                "paper",
+                72.0,
+                65.0,
+                0.007,
+                0.005,
+                (0.47, 0.145, 38.0),
+                (0.75, 0.135, 44.0),
+            ),
+            (
+                "latte",
+                58.0,
+                50.0,
+                0.010,
+                0.007,
+                (0.46, 0.135, 52.0),
+                (0.78, 0.13, 62.0),
+            ),
+            (
+                "sakura",
+                350.0,
+                315.0,
+                0.008,
+                0.014,
+                (0.50, 0.195, 352.0),
+                (0.74, 0.165, 352.0),
+            ),
+            (
+                "ocean",
+                232.0,
+                238.0,
+                0.009,
+                0.018,
+                (0.47, 0.185, 256.0),
+                (0.72, 0.155, 248.0),
+            ),
+            (
+                "studio-dusk",
+                274.0,
+                272.0,
+                0.009,
+                0.020,
+                (0.47, 0.21, 278.0),
+                (0.73, 0.17, 282.0),
+            ),
         ];
-        for (name, hue, light_c, dark_c) in presets {
-            let light_canvas = (0.958, light_c, hue);
-            let light_card = (0.992, light_c, hue);
-            let light_fg = (0.145, light_c, hue);
-            let light_sec = (0.30, light_c, hue);
-            let light_muted = (0.45, light_c, hue);
+        for (name, light_h, dark_h, light_c, dark_c, light_primary, dark_primary) in presets {
+            let light_canvas = (0.958, light_c, light_h);
+            let light_card = (0.992, light_c, light_h);
+            let light_fg = (0.145, light_c, light_h);
+            let light_sec = (0.30, light_c, light_h);
+            let light_muted = (0.45, light_c, light_h);
             assert!(
                 light_card.0 > light_canvas.0,
                 "{name} light card must be lighter (forward) than canvas"
+            );
+            assert!(
+                oklch_contrast((0.99, 0.0, 0.0), light_primary) >= 4.5,
+                "{name} light primary button text must meet WCAG AA"
             );
             assert!(
                 oklch_contrast(light_fg, light_canvas) >= 7.0,
@@ -253,14 +314,18 @@ mod tests {
                 "{name} light muted on card"
             );
 
-            let dark_canvas = (0.175, dark_c, hue);
-            let dark_card = (0.215, dark_c, hue);
-            let dark_fg = (0.945, dark_c, hue);
-            let dark_sec = (0.84, dark_c, hue);
-            let dark_muted = (0.70, dark_c, hue);
+            let dark_canvas = (0.175, dark_c, dark_h);
+            let dark_card = (0.215, dark_c, dark_h);
+            let dark_fg = (0.945, dark_c, dark_h);
+            let dark_sec = (0.84, dark_c, dark_h);
+            let dark_muted = (0.70, dark_c, dark_h);
             assert!(
                 dark_card.0 > dark_canvas.0,
                 "{name} dark card must be lighter (forward) than canvas"
+            );
+            assert!(
+                oklch_contrast((0.16, 0.01, dark_primary.2), dark_primary) >= 4.5,
+                "{name} dark primary button text must meet WCAG AA"
             );
             assert!(oklch_contrast(dark_fg, dark_card) >= 7.0, "{name} dark fg");
             assert!(
@@ -276,6 +341,27 @@ mod tests {
                 "{name} dark muted on card"
             );
         }
+
+        let light_shell = 0.925_f64;
+        let light_glass = 0.968_f64;
+        let light_glass_hover = 0.986_f64;
+        let light_glass_active = 1.0_f64;
+        assert!(
+            light_glass_active > light_glass_hover
+                && light_glass_hover > light_glass
+                && light_glass > light_shell,
+            "light glass & shell polarity must step lighter = forward"
+        );
+        let dark_shell = 0.22_f64;
+        let dark_glass = 0.27_f64;
+        let dark_glass_hover = 0.33_f64;
+        let dark_glass_active = 0.38_f64;
+        assert!(
+            dark_glass_active > dark_glass_hover
+                && dark_glass_hover > dark_glass
+                && dark_glass > dark_shell,
+            "dark glass & shell polarity must step lighter = forward"
+        );
 
         let light_canvas = (0.958, 0.003, 255.0);
         for (label, fg) in [

@@ -63,9 +63,9 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                     "data-vmux-stack-row": "{stack_id}",
                     aria_current: if is_active { "page" } else { "false" },
                     class: if is_active {
-                        "flex h-9 cursor-default items-center gap-2 rounded-md bg-foreground/[0.09] px-2 transition-colors @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
+                        "flex h-9 cursor-default items-center gap-2 rounded-md bg-card px-2 shadow-xs ring-1 ring-inset ring-border-subtle transition-colors @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
                     } else {
-                        "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
+                        "flex h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-muted-foreground transition-colors hover:bg-card/65 hover:text-foreground @max-[12rem]:gap-1.5 @max-[12rem]:px-1"
                     },
                     onmouseenter: move |_| hovered.set(true),
                     onmouseleave: move |_| hovered.set(false),

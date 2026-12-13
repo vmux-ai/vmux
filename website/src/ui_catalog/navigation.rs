@@ -8,63 +8,126 @@ use crate::live_components::LiveFeatureComponent;
 
 use super::ShowcaseSection;
 
-const CODE_BREADCRUMBS: &str = r#"use vmux_ui::components::breadcrumb::{Breadcrumbs, BreadcrumbSelector, BreadcrumbSeparator};
+const CODE_BREADCRUMBS: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::breadcrumb::{BreadcrumbOption, BreadcrumbSelector, BreadcrumbSeparator, Breadcrumbs};
 
-rsx! {
-    Breadcrumbs {
-        BreadcrumbSelector { label: space(), value: space(), options: spaces, onselect: move |v| space.set(v) }
-        BreadcrumbSeparator {}
-        BreadcrumbSelector { label: page(), value: page(), active: true, options: pages, onselect: move |v| page.set(v) }
+#[component]
+fn WorkspaceBreadcrumbs() -> Element {
+    let mut space = use_signal(|| "pr-review".to_string());
+    let mut page = use_signal(|| "git".to_string());
+    let spaces = vec![BreadcrumbOption::new("pr-review", "PR Review"), BreadcrumbOption::new("personal", "Personal")];
+    let pages = vec![BreadcrumbOption::new("git", "vmux://git/"), BreadcrumbOption::new("ui", "vmux://ui/")];
+    rsx! {
+        Breadcrumbs {
+            BreadcrumbSelector { label: space(), value: space(), options: spaces, onselect: move |v| space.set(v) }
+            BreadcrumbSeparator {}
+            BreadcrumbSelector { label: page(), value: page(), active: true, options: pages, onselect: move |v| page.set(v) }
+        }
     }
 }"#;
 
-const CODE_TABS: &str = r#"use vmux_ui::components::tabs::{TabSpec, Tabs};
+const CODE_TABS: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::tabs::{TabSpec, Tabs};
 
-rsx! {
-    Tabs { tabs, active_id: active_tab(), on_activate: move |id| active_tab.set(id) }
-}"#;
-
-const CODE_TREE_VIEW: &str = r#"use vmux_ui::components::tree_view::{TreeNode, TreeView};
-
-rsx! {
-    TreeView {
-        nodes,
-        expanded_ids: expanded(),
-        selected_id: selected(),
-        on_toggle_expand: move |id| toggle(id),
-        on_select: move |id| selected.set(Some(id)),
+#[component]
+fn EditorTabs() -> Element {
+    let mut active_tab = use_signal(|| "router".to_string());
+    let tabs = vec![
+        TabSpec { id: "router".into(), label: "router.rs".into(), closable: true, dirty: true, badge: None },
+        TabSpec { id: "cache".into(), label: "cache.rs".into(), closable: true, dirty: false, badge: None },
+    ];
+    rsx! {
+        Tabs {
+            tabs,
+            active_id: active_tab(),
+            on_activate: move |id| active_tab.set(id),
+        }
     }
 }"#;
 
-const CODE_PAGINATION: &str = r#"use vmux_ui::components::pagination::Pagination;
+const CODE_TREE_VIEW: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::tree_view::{TreeNode, TreeView};
 
-rsx! {
-    Pagination { current_page: page(), total_pages: 12, on_page_change: move |next| page.set(next) }
-}"#;
-
-const CODE_SPLIT_PANE: &str = r#"use vmux_ui::components::split_pane::{SplitDirection, SplitPane};
-
-rsx! {
-    SplitPane {
-        ratio: ratio(),
-        direction: SplitDirection::Horizontal,
-        on_ratio_change: move |next| ratio.set(next),
-        on_reset: move |()| ratio.set(0.45),
-        first: rsx! { div { class: "p-4", "Sidebar" } },
-        second: rsx! { div { class: "p-4", "Workspace" } },
+#[component]
+fn CrateTree() -> Element {
+    let mut expanded = use_signal(|| vec!["src".to_string()]);
+    let mut selected = use_signal(|| Some("router".to_string()));
+    let nodes = vec![
+        TreeNode { id: "src".into(), label: "src".into(), depth: 0, has_children: true, badge: None },
+        TreeNode { id: "router".into(), label: "router.rs".into(), depth: 1, has_children: false, badge: Some("M".into()) },
+    ];
+    rsx! {
+        TreeView {
+            nodes,
+            expanded_ids: expanded(),
+            selected_id: selected(),
+            on_toggle_expand: move |id: String| {
+                expanded.with_mut(|list| {
+                    if let Some(pos) = list.iter().position(|item| item == &id) {
+                        list.remove(pos);
+                    } else {
+                        list.push(id);
+                    }
+                });
+            },
+            on_select: move |id| selected.set(Some(id)),
+        }
     }
 }"#;
 
-const CODE_COMMAND_PALETTE: &str = r#"use vmux_ui::components::command_palette::{CommandPalette, CommandPaletteItem};
+const CODE_PAGINATION: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::pagination::Pagination;
 
-rsx! {
-    CommandPalette {
-        open: true,
-        query: query(),
-        items,
-        selected_index: idx(),
-        on_query_change: move |q| query.set(q),
-        on_select: move |id| run(id),
+#[component]
+fn CommitPagination() -> Element {
+    let mut page = use_signal(|| 1usize);
+    rsx! {
+        Pagination {
+            current_page: page(),
+            total_pages: 12,
+            on_page_change: move |next| page.set(next),
+        }
+    }
+}"#;
+
+const CODE_SPLIT_PANE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::split_pane::{SplitDirection, SplitPane};
+
+#[component]
+fn ReviewWorkspace() -> Element {
+    let mut ratio = use_signal(|| 0.45_f64);
+    rsx! {
+        SplitPane {
+            ratio: ratio(),
+            direction: SplitDirection::Horizontal,
+            on_ratio_change: move |next| ratio.set(next),
+            on_reset: move |()| ratio.set(0.45),
+            first: rsx! { div { class: "p-4", "Session" } },
+            second: rsx! { div { class: "p-4", "Git Diff" } },
+        }
+    }
+}"#;
+
+const CODE_COMMAND_PALETTE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::command_palette::{CommandPalette, CommandPaletteItem};
+
+#[component]
+fn QuickCommands() -> Element {
+    let mut query = use_signal(String::new);
+    let idx = use_signal(|| 0usize);
+    let mut last_command = use_signal(String::new);
+    let items = vec![
+        CommandPaletteItem { id: "annotate".into(), label: "Toggle Annotate Mode".into(), shortcut: Some("⌘⇧A".into()), group: Some("Workspace".into()) },
+    ];
+    rsx! {
+        CommandPalette {
+            open: true,
+            query: query(),
+            items,
+            selected_index: idx(),
+            on_query_change: move |q| query.set(q),
+            on_select: move |id| last_command.set(id),
+        }
     }
 }"#;
 

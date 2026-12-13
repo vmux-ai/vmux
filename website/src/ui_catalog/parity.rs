@@ -17,101 +17,179 @@ use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
 
-const CODE_DRAWER: &str = r#"use vmux_ui::components::drawer::{Drawer, DrawerSide};
+const CODE_DRAWER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::drawer::{Drawer, DrawerSide};
 
-rsx! {
-    Drawer {
-        open: open(),
-        side: DrawerSide::Right,
-        title: "Workspace Inspector".into(),
-        description: "Slide-in overlay with FocusTrap and exit animation.".into(),
-        on_open_change: move |next| open.set(next),
-        "Drawer content"
-    }
-}"#;
-
-const CODE_COMBOBOX: &str = r#"use vmux_ui::components::combobox::{Combobox, ComboboxItem};
-
-rsx! {
-    Combobox {
-        multiple: true,
-        items,
-        selected: tags(),
-        on_change: move |next| tags.set(next),
-    }
-}"#;
-
-const CODE_NUMBER_FIELD: &str = r#"use vmux_ui::components::number_field::NumberField;
-
-rsx! {
-    NumberField {
-        aria_label: "Font size".into(),
-        value: size(),
-        min: 8.0,
-        max: 32.0,
-        step: 1.0,
-        unit: "px".into(),
-        on_change: move |v| size.set(v),
-    }
-}"#;
-
-const CODE_TOGGLE_GROUP: &str = r#"use vmux_ui::components::toggle_group::{Toggle, ToggleGroup, ToggleOption};
-
-rsx! {
-    ToggleGroup {
-        multiple: true,
-        items,
-        pressed_values: formats(),
-        on_change: move |next| formats.set(next),
-    }
-}"#;
-
-const CODE_HOVER_CARD: &str = r#"use vmux_ui::components::hover_card::{HoverCard, HoverCardPlacement};
-
-rsx! {
-    HoverCard {
-        placement: HoverCardPlacement::Top,
-        trigger: rsx! { span { tabindex: "0", class: "underline", "@vmux-ai" } },
-        "Rich preview card that stays open while hovered."
-    }
-}"#;
-
-const CODE_SCROLL_AREA: &str = r#"use vmux_ui::components::scroll_area::ScrollArea;
-
-rsx! {
-    ScrollArea { class: "h-40".into(),
-        "Consistent hover-reveal scrollbars across macOS, Linux, and Windows."
-    }
-}"#;
-
-const CODE_TAG: &str = r#"use vmux_ui::components::tag::{Tag, TagTone};
-
-rsx! {
-    Tag { label: "Rust".into(), tone: TagTone::Info, on_remove: move |_| remove("rust") }
-}"#;
-
-const CODE_METER: &str = r#"use vmux_ui::components::meter::{Meter, Spinner, SpinnerSize};
-
-rsx! {
-    Meter { value: 78.0, label: "Quota".into(), value_text: "78%".into(), warning_threshold: Some(75.0), danger_threshold: Some(90.0) }
-    Spinner { size: SpinnerSize::Md }
-}"#;
-
-const CODE_CONTEXT_MENU: &str = r#"use vmux_ui::components::context_menu::{ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger};
-
-rsx! {
-    ContextMenu {
-        ContextMenuTrigger { div { "Right-click anywhere here" } }
-        ContextMenuContent {
-            ContextMenuItem { value: "copy", on_select: move |v| log(v), "Copy route" }
+#[component]
+fn InspectorDrawer() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        Drawer {
+            open: open(),
+            side: DrawerSide::Right,
+            title: "Workspace Inspector".into(),
+            description: "Slide-in overlay with FocusTrap and exit animation.".into(),
+            on_open_change: move |next| open.set(next),
+            "Drawer content"
         }
     }
 }"#;
 
-const CODE_MARKDOWN_VIEW: &str = r###"use vmux_ui::components::markdown_view::MarkdownView;
+const CODE_COMBOBOX: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::combobox::{Combobox, ComboboxItem};
 
-rsx! {
-    MarkdownView { source: "## Release Notes\n\n- Pure-data ECS primitives".into() }
+#[component]
+fn TagCombobox() -> Element {
+    let mut selected = use_signal(|| vec!["rust".to_string()]);
+    let items = vec![
+        ComboboxItem::new("rust", "Rust"),
+        ComboboxItem::new("bevy", "Bevy ECS"),
+        ComboboxItem::new("dioxus", "Dioxus"),
+    ];
+    rsx! {
+        Combobox {
+            multiple: true,
+            items,
+            selected: selected(),
+            on_change: move |next| selected.set(next),
+        }
+    }
+}"#;
+
+const CODE_NUMBER_FIELD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::number_field::NumberField;
+
+#[component]
+fn FontSizeField() -> Element {
+    let mut size = use_signal(|| 14.0_f64);
+    rsx! {
+        NumberField {
+            aria_label: "Font size".into(),
+            value: size(),
+            min: 8.0,
+            max: 32.0,
+            step: 1.0,
+            unit: "px".into(),
+            on_change: move |next| size.set(next),
+        }
+    }
+}"#;
+
+const CODE_TOGGLE_GROUP: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::toggle_group::{ToggleGroup, ToggleOption};
+
+#[component]
+fn FormatToggles() -> Element {
+    let mut formats = use_signal(|| vec!["bold".to_string()]);
+    let items = vec![
+        ToggleOption::new("bold", "B"),
+        ToggleOption::new("italic", "I"),
+        ToggleOption::new("code", "</>"),
+    ];
+    rsx! {
+        ToggleGroup {
+            multiple: true,
+            items,
+            pressed_values: formats(),
+            on_change: move |next| formats.set(next),
+        }
+    }
+}"#;
+
+const CODE_HOVER_CARD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::hover_card::{HoverCard, HoverCardPlacement};
+
+#[component]
+fn MaintainerCard() -> Element {
+    rsx! {
+        HoverCard {
+            placement: HoverCardPlacement::Top,
+            trigger: rsx! { span { tabindex: "0", class: "underline", "@vmux-ai" } },
+            "Rich preview card that stays open while hovered."
+        }
+    }
+}"#;
+
+const CODE_SCROLL_AREA: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::scroll_area::ScrollArea;
+
+#[component]
+fn ScrollableList() -> Element {
+    rsx! {
+        ScrollArea {
+            class: "h-40".into(),
+            "Consistent hover-reveal scrollbars across macOS, Linux, and Windows."
+        }
+    }
+}"#;
+
+const CODE_TAG: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::tag::{Tag, TagTone};
+
+#[component]
+fn ActiveTags() -> Element {
+    let mut tags = use_signal(|| vec!["Rust".to_string(), "Bevy ECS".to_string()]);
+    rsx! {
+        for label in tags() {
+            Tag {
+                key: "{label}",
+                label: label.clone(),
+                tone: TagTone::Info,
+                on_remove: move |_| tags.with_mut(|list| list.retain(|item| item != &label)),
+            }
+        }
+    }
+}"#;
+
+const CODE_METER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::meter::{Meter, Spinner, SpinnerSize};
+
+#[component]
+fn QuotaMeter() -> Element {
+    rsx! {
+        Meter {
+            value: 78.0,
+            label: "Quota".into(),
+            value_text: "78%".into(),
+            warning_threshold: Some(75.0),
+            danger_threshold: Some(90.0),
+        }
+        Spinner { size: SpinnerSize::Md }
+    }
+}"#;
+
+const CODE_CONTEXT_MENU: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::context_menu::{
+    ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
+};
+
+#[component]
+fn RouteContextMenu() -> Element {
+    let mut last_action = use_signal(String::new);
+    rsx! {
+        ContextMenu {
+            ContextMenuTrigger { div { "Right-click anywhere here" } }
+            ContextMenuContent {
+                ContextMenuItem {
+                    value: "copy",
+                    on_select: move |action| last_action.set(action),
+                    "Copy route"
+                }
+            }
+        }
+    }
+}"#;
+
+const CODE_MARKDOWN_VIEW: &str = r###"use dioxus::prelude::*;
+use vmux_ui::components::markdown_view::MarkdownView;
+
+#[component]
+fn ReleaseNotes() -> Element {
+    rsx! {
+        MarkdownView {
+            source: "## Release Notes\n\n- Pure-data ECS primitives".into(),
+        }
+    }
 }"###;
 
 #[component]

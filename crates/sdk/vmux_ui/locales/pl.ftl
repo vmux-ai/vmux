@@ -1803,3 +1803,4 @@ explorer-sql-results = Wyniki
 explorer-sql-clear = Wyczyść
 common-decrease = Zmniejsz
 common-increase = Zwiększ
+gallery-category-guidelines = Wytyczne

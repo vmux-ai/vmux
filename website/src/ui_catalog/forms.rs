@@ -14,94 +14,187 @@ use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
 
-const CODE_INPUT: &str = r#"use vmux_ui::components::input::{Input, InputSize};
+const CODE_INPUT: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::input::{Input, InputSize};
 
-rsx! {
-    Input { size: InputSize::Md, value: query(), placeholder: "vmux://ui/", oninput: move |e| query.set(e.value()) }
+#[component]
+fn RouteInput() -> Element {
+    let mut query = use_signal(|| "vmux://ui/".to_string());
+    rsx! {
+        Input {
+            size: InputSize::Md,
+            value: query(),
+            placeholder: "vmux://ui/",
+            oninput: move |e: FormEvent| query.set(e.value()),
+        }
+    }
 }"#;
 
-const CODE_TEXTAREA: &str = r#"use vmux_ui::components::textarea::{Textarea, TextareaVariant};
+const CODE_TEXTAREA: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::textarea::{Textarea, TextareaVariant};
 
-rsx! {
-    Textarea { variant: TextareaVariant::Default, rows: 3, value: notes(), oninput: move |e| notes.set(e.value()) }
+#[component]
+fn NotesInput() -> Element {
+    let mut notes = use_signal(String::new);
+    rsx! {
+        Textarea {
+            variant: TextareaVariant::Default,
+            rows: 3,
+            value: notes(),
+            placeholder: "Write release notes...",
+            oninput: move |e: FormEvent| notes.set(e.value()),
+        }
+    }
 }"#;
 
-const CODE_SELECT: &str = r#"use vmux_ui::components::select::{SelectField, SelectOptionItem};
+const CODE_SELECT: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::select::{SelectField, SelectOptionItem};
 
-rsx! {
-    SelectField { items, value: Some(provider()), onselect: move |v| provider.set(v) }
+#[component]
+fn ProviderSelect() -> Element {
+    let mut provider = use_signal(|| "claude".to_string());
+    let items = vec![
+        SelectOptionItem::new("claude", "Claude Code"),
+        SelectOptionItem::new("codex", "Codex"),
+        SelectOptionItem::new("gemini", "Gemini CLI"),
+    ];
+    rsx! {
+        SelectField {
+            items,
+            value: Some(provider()),
+            onselect: move |next| provider.set(next),
+        }
+    }
 }"#;
 
-const CODE_FORM_FIELD: &str = r#"use vmux_ui::components::field::{FieldLayout, FormField};
+const CODE_FORM_FIELD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::field::{FieldLayout, FormField};
 use vmux_ui::components::input::Input;
 
-rsx! {
-    FormField {
-        label: "Workspace name".into(),
-        html_for: "ws-name".into(),
-        description: Some("Visible in the header breadcrumb and relay.".into()),
-        layout: FieldLayout::Stacked,
-        Input { id: "ws-name", value: name(), oninput: move |e| name.set(e.value()) }
+#[component]
+fn WorkspaceField() -> Element {
+    let mut name = use_signal(|| "pulse-api".to_string());
+    rsx! {
+        FormField {
+            label: "Workspace name".into(),
+            html_for: "ws-name".into(),
+            description: Some("Visible in the header breadcrumb and relay.".into()),
+            layout: FieldLayout::Stacked,
+            Input {
+                id: "ws-name",
+                value: name(),
+                oninput: move |e: FormEvent| name.set(e.value()),
+            }
+        }
     }
 }"#;
 
-const CODE_SWITCH: &str = r#"use vmux_ui::components::switch::{Switch, SwitchSize};
+const CODE_SWITCH: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::switch::{Switch, SwitchSize};
 
-rsx! {
-    Switch { checked: Some(auto_save()), size: SwitchSize::Md, on_checked_change: move |v| auto_save.set(v) }
-}"#;
-
-const CODE_CHECKBOX: &str = r#"use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
-
-rsx! {
-    Checkbox { checked: verified(), tone: CheckboxTone::Primary, on_checked_change: move |v| verified.set(v) }
-}"#;
-
-const CODE_RADIO: &str = r#"use vmux_ui::components::radio::{RadioGroup, RadioOption};
-
-rsx! {
-    RadioGroup {
-        aria_label: "Density".into(),
-        value: density(),
-        on_change: move |v| density.set(v),
-        options: vec![
-            RadioOption::new("compact", "Compact").with_description("Higher information density"),
-            RadioOption::new("comfortable", "Comfortable").with_description("Balanced breathing room"),
-        ],
+#[component]
+fn AutoSaveToggle() -> Element {
+    let mut auto_save = use_signal(|| true);
+    rsx! {
+        Switch {
+            checked: Some(auto_save()),
+            size: SwitchSize::Md,
+            on_checked_change: move |next| auto_save.set(next),
+        }
     }
 }"#;
 
-const CODE_SLIDER: &str = r#"use vmux_ui::components::slider::Slider;
+const CODE_CHECKBOX: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 
-rsx! {
-    Slider { aria_label: "Opacity".into(), value: opacity(), min: 0.0, max: 100.0, step: 5.0, show_value: true, unit: "%".into(), on_change: move |v| opacity.set(v) }
-}"#;
-
-const CODE_SEGMENTED: &str = r#"use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
-
-rsx! {
-    SegmentedControl {
-        active: target(),
-        items: vec![
-            SegmentedControlItem::new("desktop", "Desktop"),
-            SegmentedControlItem::new("tui", "TUI"),
-            SegmentedControlItem::new("web", "Web"),
-        ],
-        onselect: move |id| target.set(id),
+#[component]
+fn VerifiedCheckbox() -> Element {
+    let mut verified = use_signal(|| true);
+    rsx! {
+        Checkbox {
+            checked: verified(),
+            tone: CheckboxTone::Primary,
+            on_checked_change: move |next| verified.set(next),
+        }
     }
 }"#;
 
-const CODE_INLINE_EDIT: &str = r#"use vmux_ui::components::inline_edit::EditableText;
+const CODE_RADIO: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::radio::{RadioGroup, RadioOption};
 
-rsx! {
-    EditableText {
-        value: title(),
-        editing,
-        draft,
-        display_class: "text-sm font-medium".into(),
-        input_class: "rounded border border-control-border px-2 py-0.5 text-sm".into(),
-        title: "Rename workspace".into(),
-        on_commit: move |next| title.set(next),
+#[component]
+fn DensityPicker() -> Element {
+    let mut density = use_signal(|| "comfortable".to_string());
+    rsx! {
+        RadioGroup {
+            aria_label: "Density".into(),
+            value: density(),
+            on_change: move |next| density.set(next),
+            options: vec![
+                RadioOption::new("compact", "Compact").with_description("Higher information density"),
+                RadioOption::new("comfortable", "Comfortable").with_description("Balanced breathing room"),
+            ],
+        }
+    }
+}"#;
+
+const CODE_SLIDER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::slider::Slider;
+
+#[component]
+fn OpacitySlider() -> Element {
+    let mut opacity = use_signal(|| 80.0_f64);
+    rsx! {
+        Slider {
+            aria_label: "Opacity".into(),
+            value: opacity(),
+            min: 0.0,
+            max: 100.0,
+            step: 5.0,
+            show_value: true,
+            unit: "%".into(),
+            on_change: move |next| opacity.set(next),
+        }
+    }
+}"#;
+
+const CODE_SEGMENTED: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
+
+#[component]
+fn TargetSwitcher() -> Element {
+    let mut target = use_signal(|| "desktop".to_string());
+    rsx! {
+        SegmentedControl {
+            active: target(),
+            items: vec![
+                SegmentedControlItem::new("desktop", "Desktop"),
+                SegmentedControlItem::new("tui", "TUI"),
+                SegmentedControlItem::new("web", "Web"),
+            ],
+            onselect: move |id| target.set(id),
+        }
+    }
+}"#;
+
+const CODE_INLINE_EDIT: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::inline_edit::EditableText;
+
+#[component]
+fn WorkspaceTitle() -> Element {
+    let mut title = use_signal(|| "PR Review".to_string());
+    let editing = use_signal(|| false);
+    let draft = use_signal(String::new);
+    rsx! {
+        EditableText {
+            value: title(),
+            editing,
+            draft,
+            display_class: "text-sm font-medium".into(),
+            input_class: "rounded border border-control-border px-2 py-0.5 text-sm".into(),
+            title: "Rename workspace".into(),
+            on_commit: move |next| title.set(next),
+        }
     }
 }"#;
 

@@ -13,100 +13,148 @@ use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
 
-const CODE_BUTTON: &str = r#"use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+const CODE_BUTTON: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 
-rsx! {
-    Button { variant: ButtonVariant::Primary, size: ButtonSize::Md, "Deploy" }
-    Button { variant: ButtonVariant::Secondary, "Cancel" }
-    Button { variant: ButtonVariant::Outline, "Preview" }
-    Button { variant: ButtonVariant::Ghost, "Dismiss" }
-    Button { variant: ButtonVariant::Destructive, "Delete" }
+#[component]
+fn ActionButtons() -> Element {
+    rsx! {
+        Button { variant: ButtonVariant::Primary, size: ButtonSize::Md, "Deploy" }
+        Button { variant: ButtonVariant::Secondary, "Cancel" }
+        Button { variant: ButtonVariant::Outline, "Preview" }
+        Button { variant: ButtonVariant::Ghost, "Dismiss" }
+        Button { variant: ButtonVariant::Destructive, "Delete" }
+    }
 }"#;
 
-const CODE_ICON_BUTTON: &str = r#"use vmux_ui::components::button::{ButtonVariant, IconButton, IconButtonSize};
+const CODE_ICON_BUTTON: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::button::{ButtonVariant, IconButton, IconButtonSize};
 use vmux_ui::icon::LineIcon;
 
-rsx! {
-    IconButton { icon: LineIcon::Plus, label: "New item".into(), variant: ButtonVariant::Secondary, size: IconButtonSize::Md }
-    IconButton { icon: LineIcon::Check, label: "Verify".into(), active: true }
-    IconButton { icon: LineIcon::Trash, label: "Delete".into(), destructive: true }
-}"#;
-
-const CODE_BADGE: &str = r#"use vmux_ui::components::badge::{Badge, BadgeTone, BadgeVariant};
-
-rsx! {
-    Badge { tone: BadgeTone::Success, dot: true, pulse: true, "Online" }
-    Badge { tone: BadgeTone::Info, variant: BadgeVariant::Outline, "Synced" }
-    Badge { tone: BadgeTone::Destructive, variant: BadgeVariant::Solid, "Failed" }
-}"#;
-
-const CODE_AVATAR: &str = r#"use vmux_ui::components::avatar::Avatar;
-
-rsx! {
-    Avatar { src: None, seed: "gregor".into(), background: String::new(), alt: "Gregor".into(), class: "size-9".into() }
-}"#;
-
-const CODE_CARD: &str = r#"use vmux_ui::components::card::Card;
-
-rsx! {
-    Card { class: "gap-2 p-5",
-        p { class: "text-sm font-semibold", "Card Surface" }
-        p { class: "text-xs text-muted-foreground", "Flat semantic container." }
+#[component]
+fn ToolbarIcons() -> Element {
+    rsx! {
+        IconButton { icon: LineIcon::Plus, label: "New item".into(), variant: ButtonVariant::Secondary, size: IconButtonSize::Md }
+        IconButton { icon: LineIcon::Check, label: "Verify".into(), active: true }
+        IconButton { icon: LineIcon::Trash, label: "Delete".into(), destructive: true }
     }
 }"#;
 
-const CODE_SECTION_CARD: &str = r#"use vmux_ui::components::card::SectionCard;
+const CODE_BADGE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::badge::{Badge, BadgeTone, BadgeVariant};
 
-rsx! {
-    SectionCard { title: "Connected Services".into(), count: Some(2),
-        div { class: "px-4 py-2.5 text-xs", "Local Service" }
+#[component]
+fn StatusBadges() -> Element {
+    rsx! {
+        Badge { tone: BadgeTone::Success, dot: true, pulse: true, "Online" }
+        Badge { tone: BadgeTone::Info, variant: BadgeVariant::Outline, "Synced" }
+        Badge { tone: BadgeTone::Destructive, variant: BadgeVariant::Solid, "Failed" }
     }
 }"#;
 
-const CODE_SEPARATOR: &str = r#"use vmux_ui::components::separator::{Separator, SeparatorOrientation};
+const CODE_AVATAR: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::avatar::Avatar;
 
-rsx! {
-    Separator {}
-    Separator { label: Some("or".into()), decorative: false }
-    Separator { orientation: SeparatorOrientation::Vertical }
-}"#;
-
-const CODE_KBD: &str = r#"use vmux_ui::components::kbd::{Kbd, KeySequence};
-
-rsx! {
-    Kbd { label: "⌘K".into(), emphasized: true }
-    KeySequence { keys: vec!["Ctrl+B".into(), "%".into()], separator: "then".into() }
-}"#;
-
-const CODE_PROGRESS: &str = r#"use vmux_ui::components::progress::{Progress, ProgressIndicator};
-
-rsx! {
-    Progress { value: Some(68.0), max: 100.0,
-        ProgressIndicator {}
+#[component]
+fn ProfileAvatar() -> Element {
+    rsx! {
+        Avatar { src: None, seed: "gregor".into(), background: String::new(), alt: "Gregor".into(), class: "size-9".into() }
     }
 }"#;
 
-const CODE_TASK_STEPS: &str = r#"use vmux_ui::components::progress::TaskSteps;
+const CODE_CARD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::card::Card;
 
-rsx! {
-    TaskSteps {
-        steps: vec!["Choose agent".into(), "Verify runtime".into(), "Connect".into()],
-        completed_steps: vec![0],
-        pending_step: Some(1),
+#[component]
+fn SurfaceCard() -> Element {
+    rsx! {
+        Card { class: "gap-2 p-5",
+            p { class: "text-sm font-semibold", "Card Surface" }
+            p { class: "text-xs text-muted-foreground", "Elevated forward container." }
+        }
     }
 }"#;
 
-const CODE_SKELETON: &str = r#"use vmux_ui::components::skeleton::Skeleton;
+const CODE_SECTION_CARD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::card::SectionCard;
 
-rsx! {
-    Skeleton { class: "h-4 w-36" }
-    Skeleton { class: "h-3 w-full" }
+#[component]
+fn ServicesSection() -> Element {
+    rsx! {
+        SectionCard { title: "Connected Services".into(), count: Some(2),
+            div { class: "px-4 py-2.5 text-xs", "Local Service" }
+        }
+    }
 }"#;
 
-const CODE_COPY_BUTTON: &str = r#"use vmux_ui::components::copy::CopyButton;
+const CODE_SEPARATOR: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::separator::{Separator, SeparatorOrientation};
 
-rsx! {
-    CopyButton { text: "brew install vmux-ai/tap/vmux".into() }
+#[component]
+fn Dividers() -> Element {
+    rsx! {
+        Separator {}
+        Separator { label: Some("or".into()), decorative: false }
+        Separator { orientation: SeparatorOrientation::Vertical }
+    }
+}"#;
+
+const CODE_KBD: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::kbd::{Kbd, KeySequence};
+
+#[component]
+fn ShortcutHints() -> Element {
+    rsx! {
+        Kbd { label: "⌘K".into(), emphasized: true }
+        KeySequence { keys: vec!["Ctrl+B".into(), "%".into()], separator: "then".into() }
+    }
+}"#;
+
+const CODE_PROGRESS: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::progress::{Progress, ProgressIndicator};
+
+#[component]
+fn BuildProgress() -> Element {
+    rsx! {
+        Progress { value: Some(68.0), max: 100.0,
+            ProgressIndicator {}
+        }
+    }
+}"#;
+
+const CODE_TASK_STEPS: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::progress::TaskSteps;
+
+#[component]
+fn SetupSteps() -> Element {
+    rsx! {
+        TaskSteps {
+            steps: vec!["Choose agent".into(), "Verify runtime".into(), "Connect".into()],
+            completed_steps: vec![0],
+            pending_step: Some(1),
+        }
+    }
+}"#;
+
+const CODE_SKELETON: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::skeleton::Skeleton;
+
+#[component]
+fn LoadingRow() -> Element {
+    rsx! {
+        Skeleton { class: "h-4 w-36" }
+        Skeleton { class: "h-3 w-full" }
+    }
+}"#;
+
+const CODE_COPY_BUTTON: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::copy::CopyButton;
+
+#[component]
+fn InstallCopy() -> Element {
+    rsx! {
+        CopyButton { text: "brew install vmux-ai/tap/vmux".into() }
+    }
 }"#;
 
 #[component]
