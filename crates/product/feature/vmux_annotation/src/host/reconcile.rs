@@ -20,12 +20,9 @@ pub(super) struct ReconcilePlugin;
 
 impl Plugin for ReconcilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_reconcile)
-            .add_observer(on_tray_open_reconcile)
-            .add_systems(
-                Update,
-                reconcile_browser_snapshots.in_set(AnnotationSet::Sync),
-            );
+        app.add_observer(on_request)
+            .add_observer(on_tray_open)
+            .add_systems(Update, browser_snapshots.in_set(AnnotationSet::Sync));
     }
 }
 
@@ -136,7 +133,7 @@ impl FileAnchorVerifier<'_> {
     }
 }
 
-fn reconcile_browser_snapshots(
+fn browser_snapshots(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
@@ -186,7 +183,7 @@ fn reconcile_browser_snapshots(
     }
 }
 
-fn on_reconcile(
+fn on_request(
     _trigger: On<UiEvent<AnnotationReconcileRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,
@@ -211,7 +208,7 @@ fn on_reconcile(
     }
 }
 
-fn on_tray_open_reconcile(
+fn on_tray_open(
     trigger: On<UiEvent<AnnotationTrayToggleRequest>>,
     mut records: Query<&mut AnnotationRecord>,
     mut state: ResMut<AnnotationState>,

@@ -17,7 +17,9 @@ use vmux_api::annotation::{
 use vmux_command::{CommandInvocation, ReadCommandRequests};
 use vmux_ecs::UiEvent;
 
-use super::enrich::{AnnotationHoverSnapshotRequest, HoverCacheLookup, HoverSnapshotCache};
+use super::enrich::{
+    AnnotationHoverSnapshotRequest, CachedDomNode, HoverCacheLookup, HoverSnapshotCache,
+};
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
 const DRAG_MIN_BP: u16 = 120;
@@ -119,6 +121,7 @@ fn on_drag_start(
 fn on_pointer_move(
     trigger: On<UiEvent<AnnotationPointerMoveRequest>>,
     cache: Res<HoverSnapshotCache>,
+    cached_nodes: Query<&CachedDomNode>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
     mut state: ResMut<AnnotationState>,
 ) {
@@ -166,7 +169,7 @@ fn on_pointer_move(
     if lookup.needs_refresh(&req.url, now) {
         hover_requests.write(AnnotationHoverSnapshotRequest);
     }
-    let next_hover = lookup.pick(&req.url, x, y);
+    let next_hover = lookup.pick(cached_nodes.iter(), &req.url, x, y);
     if state.hover_target != next_hover {
         state.hover_target = next_hover;
         state.dirty_ui = true;

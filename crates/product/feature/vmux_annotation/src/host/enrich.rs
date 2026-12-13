@@ -42,7 +42,7 @@ pub(super) struct AnnotationDomEnrichRequest {
 #[derive(Message, Clone, Debug, Default)]
 pub(super) struct AnnotationHoverSnapshotRequest;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(super) struct CachedDomNode {
     pub(super) ref_id: u32,
     pub(super) role: String,
@@ -59,7 +59,6 @@ pub(super) struct HoverSnapshotCache {
     pub(super) url: String,
     pub(super) fetched_at_secs: u64,
     pub(super) inflight: bool,
-    pub(super) nodes: Vec<CachedDomNode>,
 }
 
 #[derive(Component, Clone, Debug)]
@@ -88,12 +87,18 @@ impl HoverCacheLookup<'_> {
         self.0.url != url || now_secs.saturating_sub(self.0.fetched_at_secs) >= HOVER_CACHE_TTL_SECS
     }
 
-    pub(super) fn pick(&self, url: &str, x_bp: u16, y_bp: u16) -> Option<AnnotationHoverTarget> {
+    pub(super) fn pick<'a>(
+        &self,
+        nodes: impl IntoIterator<Item = &'a CachedDomNode>,
+        url: &str,
+        x_bp: u16,
+        y_bp: u16,
+    ) -> Option<AnnotationHoverTarget> {
         if self.0.url != url {
             return None;
         }
         let mut best: Option<(u32, &CachedDomNode)> = None;
-        for node in &self.0.nodes {
+        for node in nodes {
             let x1 = node.x_bp.saturating_add(node.width_bp);
             let y1 = node.y_bp.saturating_add(node.height_bp);
             if node.width_bp == 0
@@ -256,6 +261,7 @@ fn apply(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     pending_enrich: Query<(Entity, &PendingDomEnrich)>,
     pending_hover: Query<(Entity, &PendingHoverSnapshot)>,
+    existing_nodes: Query<Entity, bevy::prelude::With<CachedDomNode>>,
     mut records: Query<&mut AnnotationRecord>,
     mut cache: ResMut<HoverSnapshotCache>,
     mut state: ResMut<AnnotationState>,
@@ -273,9 +279,14 @@ fn apply(
                 && let Ok(parsed) = serde_json::from_str::<Value>(raw_json)
                 && let Some((url, nodes)) = SnapshotNodes(&parsed).parse()
             {
+                for old in &existing_nodes {
+                    commands.entity(old).despawn();
+                }
                 cache.url = url;
                 cache.fetched_at_secs = now;
-                cache.nodes = nodes;
+                for node in nodes {
+                    commands.spawn(node);
+                }
             }
             continue;
         }
@@ -297,10 +308,16 @@ fn apply(
         let Some((snapshot_url, nodes)) = SnapshotNodes(&parsed).parse() else {
             continue;
         };
+        for old in &existing_nodes {
+            commands.entity(old).despawn();
+        }
         cache.url = snapshot_url.clone();
         cache.fetched_at_secs = now;
-        cache.nodes = nodes;
-        let Some(hit) = HoverCacheLookup(&cache).pick(&snapshot_url, x_bp, y_bp) else {
+        let hit = HoverCacheLookup(&cache).pick(&nodes, &snapshot_url, x_bp, y_bp);
+        for node in nodes {
+            commands.spawn(node);
+        }
+        let Some(hit) = hit else {
             continue;
         };
         for mut record in &mut records {
@@ -496,8 +513,11 @@ mod tests {
             url: url.clone(),
             fetched_at_secs: 1,
             inflight: false,
-            nodes,
         };
-        assert!(HoverCacheLookup(&cache).pick(&url, 5000, 5000).is_none());
+        assert!(
+            HoverCacheLookup(&cache)
+                .pick(&nodes, &url, 5000, 5000)
+                .is_none()
+        );
     }
 }
