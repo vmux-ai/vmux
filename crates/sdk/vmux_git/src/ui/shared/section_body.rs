@@ -9,6 +9,9 @@ use vmux_api::annotation::{
 use vmux_ui::hooks::{send, use_ui_state};
 
 use crate::event::{DiffLine, GitDiffNextRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport};
+use crate::review::{GitReviewRemoteComment, GitReviewUiState};
+
+use super::diff_comments::{DiffInlineDraftComposer, DiffRowAnnotations, DiffRowRemoteComments};
 
 use super::geometry::DiffGeometry;
 use super::layout::DiffLayout;
@@ -40,10 +43,31 @@ pub(super) fn DiffSectionBody(
     let active_repo = repo_root.read();
     let normalized_repo = active_repo.trim_end_matches('/');
     let ann_state = use_ui_state::<AnnotationUiState>().state;
-    let file_annotations: Vec<AnnotationItem> = ann_state
+    let ann_snapshot = ann_state.read().clone();
+    let review_state = use_ui_state::<GitReviewUiState>().state;
+    let remote_comments: Vec<GitReviewRemoteComment> = review_state
         .read()
-        .items
+        .remote_comments
         .iter()
+        .filter(|comment| DiffAnnotationPath(&comment.path).matches(&effective_file))
+        .cloned()
+        .collect();
+    let active_draft = ann_snapshot.draft.filter(|draft| {
+        matches!(
+            &draft.anchor,
+            AnnotationAnchor::DiffLine {
+                repo_root: ann_repo,
+                file_path,
+                ..
+            } if (normalized_repo.is_empty()
+                    || ann_repo.is_empty()
+                    || ann_repo.trim_end_matches('/') == normalized_repo)
+                && DiffAnnotationPath(file_path).matches(&effective_file)
+        )
+    });
+    let file_annotations: Vec<AnnotationItem> = ann_snapshot
+        .items
+        .into_iter()
         .filter(|item| item.status != AnnotationStatus::Resolved)
         .filter(|item| {
             matches!(
@@ -58,7 +82,6 @@ pub(super) fn DiffSectionBody(
                     && DiffAnnotationPath(file_path).matches(&effective_file)
             )
         })
-        .cloned()
         .collect();
     rsx! {
         div { "data-vmux-height-body": "",
@@ -87,6 +110,27 @@ pub(super) fn DiffSectionBody(
                                 ))
                                 .cloned()
                                 .collect();
+                            let row_remote: Vec<GitReviewRemoteComment> = remote_comments
+                                .iter()
+                                .filter(|comment| {
+                                    if comment.side.eq_ignore_ascii_case("LEFT") {
+                                        line.old_no == Some(comment.line)
+                                    } else {
+                                        line.new_no == Some(comment.line)
+                                    }
+                                })
+                                .cloned()
+                                .collect();
+                            let row_draft = active_draft.as_ref().filter(|draft| {
+                                matches!(
+                                    &draft.anchor,
+                                    AnnotationAnchor::DiffLine { side, start_line, .. }
+                                        if match side {
+                                            AnnotationDiffSide::Right => line.new_no == Some(*start_line),
+                                            AnnotationDiffSide::Left => line.old_no == Some(*start_line),
+                                        }
+                                )
+                            }).cloned();
                             rsx! {
                                 DiffLineRow {
                                     key: "line-{index}-{line.kind:?}-{line.old_no:?}-{line.new_no:?}",
@@ -98,8 +142,17 @@ pub(super) fn DiffSectionBody(
                                     section_file_path: section_file_path.clone(),
                                     path_bytes: path_bytes.clone(),
                                 }
+                                if !row_remote.is_empty() {
+                                    DiffRowRemoteComments {
+                                        comments: row_remote,
+                                        repo_root: active_repo.clone(),
+                                    }
+                                }
                                 if !row_notes.is_empty() {
                                     DiffRowAnnotations { notes: row_notes }
+                                }
+                                if let Some(draft) = row_draft {
+                                    DiffInlineDraftComposer { draft }
                                 }
                             }
                         }
@@ -118,22 +171,6 @@ pub(super) fn DiffSectionBody(
                 }
                 if section.bottom_spacer > 0.0 {
                     DiffVirtualRows { height: section.bottom_spacer }
-                }
-            }
-        }
-    }
-}
-
-#[component]
-fn DiffRowAnnotations(notes: Vec<AnnotationItem>) -> Element {
-    rsx! {
-        div { class: "flex flex-col gap-1 border-y border-primary/20 bg-primary/[0.06] px-4 py-1.5 font-sans text-[11px]",
-            for note in notes {
-                div { key: "{note.id}", class: "flex items-start gap-2",
-                    span { class: "inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary/20 px-1 font-mono text-[10px] font-semibold text-primary",
-                        "#{note.number}"
-                    }
-                    span { class: "whitespace-pre-wrap text-foreground/90", "{note.body}" }
                 }
             }
         }

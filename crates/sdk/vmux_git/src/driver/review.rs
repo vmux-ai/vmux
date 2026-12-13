@@ -28,8 +28,45 @@ impl GitReviewDriver {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        Self::run_with_stdin(command, payload_json, Self::TIMEOUT)
-            .map(|()| format!("Submitted GitHub review for PR #{pr_number}"))
+        Self::run_with_stdin(command, Some(payload_json), Self::TIMEOUT)
+            .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
+    }
+
+    pub(crate) fn fetch_pr_view_json(
+        repo_root: &Path,
+        pr_override: Option<u64>,
+    ) -> Result<Vec<u8>, String> {
+        let mut view = Command::new("gh");
+        view.current_dir(repo_root)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .arg("pr")
+            .arg("view");
+        if let Some(num) = pr_override {
+            view.arg(num.to_string());
+        }
+        view.args(["--json", "number,title,url,state"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        Self::run_with_stdin(view, None, Self::TIMEOUT)
+    }
+
+    pub(crate) fn fetch_pr_comments_json(
+        repo_root: &Path,
+        pr_number: u64,
+    ) -> Result<Vec<u8>, String> {
+        let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/comments");
+        let mut comments_cmd = Command::new("gh");
+        comments_cmd
+            .current_dir(repo_root)
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(["api", &endpoint, "--paginate"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        Self::run_with_stdin(comments_cmd, None, Self::TIMEOUT)
     }
 
     fn kill_group(child: &mut Child) {
@@ -46,9 +83,9 @@ impl GitReviewDriver {
 
     fn run_with_stdin(
         mut command: Command,
-        payload: &str,
+        payload: Option<&str>,
         timeout: Duration,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<u8>, String> {
         #[cfg(unix)]
         command.process_group(0);
         let mut child = command
@@ -57,11 +94,11 @@ impl GitReviewDriver {
         let mut stdin = child.stdin.take();
         let mut stdout = child.stdout.take();
         let mut stderr = child.stderr.take();
-        let payload_bytes = payload.as_bytes();
+        let payload_bytes = payload.map(str::as_bytes);
         std::thread::scope(|scope| {
             let stdin_writer = scope.spawn(move || -> std::io::Result<()> {
-                if let Some(mut pipe) = stdin.take()
-                    && let Err(error) = pipe.write_all(payload_bytes)
+                if let (Some(mut pipe), Some(bytes)) = (stdin.take(), payload_bytes)
+                    && let Err(error) = pipe.write_all(bytes)
                     && error.kind() != ErrorKind::BrokenPipe
                 {
                     return Err(error);
@@ -89,7 +126,7 @@ impl GitReviewDriver {
                     let _ = stdin_writer.join();
                     let _ = stdout_reader.join();
                     let _ = stderr_reader.join();
-                    return Err("gh CLI review submission canceled".to_string());
+                    return Err("gh CLI review command canceled".to_string());
                 }
                 match child.try_wait() {
                     Ok(Some(status)) => break status,
@@ -99,7 +136,7 @@ impl GitReviewDriver {
                         let _ = stdout_reader.join();
                         let _ = stderr_reader.join();
                         return Err(format!(
-                            "gh CLI review submission timed out after {}s",
+                            "gh CLI review command timed out after {}s",
                             timeout.as_secs()
                         ));
                     }
@@ -114,7 +151,7 @@ impl GitReviewDriver {
                 }
             };
             let write_result = stdin_writer.join().unwrap_or(Ok(()));
-            let _ = stdout_reader.join();
+            let out_bytes = stdout_reader.join().unwrap_or_default();
             let err_bytes = stderr_reader.join().unwrap_or_default();
             if !status.success() {
                 let err_text = String::from_utf8_lossy(&err_bytes).trim().to_string();
@@ -124,7 +161,9 @@ impl GitReviewDriver {
                     err_text
                 });
             }
-            write_result.map_err(|error| format!("failed to write review payload to gh: {error}"))
+            write_result
+                .map_err(|error| format!("failed to write review payload to gh: {error}"))?;
+            Ok(out_bytes)
         })
     }
 }
@@ -143,9 +182,12 @@ mod tests {
             .stderr(Stdio::piped());
         let large_payload = "x".repeat(512 * 1024);
         let started = Instant::now();
-        let error =
-            GitReviewDriver::run_with_stdin(command, &large_payload, Duration::from_millis(200))
-                .unwrap_err();
+        let error = GitReviewDriver::run_with_stdin(
+            command,
+            Some(&large_payload),
+            Duration::from_millis(200),
+        )
+        .unwrap_err();
         assert!(error.contains("timed out"), "unexpected error: {error}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }

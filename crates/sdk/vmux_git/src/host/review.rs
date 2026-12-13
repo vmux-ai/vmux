@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -9,8 +8,15 @@ use crate::driver::GitReviewDriver;
 use crate::host::runtime::{GitRuntime, GitTask};
 use crate::review::{
     GitReviewDraftAddRequest, GitReviewDraftClearRequest, GitReviewDraftComment,
-    GitReviewDraftRemoveRequest, GitReviewSubmitRequest, GitReviewToggleRequest, GitReviewUiState,
+    GitReviewDraftRemoveRequest, GitReviewRemoteComment, GitReviewSubmitRequest,
+    GitReviewSyncRequest, GitReviewToggleRequest, GitReviewUiState,
 };
+
+use parse::{GitHubPrSync, SyncedGitHubPr};
+use payload::GitHubReviewPayload;
+
+mod parse;
+mod payload;
 
 pub(super) struct ReviewPlugin;
 
@@ -19,17 +25,22 @@ impl Plugin for ReviewPlugin {
         app.add_plugins(UiStatePlugin::<GitReviewUiState>::default())
             .add_plugins(UiPlugin::events::<(
                 GitReviewToggleRequest,
+                GitReviewSyncRequest,
                 GitReviewDraftAddRequest,
                 GitReviewDraftRemoveRequest,
                 GitReviewDraftClearRequest,
                 GitReviewSubmitRequest,
             )>())
             .add_observer(on_toggle)
+            .add_observer(on_sync)
             .add_observer(on_add_draft)
             .add_observer(on_remove_draft)
             .add_observer(on_clear_drafts)
             .add_observer(on_submit)
-            .add_systems(Update, (poll_submit_tasks, project_ui).chain());
+            .add_systems(
+                Update,
+                (poll_submit_tasks, poll_sync_tasks, project_ui).chain(),
+            );
     }
 }
 
@@ -38,9 +49,14 @@ pub(super) struct GitReviewState {
     pub(super) open: bool,
     pub(super) next_id: u64,
     pub(super) pr_number: String,
+    pub(super) pr_title: String,
+    pub(super) pr_url: String,
+    pub(super) pr_state: String,
     pub(super) event: String,
     pub(super) summary: String,
     pub(super) comments: Vec<GitReviewDraftComment>,
+    pub(super) remote_comments: Vec<GitReviewRemoteComment>,
+    pub(super) syncing: bool,
     pub(super) submitting: bool,
     pub(super) status: String,
     pub(super) error: String,
@@ -52,9 +68,14 @@ impl Default for GitReviewState {
             open: false,
             next_id: 1,
             pr_number: String::new(),
+            pr_title: String::new(),
+            pr_url: String::new(),
+            pr_state: String::new(),
             event: "COMMENT".to_string(),
             summary: String::new(),
             comments: Vec::new(),
+            remote_comments: Vec::new(),
+            syncing: false,
             submitting: false,
             status: String::new(),
             error: String::new(),
@@ -65,95 +86,136 @@ impl Default for GitReviewState {
 #[derive(Component)]
 struct GitReviewSubmitTask {
     page: Entity,
+    repo_root: PathBuf,
+    pr_number: u64,
     task: GitTask<Result<String, String>>,
 }
 
-struct GitHubReviewPayload<'a> {
-    pr_number: &'a str,
-    event: &'a str,
-    summary: &'a str,
-    comments: &'a [GitReviewDraftComment],
+#[derive(Component)]
+struct GitReviewSyncTask {
+    page: Entity,
+    task: GitTask<Result<SyncedGitHubPr, String>>,
 }
 
-impl GitHubReviewPayload<'_> {
-    fn build(&self) -> Result<(u64, String), String> {
-        let pr_number = self
-            .pr_number
-            .trim()
-            .trim_start_matches('#')
-            .parse::<u64>()
-            .ok()
-            .filter(|&number| number > 0)
-            .ok_or_else(|| "Enter a valid positive PR number".to_string())?;
-        let event = match self.event.trim().to_ascii_uppercase().as_str() {
-            "" | "COMMENT" => "COMMENT",
-            "APPROVE" => "APPROVE",
-            "REQUEST_CHANGES" => "REQUEST_CHANGES",
-            other => return Err(format!("Unsupported review event: {other}")),
-        };
-        let summary = self.summary.trim();
-        if summary.is_empty() && self.comments.is_empty() && event != "APPROVE" {
-            return Err("Add a review summary or at least one inline comment".to_string());
-        }
-        let mut payload = String::from("{\"body\":");
-        Self::push_json_string(&mut payload, summary);
-        payload.push_str(",\"event\":");
-        Self::push_json_string(&mut payload, event);
-        payload.push_str(",\"comments\":[");
-        for (index, comment) in self.comments.iter().enumerate() {
-            if index > 0 {
-                payload.push(',');
-            }
-            let side = if comment.side.eq_ignore_ascii_case("LEFT") {
-                "LEFT"
-            } else {
-                "RIGHT"
-            };
-            payload.push_str("{\"path\":");
-            Self::push_json_string(&mut payload, &comment.path);
-            let _ = write!(payload, ",\"line\":{},\"side\":", comment.line);
-            Self::push_json_string(&mut payload, side);
-            payload.push_str(",\"body\":");
-            Self::push_json_string(&mut payload, &comment.body);
-            payload.push('}');
-        }
-        payload.push_str("]}");
-        Ok((pr_number, payload))
-    }
+struct CanonicalRepoRoot<'a>(Option<&'a crate::host::state::GitState>);
 
-    fn push_json_string(out: &mut String, text: &str) {
-        out.push('"');
-        for ch in text.chars() {
-            match ch {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(out, "\\u{:04x}", c as u32);
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
+impl CanonicalRepoRoot<'_> {
+    fn resolve(self) -> Option<PathBuf> {
+        self.0
+            .and_then(|git| {
+                let ops = crate::host::state::GitStateOps(git);
+                ops.repository()
+                    .map(|repo| repo.repo_root.trim())
+                    .filter(|root| !root.is_empty())
+                    .or_else(|| {
+                        let ws = ops.workspace().trim();
+                        (!ws.is_empty()).then_some(ws)
+                    })
+                    .map(PathBuf::from)
+            })
+            .filter(|root| !root.as_os_str().is_empty())
     }
 }
 
 fn on_toggle(
     trigger: On<UiEvent<GitReviewToggleRequest>>,
     mut states: Query<&mut GitReviewState>,
+    git_states: Query<&crate::host::state::GitState>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
+    let mut should_sync = false;
+    let mut pr_override = None;
     if let Ok(mut state) = states.get_mut(page) {
         state.open = !state.open;
+        if state.open && !state.syncing {
+            should_sync = true;
+            pr_override = state
+                .pr_number
+                .trim()
+                .trim_start_matches('#')
+                .parse::<u64>()
+                .ok()
+                .filter(|&n| n > 0);
+            state.syncing = true;
+        }
     } else {
+        let root_ok = CanonicalRepoRoot(git_states.get(page).ok())
+            .resolve()
+            .is_some();
         commands.entity(page).try_insert(GitReviewState {
             open: true,
+            syncing: root_ok,
+            ..Default::default()
+        });
+        should_sync = root_ok;
+    }
+    if should_sync
+        && let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve()
+        && let Some(task) = crate::GitRuntimeOps(&runtime)
+            .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
+                GitHubPrSync(&repo_root).run(pr_override)
+            })
+    {
+        commands.spawn(GitReviewSyncTask { page, task });
+    } else if should_sync && let Ok(mut state) = states.get_mut(page) {
+        state.syncing = false;
+    }
+}
+
+fn on_sync(
+    trigger: On<UiEvent<GitReviewSyncRequest>>,
+    mut states: Query<&mut GitReviewState>,
+    git_states: Query<&crate::host::state::GitState>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let page = trigger.event().page;
+    let payload = &trigger.event().payload;
+    let pr_override = payload
+        .pr_number
+        .trim()
+        .trim_start_matches('#')
+        .parse::<u64>()
+        .ok()
+        .filter(|&n| n > 0);
+    let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve() else {
+        if let Ok(mut state) = states.get_mut(page) {
+            state.error = "No repository root available for GitHub PR sync".to_string();
+        }
+        return;
+    };
+    if let Ok(mut state) = states.get_mut(page) {
+        if state.syncing {
+            return;
+        }
+        if !payload.pr_number.trim().is_empty() {
+            state.pr_number = payload.pr_number.trim().to_string();
+        }
+        state.syncing = true;
+        state.error.clear();
+    } else {
+        commands.entity(page).try_insert(GitReviewState {
+            pr_number: payload.pr_number.trim().to_string(),
+            syncing: true,
             ..Default::default()
         });
     }
+    let Some(task) = crate::GitRuntimeOps(&runtime)
+        .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
+            GitHubPrSync(&repo_root).run(pr_override)
+        })
+    else {
+        if let Ok(mut state) = states.get_mut(page) {
+            state.syncing = false;
+            state.error = "Git runtime worker pool is unavailable".to_string();
+        }
+        return;
+    };
+    commands.spawn(GitReviewSyncTask { page, task });
 }
 
 fn on_add_draft(
@@ -243,11 +305,26 @@ fn on_submit(
     state.summary = payload.summary.clone();
     state.status.clear();
     state.error.clear();
+    let mut merged = state.comments.clone();
+    for extra in &payload.extra_comments {
+        if extra.path.trim().is_empty() || extra.line == 0 || extra.body.trim().is_empty() {
+            continue;
+        }
+        let dup = merged.iter().any(|c| {
+            c.path == extra.path
+                && c.line == extra.line
+                && c.side.eq_ignore_ascii_case(&extra.side)
+                && c.body.trim() == extra.body.trim()
+        });
+        if !dup {
+            merged.push(extra.clone());
+        }
+    }
     let built = GitHubReviewPayload {
         pr_number: &payload.pr_number,
         event: &payload.event,
         summary: &payload.summary,
-        comments: &state.comments,
+        comments: &merged,
     }
     .build();
     let (pr_number, json_body) = match built {
@@ -257,47 +334,43 @@ fn on_submit(
             return;
         }
     };
-    let canonical_root = git_states.get(page).ok().and_then(|git| {
-        let ops = crate::host::state::GitStateOps(git);
-        ops.repository()
-            .map(|repo| repo.repo_root.trim())
-            .filter(|root| !root.is_empty())
-            .or_else(|| {
-                let ws = ops.workspace().trim();
-                (!ws.is_empty()).then_some(ws)
-            })
-            .map(PathBuf::from)
-    });
-    let Some(repo_root) = canonical_root else {
+    let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve() else {
         state.error = "No repository root available for review submission".to_string();
         return;
     };
-    if repo_root.as_os_str().is_empty() {
-        state.error = "No repository root available for review submission".to_string();
-        return;
-    }
     let wake = wake.as_deref().map(|wake| wake.0.clone());
+    let submit_root = repo_root.clone();
     let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake, move || {
-        GitReviewDriver::submit_github_review(&repo_root, pr_number, &json_body)
+        GitReviewDriver::submit_github_review(&submit_root, pr_number, &json_body)
     }) else {
         state.error = "Git runtime worker pool is unavailable".to_string();
         return;
     };
     state.submitting = true;
-    commands.spawn(GitReviewSubmitTask { page, task });
+    commands.spawn(GitReviewSubmitTask {
+        page,
+        repo_root,
+        pr_number,
+        task,
+    });
 }
 
 fn poll_submit_tasks(
     mut tasks: Query<(Entity, &mut GitReviewSubmitTask)>,
     mut states: Query<&mut GitReviewState>,
+    runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, mut submit) in &mut tasks {
         let Some(result) = submit.task.poll() else {
             continue;
         };
+        let page = submit.page;
+        let repo_root = submit.repo_root.clone();
+        let pr_number = submit.pr_number;
         commands.entity(entity).despawn();
-        if let Ok(mut state) = states.get_mut(submit.page) {
+        if let Ok(mut state) = states.get_mut(page) {
             state.submitting = false;
             match result {
                 Ok(Ok(message)) => {
@@ -305,12 +378,59 @@ fn poll_submit_tasks(
                     state.error.clear();
                     state.comments.clear();
                     state.summary.clear();
+                    if !state.syncing
+                        && let Some(sync_task) = crate::GitRuntimeOps(&runtime)
+                            .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
+                                GitHubPrSync(&repo_root).run(Some(pr_number))
+                            })
+                    {
+                        state.syncing = true;
+                        commands.spawn(GitReviewSyncTask {
+                            page,
+                            task: sync_task,
+                        });
+                    }
                 }
                 Ok(Err(error)) => {
                     state.error = error;
                 }
                 Err(_) => {
                     state.error = "PR review submission worker panicked".to_string();
+                }
+            }
+        }
+    }
+}
+
+fn poll_sync_tasks(
+    mut tasks: Query<(Entity, &mut GitReviewSyncTask)>,
+    mut states: Query<&mut GitReviewState>,
+    mut commands: Commands,
+) {
+    for (entity, mut sync) in &mut tasks {
+        let Some(result) = sync.task.poll() else {
+            continue;
+        };
+        let page = sync.page;
+        commands.entity(entity).despawn();
+        if let Ok(mut state) = states.get_mut(page) {
+            state.syncing = false;
+            match result {
+                Ok(Ok(synced)) => {
+                    state.pr_number = synced.pr_number.to_string();
+                    state.pr_title = synced.title;
+                    state.pr_url = synced.url;
+                    state.pr_state = synced.state;
+                    state.remote_comments = synced.comments;
+                    state.error.clear();
+                }
+                Ok(Err(error)) => {
+                    if !state.pr_number.trim().is_empty() {
+                        state.error = error;
+                    }
+                }
+                Err(_) => {
+                    state.error = "GitHub PR sync worker panicked".to_string();
                 }
             }
         }
@@ -329,9 +449,14 @@ fn project_ui(
         let snapshot = GitReviewUiState {
             open: state.open,
             pr_number: state.pr_number.clone(),
+            pr_title: state.pr_title.clone(),
+            pr_url: state.pr_url.clone(),
+            pr_state: state.pr_state.clone(),
             event: state.event.clone(),
             summary: state.summary.clone(),
             comments: state.comments.clone(),
+            remote_comments: state.remote_comments.clone(),
+            syncing: state.syncing,
             submitting: state.submitting,
             status: state.status.clone(),
             error: state.error.clone(),
@@ -452,6 +577,7 @@ mod tests {
                 pr_number: "99".to_string(),
                 event: "APPROVE".to_string(),
                 summary: "duplicate".to_string(),
+                extra_comments: Vec::new(),
             },
         });
         app.update();

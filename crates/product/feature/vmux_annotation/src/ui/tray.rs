@@ -366,11 +366,14 @@ fn TrayDraftComposer(draft: AnnotationDraft) -> Element {
 fn AnnotationRow(item: AnnotationItem) -> Element {
     let resolved = item.status == AnnotationStatus::Resolved;
     let dispatched = item.status == AnnotationStatus::Dispatched;
-    let has_crop = match &item.anchor {
+    let stale = item.status == AnnotationStatus::Stale;
+    let (has_crop, has_context) = match &item.anchor {
         AnnotationAnchor::VisualRegion { region, .. }
         | AnnotationAnchor::ImageRegion { region, .. }
-        | AnnotationAnchor::BrowserElement { region, .. } => region.crop_path.is_some(),
-        AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => false,
+        | AnnotationAnchor::BrowserElement { region, .. } => {
+            (region.crop_path.is_some(), region.context_path.is_some())
+        }
+        AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => (false, false),
     };
     let jump_id = item.id.clone();
     let toggle_id = item.id.clone();
@@ -437,17 +440,22 @@ fn AnnotationRow(item: AnnotationItem) -> Element {
                 },
                 "{item.body}"
             }
-            if dispatched || has_crop {
+            if dispatched || stale || has_crop || has_context {
                 div { class: "mt-1 flex flex-wrap items-center gap-1",
-                    if has_crop {
+                    if has_crop || has_context {
                         span { class: "inline-flex items-center gap-1 rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
                             LineIconView { icon: LineIcon::Image, class: "size-2.5".to_string() }
-                            "PNG"
+                            if has_crop && has_context { "PNG ×2" } else { "PNG" }
                         }
                     }
                     if dispatched {
                         span { class: "inline-block rounded bg-foreground/[0.07] px-1.5 py-px font-mono text-[9px] text-muted-foreground",
                             "{translate(\"annotate-status-dispatched\")}"
+                        }
+                    }
+                    if stale {
+                        span { class: "inline-block rounded bg-warning/15 px-1.5 py-px font-mono text-[9px] font-medium text-warning",
+                            "{translate(\"annotate-status-stale\")}"
                         }
                     }
                 }

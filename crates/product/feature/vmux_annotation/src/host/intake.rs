@@ -1,20 +1,25 @@
 use std::time::SystemTime;
 
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, MessageReader, On, Plugin, Query, ResMut, Update,
+    App, Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Plugin, Query,
+    Res, ResMut, Update,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
     AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDraftOpenRequest,
-    AnnotationDragEndRequest, AnnotationDragOrigin, AnnotationDragStartRequest,
-    AnnotationModeToggleRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
+    AnnotationDragEndRequest, AnnotationDragOrigin, AnnotationDragPreview,
+    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationModeToggleRequest,
+    AnnotationPointerMoveRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
     AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
     VisualRegion,
 };
 use vmux_command::{CommandInvocation, ReadCommandRequests};
 use vmux_ecs::UiEvent;
 
+use super::enrich::{
+    AnnotationHoverSnapshotRequest, CachedDomNode, HoverCacheLookup, HoverSnapshotCache,
+};
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
 const DRAG_MIN_BP: u16 = 120;
@@ -27,6 +32,8 @@ impl Plugin for IntakePlugin {
             .add_observer(on_mode_toggle)
             .add_observer(on_tray_toggle)
             .add_observer(on_drag_start)
+            .add_observer(on_pointer_move)
+            .add_observer(on_hover_clear)
             .add_observer(on_drag_end)
             .add_observer(on_draft_open)
             .add_observer(on_draft_body)
@@ -45,13 +52,18 @@ impl Plugin for IntakePlugin {
 fn read_commands(
     mut invocations: MessageReader<CommandInvocation>,
     mut state: ResMut<AnnotationState>,
+    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     for invocation in invocations.read() {
         if invocation.id == "annotate_toggle" {
             state.mode_active = !state.mode_active;
             if !state.mode_active {
                 state.drag_origin = None;
+                state.drag_preview = None;
+                state.hover_target = None;
                 state.draft = None;
+            } else {
+                hover_requests.write(AnnotationHoverSnapshotRequest);
             }
             state.dirty_ui = true;
         }
@@ -61,6 +73,7 @@ fn read_commands(
 fn on_mode_toggle(
     trigger: On<UiEvent<AnnotationModeToggleRequest>>,
     mut state: ResMut<AnnotationState>,
+    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     let req = &trigger.event().payload;
     if let Some(tool) = req.tool {
@@ -70,9 +83,12 @@ fn on_mode_toggle(
     state.mode_active = next;
     if !next {
         state.drag_origin = None;
+        state.drag_preview = None;
+        state.hover_target = None;
         state.draft = None;
     } else {
         state.tray_open = false;
+        hover_requests.write(AnnotationHoverSnapshotRequest);
     }
     state.dirty_ui = true;
 }
@@ -98,7 +114,75 @@ fn on_drag_start(
         x_bp: req.x_bp.min(10_000),
         y_bp: req.y_bp.min(10_000),
     });
+    state.drag_preview = None;
     state.dirty_ui = true;
+}
+
+fn on_pointer_move(
+    trigger: On<UiEvent<AnnotationPointerMoveRequest>>,
+    cache: Res<HoverSnapshotCache>,
+    cached_nodes: Query<&CachedDomNode>,
+    mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
+    mut state: ResMut<AnnotationState>,
+) {
+    if !state.mode_active || state.draft.is_some() {
+        return;
+    }
+    let req = &trigger.event().payload;
+    let x = req.x_bp.min(10_000);
+    let y = req.y_bp.min(10_000);
+    if let Some(origin) = state.drag_origin.as_ref() {
+        let next_preview = if state.tool == AnnotationTool::Pin {
+            None
+        } else {
+            let sx = origin.x_bp.min(10_000);
+            let sy = origin.y_bp.min(10_000);
+            let dx = sx.abs_diff(x);
+            let dy = sy.abs_diff(y);
+            if dx >= DRAG_MIN_BP || dy >= DRAG_MIN_BP {
+                Some(AnnotationDragPreview {
+                    x_bp: sx.min(x),
+                    y_bp: sy.min(y),
+                    width_bp: dx,
+                    height_bp: dy,
+                })
+            } else {
+                None
+            }
+        };
+        if state.drag_preview != next_preview || state.hover_target.is_some() {
+            state.drag_preview = next_preview;
+            state.hover_target = None;
+            state.dirty_ui = true;
+        }
+        return;
+    }
+    let is_web = req.url.starts_with("http://") || req.url.starts_with("https://");
+    if state.tool != AnnotationTool::Auto || !is_web {
+        if state.hover_target.take().is_some() {
+            state.dirty_ui = true;
+        }
+        return;
+    }
+    let now = WallTimestamp(SystemTime::now()).secs();
+    let lookup = HoverCacheLookup(&cache);
+    if lookup.needs_refresh(&req.url, now) {
+        hover_requests.write(AnnotationHoverSnapshotRequest);
+    }
+    let next_hover = lookup.pick(cached_nodes.iter(), &req.url, x, y);
+    if state.hover_target != next_hover {
+        state.hover_target = next_hover;
+        state.dirty_ui = true;
+    }
+}
+
+fn on_hover_clear(
+    _trigger: On<UiEvent<AnnotationHoverClearRequest>>,
+    mut state: ResMut<AnnotationState>,
+) {
+    if state.hover_target.take().is_some() {
+        state.dirty_ui = true;
+    }
 }
 
 fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut<AnnotationState>) {
@@ -106,6 +190,7 @@ fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut
         return;
     }
     let req = &trigger.event().payload;
+    state.drag_preview = None;
     let origin = state.drag_origin.take().unwrap_or(AnnotationDragOrigin {
         x_bp: req.x_bp.min(10_000),
         y_bp: req.y_bp.min(10_000),
@@ -117,30 +202,64 @@ fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut
     let dx = sx.abs_diff(ex);
     let dy = sy.abs_diff(ey);
     let is_pin = state.tool == AnnotationTool::Pin || (dx < DRAG_MIN_BP && dy < DRAG_MIN_BP);
-    let region = if is_pin {
-        VisualRegion {
-            x_bp: ex,
-            y_bp: ey,
-            width_bp: 0,
-            height_bp: 0,
-            crop_path: None,
-            context_path: None,
+    let snapped_hover = if is_pin && state.tool == AnnotationTool::Auto {
+        state
+            .hover_target
+            .take()
+            .filter(|hover| hover.url == req.url)
+    } else {
+        state.hover_target = None;
+        None
+    };
+    let anchor = if let Some(hover) = snapped_hover {
+        let dom_path = if hover.accessible_name.is_empty() {
+            hover.role.clone()
+        } else {
+            format!("{} \"{}\"", hover.role, hover.accessible_name)
+        };
+        AnnotationAnchor::BrowserElement {
+            url: req.url.clone(),
+            title: req.title.clone(),
+            css_selector: hover.css_selector,
+            dom_path,
+            role: hover.role,
+            accessible_name: hover.accessible_name,
+            text_excerpt: hover.text_excerpt,
+            region: VisualRegion {
+                x_bp: hover.x_bp,
+                y_bp: hover.y_bp,
+                width_bp: hover.width_bp,
+                height_bp: hover.height_bp,
+                crop_path: None,
+                context_path: None,
+            },
         }
     } else {
-        VisualRegion {
-            x_bp: sx.min(ex),
-            y_bp: sy.min(ey),
-            width_bp: dx,
-            height_bp: dy,
-            crop_path: None,
-            context_path: None,
+        let region = if is_pin {
+            VisualRegion {
+                x_bp: ex,
+                y_bp: ey,
+                width_bp: 0,
+                height_bp: 0,
+                crop_path: None,
+                context_path: None,
+            }
+        } else {
+            VisualRegion {
+                x_bp: sx.min(ex),
+                y_bp: sy.min(ey),
+                width_bp: dx,
+                height_bp: dy,
+                crop_path: None,
+                context_path: None,
+            }
+        };
+        AnnotationAnchor::VisualRegion {
+            url: req.url.clone(),
+            title: req.title.clone(),
+            page_kind: req.page_kind.clone(),
+            region,
         }
-    };
-    let anchor = AnnotationAnchor::VisualRegion {
-        url: req.url.clone(),
-        title: req.title.clone(),
-        page_kind: req.page_kind.clone(),
-        region,
     };
     state.draft = Some(AnnotationDraft {
         anchor,
@@ -153,11 +272,16 @@ fn on_draft_open(
     trigger: On<UiEvent<AnnotationDraftOpenRequest>>,
     mut state: ResMut<AnnotationState>,
 ) {
+    let anchor = trigger.event().payload.anchor.clone();
     state.mode_active = false;
     state.drag_origin = None;
-    state.tray_open = true;
+    state.drag_preview = None;
+    state.hover_target = None;
+    if !matches!(anchor, AnnotationAnchor::DiffLine { .. }) {
+        state.tray_open = true;
+    }
     state.draft = Some(AnnotationDraft {
-        anchor: trigger.event().payload.anchor.clone(),
+        anchor,
         body: String::new(),
     });
     state.dirty_ui = true;
@@ -195,6 +319,8 @@ fn on_draft_cancel(
     mut state: ResMut<AnnotationState>,
 ) {
     state.drag_origin = None;
+    state.drag_preview = None;
+    state.hover_target = None;
     state.draft = None;
     state.dirty_ui = true;
 }

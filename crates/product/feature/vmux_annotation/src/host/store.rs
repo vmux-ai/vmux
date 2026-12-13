@@ -7,8 +7,9 @@ use bevy::prelude::{
     ResMut, Resource, Update, With,
 };
 use vmux_api::annotation::{
-    AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationItem, AnnotationStatus,
-    AnnotationTool, AnnotationUiState, StoredSpaceAnnotations,
+    AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationDragPreview,
+    AnnotationHoverTarget, AnnotationItem, AnnotationStatus, AnnotationTool, AnnotationUiState,
+    StoredSpaceAnnotations,
 };
 use vmux_ecs::{PageMetadata, UiState, UiStateEmitSet, UiStateOps, UiStateWrite};
 
@@ -59,6 +60,8 @@ pub(super) struct AnnotationState {
     pub(super) tool: AnnotationTool,
     pub(super) next_number: u32,
     pub(super) drag_origin: Option<AnnotationDragOrigin>,
+    pub(super) drag_preview: Option<AnnotationDragPreview>,
+    pub(super) hover_target: Option<AnnotationHoverTarget>,
     pub(super) draft: Option<AnnotationDraft>,
     pub(super) quick_note_draft: String,
     pub(super) last_error: Option<String>,
@@ -77,6 +80,8 @@ impl Default for AnnotationState {
             tool: AnnotationTool::Auto,
             next_number: 1,
             drag_origin: None,
+            drag_preview: None,
+            hover_target: None,
             draft: None,
             quick_note_draft: String::new(),
             last_error: None,
@@ -130,6 +135,7 @@ impl AnnotationRecords<'_, '_> {
                 if has_coords && region.crop_path.is_none() {
                     capture_writer.write(super::capture::AnnotationCaptureRequest {
                         annotation_id: item.id.clone(),
+                        number: item.number,
                         region: region.clone(),
                     });
                 }
@@ -148,6 +154,7 @@ impl AnnotationRecords<'_, '_> {
                 if region.crop_path.is_none() {
                     capture_writer.write(super::capture::AnnotationCaptureRequest {
                         annotation_id: item.id.clone(),
+                        number: item.number,
                         region: region.clone(),
                     });
                 }
@@ -211,6 +218,8 @@ fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: ResMut<Annot
         state.active_space_id = active.0.clone();
         state.mode_active = false;
         state.drag_origin = None;
+        state.drag_preview = None;
+        state.hover_target = None;
         state.draft = None;
         state.dirty_ui = true;
     }
@@ -366,6 +375,8 @@ fn project_ui_state(
         open_count,
         items,
         drag_origin: state.drag_origin.clone(),
+        drag_preview: state.drag_preview.clone(),
+        hover_target: state.hover_target.clone(),
         draft: state.draft.clone(),
         quick_note_draft: state.quick_note_draft.clone(),
         last_error: state.last_error.clone(),

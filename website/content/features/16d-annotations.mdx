@@ -5,21 +5,21 @@ icon: code-and-git
 group: tools
 subgroup: features-sub-code-git
 title: Cross-Page Annotations
-lead: Drop numbered pins or region boxes on any page — live websites, screenshots, iOS Simulator, terminals, or Git diffs — and send visual crops with exact selectors or file:line anchors straight to your Session.
+lead: Keep your Session and `vmux://git/` side by side, leave GitHub-style inline diff comments or visual pins on any page, send feedback straight to your coding agent, or sync and submit GitHub PR reviews.
 ---
 
 <LiveComponent name="annotations" />
 
-<Step title="Pin or box any surface with auto PNG crops" shortcut="⌘⇧A">
-Press `⌘⇧A` on any pane — web preview, mockup image, Simulator, or terminal — to drop a numbered pin or drag a region box. Vmux captures a tight PNG crop automatically and upgrades web targets with DOM role and selector metadata.
+<Step title="Session + Git side by side with inline comments" shortcut="vmux://git/">
+Work primarily in two panes — your coding Session beside `vmux://git/` — and open a full file as a Stack on top of Git only when you need deeper context. Click `+` on any diff line to write an inline comment right under the line and send it straight to your Session.
 </Step>
 
-<Step title="Inline + gutter comments on Git diffs" shortcut="vmux://git/">
-Hover any line in `vmux://git/` and click `+` in the gutter to anchor feedback directly to `file:line` with code context — no hand-typing paths or line numbers.
+<Step title="Sync & submit GitHub PR reviews (or open GitHub directly)" shortcut="PR Review">
+Pull existing GitHub PR review comments right onto your local diff lines, send teammate comments to your agent in one click, submit `Comment`, `Approve`, or `Request Changes` reviews back to GitHub, or open the GitHub PR page directly for live team collaboration.
 </Step>
 
-<Step title="Batch dispatch to Session & MCP tools" shortcut="/address-annotations">
-Review every open note in the header Annotation Tray and send all items plus PNG crop attachments in one Session turn. Agents inspect and resolve items via `annotation_list`, `annotation_add`, and `annotation_resolve`.
+<Step title="Pin or box any surface with live snap & context PNGs" shortcut="⌘⇧A">
+Press `⌘⇧A` on a web preview, screenshot, or Simulator to hover-snap DOM elements or drag a live box. Vmux captures both a tight PNG crop and a numbered full-pane context PNG, flags stale anchors automatically as code or UI changes, and exposes `annotation_list`, `annotation_add`, and `annotation_resolve` over MCP.
 </Step>
 
 <RelatedLink label="Ship a PR workflow" icon="make-a-pr" href="/use-cases#make-a-pr" />
