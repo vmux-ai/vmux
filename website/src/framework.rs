@@ -2,13 +2,12 @@ use std::sync::LazyLock;
 
 use dioxus::prelude::*;
 
-use crate::hooks::use_section_spy;
 use crate::i18n::{t, t_or};
 use crate::lightbox::ExpandableImage;
 use crate::markdown;
 use crate::mdx::MdxDocument;
 use crate::mdx::render::{InlineText, MdxBlocks};
-use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
+use crate::sidebar::{SidebarGroup, SidebarItem, SidebarSubgroup, SpyDocSidebar};
 use crate::site::{
     CopyButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
@@ -113,9 +112,7 @@ static FRAMEWORK_DOCS: LazyLock<Vec<FrameworkDoc>> = LazyLock::new(|| {
 #[component]
 pub fn Framework() -> Element {
     let docs = &*FRAMEWORK_DOCS;
-    let mut active_slug = use_signal(|| docs[0].slug.clone());
-    use_section_spy("[data-framework]", active_slug);
-    let current_slug = active_slug();
+    let initial_slug = docs[0].slug.clone();
 
     let sidebar_groups = vec![SidebarGroup {
         label: None,
@@ -171,11 +168,11 @@ pub fn Framework() -> Element {
                 }
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
-                    DocSidebar {
+                    SpyDocSidebar {
                         aria_label: "Framework sections".to_string(),
                         groups: sidebar_groups,
-                        active_slug: current_slug,
-                        on_select: move |slug| active_slug.set(slug),
+                        selector: "[data-framework]",
+                        initial_slug,
                     }
 
                     div { class: "min-w-0 divide-y divide-border",

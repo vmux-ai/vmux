@@ -103,6 +103,26 @@ fn SidebarGroupsList(
 }
 
 #[component]
+pub fn SpyDocSidebar(
+    aria_label: String,
+    groups: Vec<SidebarGroup>,
+    selector: &'static str,
+    initial_slug: String,
+) -> Element {
+    let mut active_slug = use_signal(move || initial_slug);
+    crate::hooks::use_section_spy(selector, active_slug);
+    let current_slug = active_slug();
+    rsx! {
+        DocSidebar {
+            aria_label,
+            groups,
+            active_slug: current_slug,
+            on_select: move |slug| active_slug.set(slug),
+        }
+    }
+}
+
+#[component]
 pub fn DocSidebar(
     aria_label: String,
     groups: Vec<SidebarGroup>,
