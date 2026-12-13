@@ -33,7 +33,6 @@ percent-encoding = "2"
 libc = "0.2"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_cef = { workspace = true }
 tracing = "0.1"
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }
 
