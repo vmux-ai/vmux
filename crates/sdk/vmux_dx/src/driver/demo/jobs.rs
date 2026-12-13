@@ -66,7 +66,8 @@ impl Job for DemoLoadJob {
 
 #[derive(Clone, Debug)]
 pub(crate) struct DemoCaptureShotJob {
-    pub shot: ScreenshotSpec,
+    pub batch_id: String,
+    pub shots: Vec<ScreenshotSpec>,
     pub catalog: ScenarioCatalog,
     pub root: PathBuf,
     pub wallpaper: PathBuf,
@@ -83,8 +84,8 @@ impl Job for DemoCaptureShotJob {
 
     fn run(self) -> Self::Output {
         let demo_app = PathBuf::from(format!(
-            "/tmp/Vmux (demo-shot-{}-{}).app",
-            self.shot.slug,
+            "/tmp/Vmux (demo-batch-{}-{}).app",
+            self.batch_id,
             std::process::id()
         ));
         DemoDriver::stage_app_bundle(
@@ -94,8 +95,9 @@ impl Job for DemoCaptureShotJob {
             &demo_app,
         )
         .map_err(|e| e.to_string())?;
-        let result = ScreenshotDriver::capture_single(
-            &self.shot,
+        let result = ScreenshotDriver::capture_batch(
+            &self.batch_id,
+            &self.shots,
             &self.catalog,
             &demo_app,
             &self.root,
@@ -103,7 +105,7 @@ impl Job for DemoCaptureShotJob {
         )
         .map_err(|e| e.to_string());
         let _ = fs::remove_dir_all(&demo_app);
-        result.map(|()| self.shot.slug)
+        result.map(|()| self.batch_id)
     }
 }
 

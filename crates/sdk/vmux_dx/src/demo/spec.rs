@@ -124,6 +124,10 @@ pub(crate) struct StepSpec {
     #[serde(default)]
     pub key: Option<String>,
     #[serde(default)]
+    pub capture_output: Option<String>,
+    #[serde(default)]
+    pub capture_slug: Option<String>,
+    #[serde(default)]
     pub expect: Option<StepExpect>,
 }
 
@@ -198,32 +202,9 @@ pub(crate) struct ScreenshotSpec {
 
 impl ScreenshotSpec {
     fn validate<'a>(&'a self, seen_shots: &mut BTreeSet<&'a str>, errors: &mut Vec<String>) {
-        if self.slug.trim().is_empty() || !seen_shots.insert(self.slug.as_str()) {
-            errors.push(format!("screenshot '{}' is empty or duplicate", self.slug));
-        }
-        if !self.wait_sec.is_finite() || self.wait_sec <= 0.0 || self.wait_sec > 3600.0 {
-            errors.push(format!(
-                "screenshot '{}' requires positive wait_sec",
-                self.slug
-            ));
-        }
+        super::batch::validate_screenshot(self, seen_shots, errors);
         if self.space_name.is_some() {
             SpaceNameRule(self.space_name.as_deref()).validate(&self.slug, errors);
-        }
-        for step in &self.steps {
-            if !matches!(
-                step.action.as_str(),
-                "browser_fill"
-                    | "browser_click"
-                    | "browser_scroll"
-                    | "browser_key"
-                    | "verify_state"
-            ) {
-                errors.push(format!(
-                    "screenshot '{}' uses unsupported step action '{}'",
-                    self.slug, step.action
-                ));
-            }
         }
     }
 }

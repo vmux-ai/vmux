@@ -4,6 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
+pub(crate) mod batch;
 pub(crate) mod browser_actions;
 pub(crate) mod knowledge_actions;
 pub(crate) mod publish;
