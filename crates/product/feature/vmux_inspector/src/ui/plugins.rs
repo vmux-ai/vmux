@@ -37,7 +37,7 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
         .cloned();
 
     rsx! {
-        div { class: "grid items-start gap-4 @3xl/inspector:grid-cols-[minmax(0,1fr)_22rem]",
+        div { class: "grid items-start gap-4 @3xl/inspector:grid-cols-[minmax(0,1fr)_20.5rem]",
             section { class: "min-w-0 space-y-3",
                 div { class: "flex flex-wrap items-center gap-2 rounded-xl bg-foreground/[0.025] px-4 py-3 text-xs",
                     span { class: "font-medium text-foreground",
@@ -62,8 +62,23 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
                 }
             }
             if let Some(plugin) = selected {
-                aside { class: "min-w-0 @3xl/inspector:sticky @3xl/inspector:top-0",
-                    PluginDetailPanel { plugin }
+                {
+                    let mut dependents: Vec<String> = state
+                        .graph
+                        .plugins
+                        .iter()
+                        .filter(|other| {
+                            other.id != plugin.id
+                                && other.dependencies.iter().any(|dep| dep == &plugin.id)
+                        })
+                        .map(|other| other.id.clone())
+                        .collect();
+                    dependents.sort();
+                    rsx! {
+                        aside { class: "min-w-0 @3xl/inspector:sticky @3xl/inspector:top-0",
+                            PluginDetailPanel { plugin, dependents }
+                        }
+                    }
                 }
             }
         }
@@ -71,7 +86,7 @@ pub(super) fn PluginsView(state: InspectorUiState) -> Element {
 }
 
 #[component]
-fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
+fn PluginDetailPanel(plugin: PluginDescriptorRow, dependents: Vec<String>) -> Element {
     let source_file = plugin.source_file.clone();
     let source_line = plugin.source_line;
     let crate_name = plugin.crate_name.clone();
@@ -87,73 +102,81 @@ fn PluginDetailPanel(plugin: PluginDescriptorRow) -> Element {
                     "{plugin.type_name}"
                 }
             }
-            div { class: "flex flex-wrap gap-1.5",
-                if !source_file.is_empty() {
+            div { class: "space-y-1.5",
+                div { class: "flex flex-wrap gap-1.5",
+                    if !source_file.is_empty() {
+                        Button {
+                            variant: ButtonVariant::Secondary,
+                            size: ButtonSize::Xs,
+                            onclick: move |_| {
+                                let _ = send(&InspectorOpenSourceRequest {
+                                    file: source_file.clone(),
+                                    line: Some(source_line),
+                                });
+                            },
+                            {translate("inspector-open-source")}
+                        }
+                    }
                     Button {
                         variant: ButtonVariant::Secondary,
                         size: ButtonSize::Xs,
                         onclick: move |_| {
-                            let _ = send(&InspectorOpenSourceRequest {
-                                file: source_file.clone(),
-                                line: Some(source_line),
+                            let _ = send(&InspectorFilterRequest {
+                                search: String::new(),
+                                component_filter: String::new(),
+                                plugin_owner: crate_name.clone(),
+                                offset: 0,
+                            });
+                            let _ = send(&InspectorSelectViewRequest {
+                                view: InspectorView::Ecs,
                             });
                         },
-                        {translate("inspector-open-source")}
+                        {translate("inspector-view-in-ecs")}
                     }
                 }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| {
-                        let _ = send(&InspectorFilterRequest {
-                            search: String::new(),
-                            component_filter: String::new(),
-                            plugin_owner: crate_name.clone(),
-                            offset: 0,
-                        });
-                        let _ = send(&InspectorSelectViewRequest {
-                            view: InspectorView::Ecs,
-                        });
-                    },
-                    {translate("inspector-view-in-ecs")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Explain,
-                            target_label: explain_label.clone(),
-                        });
-                    },
-                    {translate("inspector-agent-explain")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::Diagnose,
-                            target_label: diagnose_label.clone(),
-                        });
-                    },
-                    {translate("inspector-agent-diagnose")}
-                }
-                Button {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Xs,
-                    onclick: move |_| {
-                        let _ = send(&InspectorAgentActionRequest {
-                            kind: AgentPromptKind::ModifyPlugin,
-                            target_label: modify_label.clone(),
-                        });
-                    },
-                    {translate("inspector-agent-modify-plugin")}
+                div { class: "flex flex-wrap gap-1.5",
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorAgentActionRequest {
+                                kind: AgentPromptKind::Explain,
+                                target_label: explain_label.clone(),
+                            });
+                        },
+                        {translate("inspector-agent-explain")}
+                    }
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorAgentActionRequest {
+                                kind: AgentPromptKind::Diagnose,
+                                target_label: diagnose_label.clone(),
+                            });
+                        },
+                        {translate("inspector-agent-diagnose")}
+                    }
+                    Button {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Xs,
+                        onclick: move |_| {
+                            let _ = send(&InspectorAgentActionRequest {
+                                kind: AgentPromptKind::ModifyPlugin,
+                                target_label: modify_label.clone(),
+                            });
+                        },
+                        {translate("inspector-agent-modify-plugin")}
+                    }
                 }
             }
             PluginDependencyList {
                 title: translate("inspector-dependencies"),
                 items: plugin.dependencies.clone(),
+            }
+            PluginDependencyList {
+                title: translate("inspector-dependents"),
+                items: dependents,
             }
             PluginMetaList {
                 title: translate("inspector-pages"),

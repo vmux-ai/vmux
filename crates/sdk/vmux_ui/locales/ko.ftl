@@ -1439,6 +1439,7 @@ inspector-view-in-ecs = ECS에서 보기
 inspector-agent-explain = 설명
 inspector-agent-diagnose = 진단
 inspector-dependencies = 종속성
+inspector-dependents = 사용처
 inspector-pages = 페이지
 inspector-tools = 도구
 inspector-targets = 대상

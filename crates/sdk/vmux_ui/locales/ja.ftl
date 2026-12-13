@@ -1422,6 +1422,7 @@ inspector-view-in-ecs = ECS で表示
 inspector-agent-explain = 説明
 inspector-agent-diagnose = 診断
 inspector-dependencies = 依存関係
+inspector-dependents = 依存元
 inspector-pages = ページ
 inspector-tools = ツール
 inspector-targets = ターゲット

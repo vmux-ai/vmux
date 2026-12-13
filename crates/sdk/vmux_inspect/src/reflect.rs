@@ -42,6 +42,9 @@ impl<'a> ReflectEncoder<'a> {
         if depth >= RedactionPolicy(self.redaction).max_depth() {
             return Value::String(format!("<depth limit: {type_path}>"));
         }
+        if let Some(name) = value.try_downcast_ref::<bevy_ecs::name::Name>() {
+            return Value::String(RedactionPolicy(self.redaction).truncate_string(name.as_str()));
+        }
         match value.reflect_ref() {
             ReflectRef::Struct(item) => self.encode_struct(item, depth),
             ReflectRef::TupleStruct(item) => self.encode_tuple_struct(item, depth),
@@ -230,6 +233,9 @@ impl OpaqueEncoder<'_> {
             return Value::String(RedactionPolicy(self.0).truncate_string(v));
         }
         if let Some(v) = item.try_downcast_ref::<&str>() {
+            return Value::String(RedactionPolicy(self.0).truncate_string(v));
+        }
+        if let Some(v) = item.try_downcast_ref::<std::borrow::Cow<'static, str>>() {
             return Value::String(RedactionPolicy(self.0).truncate_string(v));
         }
         if let Some(v) = item.try_downcast_ref::<i64>() {

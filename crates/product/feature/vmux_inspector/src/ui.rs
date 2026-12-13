@@ -13,6 +13,7 @@ use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::{
     InspectorFilterRequest, InspectorMutationUnlockRequest, InspectorRefreshRequest,
@@ -145,21 +146,12 @@ pub fn Page() -> Element {
                                     "{rev}"
                                 }
                             }
-                            if current.mutation_build_enabled && current.mutation_unlocked {
-                                Badge { class: "rounded-md bg-warning/15 px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-warning",
-                                    {translate("inspector-mutation-unlocked")}
-                                }
-                            } else {
-                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
-                                    {translate("inspector-read-only")}
-                                }
-                            }
                             if current.mutation_build_enabled {
                                 {
                                     let unlocked = current.mutation_unlocked;
                                     rsx! {
                                         Button {
-                                            variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Ghost },
+                                            variant: if unlocked { ButtonVariant::Destructive } else { ButtonVariant::Secondary },
                                             size: ButtonSize::Xs,
                                             onclick: move |_| {
                                                 let _ = send(&InspectorMutationUnlockRequest {
@@ -173,6 +165,10 @@ pub fn Page() -> Element {
                                             })}
                                         }
                                     }
+                                }
+                            } else {
+                                Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground",
+                                    {translate("inspector-read-only")}
                                 }
                             }
                             SegmentedControl {
@@ -190,13 +186,15 @@ pub fn Page() -> Element {
                             }
                         }
                         div { class: "flex items-center gap-1.5",
-                            Button {
-                                variant: ButtonVariant::Secondary,
-                                size: ButtonSize::Xs,
+                            button {
+                                r#type: "button",
+                                title: translate("common-refresh"),
+                                aria_label: translate("common-refresh"),
+                                class: "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border border-border/70 bg-card text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
                                 onclick: move |_| {
                                     let _ = send(&InspectorRefreshRequest { force: true });
                                 },
-                                {translate("common-refresh")}
+                                LineIconView { icon: LineIcon::RefreshCw, class: "size-3".to_string() }
                             }
                             Button {
                                 variant: ButtonVariant::Secondary,
@@ -283,23 +281,31 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                             ],
                         )}
                     }
-                    for plugin in plugins {
-                        {
-                            let id = plugin.id.clone();
-                            let selected = state.selected_plugin.as_deref() == Some(id.as_str());
-                            let count = plugin.dependencies.len();
-                            rsx! {
-                                ManagerSidebarItem {
-                                    key: "{id}",
-                                    label: plugin.name.clone(),
-                                    count,
-                                    show_count: count > 0,
-                                    selected,
-                                    onclick: move |_| {
-                                        let _ = send(&InspectorSelectPluginRequest {
-                                            plugin_id: Some(id.clone()),
-                                        });
-                                    },
+                    {
+                        let active_plugin = state
+                            .selected_plugin
+                            .clone()
+                            .or_else(|| plugins.first().map(|plugin| plugin.id.clone()));
+                        rsx! {
+                            for plugin in plugins {
+                                {
+                                    let id = plugin.id.clone();
+                                    let selected = active_plugin.as_deref() == Some(id.as_str());
+                                    let count = plugin.dependencies.len();
+                                    rsx! {
+                                        ManagerSidebarItem {
+                                            key: "{id}",
+                                            label: plugin.name.clone(),
+                                            count,
+                                            show_count: count > 0,
+                                            selected,
+                                            onclick: move |_| {
+                                                let _ = send(&InspectorSelectPluginRequest {
+                                                    plugin_id: Some(id.clone()),
+                                                });
+                                            },
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -354,16 +360,26 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                             p { class: "px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70",
                                 {translate("inspector-top-components")}
                             }
-                            if !active_comp.is_empty() {
+                            if !active_comp.is_empty()
+                                && !state
+                                    .world
+                                    .summary
+                                    .top_components
+                                    .iter()
+                                    .take(20)
+                                    .any(|comp| comp.short_name.eq_ignore_ascii_case(&active_comp))
+                            {
                                 {
                                     let search = current_search.clone();
                                     let owner = current_owner.clone();
+                                    let label = active_comp.clone();
                                     rsx! {
                                         ManagerSidebarItem {
-                                            label: translate("inspector-clear-filter"),
-                                            count: 0,
-                                            show_count: false,
-                                            selected: false,
+                                            key: "active-filter-{label}",
+                                            label,
+                                            count: state.world.total_matching as usize,
+                                            show_count: true,
+                                            selected: true,
                                             onclick: move |_| {
                                                 let _ = send(&InspectorFilterRequest {
                                                     search: search.clone(),
@@ -379,7 +395,7 @@ fn InspectorSidebar(state: InspectorUiState) -> Element {
                             for comp in state.world.summary.top_components.iter().take(20).cloned() {
                                 {
                                     let comp_name = comp.short_name.clone();
-                                    let selected = active_comp == comp_name;
+                                    let selected = active_comp.eq_ignore_ascii_case(&comp_name);
                                     let search = current_search.clone();
                                     let owner = current_owner.clone();
                                     rsx! {

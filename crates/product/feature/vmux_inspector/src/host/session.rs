@@ -360,8 +360,29 @@ fn on_refresh(event: On<UiEvent<InspectorRefreshRequest>>, mut sessions: Inspect
 fn sync_url(mut sessions: Query<(&PageMetadata, &mut InspectorSession), Changed<PageMetadata>>) {
     for (metadata, mut session) in &mut sessions {
         let view = DebugRoute::from_url(&metadata.url).view;
-        if session.view != view {
+        let query_component = metadata
+            .url
+            .split_once('?')
+            .and_then(|(_, query)| {
+                query
+                    .split('#')
+                    .next()
+                    .unwrap_or(query)
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("component="))
+            })
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        if session.view != view
+            || query_component
+                .as_deref()
+                .is_some_and(|comp| session.component_filter != comp)
+        {
             session.view = view;
+            if let Some(comp) = query_component {
+                session.component_filter = comp;
+                session.selected_entity = None;
+            }
             session.dirty = true;
         }
     }
@@ -424,6 +445,31 @@ fn publish_projections(
         }
         session.last_updated_ms = now_ms;
         session.dirty = false;
+        if !non_local
+            && session.view == InspectorView::Ecs
+            && session.selected_entity.is_none()
+            && session.selected_resource.is_none()
+            && let Some(first) = session
+                .world
+                .entities
+                .iter()
+                .find(|entity| {
+                    !entity.name.is_empty()
+                        && !entity.name.starts_with("Entity(")
+                        && entity.components.iter().any(|c| {
+                            matches!(c.as_str(), "Space" | "PageMetadata" | "Tab" | "Stack")
+                        })
+                })
+                .or_else(|| {
+                    session.world.entities.iter().find(|entity| {
+                        !entity.name.is_empty() && !entity.name.starts_with("Entity(")
+                    })
+                })
+                .or_else(|| session.world.entities.first())
+        {
+            session.selected_entity = Some(first.entity);
+            session.dirty = true;
+        }
         let mut runtimes = projection.runtimes.clone();
         if let Some(service) = &scope.service.target
             && !runtimes.iter().any(|row| row.id == service.id)

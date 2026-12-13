@@ -166,6 +166,12 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
     assert!(note.redacted);
     assert!(note.value_json.contains("\"visible\""));
     assert!(note.value_json.contains("42"));
+    let name_comp = entity_detail
+        .components
+        .iter()
+        .find(|c| c.short_name == "Name")
+        .expect("Name component present");
+    assert_eq!(name_comp.value_json, "\"SecretTest\"");
     assert!(!note.value_json.contains("sk-live-secret"));
     assert!(note.value_json.contains("[REDACTED]"));
 
@@ -889,5 +895,92 @@ fn finalize_mutations_does_not_redeliver_prior_snapshot_captured_messages() {
         app.world().resource::<CapturedCounter>().seen_target,
         1,
         "unrelated prior-frame InspectSnapshotCaptured was re-delivered"
+    );
+}
+
+#[derive(Component)]
+struct PublicNoteExtra;
+
+#[derive(Component)]
+struct Alpha1;
+
+#[derive(Component)]
+struct Alpha2;
+
+#[derive(Component)]
+struct Alpha3;
+
+#[derive(Component)]
+struct Alpha4;
+
+#[derive(Component)]
+struct Alpha5;
+
+#[derive(Component)]
+struct Alpha6;
+
+#[derive(Component)]
+struct Alpha7;
+
+#[derive(Component)]
+struct Alpha8;
+
+#[derive(Component)]
+struct ZetaMarker;
+
+#[test]
+fn component_filter_matches_exact_short_name_and_summary_keeps_all_components() {
+    let mut app = build_app();
+    app.world_mut().spawn((
+        Name::new("ExactHolder"),
+        PublicNote {
+            title: "exact".into(),
+            token_count: 1,
+            api_key: String::new(),
+        },
+        Alpha1,
+        Alpha2,
+        Alpha3,
+        Alpha4,
+        Alpha5,
+        Alpha6,
+        Alpha7,
+        Alpha8,
+        ZetaMarker,
+    ));
+    app.world_mut()
+        .spawn((Name::new("SubstringOnly"), PublicNoteExtra));
+
+    app.world_mut().write_message(InspectWorldRequest {
+        correlation_id: 42,
+        query: WorldInspectQuery {
+            component_filter: Some("PublicNote".into()),
+            limit: 10,
+            ..Default::default()
+        },
+    });
+    app.update();
+
+    let page = app
+        .world_mut()
+        .resource_mut::<bevy_ecs::message::Messages<InspectWorldResponse>>()
+        .drain()
+        .next()
+        .unwrap()
+        .page;
+    assert_eq!(page.total_matching, 1);
+    assert!(page.summary.archetype_count <= page.summary.entity_count);
+    assert_eq!(page.entities[0].name, "ExactHolder");
+    assert!(
+        page.entities[0]
+            .components
+            .iter()
+            .any(|c| c == "PublicNote")
+    );
+    assert!(
+        page.entities[0]
+            .components
+            .iter()
+            .any(|c| c == "ZetaMarker")
     );
 }

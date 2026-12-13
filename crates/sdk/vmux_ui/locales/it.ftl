@@ -1442,6 +1442,7 @@ inspector-view-in-ecs = Mostra in ECS
 inspector-agent-explain = Spiega
 inspector-agent-diagnose = Diagnostica
 inspector-dependencies = Dipendenze
+inspector-dependents = Usato da
 inspector-pages = Pagine
 inspector-tools = Strumenti
 inspector-targets = Destinazioni

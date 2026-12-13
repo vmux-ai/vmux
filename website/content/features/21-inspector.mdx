@@ -9,8 +9,12 @@ lead: Inspect live Bevy ECS entities, components, runtime graphs, snapshots, and
 try_url: vmux://debug/
 ---
 
-<Step title="Live ECS world tree & plugin graph" shortcut="vmux://debug/" screenshot="/screenshots/feature-inspector.png" alt="Live ECS Inspector at vmux://debug/ showing active plugins, entities, components, and state snapshots">
-Inspect live Bevy ECS plugins, entities, components, snapshots, and state diffs at `vmux://debug/` or via MCP.
+<Step title="Live ECS entity matrix" shortcut="vmux://debug/ecs" screenshot="/screenshots/feature-inspector-ecs.png" alt="Live ECS Inspector at vmux://debug/ecs showing Bevy entity matrix, archetype counts, and reflected component values">
+Inspect live Bevy ECS entities, archetypes, component matrices, and reflected values in real time at `vmux://debug/ecs`.
+</Step>
+
+<Step title="Plugin dependency graph" shortcut="vmux://debug/plugins" screenshot="/screenshots/feature-inspector.png" alt="Live ECS Inspector at vmux://debug/plugins showing active composition plugins, dependency edges, and source metadata">
+Explore active composition plugins, dependency edges, target profiles, and source locations at `vmux://debug/plugins`.
 </Step>
 
 <RelatedLink label="UiState & UiEvent" icon="framework-core-concepts" href="/sdk#state-and-events" />
