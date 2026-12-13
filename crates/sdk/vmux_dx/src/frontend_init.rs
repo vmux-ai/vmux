@@ -125,7 +125,7 @@ impl FrontendDirLocator<'_> {
 
     fn project_name(&self, pkg: &Value) -> String {
         if let Ok(raw_cargo) = DxFsIo::read_to_string(&self.0.join("Cargo.toml"))
-            && let Ok(parsed) = raw_cargo.parse::<toml::Value>()
+            && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
             && let Some(name) = parsed
                 .get("package")
                 .and_then(|pkg| pkg.get("name"))
