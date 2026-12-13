@@ -63,9 +63,9 @@ pub fn ManagerSearch(
     });
     let class = "group/manager-search relative z-30 flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-transparent px-1.5 transition-colors duration-100 hover:border-border-subtle hover:bg-surface-subtle focus-within:border-border focus-within:bg-card motion-reduce:transition-none";
     let input_class = if inherit_color {
-        "h-full w-full min-w-0 flex-1 bg-transparent text-ui text-inherit outline-none placeholder:text-current placeholder:opacity-60"
+        "h-full w-full min-w-0 flex-1 truncate bg-transparent text-ui text-inherit outline-none placeholder:text-current placeholder:opacity-60"
     } else {
-        "h-full w-full min-w-0 flex-1 bg-transparent text-ui text-foreground outline-none placeholder:text-muted-foreground/55"
+        "h-full w-full min-w-0 flex-1 truncate bg-transparent text-ui text-foreground outline-none placeholder:text-muted-foreground/55"
     };
     rsx! {
         div { class, "data-vmux-search-active": if draft().is_empty() { "false" } else { "true" },
