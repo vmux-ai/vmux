@@ -242,16 +242,13 @@ impl ScreenshotDriver {
         std::thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
             if mode == "edit" {
-                session.call_checked("command_bar_edit_page", serde_json::json!({}))?;
+                session.call_checked("command_bar_edit_page", json!({}))?;
             } else {
                 let normalized = match mode {
                     "commands" | "path" => mode,
                     _ => "default",
                 };
-                session.call_checked(
-                    "open_command_bar",
-                    serde_json::json!({ "mode": normalized }),
-                )?;
+                session.call_checked("open_command_bar", json!({ "mode": normalized }))?;
             }
             std::thread::sleep(Duration::from_millis(900));
         }
@@ -350,26 +347,57 @@ impl ScreenshotDriver {
             }
         }
         if !folders.is_empty() {
-            std::thread::sleep(Duration::from_millis(350));
-            Self::collect_folder_ids(session, &mut folder_ids, &mut ordered_ids);
-            let mut created_nested = false;
-            for spec in folders {
-                let Some((parent_path, child_name)) = spec.rsplit_once('/') else {
-                    continue;
-                };
-                if let Some(parent_uuid) = folder_ids.get(parent_path).cloned() {
-                    let _ = session.call(
-                        "bookmark_folder_create",
-                        json!({ "name": child_name, "parent": parent_uuid }),
-                    );
-                    created_nested = true;
-                }
-            }
-            if created_nested {
+            for pass in 0..2 {
                 std::thread::sleep(Duration::from_millis(350));
                 folder_ids.clear();
                 ordered_ids.clear();
-                Self::collect_folder_ids(session, &mut folder_ids, &mut ordered_ids);
+                if let Ok((false, txt)) = session.call("bookmark_list", json!({}))
+                    && let Ok(val) = serde_json::from_str::<Value>(&txt)
+                    && let Some(roots) = val.get("roots").and_then(Value::as_array)
+                {
+                    let mut stack: Vec<(String, &Value)> =
+                        roots.iter().rev().map(|n| (String::new(), n)).collect();
+                    while let Some((prefix, node)) = stack.pop() {
+                        if node.get("kind").and_then(Value::as_str) != Some("folder") {
+                            continue;
+                        }
+                        let (Some(name), Some(uuid)) = (
+                            node.get("name").and_then(Value::as_str),
+                            node.get("uuid").and_then(Value::as_str),
+                        ) else {
+                            continue;
+                        };
+                        let path = if prefix.is_empty() {
+                            name.to_owned()
+                        } else {
+                            format!("{prefix}/{name}")
+                        };
+                        folder_ids.insert(path.clone(), uuid.to_owned());
+                        ordered_ids.push(uuid.to_owned());
+                        if let Some(children) = node.get("children").and_then(Value::as_array) {
+                            for child in children.iter().rev() {
+                                stack.push((path.clone(), child));
+                            }
+                        }
+                    }
+                }
+                if pass == 0 {
+                    let mut created_nested = false;
+                    for spec in folders {
+                        if let Some((parent_path, child_name)) = spec.rsplit_once('/')
+                            && let Some(parent_uuid) = folder_ids.get(parent_path).cloned()
+                        {
+                            let _ = session.call(
+                                "bookmark_folder_create",
+                                json!({ "name": child_name, "parent": parent_uuid }),
+                            );
+                            created_nested = true;
+                        }
+                    }
+                    if !created_nested {
+                        break;
+                    }
+                }
             }
         }
         let mut fallback_idx = 0usize;
@@ -395,50 +423,6 @@ impl ScreenshotDriver {
                     args["folder"] = json!(fid);
                 }
                 let _ = session.call("bookmark_add", args);
-            }
-        }
-    }
-
-    fn collect_folder_ids(
-        session: &mut DemoSession,
-        folder_ids: &mut BTreeMap<String, String>,
-        ordered_ids: &mut Vec<String>,
-    ) {
-        let Ok((false, txt)) = session.call("bookmark_list", json!({})) else {
-            return;
-        };
-        let Ok(val) = serde_json::from_str::<Value>(&txt) else {
-            return;
-        };
-        let Some(roots) = val.get("roots").and_then(Value::as_array) else {
-            return;
-        };
-        let mut stack: Vec<(String, &Value)> = roots
-            .iter()
-            .rev()
-            .map(|node| (String::new(), node))
-            .collect();
-        while let Some((prefix, node)) = stack.pop() {
-            if node.get("kind").and_then(Value::as_str) != Some("folder") {
-                continue;
-            }
-            let Some(name) = node.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let Some(uuid) = node.get("uuid").and_then(Value::as_str) else {
-                continue;
-            };
-            let path = if prefix.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{prefix}/{name}")
-            };
-            folder_ids.insert(path.clone(), uuid.to_owned());
-            ordered_ids.push(uuid.to_owned());
-            if let Some(children) = node.get("children").and_then(Value::as_array) {
-                for child in children.iter().rev() {
-                    stack.push((path.clone(), child));
-                }
             }
         }
     }
