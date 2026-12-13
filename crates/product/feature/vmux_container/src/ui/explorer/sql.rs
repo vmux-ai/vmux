@@ -3,11 +3,13 @@
 use dioxus::prelude::*;
 use vmux_api::icon::BuiltinIcon;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
+use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::page::PageShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
+use super::sql_highlight::SqlHighlightView;
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
 };
@@ -68,6 +70,21 @@ pub fn SqlExplorerView() -> Element {
                 })
         })
         .collect();
+    let copy_tsv = if state.columns.is_empty() {
+        String::new()
+    } else {
+        let mut lines = Vec::with_capacity(state.rows.len() + 1);
+        lines.push(state.columns.join("\t"));
+        for row in &state.rows {
+            lines.push(row.join("\t"));
+        }
+        lines.join("\n")
+    };
+    let status_columns: Vec<bool> = state
+        .columns
+        .iter()
+        .map(|col| col.eq_ignore_ascii_case("status"))
+        .collect();
 
     rsx! {
         PageShell {
@@ -104,6 +121,7 @@ pub fn SqlExplorerView() -> Element {
                                 });
                             },
                             {translate("explorer-sql-run")}
+                            span { class: "ml-1.5 font-mono text-[10px] opacity-65", "⌘↵" }
                         }
                     }
                     div { class: "flex shrink-0 flex-col overflow-hidden rounded-xl border border-border/70 bg-card",
@@ -123,29 +141,33 @@ pub fn SqlExplorerView() -> Element {
                                 "{translate(\"explorer-sql-clear\")}"
                             }
                         }
-                        textarea {
-                            value: "{query}",
-                            rows: 5,
-                            placeholder: translate("explorer-sql-query-placeholder"),
-                            class: "w-full resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60",
-                            oninput: move |event: FormEvent| {
-                                let _ = send(&SqlExplorerDraftRequest {
-                                    connection: query_connection.clone(),
-                                    query: event.value(),
-                                });
-                            },
-                            onkeydown: move |event: KeyboardEvent| {
-                                if event.key() == Key::Enter
-                                    && (event.modifiers().meta() || event.modifiers().ctrl())
-                                    && !key_query.trim().is_empty()
-                                {
-                                    event.prevent_default();
-                                    let _ = send(&SqlExplorerRunRequest {
-                                        connection: key_connection.clone(),
-                                        query: key_query.clone(),
+                        div { class: "relative w-full",
+                            SqlHighlightView { query: query.clone() }
+                            textarea {
+                                value: "{query}",
+                                rows: 5,
+                                spellcheck: "false",
+                                placeholder: translate("explorer-sql-query-placeholder"),
+                                class: "relative z-10 block w-full resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-transparent caret-foreground outline-none selection:bg-primary/20 placeholder:text-muted-foreground/60",
+                                oninput: move |event: FormEvent| {
+                                    let _ = send(&SqlExplorerDraftRequest {
+                                        connection: query_connection.clone(),
+                                        query: event.value(),
                                     });
-                                }
-                            },
+                                },
+                                onkeydown: move |event: KeyboardEvent| {
+                                    if event.key() == Key::Enter
+                                        && (event.modifiers().meta() || event.modifiers().ctrl())
+                                        && !key_query.trim().is_empty()
+                                    {
+                                        event.prevent_default();
+                                        let _ = send(&SqlExplorerRunRequest {
+                                            connection: key_connection.clone(),
+                                            query: key_query.clone(),
+                                        });
+                                    }
+                                },
+                            }
                         }
                     }
                     if !state.error.is_empty() {
@@ -165,6 +187,11 @@ pub fn SqlExplorerView() -> Element {
                                     }
                                     span { class: "rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground",
                                         "{elapsed_label}"
+                                    }
+                                    CopyButton {
+                                        text: copy_tsv.clone(),
+                                        label: translate("common-copy"),
+                                        class: "inline-flex h-6 cursor-pointer items-center rounded-md px-2 text-[11px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground".to_string(),
                                     }
                                 }
                             }
@@ -205,6 +232,13 @@ pub fn SqlExplorerView() -> Element {
                                                         key: "{col_idx}",
                                                         class: if numeric_columns.get(col_idx).copied().unwrap_or(false) {
                                                             "px-4 py-1.5 text-right tabular-nums text-foreground"
+                                                        } else if status_columns.get(col_idx).copied().unwrap_or(false) {
+                                                            match cell.trim().to_ascii_lowercase().as_str() {
+                                                                "degraded" | "warning" | "slow" => "px-4 py-1.5 font-medium text-warning",
+                                                                "error" | "failed" | "down" | "unhealthy" => "px-4 py-1.5 font-medium text-destructive",
+                                                                "healthy" | "ok" | "active" => "px-4 py-1.5 text-success",
+                                                                _ => "px-4 py-1.5 text-foreground",
+                                                            }
                                                         } else {
                                                             "px-4 py-1.5 text-foreground"
                                                         },

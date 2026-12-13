@@ -124,13 +124,31 @@ impl McpResolvedServer {
     }
 
     pub fn summary(&self) -> String {
-        let transport = self.spec.transport_label();
+        let mut parts = vec![self.spec.transport_label().to_string()];
         let target = self.spec.target_summary();
-        if target.is_empty() {
-            transport.to_string()
-        } else {
-            format!("{transport} · {target}")
+        if !target.is_empty() {
+            parts.push(target);
         }
+        match &self.spec {
+            McpServerSpec::Http {
+                bearer_token_env_var,
+                auth,
+                ..
+            }
+            | McpServerSpec::Sse {
+                bearer_token_env_var,
+                auth,
+                ..
+            } => {
+                if let Some(var) = bearer_token_env_var.as_deref().filter(|v| !v.is_empty()) {
+                    parts.push(format!("${var}"));
+                } else if matches!(auth, McpAuthSpec::OAuth { .. }) {
+                    parts.push("OAuth".to_string());
+                }
+            }
+            McpServerSpec::Stdio { .. } => {}
+        }
+        parts.join(" · ")
     }
 
     pub fn detail(&self, external_sources: &str, conflict: bool) -> String {
