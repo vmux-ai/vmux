@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::telemetry::DemoTelemetry;
+
 #[derive(Deserialize)]
 struct ManifestFile {
     #[serde(default)]
@@ -115,6 +117,8 @@ pub(crate) struct RecordedDemo {
     pub agent_label: Option<String>,
     #[serde(default)]
     pub ui_fingerprint: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<DemoTelemetry>,
 }
 
 struct DemosRonIndex<'a>(&'a str);
@@ -296,6 +300,7 @@ mod tests {
                 agent_id: Some("mistral-vibe".into()),
                 agent_label: Some("Mistral Vibe".into()),
                 ui_fingerprint: Some("a1b2c3d4e5f60718".into()),
+                telemetry: None,
             },
             RecordedDemo {
                 slug: "make-a-pr".into(),
@@ -313,6 +318,7 @@ mod tests {
                 agent_id: Some("codex".into()),
                 agent_label: Some("Codex".into()),
                 ui_fingerprint: None,
+                telemetry: None,
             },
         ];
         let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
@@ -359,6 +365,7 @@ mod tests {
             agent_id: None,
             agent_label: None,
             ui_fingerprint: None,
+            telemetry: None,
         }];
         let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
         assert!(synced.contains("r2_key: Some(\"demos/git-new.mp4\"),"));

@@ -3,6 +3,8 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::Duration;
 
 pub(crate) use self::jobs::{
     DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob,
@@ -14,11 +16,13 @@ use self::seed::SeedDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::batch::DemoSessionConnector;
+use crate::demo::quality::RawSegment;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::stale::{StaleAuditor, WatchedFilesHasher};
 use crate::demo::steps::DemoRecorder;
 use crate::demo::sync::RecordedDemo;
+use crate::demo::telemetry::{ProcessSample, ResourceBudget, StepLatency};
 use crate::repository::Checkout;
 
 mod jobs;
@@ -375,12 +379,11 @@ impl DemoDriver {
         fs::create_dir_all(&data_dir)?;
         Self::seed_config(&data_dir, catalog, Some(demo))?;
         let mut env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-        let cli_bin = demo_app
-            .join("Contents/MacOS")
-            .join(&catalog.defaults.cli_binary);
-        let app_bin = demo_app
-            .join("Contents/MacOS")
-            .join(&catalog.defaults.desktop_binary);
+        let macos_dir = demo_app.join("Contents/MacOS");
+        let (cli_bin, app_bin) = (
+            macos_dir.join(&catalog.defaults.cli_binary),
+            macos_dir.join(&catalog.defaults.desktop_binary),
+        );
 
         let raw_mp4 = raw_dir.join(format!("{}.mp4", demo.slug));
         let step_result = (|| -> Result<_> {
@@ -395,32 +398,19 @@ impl DemoDriver {
             };
             let workspace_dir = data_dir.join("workspace");
             fs::create_dir_all(&workspace_dir)?;
-            let app_cwd = if demo.seed_git_repo {
+            if demo.seed_git_repo {
                 SeedDriver::seed_git_workspace(&workspace_dir)?;
-                Some(workspace_dir.as_path())
-            } else {
-                None
-            };
-            let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
-            let _ = fs::remove_file(&raw_mp4);
-
+            }
             let builder = LayoutBuilder {
                 repo: root,
                 workspace: workspace_dir,
                 docker_sock: &docker_sock,
             };
-            let outcome = DemoSessionConnector(catalog)
-                .connect_until_ready(&cli_bin, &env_map, 96)
-                .and_then(|mut session| {
-                    DemoRecorder {
-                        session: &mut session,
-                        builder: &builder,
-                        internal_scheme: &catalog.defaults.internal_scheme,
-                    }
-                    .record(demo, raw_dir)
-                });
-            ProcessDriver::stop_app(app, demo_app, &data_dir);
-            outcome
+            let app_cwd = demo.seed_git_repo.then_some(builder.workspace.as_path());
+            Self::run_live_app(
+                demo, catalog, demo_app, &data_dir, &cli_bin, &app_bin, &env_map, app_cwd,
+                &raw_mp4, raw_dir, &builder,
+            )
         })();
         if demo.boot_vm {
             let _ = Command::new(&cli_bin)
@@ -430,13 +420,21 @@ impl DemoDriver {
         }
         let _ = fs::remove_dir_all(&data_dir);
 
-        let (marks, segments) = step_result?;
+        let (marks, segments, latencies, samples, leaked_pids) = step_result?;
+        let telemetry = ResourceBudget::finalize_demo(
+            &samples,
+            latencies,
+            leaked_pids,
+            catalog.defaults.resource_budget.as_ref(),
+            demo.resource_budget.as_ref(),
+            &demo.slug,
+        )?;
         let agent_label = demo.agent.as_deref().and_then(|id| {
             catalog
                 .agents
                 .iter()
-                .find(|agent| agent.id == id)
-                .map(|agent| agent.label.clone())
+                .find(|a| a.id == id)
+                .map(|a| a.label.clone())
         });
         Ok(EncodeJob {
             slug: demo.slug.clone(),
@@ -447,6 +445,59 @@ impl DemoDriver {
             max_width: catalog.defaults.max_width,
             agent_id: demo.agent.clone(),
             agent_label,
+            telemetry: Some(telemetry),
         })
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn run_live_app(
+        demo: &DemoSpec,
+        catalog: &ScenarioCatalog,
+        demo_app: &Path,
+        data_dir: &Path,
+        cli_bin: &Path,
+        app_bin: &Path,
+        env_map: &BTreeMap<String, String>,
+        app_cwd: Option<&Path>,
+        raw_mp4: &Path,
+        raw_dir: &Path,
+        builder: &LayoutBuilder<'_>,
+    ) -> Result<(
+        Vec<f64>,
+        Vec<RawSegment>,
+        Vec<StepLatency>,
+        Vec<ProcessSample>,
+        Vec<u32>,
+    )> {
+        let app = ProcessDriver::spawn_app_in(app_bin, env_map, app_cwd)?;
+        let app_pid = app.id();
+        let _ = fs::remove_file(raw_mp4);
+        let mut samples: Vec<ProcessSample> = Vec::new();
+        let outcome = DemoSessionConnector(catalog)
+            .connect_until_ready(cli_bin, env_map, 96)
+            .and_then(|mut session| {
+                let mut sampler = |phase| {
+                    if let Some(sample) = ProcessDriver::sample_processes(
+                        app_pid,
+                        demo_app,
+                        data_dir,
+                        &catalog.defaults.desktop_binary,
+                        phase,
+                    ) {
+                        samples.push(sample);
+                    }
+                };
+                DemoRecorder {
+                    session: &mut session,
+                    builder,
+                    internal_scheme: &catalog.defaults.internal_scheme,
+                }
+                .record(demo, raw_dir, &mut sampler)
+            });
+        ProcessDriver::stop_app(app, demo_app, data_dir);
+        thread::sleep(Duration::from_millis(200));
+        let leaked_pids = ProcessDriver::matching_pids(demo_app, data_dir);
+        outcome
+            .map(|(marks, segments, latencies)| (marks, segments, latencies, samples, leaked_pids))
     }
 }

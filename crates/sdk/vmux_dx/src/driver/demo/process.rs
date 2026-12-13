@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::Result;
+use crate::demo::telemetry::{ProcessSample, SamplePhase};
 
 pub(crate) struct ProcessDriver;
 
@@ -50,6 +51,80 @@ impl ProcessDriver {
         #[cfg(unix)]
         cmd.process_group(0);
         Ok(cmd.spawn()?)
+    }
+
+    pub(crate) fn sample_processes(
+        root_pid: u32,
+        demo_app: &Path,
+        data_dir: &Path,
+        desktop_binary: &str,
+        phase: SamplePhase,
+    ) -> Option<ProcessSample> {
+        #[cfg(unix)]
+        {
+            let output = Command::new("ps")
+                .args(["-eo", "pid=,ppid=,pcpu=,rss=,args="])
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let app_needle = demo_app.display().to_string();
+            let data_needle = data_dir.display().to_string();
+            Some(ProcessSample::parse_ps(
+                &stdout,
+                root_pid,
+                &app_needle,
+                &data_needle,
+                desktop_binary,
+                std::process::id(),
+                phase,
+            ))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (root_pid, demo_app, data_dir, desktop_binary, phase);
+            None
+        }
+    }
+
+    pub(crate) fn matching_pids(demo_app: &Path, data_dir: &Path) -> Vec<u32> {
+        #[cfg(unix)]
+        {
+            let Ok(output) = Command::new("ps").args(["-eo", "pid=,args="]).output() else {
+                return Vec::new();
+            };
+            let self_pid = std::process::id() as libc::pid_t;
+            let app_needle = demo_app.display().to_string();
+            let data_needle = data_dir.display().to_string();
+            let mut pids = Vec::new();
+            for line in String::from_utf8_lossy(&output.stdout).lines() {
+                let trimmed = line.trim_start();
+                let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
+                    continue;
+                };
+                let Ok(pid) = pid_str.parse::<libc::pid_t>() else {
+                    continue;
+                };
+                if pid <= 1 || pid == self_pid {
+                    continue;
+                }
+                let is_vmux_proc = args.contains("Vmux") && !args.contains("dx demo");
+                let arg_line = ArgBoundary(args);
+                let matches_target = (!app_needle.is_empty() && arg_line.contains(&app_needle))
+                    || (!data_needle.is_empty() && arg_line.contains(&data_needle));
+                if is_vmux_proc && matches_target {
+                    pids.push(pid as u32);
+                }
+            }
+            pids
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (demo_app, data_dir);
+            Vec::new()
+        }
     }
 
     pub(crate) fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
