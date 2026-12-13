@@ -374,12 +374,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0348a1c054491f4bfe6ab86a7b6ab1e44e45d899005de92f58b3df180b36ddaf"
 dependencies = [
  "clipboard-win",
- "image",
  "log",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
@@ -2452,12 +2449,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
-name = "color_quant"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00c1c79b421ca69d94677a49b2ccf389dab3409952aed790594de8fa03b07989"
-
-[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4469,7 +4460,7 @@ version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
 dependencies = [
- "color_quant 1.1.0",
+ "color_quant",
  "weezl",
 ]
 
@@ -5223,7 +5214,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
- "color_quant 1.1.0",
+ "color_quant",
  "exr",
  "gif",
  "image-webp",
@@ -10530,7 +10521,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
  "url",
  "uuid",
@@ -10777,7 +10768,7 @@ dependencies = [
  "bevy_winit",
  "block2 0.6.2",
  "chrono",
- "color_quant 2.0.0",
+ "color_quant",
  "crossbeam-channel",
  "dispatch2",
  "gif",
@@ -10853,7 +10844,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "vmux_api",
  "vmux_app",
  "vmux_dx",
@@ -11002,7 +10993,7 @@ dependencies = [
  "syn 2.0.117",
  "tar",
  "tempfile",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
@@ -11050,7 +11041,6 @@ dependencies = [
 name = "vmux_editor"
 version = "0.0.35"
 dependencies = [
- "arboard",
  "base64",
  "bevy",
  "bevy_ecs",
@@ -11198,7 +11188,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "serde_with",
  "sha2",
  "tempfile",
  "url",
@@ -11334,7 +11323,6 @@ dependencies = [
  "crossbeam-channel",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
- "parking_lot",
  "raw-window-handle 0.6.2",
  "rkyv",
  "serde",
@@ -11417,7 +11405,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
@@ -12202,7 +12190,6 @@ dependencies = [
  "dioxus",
  "inventory",
  "libc",
- "parking_lot",
  "rcgen",
  "reqwest",
  "ring",
@@ -12213,7 +12200,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "url",
  "uuid",
  "vmux_api",
@@ -12364,14 +12351,13 @@ dependencies = [
  "crossbeam-channel",
  "dioxus",
  "libc",
- "parking_lot",
  "ring",
  "rkyv",
  "ron",
  "serde",
  "serde_json",
  "tempfile",
- "toml 0.8.2",
+ "toml 1.2.3+spec-1.1.0",
  "url",
  "vmux_api",
  "vmux_cef",

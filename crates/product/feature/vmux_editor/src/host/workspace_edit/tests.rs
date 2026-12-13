@@ -67,7 +67,7 @@ impl ApplyEdit {
             super::super::editing::EditExecutionPlugin,
             WorkspaceEditPlugin,
         ));
-        app.world_mut().insert_non_send(ClipboardHandle(None));
+        app.world_mut().insert_resource(ClipboardHandle(false));
         app.world_mut().insert_non_send(SelfWrites::default());
         app.world_mut().insert_non_send(Browsers::default());
 

@@ -218,7 +218,7 @@ mod input_lifecycle_tests {
                     crate::encoding::EncodingPlugin,
                 ));
             app.world_mut().insert_non_send(Browsers::default());
-            app.world_mut().insert_non_send(ClipboardHandle(None));
+            app.world_mut().insert_resource(ClipboardHandle(false));
             app.world_mut()
                 .spawn(SharedFileViewMode(FileViewMode::Editor));
             let entity = app

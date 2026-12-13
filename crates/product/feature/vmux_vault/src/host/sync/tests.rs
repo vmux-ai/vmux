@@ -33,7 +33,7 @@ mod merge;
 struct IsolatedKeyFixture {
     directory: PathBuf,
     fixed_key: Option<Vec<u8>>,
-    stored: parking_lot::Mutex<Option<Vec<u8>>>,
+    stored: std::sync::Mutex<Option<Vec<u8>>>,
 }
 
 impl IsolatedKeyFixture {
@@ -41,7 +41,7 @@ impl IsolatedKeyFixture {
         Arc::new(Self {
             directory,
             fixed_key: Some(vec![byte; 32]),
-            stored: parking_lot::Mutex::new(None),
+            stored: std::sync::Mutex::new(None),
         })
     }
 
@@ -49,12 +49,12 @@ impl IsolatedKeyFixture {
         Arc::new(Self {
             directory,
             fixed_key: None,
-            stored: parking_lot::Mutex::new(None),
+            stored: std::sync::Mutex::new(None),
         })
     }
 
     fn stored_bytes(&self) -> Option<Vec<u8>> {
-        self.stored.lock().clone()
+        self.stored.lock().unwrap().clone()
     }
 }
 
@@ -64,7 +64,7 @@ impl NativeKeyFixture for IsolatedKeyFixture {
     }
 
     fn read(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        if let Some(key) = self.stored.lock().clone() {
+        if let Some(key) = self.stored.lock().unwrap().clone() {
             return Ok(Zeroizing::new(key));
         }
         if let Some(key) = &self.fixed_key {
@@ -74,7 +74,7 @@ impl NativeKeyFixture for IsolatedKeyFixture {
     }
 
     fn observe(&self, _vault_id: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        if let Some(key) = self.stored.lock().clone() {
+        if let Some(key) = self.stored.lock().unwrap().clone() {
             return Ok(Some(Zeroizing::new(key)));
         }
         Ok(self.fixed_key.clone().map(Zeroizing::new))
@@ -88,7 +88,7 @@ impl NativeKeyFixture for IsolatedKeyFixture {
     }
 
     fn write(&self, _vault_id: &str, key: &[u8]) -> Result<KeyWriteReceipt, String> {
-        let mut guard = self.stored.lock();
+        let mut guard = self.stored.lock().unwrap();
         let created = guard.is_none();
         *guard = Some(key.to_vec());
         Ok(KeyWriteReceipt { created })

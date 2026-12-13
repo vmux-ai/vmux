@@ -15,7 +15,7 @@ pub struct ContextFailure(pub String);
 pub struct Context {
     pub generation: u64,
     pub subject: Subject,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub attributes: BTreeMap<Attribute, Value>,
 }
 

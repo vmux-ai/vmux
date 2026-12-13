@@ -130,7 +130,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         fixture
             .app
             .add_plugins(crate::host::editing::EditExecutionPlugin)
-            .insert_non_send(crate::host::editing::ClipboardHandle(None));
+            .insert_resource(crate::host::editing::ClipboardHandle(false));
 
         let document = fixture
             .app

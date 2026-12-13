@@ -11,18 +11,24 @@ const IMAGE_EXTS: &[&str] = &[
 ];
 
 impl super::Clipboard {
-    pub(super) fn write_blocking(text: &str) {
+    pub fn write_blocking(text: &str) -> bool {
         match Command::new("/usr/bin/pbcopy")
             .stdin(Stdio::piped())
             .spawn()
         {
             Ok(mut child) => {
-                if let Some(stdin) = child.stdin.as_mut() {
-                    let _ = stdin.write_all(text.as_bytes());
+                if let Some(stdin) = child.stdin.as_mut()
+                    && stdin.write_all(text.as_bytes()).is_err()
+                {
+                    let _ = child.wait();
+                    return false;
                 }
-                let _ = child.wait();
+                child.wait().is_ok_and(|status| status.success())
             }
-            Err(e) => warn!("pbcopy failed: {e}"),
+            Err(e) => {
+                warn!("pbcopy failed: {e}");
+                false
+            }
         }
     }
 

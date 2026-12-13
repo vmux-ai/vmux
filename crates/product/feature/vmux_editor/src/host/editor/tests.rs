@@ -62,7 +62,7 @@ impl Session {
             .add_plugins(FileLifecyclePlugin)
             .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));
         app.world_mut().insert_non_send(Browsers::default());
-        app.world_mut().insert_non_send(ClipboardHandle(None));
+        app.world_mut().insert_resource(ClipboardHandle(false));
 
         let entity = app
             .world_mut()

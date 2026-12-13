@@ -22,7 +22,7 @@ web-time.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["clipboard", "host", "product"] }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["jobs"] }
@@ -41,7 +41,6 @@ vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 libc = "0.2"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-arboard = "3"
 base64 = "0.22"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }

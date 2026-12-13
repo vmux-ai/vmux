@@ -43,7 +43,6 @@ bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
 chrono = { workspace = true }
 crossbeam-channel = { workspace = true }
-parking_lot = "0.12"
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 ring = "0.17"
 ron = { workspace = true }

@@ -222,7 +222,12 @@ fn drain(
             .is_ok_and(|(_, _, g)| g.value == accepted.0)
             && !task.canceled.load(Ordering::Acquire);
         let webview = context.webview;
-        while let Ok(progress) = task.progress.get_mut().try_recv() {
+        while let Ok(progress) = task
+            .progress
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .try_recv()
+        {
             if valid
                 && let Some(webview) = webview
                 && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
@@ -353,12 +358,10 @@ fn drain_outcomes(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::AtomicBool;
-    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex, mpsc};
 
     use bevy::tasks::IoTaskPool;
-    use parking_lot::Mutex;
 
     use crate::state::VaultOperationKind;
     use crate::storage::GeneratedRecoveryKey;

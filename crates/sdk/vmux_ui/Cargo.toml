@@ -25,7 +25,6 @@ sys-locale = { workspace = true }
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
-    "asset",
     "mounted",
 ] }
 fluent-bundle = { workspace = true }

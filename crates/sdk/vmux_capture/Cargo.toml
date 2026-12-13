@@ -57,7 +57,7 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 [target.'cfg(target_os = "macos")'.dependencies]
 bevy_winit = { workspace = true, optional = true }
 block2 = { version = "0.6", optional = true }
-color_quant = { version = "2", optional = true }
+color_quant = { version = "1.1", optional = true }
 dispatch2 = { version = "0.3", optional = true }
 gif = { version = "0.14", optional = true }
 objc2 = { version = "0.6", optional = true }

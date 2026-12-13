@@ -18,12 +18,20 @@ host = [
     "dep:vmux_ecs",
     "dep:vmux_flex",
 ]
+webview = [
+    "dep:gtk",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-quartz-core",
+    "dep:objc2-ui-kit",
+    "dep:objc2-web-kit",
+    "dep:wry",
+]
 native = [
     "host",
+    "webview",
     "dep:bevy_winit",
     "dep:vmux_runner",
-    "dep:wry",
-    "dep:gtk",
 ]
 hot-reload = ["host", "vmux_ecs/watch"]
 
@@ -65,8 +73,8 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
     "CALayer",
     "objc2-core-foundation",
     "objc2-core-graphics",
-] }
-wry = { version = "0.53", features = ["transparent"] }
+], optional = true }
+wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }
@@ -76,7 +84,7 @@ wry = { version = "0.53", features = ["transparent", "x11"], optional = true }
 wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2 = { version = "0.6", default-features = false, features = ["std"], optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
     "objc2-core-graphics",
@@ -86,13 +94,13 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSResponder",
     "NSView",
     "NSWindow",
-] }
+], optional = true }
 objc2-web-kit = { version = "0.3", default-features = false, features = [
     "std",
     "WKProcessPool",
     "WKWebView",
     "WKWebViewConfiguration",
-] }
+], optional = true }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2-ui-kit = { version = "0.3", default-features = false, features = [
@@ -101,7 +109,7 @@ objc2-ui-kit = { version = "0.3", default-features = false, features = [
     "UIResponder",
     "UIView",
     "objc2-quartz-core",
-] }
+], optional = true }
 
 [dev-dependencies]
 dioxus = { workspace = true }

@@ -118,7 +118,7 @@ struct WireDocument {
     revision: u64,
     issued_at: u64,
     valid_until: u64,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     flags: BTreeMap<String, WireFlag>,
 }
 

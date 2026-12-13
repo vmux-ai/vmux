@@ -1,10 +1,8 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use parking_lot::Mutex;
 use vmux_ecs::{
     Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
     OperationTargetRevision,

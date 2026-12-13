@@ -52,6 +52,7 @@ pub mod registration;
 mod registry;
 #[cfg(feature = "ecs")]
 mod runtime;
+mod serde_map;
 pub mod snapshot;
 #[cfg(feature = "manifest")]
 pub mod __private {

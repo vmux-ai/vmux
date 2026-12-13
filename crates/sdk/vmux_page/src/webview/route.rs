@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::page::Page;
+use crate::page::{Page, PageShell};
 use crate::webview::embed::{AssetReply, Assets};
 use crate::webview::{Appearance, dom::Dom};
 
@@ -109,9 +109,9 @@ impl PageRoutes {
         match route {
             Route::Events => self.dom.answer_event(&request, responder),
             Route::Edits => self.dom.serve_edits(&request, responder),
-            Route::Document => {
-                responder.respond(page.shell(self.appearance.get(), Some(self.dom.initial_frame())))
-            }
+            Route::Document => responder.respond(
+                PageShell(page).render(self.appearance.get(), Some(self.dom.initial_frame())),
+            ),
             Route::Asset => self.assets.fetch(&url, AssetReply::from(responder)),
         }
     }
