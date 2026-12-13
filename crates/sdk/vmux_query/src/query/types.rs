@@ -139,6 +139,21 @@ impl<Q: QueryFetch> Clone for QuerySubscription<Q> {
     }
 }
 
+impl<Q: QueryFetch> Default for QuerySubscription<Q>
+where
+    Q::Key: Default,
+{
+    fn default() -> Self {
+        Self {
+            key: Q::Key::default(),
+            force: false,
+            policy: None,
+            tags: Vec::new(),
+            marker: PhantomData,
+        }
+    }
+}
+
 #[derive(Message, Debug)]
 pub struct QueryFetchRequest<Q: QueryFetch> {
     pub key: Q::Key,

@@ -299,7 +299,7 @@ pub(super) fn DataViewersSections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "data-table",
-            category: "Data & Viewers",
+            category: "Data",
             title: "DataTable",
             description: "Virtualized, sortable, filterable table used in SQL Explorer, ECS Inspector, and task lists.",
             code: CODE_DATA_TABLE,
@@ -327,7 +327,7 @@ pub(super) fn DataViewersSections() -> Element {
 
         ShowcaseSection {
             slug: "property-grid",
-            category: "Data & Viewers",
+            category: "Data",
             title: "PropertyGrid",
             description: "Compact key-value metadata inspector for containers, ECS entities, and workspace details.",
             code: CODE_PROPERTY_GRID,
@@ -347,7 +347,7 @@ pub(super) fn DataViewersSections() -> Element {
 
         ShowcaseSection {
             slug: "diff-viewer",
-            category: "Data & Viewers",
+            category: "Data",
             title: "DiffViewer",
             description: "Unified and Split code diff viewer using semantic `--git-added` and `--git-removed` tokens.",
             code: CODE_DIFF_VIEWER,
@@ -366,7 +366,7 @@ pub(super) fn DataViewersSections() -> Element {
 
         ShowcaseSection {
             slug: "log-viewer",
-            category: "Data & Viewers",
+            category: "Data",
             title: "LogViewer",
             description: "Virtualized log stream viewer with text filtering, match highlighting, and severity thresholds.",
             code: CODE_LOG_VIEWER,
@@ -406,7 +406,7 @@ pub(super) fn DataViewersSections() -> Element {
 
         ShowcaseSection {
             slug: "kanban",
-            category: "Data & Viewers",
+            category: "Data",
             title: "KanbanBoard",
             description: "Multi-column task board built on pure ECS task entities.",
             code: CODE_KANBAN,
@@ -438,7 +438,7 @@ pub(super) fn DataViewersSections() -> Element {
 
         ShowcaseSection {
             slug: "timeline",
-            category: "Data & Viewers",
+            category: "Data",
             title: "Timeline",
             description: "Chronological activity timeline for Session turns, CI stages, and ECS trace events.",
             code: CODE_TIMELINE,
@@ -492,5 +492,6 @@ pub(super) fn DataViewersSections() -> Element {
                 }
             }
         }
+        super::agent_logos::AgentLogosSection {}
     }
 }

@@ -90,7 +90,7 @@ pub(super) fn ExtendedParitySections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "date-picker",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "DatePicker",
             description: "Calendar popover backed by `vmux_ecs::DatePickerPlugin` with month navigation, min/max bounds, and `use_presence` motion.",
             code: CODE_DATE_PICKER,
@@ -111,7 +111,7 @@ pub(super) fn ExtendedParitySections() -> Element {
 
         ShowcaseSection {
             slug: "otp-input",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "OtpInput",
             description: "Segmented PIN and device pairing code input with `autocomplete=\"one-time-code\"`, numeric filtering, and paste distribution.",
             code: CODE_OTP_INPUT,
@@ -130,7 +130,7 @@ pub(super) fn ExtendedParitySections() -> Element {
 
         ShowcaseSection {
             slug: "range-slider",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "RangeSlider",
             description: "Two-handle bounded range slider backed by `vmux_ecs::SliderPlugin` enforcing `start <= end` ordering.",
             code: CODE_RANGE_SLIDER,
@@ -155,7 +155,7 @@ pub(super) fn ExtendedParitySections() -> Element {
 
         ShowcaseSection {
             slug: "menu-items",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "MenuSubmenu, Checkbox & Radio Items",
             description: "Hierarchical nested submenus (`ArrowRight`/`ArrowLeft`) plus `menuitemcheckbox` and `menuitemradio` items backed by `vmux_ecs::MenuStatePlugin`.",
             code: CODE_MENU_ITEMS,

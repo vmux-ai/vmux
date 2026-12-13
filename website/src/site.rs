@@ -207,19 +207,101 @@ pub fn SiteNav() -> Element {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DeepLinkPromptState {
+    pub visible: bool,
+    pub epoch: u64,
+}
+
+pub fn provide_deep_link_prompt() -> Signal<DeepLinkPromptState> {
+    let state = use_signal(|| DeepLinkPromptState {
+        visible: false,
+        epoch: 0,
+    });
+    use_context_provider(move || state)
+}
+
+#[component]
+pub fn DeepLinkPromptToast() -> Element {
+    let Some(mut state) = try_use_context::<Signal<DeepLinkPromptState>>() else {
+        return rsx! {};
+    };
+    if !state().visible {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            role: "status",
+            aria_live: "polite",
+            class: "animate-panel-reveal fixed bottom-4 right-4 z-40 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border border-border-strong bg-surface/95 p-4 shadow-xl backdrop-blur-md",
+            div { class: "flex items-start justify-between gap-3",
+                div { class: "min-w-0 flex-1",
+                    p { class: "text-sm font-semibold text-text",
+                        "{t(\"toast-opening-vmux-title\")}"
+                    }
+                    p { class: "mt-0.5 text-xs leading-relaxed text-text-muted",
+                        "{t(\"toast-opening-vmux-desc\")}"
+                    }
+                }
+                button {
+                    r#type: "button",
+                    aria_label: "Close",
+                    class: "inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-text-muted hover:bg-text/[0.08] hover:text-text",
+                    onclick: move |_| {
+                        let next_epoch = state().epoch.wrapping_add(1);
+                        state.set(DeepLinkPromptState {
+                            visible: false,
+                            epoch: next_epoch,
+                        });
+                    },
+                    svg {
+                        class: "h-3.5 w-3.5",
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        "aria-hidden": "true",
+                        line { x1: "18", y1: "6", x2: "6", y2: "18" }
+                        line { x1: "6", y1: "6", x2: "18", y2: "18" }
+                    }
+                }
+            }
+            div { class: "flex items-center gap-2",
+                DownloadButton { compact: true }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn TryInVmuxButton(url: String) -> Element {
     let toast = use_toast();
+    let prompt = try_use_context::<Signal<DeepLinkPromptState>>();
     rsx! {
         button {
             r#type: "button",
             class: "vmux-primary-action action-spring inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 py-1 font-sans text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-150 group-hover/try:opacity-100 group-hover/try:pointer-events-auto group-focus-within/try:opacity-100 group-focus-within/try:pointer-events-auto focus:opacity-100 focus:pointer-events-auto hover:-translate-y-0.5 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/50 active:translate-y-0 active:scale-[0.96]",
             onclick: move |_| {
                 if !open_vmux_deep_link(&url) {
-                    toast.info(
-                        t("toast-opening-vmux-title").to_string(),
-                        ToastOptions::new().description(t("toast-opening-vmux-desc")),
-                    );
+                    if let Some(mut slot) = prompt {
+                        let next_epoch = slot().epoch.wrapping_add(1);
+                        slot.set(DeepLinkPromptState {
+                            visible: true,
+                            epoch: next_epoch,
+                        });
+                        schedule_after_ms(8000, move || {
+                            if slot.try_peek().is_ok_and(|cur| cur.epoch == next_epoch) {
+                                let _ = slot.try_write().map(|mut cur| cur.visible = false);
+                            }
+                        });
+                    } else {
+                        toast.info(
+                            t("toast-opening-vmux-title").to_string(),
+                            ToastOptions::new().description(t("toast-opening-vmux-desc")),
+                        );
+                    }
                 }
             },
             "{t(\"uc-try-in-vmux\")} →"

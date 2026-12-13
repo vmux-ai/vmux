@@ -226,7 +226,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "accordion",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "Accordion",
             description: "Smooth grid-rows collapsible disclosure sections with Single or Multiple expansion and Arrow/Home/End navigation.",
             code: CODE_ACCORDION,
@@ -303,7 +303,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "popover",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "Popover",
             description: "Anchored floating dialog surface with 4 placements, Escape/outside-click dismissal, and entrance animation.",
             code: CODE_POPOVER,
@@ -343,7 +343,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "tooltip",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "Tooltip",
             description: "Delayed pointer-and-focus tooltips supporting Top, Bottom, Left, and Right placement.",
             code: CODE_TOOLTIP,
@@ -367,7 +367,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "dialog",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "Dialog",
             description: "Modal dialog with frosted scrim, focus restoration, Escape dismissal, and automatic ARIA title/description wiring.",
             code: CODE_DIALOG,
@@ -393,7 +393,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "alert-dialog",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "AlertDialog",
             description: "High-stakes destructive confirmation modal using `role=\"alertdialog\"` without accidental backdrop dismiss.",
             code: CODE_ALERT_DIALOG,
@@ -419,7 +419,7 @@ pub(super) fn OverlaysFeedbackSections() -> Element {
 
         ShowcaseSection {
             slug: "action-menu",
-            category: "Overlays & Disclosure",
+            category: "Overlays",
             title: "ActionMenu & Dropdown",
             description: "Anchored menu trigger with keyboard navigation, shortcut hints, separators, and destructive items.",
             code: CODE_ACTION_MENU,

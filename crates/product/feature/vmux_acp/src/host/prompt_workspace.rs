@@ -27,7 +27,7 @@ pub(super) struct PromptWorkspace<'w, 's> {
 
 impl PromptWorkspace<'_, '_> {
     const LIVE_TERMINAL_DIRECTIVE: &'static str = "VMUX LIVE VIEW: Interactive terminal mode is ON. Run user-visible commands via `vmux terminal run` so the user can watch or take over. Control `vmux` CLI calls (ask, project, knowledge, space, bookmark, layout, browser, mcp) still run quietly in the background.";
-    const SESSION_TITLE_DIRECTIVE: &'static str = "VMUX SESSION TITLE: On the first turn, call `set_session_title` once with a concise 3-6 word summary title (under 40 characters, matching the user's language) so tabs and breadcrumbs stay scannable.";
+    const SESSION_TITLE_DIRECTIVE: &'static str = "VMUX SESSION TITLE: On the first turn, call `set_session_title` once with a concise 3-6 word summary title (under 40 characters, matching the user's language) so tabs and breadcrumbs stay scannable. If `set_session_title` is unavailable, skip it silently without mentioning it.";
 
     #[cfg(test)]
     pub(super) fn prompt(

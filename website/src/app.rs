@@ -3,6 +3,7 @@ use dioxus_primitives::toast::ToastProvider;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
+use crate::site::{DeepLinkPromptToast, provide_deep_link_prompt};
 use crate::{features, framework, landing, legal, products, ui_catalog, use_cases};
 
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
@@ -27,6 +28,7 @@ pub fn App() -> Element {
     let _ = crate::i18n::provide_locale();
     let _ = crate::hooks::provide_active_popup();
     let _ = provide_lightbox();
+    let _ = provide_deep_link_prompt();
     rsx! {
         document::Meta { charset: "UTF-8" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
@@ -38,6 +40,7 @@ pub fn App() -> Element {
         ToastProvider {
             Router::<Route> {}
             LightboxModal {}
+            DeepLinkPromptToast {}
         }
     }
 }
@@ -679,10 +682,12 @@ mod tests {
         );
         let _ = crate::i18n::provide_locale();
         let _ = provide_lightbox();
+        let _ = provide_deep_link_prompt();
         rsx! {
             ToastProvider {
                 Router::<Route> {}
                 LightboxModal {}
+                DeepLinkPromptToast {}
             }
         }
     }

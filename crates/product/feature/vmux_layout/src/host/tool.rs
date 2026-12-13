@@ -3,10 +3,8 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
-    layout,
+    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, layout,
 };
-use vmux_command::AgentInvokeCommand;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_feature::manifest::FeaturePlugin;
@@ -15,7 +13,9 @@ use vmux_tool::{
     ToolQueryRouteSet,
 };
 
-use super::agent::{AgentOpenBeside, AgentPaneDirection, AgentReadLayout, AgentUpdateLayout};
+use super::agent::{
+    AgentOpenBeside, AgentPaneDirection, AgentReadLayout, AgentSelectTab, AgentUpdateLayout,
+};
 use crate::apply::{LayoutApplyResponse, LayoutSnapshotRequest, LayoutSnapshotResponse};
 
 pub struct LayoutToolPlugin;
@@ -207,10 +207,7 @@ fn select_tab(
     for (entity, args) in &requests {
         let index = args.index;
         let command = if (1..=8).contains(&index) {
-            AgentRequest::encode(&AgentInvokeCommand {
-                id: format!("tab_select_{index}"),
-                args: JsonValue::Object(Vec::new()),
-            })
+            AgentRequest::encode(&AgentSelectTab { index })
         } else {
             Err(format!(
                 "select_tab.index must be between 1 and 8, got {index}"

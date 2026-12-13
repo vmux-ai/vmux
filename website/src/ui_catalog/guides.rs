@@ -87,9 +87,9 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
 
     rsx! {
         section { id: "design-principles", "data-ui-section": "design-principles", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Design Guide" }
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
             h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                span { "Design System Principles & Diagrams" }
+                span { "Design Principles" }
                 SectionAnchorButton { id: "design-principles".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
@@ -208,7 +208,7 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
         section { id: "preset-matrix", "data-ui-section": "preset-matrix", class: "scroll-mt-24 py-12",
             div { class: "flex flex-wrap items-end justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Design Guide" }
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
                     h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
                         span { "6-Preset OKLCH Matrix" }
                         SectionAnchorButton { id: "preset-matrix".to_string() }
@@ -253,49 +253,58 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
             }
         }
 
-        section { id: "typography-elevation", "data-ui-section": "typography-elevation", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Design Guide" }
+        section { id: "typography", "data-ui-section": "typography", class: "scroll-mt-24 py-12",
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
             h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                span { "Typography, Elevation & Motion" }
-                SectionAnchorButton { id: "typography-elevation".to_string() }
+                span { "Typography" }
+                SectionAnchorButton { id: "typography".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: "Calm flat hierarchy first: reserve `shadow-xs` for controls, `--shadow-popover` for menus, `--shadow-modal` for dialogs, and `cubic-bezier(0.22, 1, 0.36, 1)` for zero-shift transitions.".to_string() }
+                InlineText { text: "Compact desktop type scale from `text-4xl` display headings down to `11px` tabular metadata and monospace routes.".to_string() }
             }
-            div { class: "mt-5 grid gap-4 lg:grid-cols-2",
-                div { class: "divide-y divide-border-subtle rounded-2xl border border-border bg-card",
-                    for (name, sample_class, note) in type_scale {
-                        div { key: "type-{name}", class: "flex items-baseline justify-between gap-4 px-4 py-3",
-                            span { class: "{sample_class} truncate", "{name}" }
-                            span { class: "shrink-0 text-right font-mono text-[10px] text-muted-foreground", "{note}" }
-                        }
-                    }
-                }
-                div { class: "grid grid-cols-2 gap-3 rounded-2xl border border-border bg-surface-subtle p-4",
-                    div { class: "flex flex-col justify-between rounded-xl border border-border bg-background p-3.5 shadow-xs",
-                        span { class: "font-mono text-[11px] font-medium text-foreground", "shadow-xs" }
-                        span { class: "text-[11px] text-muted-foreground", "Inputs, buttons, active tabs" }
-                    }
-                    div { class: "flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 shadow-sm",
-                        span { class: "font-mono text-[11px] font-medium text-foreground", "shadow-sm" }
-                        span { class: "text-[11px] text-muted-foreground", "Raised cards & slider thumbs" }
-                    }
-                    div { class: "flex flex-col justify-between rounded-xl border border-border bg-popover p-3.5 shadow-[var(--shadow-popover)]",
-                        span { class: "font-mono text-[11px] font-medium text-foreground", "--shadow-popover" }
-                        span { class: "text-[11px] text-muted-foreground", "Popovers, dropdowns, toasts" }
-                    }
-                    div { class: "flex flex-col justify-between rounded-xl border border-border bg-popover p-3.5 shadow-[var(--shadow-modal)]",
-                        span { class: "font-mono text-[11px] font-medium text-foreground", "--shadow-modal" }
-                        span { class: "text-[11px] text-muted-foreground", "Dialogs & alert confirmations" }
+            div { class: "mt-5 divide-y divide-border-subtle rounded-2xl border border-border bg-card",
+                for (name, sample_class, note) in type_scale {
+                    div { key: "type-{name}", class: "flex items-baseline justify-between gap-4 px-4 py-3",
+                        span { class: "{sample_class} truncate", "{name}" }
+                        span { class: "shrink-0 text-right font-mono text-[10px] text-muted-foreground", "{note}" }
                     }
                 }
             }
         }
 
-        section { id: "accessibility", "data-ui-section": "accessibility", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Design Guide" }
+        section { id: "elevation", "data-ui-section": "elevation", class: "scroll-mt-24 py-12",
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
             h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                span { "Accessibility & ECS Primitive Contracts" }
+                span { "Elevation" }
+                SectionAnchorButton { id: "elevation".to_string() }
+            }
+            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
+                InlineText { text: "Calm flat hierarchy first: reserve `shadow-xs` for controls, `--shadow-popover` for menus, `--shadow-modal` for dialogs, and `cubic-bezier(0.22, 1, 0.36, 1)` for zero-shift transitions.".to_string() }
+            }
+            div { class: "mt-5 grid grid-cols-2 gap-3 rounded-2xl border border-border bg-surface-subtle p-4 sm:grid-cols-4",
+                div { class: "flex flex-col justify-between rounded-xl border border-border bg-background p-3.5 shadow-xs",
+                    span { class: "font-mono text-[11px] font-medium text-foreground", "shadow-xs" }
+                    span { class: "text-[11px] text-muted-foreground", "Inputs, buttons, active tabs" }
+                }
+                div { class: "flex flex-col justify-between rounded-xl border border-border bg-card p-3.5 shadow-sm",
+                    span { class: "font-mono text-[11px] font-medium text-foreground", "shadow-sm" }
+                    span { class: "text-[11px] text-muted-foreground", "Raised cards & slider thumbs" }
+                }
+                div { class: "flex flex-col justify-between rounded-xl border border-border bg-popover p-3.5 shadow-[var(--shadow-popover)]",
+                    span { class: "font-mono text-[11px] font-medium text-foreground", "--shadow-popover" }
+                    span { class: "text-[11px] text-muted-foreground", "Popovers, dropdowns, toasts" }
+                }
+                div { class: "flex flex-col justify-between rounded-xl border border-border bg-popover p-3.5 shadow-[var(--shadow-modal)]",
+                    span { class: "font-mono text-[11px] font-medium text-foreground", "--shadow-modal" }
+                    span { class: "text-[11px] text-muted-foreground", "Dialogs & alert confirmations" }
+                }
+            }
+        }
+
+        section { id: "accessibility", "data-ui-section": "accessibility", class: "scroll-mt-24 py-12",
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
+            h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                span { "Accessibility" }
                 SectionAnchorButton { id: "accessibility".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",

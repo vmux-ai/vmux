@@ -14,7 +14,20 @@ body_key: fw-plugins-body
 </Cards>
 
 ```rust label="src/todo_plugin.rs" toast="toast-code-copied"
+use bevy_ecs::prelude::*;
 use vmux_sdk::prelude::*;
+
+#[derive(Component)]
+pub struct Todo;
+
+#[derive(Component)]
+pub struct Done;
+
+#[derive(Resource, Default)]
+pub struct TodoStats {
+    pub open: usize,
+    pub done: usize,
+}
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TodoPhase {
@@ -31,12 +44,64 @@ impl Plugin for TodoPlugin {
             Update,
             (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
         )
-        .add_plugins((
-            FeaturePlugin::<TodoFeature>::default(),
-            TodoStoragePlugin,
-            TodoSyncPlugin,
-            PlatformPlugin,
-        ));
+        .add_plugins((sync::TodoSyncPlugin, metrics::TodoMetricsPlugin));
+    }
+}
+
+mod sync {
+    use bevy_ecs::prelude::*;
+    use vmux_sdk::prelude::*;
+
+    use super::{Todo, TodoPhase};
+
+    #[derive(Message, Clone)]
+    pub struct ImportTodo {
+        pub title: String,
+    }
+
+    pub struct TodoSyncPlugin;
+
+    impl Plugin for TodoSyncPlugin {
+        fn build(&self, app: &mut App) {
+            app.add_message::<ImportTodo>()
+                .add_systems(Update, intake_todos.in_set(TodoPhase::Intake));
+        }
+    }
+
+    fn intake_todos(mut incoming: MessageReader<ImportTodo>, mut commands: Commands) {
+        for req in incoming.read() {
+            commands.spawn((Todo, Name::new(req.title.clone())));
+        }
+    }
+}
+
+mod metrics {
+    use bevy_ecs::prelude::*;
+    use vmux_sdk::prelude::*;
+
+    use super::{Done, Todo, TodoPhase, TodoStats};
+
+    pub struct TodoMetricsPlugin;
+
+    impl Plugin for TodoMetricsPlugin {
+        fn build(&self, app: &mut App) {
+            app.init_resource::<TodoStats>()
+                .add_systems(Update, project_stats.in_set(TodoPhase::Project));
+        }
+    }
+
+    fn project_stats(todos: Query<Has<Done>, With<Todo>>, mut stats: ResMut<TodoStats>) {
+        let mut open = 0;
+        let mut done = 0;
+        for is_done in &todos {
+            if is_done {
+                done += 1;
+            } else {
+                open += 1;
+            }
+        }
+        stats.open = open;
+        stats.done = done;
     }
 }
 ```
@@ -45,10 +110,11 @@ impl Plugin for TodoPlugin {
 
 t:fw-plug-query-body
 
-```rust label="vmux_query · SWR Cache, Pagination & Mutations" toast="toast-code-copied"
-use vmux_query::{QueryClient, QueryFetch, QueryKey, QueryPhase, QueryPlugin, QuerySnapshot};
+```rust label="src/greeting_query.rs · vmux_query SWR Cache" toast="toast-code-copied"
+use bevy_ecs::prelude::*;
+use vmux_sdk::prelude::*;
 
-struct GreetingQuery;
+pub struct GreetingQuery;
 
 impl QueryFetch for GreetingQuery {
     type Key = String;
@@ -60,5 +126,35 @@ impl QueryFetch for GreetingQuery {
     }
 }
 
-app.add_plugins(QueryPlugin::<GreetingQuery>::default());
+#[derive(Resource, Default)]
+pub struct LatestGreeting(pub Option<String>);
+
+pub struct GreetingQueryPlugin;
+
+impl Plugin for GreetingQueryPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<LatestGreeting>()
+            .add_plugins(QueryPlugin::<GreetingQuery>::default())
+            .add_systems(Startup, spawn_greeting_query)
+            .add_systems(Update, project_greeting.after(QuerySet::Collect));
+    }
+}
+
+fn spawn_greeting_query(mut commands: Commands) {
+    commands.spawn(QuerySubscription::<GreetingQuery> {
+        key: "vmux".into(),
+        ..Default::default()
+    });
+}
+
+fn project_greeting(
+    entries: Query<(&QueryPhase, &QuerySnapshot<GreetingQuery>)>,
+    mut latest: ResMut<LatestGreeting>,
+) {
+    for (phase, snapshot) in &entries {
+        if *phase == QueryPhase::Ready {
+            latest.0 = snapshot.data.clone();
+        }
+    }
+}
 ```
