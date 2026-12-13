@@ -13,6 +13,7 @@ mod scheduler;
 pub(crate) mod session;
 pub(crate) mod spec;
 pub(crate) mod stage;
+pub(crate) mod stale;
 pub(crate) mod steps;
 pub(crate) mod sync;
 
@@ -36,6 +37,9 @@ pub struct DemoOptions {
     pub jobs: usize,
     pub screenshots: bool,
     pub validate_only: bool,
+    pub check_stale: bool,
+    pub warn_only: bool,
+    pub only_stale: bool,
     pub sync_manifest: Option<PathBuf>,
     pub publish_manifest: Option<PathBuf>,
     pub verify_cdn: bool,
@@ -87,6 +91,9 @@ impl DemoOptions {
             jobs,
             screenshots: vmux_ecs::cli::CliInvocationOps(invocation).flag("screenshots"),
             validate_only: vmux_ecs::cli::CliInvocationOps(invocation).flag("validate-only"),
+            check_stale: vmux_ecs::cli::CliInvocationOps(invocation).flag("check-stale"),
+            warn_only: vmux_ecs::cli::CliInvocationOps(invocation).flag("warn-only"),
+            only_stale: vmux_ecs::cli::CliInvocationOps(invocation).flag("only-stale"),
             sync_manifest: vmux_ecs::cli::CliInvocationOps(invocation)
                 .value("sync-manifest")
                 .map(PathBuf::from),

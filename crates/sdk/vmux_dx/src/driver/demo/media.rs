@@ -138,6 +138,7 @@ impl MediaDriver {
             audit_path: out_audit.display().to_string(),
             agent_id: job.agent_id.clone(),
             agent_label: job.agent_label.clone(),
+            ui_fingerprint: None,
         })
     }
 

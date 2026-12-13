@@ -107,6 +107,8 @@ pub struct DemoEntry {
     pub poster_r2_key: Option<String>,
     #[serde(default)]
     pub sha256: Option<String>,
+    #[serde(default)]
+    pub ui_fingerprint: Option<String>,
     pub duration_sec: f64,
     pub alt: String,
     pub chapters: Vec<DemoChapter>,
@@ -260,6 +262,7 @@ static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
                 r2_key: None,
                 poster_r2_key: None,
                 sha256: None,
+                ui_fingerprint: None,
                 duration_sec,
                 alt: demo.title,
                 chapters,

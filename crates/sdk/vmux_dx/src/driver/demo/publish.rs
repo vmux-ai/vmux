@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,11 +47,17 @@ impl PublishDriver {
         manifest_path: &Path,
         demos_ron_path: &Path,
         creds: &R2Credentials,
+        fingerprints: &BTreeMap<String, String>,
     ) -> Result<()> {
         let raw = fs::read_to_string(manifest_path)?;
-        let entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
+        let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
         if entries.is_empty() {
             return Err("manifest contains zero recorded demos".into());
+        }
+        for entry in &mut entries {
+            if entry.ui_fingerprint.is_none() {
+                entry.ui_fingerprint = fingerprints.get(&entry.slug).cloned();
+            }
         }
         let base_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
         for entry in &entries {
