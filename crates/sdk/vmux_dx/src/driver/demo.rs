@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 pub(crate) use self::jobs::{
     DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob,
@@ -12,7 +11,7 @@ use self::publish::PublishDriver;
 use self::seed::SeedDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
-use crate::demo::batch::connect_session_until_ready;
+use crate::demo::batch::DemoSessionConnector;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::DemoRecorder;
@@ -272,20 +271,16 @@ impl DemoDriver {
                 workspace: workspace_dir,
                 docker_sock: &docker_sock,
             };
-            let outcome = connect_session_until_ready(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-                Duration::from_secs(24),
-            )
-            .and_then(|mut session| {
-                DemoRecorder {
-                    session: &mut session,
-                    builder: &builder,
-                    internal_scheme: &catalog.defaults.internal_scheme,
-                }
-                .record(demo, raw_dir)
-            });
+            let outcome = DemoSessionConnector(catalog)
+                .connect_until_ready(&cli_bin, &env_map, 96)
+                .and_then(|mut session| {
+                    DemoRecorder {
+                        session: &mut session,
+                        builder: &builder,
+                        internal_scheme: &catalog.defaults.internal_scheme,
+                    }
+                    .record(demo, raw_dir)
+                });
             ProcessDriver::stop_app(app, demo_app, &data_dir);
             outcome
         })();

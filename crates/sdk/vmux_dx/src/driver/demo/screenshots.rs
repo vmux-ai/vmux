@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::Result;
-use crate::demo::batch::{connect_session_until_ready, seed_bookmark_folders};
+use crate::demo::batch::{DemoSessionConnector, ScreenshotBookmarkSeeder};
 use crate::demo::browser_actions::DemoBrowserActions;
 use crate::demo::qa::{DemoExpectVerifier, LogAudit, PngDiff};
 use crate::demo::session::{
@@ -107,12 +107,8 @@ impl ScreenshotDriver {
         let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
         let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         let outcome = (|| -> Result<()> {
-            let mut session = connect_session_until_ready(
-                &cli_bin,
-                &catalog.defaults.profile,
-                &env_map,
-                Duration::from_secs(24),
-            )?;
+            let mut session =
+                DemoSessionConnector(catalog).connect_until_ready(&cli_bin, &env_map, 96)?;
             let mut prev_had_settings = false;
             let mut prev_had_command_bar = false;
             for shot in shots {
@@ -257,7 +253,7 @@ impl ScreenshotDriver {
             std::thread::sleep(Duration::from_millis(500));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
-            seed_bookmark_folders(session, &shot.bookmark_folders, &shot.bookmarks);
+            ScreenshotBookmarkSeeder(session).seed(&shot.bookmark_folders, &shot.bookmarks);
             std::thread::sleep(Duration::from_millis(350));
         }
         for pre in &shot.pre_urls {

@@ -14,7 +14,7 @@ use crate::execution::Failure;
 use crate::host_steps::{NativeReady, NativeRunner};
 use crate::{Completion, ExecutionSet, Mailbox, NativeSubmitted};
 
-use super::batch::{ScreenshotBatch, group_screenshots};
+use super::batch::ScreenshotBatch;
 use super::spec::{DemoSpec, ScenarioCatalog};
 use super::sync::RecordedDemo;
 use super::{DemoOptions, DemoRecordStep};
@@ -242,7 +242,7 @@ fn collect_load(
                 .filter(|s| wanted(&s.slug))
                 .cloned()
                 .collect();
-            for batch in group_screenshots(&selected_shots) {
+            for batch in ScreenshotBatch::group_all(&selected_shots) {
                 finisher.commands.spawn((
                     OperationBundle::named("demo.shot").retained(),
                     Name::new(format!("demo-batch-{}", batch.id)),

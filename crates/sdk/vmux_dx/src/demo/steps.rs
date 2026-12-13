@@ -58,14 +58,17 @@ impl DemoTerminalRunner<'_> {
             );
         }
         let _ = self.wait_for_prompt(pid.as_deref());
-        let _ = super::batch::send_terminal_line(
-            self.session,
+        let _ = super::batch::TerminalLineRunner(self).send(
             pid.as_deref(),
             "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }; clear",
         );
         thread::sleep(Duration::from_millis(350));
         let baseline_lines = self.wait_for_prompt(pid.as_deref());
-        super::batch::run_terminal_lines(self, pid.as_deref(), command, baseline_lines)?;
+        super::batch::TerminalLineRunner(self).run_lines(
+            pid.as_deref(),
+            command,
+            baseline_lines,
+        )?;
         if pid.is_none() {
             thread::sleep(Duration::from_millis(1600));
             let _ = self.session.call(

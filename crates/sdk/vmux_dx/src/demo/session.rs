@@ -289,7 +289,7 @@ impl ScreenshotStager<'_> {
         direction: Option<&str>,
         weights: &[f64],
     ) {
-        super::batch::split_pane_layout(self.0, url, kind, direction, weights);
+        super::batch::SplitLayoutStager(self.0).split_beside(url, kind, direction, weights);
     }
 }
 

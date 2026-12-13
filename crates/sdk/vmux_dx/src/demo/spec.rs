@@ -202,7 +202,7 @@ pub(crate) struct ScreenshotSpec {
 
 impl ScreenshotSpec {
     fn validate<'a>(&'a self, seen_shots: &mut BTreeSet<&'a str>, errors: &mut Vec<String>) {
-        super::batch::validate_screenshot(self, seen_shots, errors);
+        super::batch::ScreenshotValidator(self).validate(seen_shots, errors);
         if self.space_name.is_some() {
             SpaceNameRule(self.space_name.as_deref()).validate(&self.slug, errors);
         }
