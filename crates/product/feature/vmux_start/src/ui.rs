@@ -26,8 +26,6 @@ pub fn Page() -> Element {
         vmux_ui::hooks::use_ui_state::<vmux_api::session::SetupReadinessUiState>().state;
     let composer = state.read().palette.projection.composer.clone();
     let setup = readiness.read().pending || composer.agent_url.is_empty();
-    let offline_only = composer.offline_only;
-    let space_id = composer.space_id.clone();
 
     rsx! {
         document::Title { "Any prompt. Anything, done." }
@@ -39,44 +37,9 @@ pub fn Page() -> Element {
                     if setup {
                         SetupWelcome {}
                     } else {
-                    div { class: "flex items-start justify-between gap-3 px-1 text-left",
-                        div { class: "flex flex-col items-start gap-1",
-                            h1 { class: "text-2xl font-semibold tracking-tight text-foreground", "vmux" }
-                            p { class: "text-ui text-muted-foreground", {translate("start-tagline")} }
-                        }
-                        if !space_id.is_empty() {
-                            button {
-                                r#type: "button",
-                                class: if offline_only {
-                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-popover px-2.5 py-1 text-ui-xs font-medium text-foreground shadow-xs transition-colors hover:bg-card"
-                                } else {
-                                    "mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-ui-xs font-medium text-muted-foreground shadow-xs transition-colors hover:border-control-border-hover hover:bg-popover hover:text-foreground"
-                                },
-                                title: translate("space-offline-hint"),
-                                aria_pressed: offline_only,
-                                onclick: move |_| {
-                                    let _ = vmux_ui::hooks::send(&vmux_api::space::SpaceOfflineModeRequest {
-                                        space_id: space_id.clone(),
-                                        offline_only: !offline_only,
-                                    });
-                                },
-                                vmux_ui::icon::LineIconView {
-                                    icon: if offline_only {
-                                        vmux_ui::icon::LineIcon::ShieldCheck
-                                    } else {
-                                        vmux_ui::icon::LineIcon::Shield
-                                    },
-                                    class: "size-3.5 shrink-0".to_string(),
-                                }
-                                span {
-                                    if offline_only {
-                                        {translate("space-offline-badge")}
-                                    } else {
-                                        {translate("space-offline-toggle")}
-                                    }
-                                }
-                            }
-                        }
+                    div { class: "flex flex-col items-start gap-1 px-1 text-left",
+                        h1 { class: "text-2xl font-semibold tracking-tight text-foreground", "vmux" }
+                        p { class: "text-ui text-muted-foreground", {translate("start-tagline")} }
                     }
                     div { class: "relative w-full",
                         CommandPalette {
