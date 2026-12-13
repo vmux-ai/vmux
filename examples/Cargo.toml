@@ -158,7 +158,7 @@ vmux_tui_dom = { path = "../crates/sdk/vmux_tui_dom", default-features = false, 
 
 [dev-dependencies]
 dioxus = { workspace = true }
-vmux_sdk = { path = "../crates/sdk/vmux_sdk", features = ["window", "mobile", "ui", "query", "web", "ui-bridge", "runner", "http-server", "flex"] }
+vmux_sdk = { path = "../crates/sdk/vmux_sdk", features = ["window", "mobile", "ui", "query", "runner", "http-server", "flex"] }
 
 [[example]]
 name = "desktop_counter"

@@ -1,17 +1,44 @@
 use dioxus::prelude::*;
 
 use crate::i18n::t;
+use crate::markdown;
+use crate::site::CopyButton;
 
 use super::CodeBlock;
 use super::sections::ClientSwitcherBar;
 
-const RUST_QS_CMD: &str = "vmux new todo_app --template desktop\ncd todo_app\nvmux serve";
+const RUST_QS_CMD: &str = "vmux new counter_app --template desktop\ncd counter_app\nvmux serve";
 
-pub(super) const RUST_QS_HOST: &str =
+const RUST_QS_CARGO: &str = r#"[package]
+name = "counter_app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy_ecs = "0.18"
+dioxus = "0.7"
+vmux_sdk = { version = "0.0.35", features = ["window-native", "ui"] }"#;
+
+pub(super) const RUST_QS_MAIN: &str =
     include_str!("../../../examples/tests/sdk_docs/quickstart_desktop.rs");
+
+pub(super) const RUST_QS_COUNTER: &str =
+    include_str!("../../../examples/tests/sdk_docs/quickstart_desktop/counter.rs");
+
+pub(super) const RUST_QS_VIEW: &str =
+    include_str!("../../../examples/tests/sdk_docs/quickstart_desktop/view.rs");
 
 const JS_QS_CMD: &str =
     "vmux init --js\nvmux serve\n# Or try the built-in JS Todo example:\nvmux example js_todo";
+
+const JS_QS_CARGO: &str = r#"[package]
+name = "counter_host"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy_ecs = "0.18"
+vmux_sdk = { version = "0.0.35", features = ["http-server", "runner", "ui-bridge"] }"#;
 
 pub(super) const JS_QS_HOST: &str =
     include_str!("../../../examples/tests/sdk_docs/quickstart_js.rs");
@@ -19,28 +46,36 @@ pub(super) const JS_QS_HOST: &str =
 const JS_QS_UI: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
 
-const TodoUiState = defineUiState({
-  id: "todo_ui_state@1",
-  initial: { items: [], remaining: 0 },
+const CounterUiState = defineUiState({
+  id: "counter_ui_state@1",
+  initial: { count: 0, locked: false },
 });
-const AddTodo = defineUiEvent({ id: "add_todo@1" });
-const client = createVmuxClient();
+const IncrementCounter = defineUiEvent({ id: "increment_counter@1" });
+const ToggleLock = defineUiEvent({ id: "toggle_lock@1" });
+const client = createVmuxClient({ baseUrl: "http://127.0.0.1:3030" });
 
-function TodoCounter() {
-  const state = useUiState(TodoUiState);
-  const addTodo = useSendUiEvent(AddTodo);
+function CounterView() {
+  const state = useUiState(CounterUiState);
+  const increment = useSendUiEvent(IncrementCounter);
+  const toggleLock = useSendUiEvent(ToggleLock);
 
   return (
-    <button onClick={() => addTodo({ title: "Ship v1" })}>
-      Remaining: {state.remaining}
-    </button>
+    <div>
+      <p>Count: {state.count}</p>
+      <button disabled={state.locked} onClick={() => increment({ delta: 1 })}>
+        +1
+      </button>
+      <button onClick={() => toggleLock({})}>
+        {state.locked ? "Unlock" : "Lock"}
+      </button>
+    </div>
   );
 }
 
 export function App() {
   return (
     <VmuxProvider client={client}>
-      <TodoCounter />
+      <CounterView />
     </VmuxProvider>
   );
 }"#;
@@ -51,31 +86,32 @@ pub(super) const HOST_UI_DIOXUS: &str =
 const HOST_UI_REACT: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
 
-type TodoState = {
-  items: { id: number; title: string; done: boolean }[];
-  remaining: number;
+type CounterState = {
+  count: number;
+  locked: boolean;
 };
 
-const TodoUiState = defineUiState<TodoState>({
-  id: "todo_ui_state@1",
-  initial: { items: [], remaining: 0 },
+const CounterUiState = defineUiState<CounterState>({
+  id: "counter_ui_state@1",
+  initial: { count: 0, locked: false },
 });
-const AddTodo = defineUiEvent<{ title: string }>({ id: "add_todo@1" });
+const IncrementCounter = defineUiEvent<{ delta: number }>({ id: "increment_counter@1" });
+const ToggleLock = defineUiEvent<Record<string, never>>({ id: "toggle_lock@1" });
 const client = createVmuxClient({ baseUrl: "http://127.0.0.1:3030" });
 
-export function TodoPage() {
-  const state = useUiState(TodoUiState);
-  const addTodo = useSendUiEvent(AddTodo);
+export function CounterPage() {
+  const state = useUiState(CounterUiState);
+  const increment = useSendUiEvent(IncrementCounter);
+  const toggleLock = useSendUiEvent(ToggleLock);
 
   return (
     <VmuxProvider client={client}>
-      <ul>
-        {state.items.map((row) => (
-          <li key={row.id}>{row.title}</li>
-        ))}
-      </ul>
-      <button onClick={() => addTodo({ title: "Ship v1" })}>
-        Add task
+      <p>Count: {state.count}</p>
+      <button disabled={state.locked} onClick={() => increment({ delta: 1 })}>
+        +1
+      </button>
+      <button onClick={() => toggleLock({})}>
+        {state.locked ? "Unlock" : "Lock"}
       </button>
     </VmuxProvider>
   );
@@ -83,24 +119,121 @@ export function TodoPage() {
 
 const HOST_UI_VANILLA: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 
-const TodoUiState = defineUiState({
-  id: "todo_ui_state@1",
-  initial: { items: [], remaining: 0 },
+const CounterUiState = defineUiState({
+  id: "counter_ui_state@1",
+  initial: { count: 0, locked: false },
 });
-const AddTodo = defineUiEvent({ id: "add_todo@1" });
+const IncrementCounter = defineUiEvent({ id: "increment_counter@1" });
 
 const client = createVmuxClient();
-client.subscribe(TodoUiState, (state) => {
-  console.log("Remaining:", state.remaining, state.items);
+client.subscribe(CounterUiState, (state) => {
+  console.log("Count:", state.count, "Locked:", state.locked);
 });
 
 await client.ready();
-await client.send(AddTodo, { title: "Ship v1" });"#;
+await client.send(IncrementCounter, { delta: 1 });"#;
+
+#[derive(Clone, PartialEq)]
+struct CodeTabFile {
+    path: &'static str,
+    lang: &'static str,
+    code: &'static str,
+}
+
+#[component]
+fn CodeFileTabs(files: Vec<CodeTabFile>, aria_label: &'static str) -> Element {
+    let mut active = use_signal(|| 0usize);
+    let current = active().min(files.len().saturating_sub(1));
+    let active_file = &files[current];
+    let clean_code = active_file.code.trim_end();
+    let html = markdown::highlight_code(active_file.lang, clean_code);
+
+    rsx! {
+        div { class: "code-surface group relative overflow-hidden rounded-xl border transition-colors duration-200",
+            div { class: "flex items-center justify-between gap-2 border-b border-white/10 bg-white/[0.03] px-2 pt-1.5",
+                div {
+                    role: "tablist",
+                    aria_label: "{aria_label}",
+                    class: "flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto",
+                    for (idx, file) in files.iter().enumerate() {
+                        button {
+                            key: "{file.path}",
+                            r#type: "button",
+                            role: "tab",
+                            aria_selected: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "shrink-0 cursor-pointer rounded-t-lg border border-b-0 border-white/12 bg-[#14161a] px-3 py-1.5 font-mono text-xs font-medium text-[#f0f3f7] transition-colors"
+                            } else {
+                                "shrink-0 cursor-pointer rounded-t-lg border border-transparent px-3 py-1.5 font-mono text-xs text-[#9ca3af] transition-colors hover:bg-white/[0.04] hover:text-[#e5e7eb]"
+                            },
+                            onclick: move |_| active.set(idx),
+                            "{file.path}"
+                        }
+                    }
+                }
+                div { class: "shrink-0 pb-1.5 pr-2",
+                    CopyButton {
+                        text: clean_code.to_string(),
+                        toast_message: t("toast-code-copied").to_string(),
+                        dark_surface: true,
+                    }
+                }
+            }
+            pre { class: "m-0 overflow-x-auto p-4",
+                code {
+                    class: "font-mono text-xs leading-relaxed sm:text-sm",
+                    dangerous_inner_html: "{html}",
+                }
+            }
+        }
+    }
+}
 
 #[component]
 pub fn QuickstartTrackSwitcher() -> Element {
     let mut active = use_signal(|| 0usize);
     let current = active().min(1);
+
+    let rust_files = vec![
+        CodeTabFile {
+            path: "src/main.rs",
+            lang: "rust",
+            code: RUST_QS_MAIN,
+        },
+        CodeTabFile {
+            path: "src/counter.rs",
+            lang: "rust",
+            code: RUST_QS_COUNTER,
+        },
+        CodeTabFile {
+            path: "src/view.rs",
+            lang: "rust",
+            code: RUST_QS_VIEW,
+        },
+        CodeTabFile {
+            path: "Cargo.toml",
+            lang: "toml",
+            code: RUST_QS_CARGO,
+        },
+    ];
+
+    let js_files = vec![
+        CodeTabFile {
+            path: "src/main.rs",
+            lang: "rust",
+            code: JS_QS_HOST,
+        },
+        CodeTabFile {
+            path: "src/App.tsx",
+            lang: "tsx",
+            code: JS_QS_UI,
+        },
+        CodeTabFile {
+            path: "Cargo.toml",
+            lang: "toml",
+            code: JS_QS_CARGO,
+        },
+    ];
 
     rsx! {
         div { class: "mt-6 space-y-4",
@@ -116,11 +249,9 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     code: RUST_QS_CMD.to_string(),
                     toast: t("toast-command-copied").to_string(),
                 }
-                CodeBlock {
-                    label: "src/main.rs (Complete Rust ECS Host + Dioxus UI · Binary rkyv)".to_string(),
-                    lang: "rust".to_string(),
-                    code: RUST_QS_HOST.trim_end().to_string(),
-                    toast: t("toast-code-copied").to_string(),
+                CodeFileTabs {
+                    files: rust_files,
+                    aria_label: "Rust Counter app files",
                 }
             }
             div { class: if current == 1 { "space-y-4" } else { "hidden" },
@@ -130,17 +261,9 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     code: JS_QS_CMD.to_string(),
                     toast: t("toast-command-copied").to_string(),
                 }
-                CodeBlock {
-                    label: "src/main.rs (Complete Rust ECS Host · JSON HTTP Bridge)".to_string(),
-                    lang: "rust".to_string(),
-                    code: JS_QS_HOST.trim_end().to_string(),
-                    toast: t("toast-code-copied").to_string(),
-                }
-                CodeBlock {
-                    label: "src/App.tsx (@vmux/sdk/react)".to_string(),
-                    lang: "tsx".to_string(),
-                    code: JS_QS_UI.to_string(),
-                    toast: t("toast-code-copied").to_string(),
+                CodeFileTabs {
+                    files: js_files,
+                    aria_label: "React and Rust Counter app files",
                 }
             }
         }
@@ -161,7 +284,7 @@ pub fn HostUiTrackSwitcher() -> Element {
             }
             div { class: if current == 0 { "block" } else { "hidden" },
                 CodeBlock {
-                    label: "src/todo_view.rs (Binary rkyv wire)".to_string(),
+                    label: "src/counter_view.rs (Binary rkyv wire)".to_string(),
                     lang: "rust".to_string(),
                     code: HOST_UI_DIOXUS.trim_end().to_string(),
                     toast: t("toast-code-copied").to_string(),
@@ -169,7 +292,7 @@ pub fn HostUiTrackSwitcher() -> Element {
             }
             div { class: if current == 1 { "block" } else { "hidden" },
                 CodeBlock {
-                    label: "src/TodoPage.tsx (JSON wire · UiSurface::new(...).json())".to_string(),
+                    label: "src/CounterPage.tsx (JSON wire · UiSurface::new(...).json())".to_string(),
                     lang: "tsx".to_string(),
                     code: HOST_UI_REACT.to_string(),
                     toast: t("toast-code-copied").to_string(),
@@ -177,7 +300,7 @@ pub fn HostUiTrackSwitcher() -> Element {
             }
             div { class: if current == 2 { "block" } else { "hidden" },
                 CodeBlock {
-                    label: "packages/vmux-js/examples/todo/app.js (Zero-dependency JS)".to_string(),
+                    label: "src/counter.js (Zero-dependency JS)".to_string(),
                     lang: "js".to_string(),
                     code: HOST_UI_VANILLA.to_string(),
                     toast: t("toast-code-copied").to_string(),

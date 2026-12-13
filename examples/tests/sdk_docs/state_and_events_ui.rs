@@ -1,38 +1,45 @@
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
-#[contract(Default, Eq)]
-pub struct TodoRow {
-    pub title: String,
-    pub done: bool,
-}
-
 #[ui_state(Default, Eq)]
-pub struct TodoUiState {
-    pub items: Vec<TodoRow>,
-    pub focus_version: u64,
+pub struct CounterUiState {
+    pub count: i32,
+    pub locked: bool,
 }
 
 #[ui_event(Eq)]
-pub struct AddTodo {
-    pub title: String,
+pub struct IncrementCounter {
+    pub delta: i32,
 }
 
-#[page(url = "app://todo/", title = "Todo", states = [TodoUiState], events = [AddTodo])]
-pub fn TodoPageView() -> Element {
-    let binding = use_ui_state::<TodoUiState>();
+#[ui_event(Eq)]
+pub struct ToggleLock;
+
+#[page(
+    url = "app://counter/",
+    title = "Counter",
+    states = [CounterUiState],
+    events = [IncrementCounter, ToggleLock]
+)]
+pub fn CounterPageView() -> Element {
+    let binding = use_ui_state::<CounterUiState>();
     let state = binding.state.read();
     rsx! {
-        ul {
-            for row in &state.items {
-                li { "{row.title}" }
+        div {
+            p { "Count: {state.count}" }
+            button {
+                disabled: state.locked,
+                onclick: move |_| {
+                    let _ = send_ui_event(&IncrementCounter { delta: 1 });
+                },
+                "+1"
             }
-        }
-        button {
-            onclick: move |_| {
-                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
-            },
-            "Add task"
+            button {
+                onclick: move |_| {
+                    let _ = send_ui_event(&ToggleLock);
+                },
+                if state.locked { "Unlock" } else { "Lock" }
+            }
         }
     }
 }

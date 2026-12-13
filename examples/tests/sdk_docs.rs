@@ -4,10 +4,12 @@ use std::path::Path;
 
 mod sdk_docs {
     pub mod client_desktop;
+    #[cfg(feature = "js-sdk")]
     pub mod client_js;
     pub mod client_mobile;
     pub mod client_service;
     pub mod client_tui;
+    #[cfg(feature = "web")]
     pub mod client_web;
     pub mod ecs_composition;
     pub mod ecs_system_param;
@@ -17,6 +19,7 @@ mod sdk_docs {
     pub mod portable_host;
     pub mod query_cache;
     pub mod quickstart_desktop;
+    #[cfg(feature = "js-sdk")]
     pub mod quickstart_js;
     pub mod state_and_events_host;
     pub mod state_and_events_ui;

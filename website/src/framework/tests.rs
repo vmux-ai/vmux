@@ -97,7 +97,9 @@ fn every_framework_rust_example_matches_compiled_sdk_docs_source() {
         }
     }
     for (label, code) in [
-        ("tracks::RUST_QS_HOST", tracks::RUST_QS_HOST),
+        ("tracks::RUST_QS_MAIN", tracks::RUST_QS_MAIN),
+        ("tracks::RUST_QS_COUNTER", tracks::RUST_QS_COUNTER),
+        ("tracks::RUST_QS_VIEW", tracks::RUST_QS_VIEW),
         ("tracks::JS_QS_HOST", tracks::JS_QS_HOST),
         ("tracks::HOST_UI_DIOXUS", tracks::HOST_UI_DIOXUS),
         (
