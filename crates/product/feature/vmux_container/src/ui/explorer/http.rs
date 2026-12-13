@@ -9,6 +9,7 @@ use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::ime::use_ime_guard;
 
+use super::json::JsonBodyView;
 use crate::explorer::{
     HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerTabRequest, HttpExplorerUiState,
     HttpHistoryRow, HttpRequestTab, HttpResponseTab,
@@ -256,9 +257,9 @@ pub fn HttpExplorerView() -> Element {
                         if state.request_tab == HttpRequestTab::Headers {
                             textarea {
                                 value: "{headers_text}",
-                                rows: 3,
+                                rows: header_count.clamp(1, 5) as i64,
                                 placeholder: translate("explorer-http-headers-placeholder"),
-                                class: "w-full resize-none bg-transparent p-3 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60",
+                                class: "w-full resize-none bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/60",
                                 oninput: move |event: FormEvent| {
                                     let _ = send(&HttpExplorerDraftRequest {
                                         method: hdr_method.clone(),
@@ -360,9 +361,7 @@ pub fn HttpExplorerView() -> Element {
                                 "{state.response_headers}"
                             }
                         } else {
-                            pre { class: "min-h-0 flex-1 overflow-auto p-3 font-mono text-xs leading-relaxed text-foreground",
-                                "{state.response_body}"
-                            }
+                            JsonBodyView { body: state.response_body.clone() }
                         }
                     }
                 }

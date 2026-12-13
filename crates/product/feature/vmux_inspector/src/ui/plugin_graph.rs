@@ -388,7 +388,7 @@ fn PluginGraphNodeCard(node: GraphNode) -> Element {
         NodeHighlight::Upstream => "border-emerald-500/55 bg-card shadow-sm",
         NodeHighlight::Downstream => "border-sky-500/55 bg-card shadow-sm",
         NodeHighlight::Dimmed => {
-            "border-border/50 bg-card/85 opacity-35 hover:opacity-85 hover:border-border"
+            "border-border/50 bg-card/85 opacity-75 hover:opacity-100 hover:border-border"
         }
         NodeHighlight::Normal => {
             "border-border/70 bg-card/95 shadow-xs hover:border-foreground/30 hover:bg-card"
