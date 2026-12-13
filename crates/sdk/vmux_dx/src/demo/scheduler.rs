@@ -140,6 +140,7 @@ fn intake(
     for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
         let options = step.0.clone();
         let is_utility = options.validate_only
+            || options.check_stale
             || options.verify_cdn
             || options.sync_manifest.is_some()
             || options.publish_manifest.is_some();
@@ -233,7 +234,12 @@ fn collect_load(
             }
         };
         let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
-        let wanted = |slug: &str| selected.is_empty() || selected.contains(slug);
+        let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
+        let wanted = |slug: &str| {
+            let matches_only = selected.is_empty() || selected.contains(slug);
+            let matches_stale = !run.options.only_stale || stale_set.contains(slug);
+            matches_only && matches_stale
+        };
         if run.options.screenshots {
             let selected_shots: Vec<_> = loaded
                 .catalog

@@ -33,6 +33,8 @@ pub(crate) struct ScenarioDefaults {
     pub internal_scheme: String,
     #[serde(default)]
     pub forbidden_url_patterns: Vec<String>,
+    #[serde(default)]
+    pub watch_paths: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -531,6 +533,7 @@ mod tests {
                 cli_binary: "vmux".into(),
                 internal_scheme: "vmux://".into(),
                 forbidden_url_patterns: vec![],
+                watch_paths: vec![],
             },
             agents: vec![
                 AgentSpec {

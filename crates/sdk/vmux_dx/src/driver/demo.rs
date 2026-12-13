@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,6 +15,7 @@ use crate::demo::DemoOptions;
 use crate::demo::batch::DemoSessionConnector;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
+use crate::demo::stale::{StaleAuditor, WatchedFilesHasher};
 use crate::demo::steps::DemoRecorder;
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
@@ -41,13 +43,18 @@ impl DemoDriver {
             catalog.screenshots.len(),
             spec_path.display()
         );
+        if options.check_stale {
+            return Self::run_stale_check(root, &catalog, &demos_ron_path, options.warn_only);
+        }
         if let Some(manifest_path) = options.publish_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
             let creds = PublishDriver::credentials_from_env(
                 &catalog.defaults.r2_bucket,
                 &catalog.defaults.media_base_url,
             )?;
-            return PublishDriver::publish_manifest(&resolved, &demos_ron_path, &creds);
+            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
+            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
+            return PublishDriver::publish_manifest(&resolved, &demos_ron_path, &creds, &fps);
         }
         if options.verify_cdn {
             return PublishDriver::verify_cdn(&demos_ron_path);
@@ -55,7 +62,14 @@ impl DemoDriver {
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
             let raw = fs::read_to_string(&resolved)?;
-            let entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
+            let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
+            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
+            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
+            for entry in &mut entries {
+                if entry.ui_fingerprint.is_none() {
+                    entry.ui_fingerprint = fps.get(&entry.slug).cloned();
+                }
+            }
             MediaDriver::sync_demos_ron(&demos_ron_path, &entries)?;
             println!(
                 "Synced {} entries into {}",
@@ -64,6 +78,89 @@ impl DemoDriver {
             );
         }
         Ok(())
+    }
+
+    fn run_stale_check(
+        root: &Path,
+        catalog: &ScenarioCatalog,
+        demos_ron_path: &Path,
+        warn_only: bool,
+    ) -> Result<()> {
+        let manifest = if demos_ron_path.is_file() {
+            ManifestSummary::parse_ron(&vmux_path::BoundedFile::read_regular_to_string(
+                demos_ron_path,
+                4 * 1024 * 1024,
+            )?)
+        } else {
+            ManifestSummary::default()
+        };
+        let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
+        let report = StaleAuditor(catalog).audit(&ui_hash, &manifest);
+        println!(
+            "Demo freshness (ui_hash={}): {} fresh, {} stale.",
+            report.current_ui_hash,
+            report.fresh.len(),
+            report.stale.len()
+        );
+        for item in &report.stale {
+            println!(
+                "  [stale] {} (recorded={}, current={})",
+                item.slug,
+                item.recorded_fingerprint.as_deref().unwrap_or("none"),
+                item.current_fingerprint
+            );
+        }
+        if let Ok(summary_path) = std::env::var("GITHUB_STEP_SUMMARY")
+            && !summary_path.trim().is_empty()
+            && let Ok(mut f) = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&summary_path)
+        {
+            let _ = f.write_all(report.format_markdown().as_bytes());
+        }
+        if !report.stale.is_empty() && !warn_only {
+            return Err(format!(
+                "{} demo(s) are stale after UI/scenario changes: {}. Run `vmux dx demo --only-stale` on macOS.",
+                report.stale.len(),
+                report.stale_slugs().join(", ")
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn hash_watched_paths(root: &Path, watch_paths: &[String]) -> Result<String> {
+        let mut stack = Vec::<PathBuf>::new();
+        for raw in watch_paths {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                stack.push(root.join(trimmed));
+            }
+        }
+        let mut files = Vec::<PathBuf>::new();
+        while let Some(target) = stack.pop() {
+            if target.is_file() {
+                files.push(target);
+            } else if target.is_dir() {
+                for entry in fs::read_dir(&target)? {
+                    stack.push(entry?.path());
+                }
+            }
+        }
+        files.sort();
+        files.dedup();
+        let mut entries = Vec::with_capacity(files.len());
+        for path in &files {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = vmux_path::BoundedFile::read_regular(path, 8 * 1024 * 1024)?;
+            entries.push((rel, bytes));
+        }
+        Ok(WatchedFilesHasher(&entries).compute())
     }
 
     pub(super) fn load_and_validate(
@@ -75,7 +172,10 @@ impl DemoDriver {
         let catalog: ScenarioCatalog = ron::from_str(&raw)
             .map_err(|error| format!("Failed to parse {}: {error}", spec_path.display()))?;
         let manifest = if demos_ron_path.is_file() {
-            ManifestSummary::parse_ron(&fs::read_to_string(demos_ron_path)?)
+            ManifestSummary::parse_ron(&vmux_path::BoundedFile::read_regular_to_string(
+                demos_ron_path,
+                4 * 1024 * 1024,
+            )?)
         } else {
             ManifestSummary::default()
         };

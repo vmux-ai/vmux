@@ -7,7 +7,8 @@ use vmux_job::blocking::Lane;
 
 use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::DemoPaths;
-use crate::demo::sync::RecordedDemo;
+use crate::demo::stale::{DemoScenarioHash, StaleAuditor};
+use crate::demo::sync::{ManifestSummary, RecordedDemo};
 
 use super::DemoDriver;
 use super::media::MediaDriver;
@@ -18,6 +19,7 @@ pub(crate) struct DemoLoadedCatalog {
     pub catalog: ScenarioCatalog,
     pub out_dir: PathBuf,
     pub wallpaper: PathBuf,
+    pub stale_slugs: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -56,10 +58,24 @@ impl Job for DemoLoadJob {
             .map(|path| paths.resolve(path))
             .unwrap_or_else(|| out_dir.join("frosted_wallpaper_light.png"));
         MediaDriver::ensure_frosted_wallpaper(&wallpaper).map_err(|e| e.to_string())?;
+        let manifest = if demos_ron_path.is_file() {
+            ManifestSummary::parse_ron(
+                &vmux_path::BoundedFile::read_regular_to_string(&demos_ron_path, 4 * 1024 * 1024)
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            ManifestSummary::default()
+        };
+        let ui_hash = DemoDriver::hash_watched_paths(&self.root, &catalog.defaults.watch_paths)
+            .map_err(|e| e.to_string())?;
+        let stale_slugs = StaleAuditor(&catalog)
+            .audit(&ui_hash, &manifest)
+            .stale_slugs();
         Ok(DemoLoadedCatalog {
             catalog,
             out_dir,
             wallpaper,
+            stale_slugs,
         })
     }
 }
@@ -156,10 +172,16 @@ impl Job for DemoRecordVideoJob {
                 &self.wallpaper,
                 &raw_dir,
             )?;
-            let meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
+            let mut meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
+            let ui_hash =
+                DemoDriver::hash_watched_paths(&self.root, &self.catalog.defaults.watch_paths)?;
+            meta.ui_fingerprint = Some(DemoScenarioHash(&self.demo).compute(&ui_hash));
             println!(
-                "  -> {} ({:.1}s, audit={})",
-                meta.r2_key, meta.duration_sec, meta.audit_path
+                "  -> {} ({:.1}s, fp={}, audit={})",
+                meta.r2_key,
+                meta.duration_sec,
+                meta.ui_fingerprint.as_deref().unwrap_or("-"),
+                meta.audit_path
             );
             Ok(meta)
         })()

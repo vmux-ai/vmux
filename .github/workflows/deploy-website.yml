@@ -6,6 +6,7 @@ on:
     paths:
       - "website/**"
       - "scripts/install.sh"
+      - "scripts/check-stale-demos.mjs"
       - "rust-toolchain.toml"
       - "crates/sdk/vmux_dx/**"
       - "crates/product/app/vmux_cli/**"
@@ -18,6 +19,7 @@ on:
     paths:
       - "website/**"
       - "scripts/install.sh"
+      - "scripts/check-stale-demos.mjs"
       - ".github/workflows/deploy-website.yml"
   workflow_dispatch:
 
@@ -87,6 +89,10 @@ jobs:
       - name: Verify R2 demo media reachability
         if: steps.target.outputs.should_run == 'true'
         run: bash scripts/verify-demo-cdn.sh website/demos.ron
+
+      - name: Report stale demos against current UI fingerprint
+        if: steps.target.outputs.should_run == 'true'
+        run: node scripts/check-stale-demos.mjs .
 
       - name: Promote SSG home to root
         if: steps.target.outputs.should_run == 'true'

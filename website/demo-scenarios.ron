@@ -17,6 +17,13 @@
             "consent.google.com",
             "consent.youtube.com",
         ],
+        watch_paths: [
+            "crates/sdk/vmux_ui/assets/theme.css",
+            "crates/product/feature/vmux_layout/src/ui",
+            "crates/product/feature/vmux_start/src",
+            "crates/product/feature/vmux_session/src/ui",
+            "crates/product/feature/vmux_annotation/src/ui",
+        ],
     ),
     agents: [
         (

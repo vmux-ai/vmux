@@ -19,30 +19,43 @@ struct ManifestDemoEntry {
     slug: String,
     #[serde(default)]
     chapters: Vec<ron::Value>,
+    #[serde(default)]
+    ui_fingerprint: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ManifestSummary {
     pub chapter_counts: BTreeMap<String, usize>,
+    pub ui_fingerprints: BTreeMap<String, String>,
 }
 
 impl ManifestSummary {
     pub(crate) fn parse_ron(text: &str) -> Self {
         if let Ok(parsed) = ron::from_str::<ManifestFile>(text) {
-            let chapter_counts: BTreeMap<String, usize> = parsed
+            let mut chapter_counts = BTreeMap::new();
+            let mut ui_fingerprints = BTreeMap::new();
+            for demo in parsed
                 .hero
                 .into_iter()
                 .chain(parsed.use_cases)
                 .chain(parsed.features)
                 .chain(parsed.demos)
                 .filter(|demo| !demo.slug.trim().is_empty())
-                .map(|demo| (demo.slug, demo.chapters.len()))
-                .collect();
+            {
+                if let Some(fp) = demo.ui_fingerprint.filter(|s| !s.trim().is_empty()) {
+                    ui_fingerprints.insert(demo.slug.clone(), fp);
+                }
+                chapter_counts.insert(demo.slug, demo.chapters.len());
+            }
             if !chapter_counts.is_empty() {
-                return Self { chapter_counts };
+                return Self {
+                    chapter_counts,
+                    ui_fingerprints,
+                };
             }
         }
         let mut chapter_counts = BTreeMap::new();
+        let mut ui_fingerprints = BTreeMap::new();
         let mut current_slug: Option<String> = None;
         let mut in_chapters = false;
         for raw_line in text.lines() {
@@ -53,6 +66,17 @@ impl ManifestSummary {
                     current_slug = Some(value.to_owned());
                     chapter_counts.entry(value.to_owned()).or_insert(0);
                     in_chapters = false;
+                }
+            } else if let Some(rest) = line.strip_prefix("ui_fingerprint:") {
+                let cleaned = rest
+                    .trim()
+                    .trim_end_matches(',')
+                    .strip_prefix("Some(\"")
+                    .and_then(|s| s.strip_suffix("\")"));
+                if let (Some(slug), Some(fp)) = (current_slug.as_deref(), cleaned)
+                    && !fp.is_empty()
+                {
+                    ui_fingerprints.insert(slug.to_owned(), fp.to_owned());
                 }
             } else if let Some(rest) = line.strip_prefix("chapters:") {
                 in_chapters = !rest.trim().starts_with("[]");
@@ -66,7 +90,10 @@ impl ManifestSummary {
                 *count += 1;
             }
         }
-        Self { chapter_counts }
+        Self {
+            chapter_counts,
+            ui_fingerprints,
+        }
     }
 }
 
@@ -86,6 +113,8 @@ pub(crate) struct RecordedDemo {
     pub audit_path: String,
     pub agent_id: Option<String>,
     pub agent_label: Option<String>,
+    #[serde(default)]
+    pub ui_fingerprint: Option<String>,
 }
 
 struct DemosRonIndex<'a>(&'a str);
@@ -153,6 +182,9 @@ impl RecordedDemo {
         let has_agent_line = block
             .lines()
             .any(|line| line.trim_start().starts_with("agent:"));
+        let has_fp_line = block
+            .lines()
+            .any(|line| line.trim_start().starts_with("ui_fingerprint:"));
         for line in block.lines() {
             let indent_len = line.len() - line.trim_start().len();
             let indent = line.get(..indent_len).unwrap_or_default();
@@ -170,6 +202,15 @@ impl RecordedDemo {
                 ));
             } else if trimmed.starts_with("sha256:") {
                 out.push(format!("{indent}sha256: Some(\"{}\"),", self.mp4_sha256));
+                if !has_fp_line && let Some(fp) = self.ui_fingerprint.as_deref() {
+                    out.push(format!("{indent}ui_fingerprint: Some(\"{fp}\"),"));
+                }
+            } else if trimmed.starts_with("ui_fingerprint:") {
+                if let Some(fp) = self.ui_fingerprint.as_deref() {
+                    out.push(format!("{indent}ui_fingerprint: Some(\"{fp}\"),"));
+                } else {
+                    out.push(line.to_owned());
+                }
             } else if trimmed.starts_with("duration_sec:") {
                 out.push(format!("{indent}duration_sec: {:.1},", self.duration_sec));
             } else if trimmed.starts_with("agent:") {
@@ -254,6 +295,7 @@ mod tests {
                 audit_path: String::new(),
                 agent_id: Some("mistral-vibe".into()),
                 agent_label: Some("Mistral Vibe".into()),
+                ui_fingerprint: Some("a1b2c3d4e5f60718".into()),
             },
             RecordedDemo {
                 slug: "make-a-pr".into(),
@@ -270,9 +312,11 @@ mod tests {
                 audit_path: String::new(),
                 agent_id: Some("codex".into()),
                 agent_label: Some("Codex".into()),
+                ui_fingerprint: None,
             },
         ];
         let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
+        assert!(synced.contains("ui_fingerprint: Some(\"a1b2c3d4e5f60718\"),"));
         assert!(synced.contains("slug: \"hero\",\n        icon_slug: \"make-a-pr\",\n        prompt: \"hero prompt\",\n        agent: Some(\"Mistral Vibe\"),\n        video: \"/demos/hero-new.mp4\","));
         assert!(synced.contains("slug: \"make-a-pr\",\n            icon_slug: \"make-a-pr\",\n            prompt: \"pr prompt\",\n            agent: Some(\"Codex\"),\n            video: \"/demos/make-a-pr-new.mp4\","));
     }
@@ -314,6 +358,7 @@ mod tests {
             audit_path: String::new(),
             agent_id: None,
             agent_label: None,
+            ui_fingerprint: None,
         }];
         let synced = RecordedDemo::sync_demos_ron_text(source, &manifest);
         assert!(synced.contains("r2_key: Some(\"demos/git-new.mp4\"),"));
