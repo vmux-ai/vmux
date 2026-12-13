@@ -774,7 +774,7 @@ fw-about-tracks-title = Stesso host Rust ECS — Dioxus Rust UI o React / JS UI
 fw-track-rust-title = Dioxus Rust UI
 fw-track-rust-body = Distribuisci Desktop, Web, TUI, Mobile e Service da un unico workspace Rust con trasporto binario `rkyv` e componenti `vmux_ui` condivisi.
 fw-track-js-title = React / JS UI (`@vmux/sdk`)
-fw-track-js-body = Mantieni stato, persistenza, I/O e permessi in Rust Bevy ECS mentre sviluppi l'UI in React, Vite, Next.js o Vanilla JS su JSON (`HttpBridgePlugin`).
+fw-track-js-body = Mantieni stato, persistenza, I/O e permessi in Rust Bevy ECS mentre sviluppi l'UI in React, Vite, Next.js o Vanilla JS su JSON (`WebPlugin`).
 fw-ipc-ui-track-title = Collega Dioxus, React o Vanilla JS allo stesso identico host
 fw-ipc-transports-title = Trasporti auto-selezionati di `@vmux/sdk`
 fw-ipc-col-transport = Trasporto
@@ -782,7 +782,7 @@ fw-ipc-col-where = Ambiente
 fw-ipc-col-wire = Protocollo e sicurezza
 fw-plug-query-title = Fetch dati & cache SWR (`vmux_query`)
 fw-plug-query-body = Abilita la feature `query` di `vmux_sdk` (o dipendi da `vmux_query`) per cache SWR, paginazione a cursore e mutazioni ottimistiche in Bevy ECS.
-dx-ex-js = Host Rust Bevy ECS in stile Tauri che serve un frontend Todo JS/TS senza dipendenze tramite `HttpBridgePlugin` e `@vmux/sdk`.
+dx-ex-js = Host Rust Bevy ECS in stile Tauri che serve un frontend Todo JS/TS senza dipendenze tramite `WebPlugin` e `@vmux/sdk`.
 
 features-sub-code-git = Codice e Git
 feat-header-breadcrumb-title = Breadcrumb intestazione

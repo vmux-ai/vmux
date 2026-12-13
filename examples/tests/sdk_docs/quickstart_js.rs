@@ -89,7 +89,7 @@ pub fn main() {
     App::new()
         .add_plugins((
             ServerPlugins,
-            HttpBridgePlugin::bind(addr).title("Vmux Counter"),
+            WebPlugin::bind(addr).title("Vmux Counter"),
             CounterPlugin,
         ))
         .run();

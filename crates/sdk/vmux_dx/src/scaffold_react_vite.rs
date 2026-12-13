@@ -9,7 +9,7 @@ use vmux_sdk::prelude::*;
 
 fn main() {
     let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
-    let mut bridge = HttpBridgePlugin::bind(addr)
+    let mut web = WebPlugin::bind(addr)
         .title("__NAME__")
         .page_url("http://127.0.0.1:3030/")
         .allowed_origin("http://127.0.0.1:5173")
@@ -17,13 +17,13 @@ fn main() {
     if let Ok(custom) = std::env::var("VMUX_BRIDGE_TOKEN")
         && !custom.is_empty()
     {
-        bridge = bridge.token(custom);
+        web = web.token(custom);
     }
     App::new()
         .add_plugins((
             ServerPlugins,
             UiPlugin::<CounterUiState, IncrementEvent>::default(),
-            bridge,
+            web,
             HostPlugin { addr },
         ))
         .run();
@@ -37,11 +37,11 @@ impl Plugin for HostPlugin {
     fn build(&self, app: &mut App) {
         let addr = self.addr;
         app.insert_resource(Counter(0))
-            .add_observer(move |trigger: On<Add<HttpBridge>>, bridges: Query<&HttpBridge>| {
-                if let Ok(bridge) = bridges.get(trigger.event_target()) {
+            .add_observer(move |trigger: On<Add<WebSession>>, sessions: Query<&WebSession>| {
+                if let Ok(session) = sessions.get(trigger.event_target()) {
                     println!(
                         "__NAME__ Rust ECS host listening on http://{addr} (open http://127.0.0.1:5173/?token={})",
-                        bridge.token
+                        session.token
                     );
                 }
             })

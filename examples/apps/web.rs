@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
-use dioxus::prelude::*;
+use dioxus::prelude::{component, *};
 use serde::Serialize;
 use vmux_sdk::http::HttpServerBound;
 use vmux_sdk::prelude::*;

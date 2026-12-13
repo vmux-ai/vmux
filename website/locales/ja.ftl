@@ -774,7 +774,7 @@ fw-about-tracks-title = 共通の Rust ECS Host — Dioxus Rust UI または Rea
 fw-track-rust-title = Dioxus Rust UI
 fw-track-rust-body = 1 つの純粋 Rust ワークスペースから Desktop・Web・TUI・Mobile・Service を出力。ゼロコピーのバイナリ `rkyv` 通信と共通 `vmux_ui` コンポーネントを利用できます。
 fw-track-js-title = React / JS UI（`@vmux/sdk`）
-fw-track-js-body = ドメイン状態・永続化・I/O・権限管理は Rust Bevy ECS に置いたまま、UI は React / Vite / Next.js / Vanilla JS で JSON 通信（`HttpBridgePlugin`）構築できます。
+fw-track-js-body = ドメイン状態・永続化・I/O・権限管理は Rust Bevy ECS に置いたまま、UI は React / Vite / Next.js / Vanilla JS で JSON 通信（`WebPlugin`）構築できます。
 fw-ipc-ui-track-title = 同じ Host に Dioxus / React / Vanilla JS のどれでも接続
 fw-ipc-transports-title = `@vmux/sdk` の自動選択トランスポート
 fw-ipc-col-transport = トランスポート
@@ -782,7 +782,7 @@ fw-ipc-col-where = 実行環境
 fw-ipc-col-wire = 通信形式とセキュリティ
 fw-plug-query-title = データ取得 & SWR キャッシュ（`vmux_query`）
 fw-plug-query-body = `vmux_sdk` の `query` 機能（または `vmux_query`）を有効にすると、ヘッドレス Bevy ECS 上で SWR キャッシュ・カーソルページネーション・楽観的ロールバック付き Mutation を扱えます。
-dx-ex-js = `HttpBridgePlugin` と `@vmux/sdk` を使い、Rust Bevy ECS Host に依存ゼロの JS/TS Todo フロントエンドを繋ぐ Tauri スタイルの実装例。
+dx-ex-js = `WebPlugin` と `@vmux/sdk` を使い、Rust Bevy ECS Host に依存ゼロの JS/TS Todo フロントエンドを繋ぐ Tauri スタイルの実装例。
 
 features-sub-code-git = コードと Git
 feat-header-breadcrumb-title = ヘッダーパンくずリスト

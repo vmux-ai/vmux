@@ -1,6 +1,4 @@
-use std::net::SocketAddr;
-
-use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, Res, Resource};
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity};
 use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 use vmux_ecs::{
@@ -8,40 +6,13 @@ use vmux_ecs::{
     UiIpcReady, UiWireFormat,
 };
 
-use crate::{HttpRequest, HttpResponse, HttpServer, StatusCode};
+use crate::web::WebConfig;
+use crate::{HttpRequest, HttpResponse, StatusCode};
 
-use super::HttpBridgeOutbox;
+use super::WebSessionOutbox;
 
 pub(super) const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
-pub(super) const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
 pub(super) const TOKEN_HEADER: &str = "x-vmux-token";
-
-#[derive(Resource, Clone, Debug)]
-pub struct HttpBridgeConfig {
-    pub addr: SocketAddr,
-    pub title: String,
-    pub page_url: &'static str,
-    pub permissions: &'static [&'static str],
-    pub token: Option<String>,
-    pub allowed_origins: Vec<String>,
-    pub allow_remote: bool,
-    pub max_event_bytes: usize,
-}
-
-impl Default for HttpBridgeConfig {
-    fn default() -> Self {
-        Self {
-            addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
-            title: String::from("Vmux App"),
-            page_url: DEFAULT_PAGE_URL,
-            permissions: &[],
-            token: None,
-            allowed_origins: Vec::new(),
-            allow_remote: false,
-            max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
-        }
-    }
-}
 
 #[derive(Deserialize)]
 struct IncomingUiEventBody {
@@ -82,7 +53,7 @@ impl EventBodyDecoder<'_> {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct HttpBridge {
+pub struct WebSession {
     pub page: Entity,
     pub page_url: String,
     pub token: String,
@@ -123,9 +94,9 @@ impl LoopbackHost<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub struct HttpBridgeOps<'a>(pub &'a HttpBridge);
+pub struct WebSessionOps<'a>(pub &'a WebSession);
 
-impl HttpBridgeOps<'_> {
+impl WebSessionOps<'_> {
     pub fn generate_token() -> String {
         let first = uuid::Uuid::new_v4().simple();
         let second = uuid::Uuid::new_v4().simple();
@@ -133,8 +104,8 @@ impl HttpBridgeOps<'_> {
     }
 
     #[allow(clippy::new_ret_no_self)]
-    pub fn new(page: Entity, page_url: impl Into<String>) -> HttpBridge {
-        HttpBridge {
+    pub fn new(page: Entity, page_url: impl Into<String>) -> WebSession {
+        WebSession {
             page,
             page_url: page_url.into(),
             token: Self::generate_token(),
@@ -219,10 +190,11 @@ impl HttpBridgeOps<'_> {
     }
 }
 
-pub(super) fn bind_bridge(
-    config: Res<HttpBridgeConfig>,
-    registered: Option<Res<RegisteredUiPermissions>>,
-    mut commands: Commands,
+pub(crate) fn attach_session(
+    server: Entity,
+    config: &WebConfig,
+    registered: Option<&RegisteredUiPermissions>,
+    commands: &mut Commands,
 ) {
     let page = commands
         .spawn((
@@ -266,19 +238,16 @@ pub(super) fn bind_bridge(
             ));
         }
     }
-    let mut bridge = HttpBridgeOps::new(page, config.page_url);
+    let mut session = WebSessionOps::new(page, config.page_url);
     if let Some(token) = &config.token
         && !token.is_empty()
     {
-        bridge.token = token.clone();
+        session.token = token.clone();
     }
-    bridge.allowed_origins = config.allowed_origins.clone();
-    bridge.allow_remote = config.allow_remote;
-    bridge.max_event_bytes = config.max_event_bytes;
-    commands.spawn((
-        Name::new(format!("{} HTTP Bridge", config.title)),
-        HttpServer::bind(config.addr),
-        bridge,
-        HttpBridgeOutbox::default(),
-    ));
+    session.allowed_origins = config.allowed_origins.clone();
+    session.allow_remote = config.allow_remote;
+    session.max_event_bytes = config.max_event_bytes;
+    commands
+        .entity(server)
+        .insert((session, WebSessionOutbox::default()));
 }

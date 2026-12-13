@@ -774,7 +774,7 @@ fw-about-tracks-title = 同一 Rust ECS Host — Dioxus Rust UI 或 React / JS U
 fw-track-rust-title = Dioxus Rust UI
 fw-track-rust-body = 從單一純 Rust 工作區建置 Desktop、Web、TUI、Mobile 與 Service，使用零複製二進位 `rkyv` 傳輸與共享 `vmux_ui` 元件。
 fw-track-js-title = React / JS UI（`@vmux/sdk`）
-fw-track-js-body = 將領域狀態、持久化、I/O 與權限保留在 Rust Bevy ECS 中，同時以 React、Vite、Next.js 或原生 JS 透過 JSON（`HttpBridgePlugin`）開發 UI。
+fw-track-js-body = 將領域狀態、持久化、I/O 與權限保留在 Rust Bevy ECS 中，同時以 React、Vite、Next.js 或原生 JS 透過 JSON（`WebPlugin`）開發 UI。
 fw-ipc-ui-track-title = 將 Dioxus、React 或原生 JS 連接至完全相同的 Host
 fw-ipc-transports-title = `@vmux/sdk` 自動選擇的傳輸層
 fw-ipc-col-transport = 傳輸層
@@ -782,7 +782,7 @@ fw-ipc-col-where = 執行環境
 fw-ipc-col-wire = 協定與安全
 fw-plug-query-title = 資料擷取與 SWR 快取（`vmux_query`）
 fw-plug-query-body = 啟用 `vmux_sdk` 的 `query` 功能（或直接使用 `vmux_query`），即可在無頭 Bevy ECS 中獲得 SWR 快取、游標分頁與樂觀回滾變更。
-dx-ex-js = Tauri 風格的 Rust Bevy ECS Host，透過 `HttpBridgePlugin` 與 `@vmux/sdk` 驅動零依賴 JS/TS Todo 前端。
+dx-ex-js = Tauri 風格的 Rust Bevy ECS Host，透過 `WebPlugin` 與 `@vmux/sdk` 驅動零依賴 JS/TS Todo 前端。
 
 features-sub-code-git = 程式碼與 Git
 feat-header-breadcrumb-title = 頂部麵包屑

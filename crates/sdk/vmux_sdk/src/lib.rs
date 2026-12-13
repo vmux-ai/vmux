@@ -29,10 +29,12 @@ pub use vmux_flex as flex;
 pub use vmux_git as git;
 #[cfg(feature = "http-server")]
 pub use vmux_http as http;
-#[cfg(feature = "web")]
+#[cfg(any(feature = "web", feature = "ui-bridge"))]
 pub use vmux_http::{
     WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
 };
+#[cfg(feature = "ui-bridge")]
+pub use vmux_http::{WebSession, WebSessionOps, WebSessionOutbox};
 #[cfg(feature = "jobs")]
 pub use vmux_job as job;
 #[cfg(feature = "lsp")]

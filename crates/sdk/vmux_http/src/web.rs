@@ -5,41 +5,98 @@ use crate::{
     HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
 };
 use bevy_app::{App, Plugin, Startup, Update};
+#[cfg(feature = "ui-bridge")]
+use bevy_ecs::prelude::Name;
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Query, Res, Resource,
     With, Without,
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
+#[cfg(feature = "web")]
 use dioxus::prelude::Element;
 use serde::Serialize;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "web"))]
 mod tests;
 
-#[derive(Default)]
+#[cfg(feature = "ui-bridge")]
+const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
+#[cfg(feature = "ui-bridge")]
+const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
+
+#[derive(Clone, Debug, Default)]
 pub struct WebPlugin {
-    config: WebConfig,
+    config: Option<WebConfig>,
 }
 
 impl WebPlugin {
     pub fn new(config: WebConfig) -> Self {
-        Self { config }
+        Self {
+            config: Some(config),
+        }
     }
 
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
-            config: WebConfig::bind(addr),
+            config: Some(WebConfig::bind(addr)),
         }
     }
 
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.config = self.config.title(title);
+        self.config.get_or_insert_with(WebConfig::default).title = title.into();
         self
     }
 
     pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.config = self.config.stylesheet(css);
+        self.config
+            .get_or_insert_with(WebConfig::default)
+            .stylesheet = Some(css.into());
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn page_url(mut self, url: &'static str) -> Self {
+        self.config.get_or_insert_with(WebConfig::default).page_url = url;
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn permissions(mut self, permissions: &'static [&'static str]) -> Self {
+        self.config
+            .get_or_insert_with(WebConfig::default)
+            .permissions = permissions;
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn token(mut self, token: impl Into<String>) -> Self {
+        self.config.get_or_insert_with(WebConfig::default).token = Some(token.into());
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn allowed_origin(mut self, origin: impl Into<String>) -> Self {
+        self.config
+            .get_or_insert_with(WebConfig::default)
+            .allowed_origins
+            .push(origin.into());
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn allow_remote(mut self, allow: bool) -> Self {
+        self.config
+            .get_or_insert_with(WebConfig::default)
+            .allow_remote = allow;
+        self
+    }
+
+    #[cfg(feature = "ui-bridge")]
+    pub fn max_event_bytes(mut self, max_event_bytes: usize) -> Self {
+        self.config
+            .get_or_insert_with(WebConfig::default)
+            .max_event_bytes = max_event_bytes;
         self
     }
 }
@@ -52,14 +109,13 @@ impl Plugin for WebPlugin {
         if !app.is_plugin_added::<HttpServerPlugin>() {
             app.add_plugins(HttpServerPlugin);
         }
-        app.insert_resource(self.config.clone())
+        app.insert_resource(self.config.clone().unwrap_or_default())
             .configure_sets(
                 Update,
                 (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
                     .chain()
                     .in_set(HttpServerSet::Serve),
             )
-            .add_systems(Startup, bind_server)
             .add_systems(
                 Update,
                 (
@@ -67,6 +123,13 @@ impl Plugin for WebPlugin {
                     fallback.in_set(WebSet::Fallback),
                 ),
             );
+        #[cfg(feature = "ui-bridge")]
+        if !app.is_plugin_added::<crate::ui_bridge::WebSessionPlugin>() {
+            app.add_plugins(crate::ui_bridge::WebSessionPlugin);
+        }
+        if self.config.is_some() {
+            app.add_systems(Startup, bind_server);
+        }
     }
 }
 
@@ -85,6 +148,18 @@ pub struct WebConfig {
     pub addr: SocketAddr,
     pub title: String,
     pub stylesheet: Option<String>,
+    #[cfg(feature = "ui-bridge")]
+    pub page_url: &'static str,
+    #[cfg(feature = "ui-bridge")]
+    pub permissions: &'static [&'static str],
+    #[cfg(feature = "ui-bridge")]
+    pub token: Option<String>,
+    #[cfg(feature = "ui-bridge")]
+    pub allowed_origins: Vec<String>,
+    #[cfg(feature = "ui-bridge")]
+    pub allow_remote: bool,
+    #[cfg(feature = "ui-bridge")]
+    pub max_event_bytes: usize,
 }
 
 impl Default for WebConfig {
@@ -93,6 +168,18 @@ impl Default for WebConfig {
             addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
             title: String::from("Vmux Web App"),
             stylesheet: None,
+            #[cfg(feature = "ui-bridge")]
+            page_url: DEFAULT_PAGE_URL,
+            #[cfg(feature = "ui-bridge")]
+            permissions: &[],
+            #[cfg(feature = "ui-bridge")]
+            token: None,
+            #[cfg(feature = "ui-bridge")]
+            allowed_origins: Vec::new(),
+            #[cfg(feature = "ui-bridge")]
+            allow_remote: false,
+            #[cfg(feature = "ui-bridge")]
+            max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
         }
     }
 }
@@ -124,6 +211,7 @@ impl WebConfig {
         }
     }
 
+    #[cfg(feature = "web")]
     pub fn render_element(&self, element: Element) -> HttpResponse {
         WebDocument::render(&self.title, self.stylesheet.as_deref(), element)
     }
@@ -164,6 +252,7 @@ impl WebDocument {
         ))
     }
 
+    #[cfg(feature = "web")]
     pub fn render(title: &str, stylesheet: Option<&str>, element: Element) -> HttpResponse {
         let body = dioxus_ssr::render_element(element);
         Self::html(title, stylesheet, &body)
@@ -245,10 +334,6 @@ pub struct WebResponder<'w, 's> {
 }
 
 impl WebResponder<'_, '_> {
-    pub fn config(&self) -> &WebConfig {
-        &self.config
-    }
-
     pub fn request(&self, entity: Entity) -> Option<&HttpRequest> {
         self.requests.get(entity).ok().map(|(request, _)| request)
     }
@@ -269,10 +354,12 @@ impl WebResponder<'_, '_> {
         crate::HttpReply(&mut responder).respond(response)
     }
 
+    #[cfg(feature = "web")]
     pub fn page(&mut self, entity: Entity, element: Element) -> bool {
         self.page_with_status(entity, StatusCode::OK, element)
     }
 
+    #[cfg(feature = "web")]
     pub fn page_with_status(
         &mut self,
         entity: Entity,
@@ -340,6 +427,23 @@ impl WebResponder<'_, '_> {
 #[derive(Component)]
 struct Dispatched;
 
+#[cfg(feature = "ui-bridge")]
+fn bind_server(
+    config: Res<WebConfig>,
+    registered: Option<Res<vmux_ecs::RegisteredUiPermissions>>,
+    mut commands: Commands,
+) {
+    let server = commands
+        .spawn((
+            Name::new(config.title.clone()),
+            HttpServer::bind(config.addr),
+            WebServer,
+        ))
+        .id();
+    crate::ui_bridge::attach_session(server, &config, registered.as_deref(), &mut commands);
+}
+
+#[cfg(not(feature = "ui-bridge"))]
 fn bind_server(config: Res<WebConfig>, mut commands: Commands) {
     commands.spawn((HttpServer::bind(config.addr), WebServer));
 }
@@ -362,7 +466,10 @@ fn dispatch(
     mut commands: Commands,
 ) {
     for (entity, child_of, request, responder) in &requests {
-        if !servers.contains(child_of.parent()) || responder.tx.is_none() {
+        if !servers.contains(child_of.parent())
+            || responder.tx.is_none()
+            || request.uri.path().starts_with("/__vmux/ui/")
+        {
             continue;
         }
         commands.entity(entity).insert(Dispatched);

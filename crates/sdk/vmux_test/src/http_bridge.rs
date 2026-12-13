@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
-    HeaderMap, HeaderName, HeaderValue, HttpBridgeOps, HttpBridgeOutbox, HttpBridgePlugin,
-    HttpReply, HttpRequest, HttpResponse, Method,
+    HeaderMap, HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, Method, WebPlugin,
+    WebSessionOps, WebSessionOutbox,
 };
 
 use crate::TestApp;
@@ -21,17 +21,17 @@ impl TestHttpApp<'_> {
         url: &'static str,
         permissions: &'static [&'static str],
     ) -> TestHttpBridge {
-        if !self.0.app.is_plugin_added::<HttpBridgePlugin>() {
-            self.0.app.add_plugins(HttpBridgePlugin::default());
+        if !self.0.app.is_plugin_added::<WebPlugin>() {
+            self.0.app.add_plugins(WebPlugin::default());
         }
         let world = self.0.app.world_mut();
         let page = world
             .spawn(UiSurface::new(url, "Test HTTP Bridge", permissions).json())
             .id();
-        let bridge_component = HttpBridgeOps::new(page, url);
+        let bridge_component = WebSessionOps::new(page, url);
         let token = bridge_component.token.clone();
         let bridge = world
-            .spawn((bridge_component, HttpBridgeOutbox::default()))
+            .spawn((bridge_component, WebSessionOutbox::default()))
             .id();
         self.0.app.update();
         TestHttpBridge {

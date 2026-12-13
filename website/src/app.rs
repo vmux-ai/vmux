@@ -888,7 +888,7 @@ mod tests {
                 && framework_html.contains(">Service<")
                 && framework_html.contains(">JS/TS<")
                 && framework_html.contains("@vmux/sdk")
-                && framework_html.contains("HttpBridgePlugin")
+                && framework_html.contains("WebPlugin")
                 && framework_html.contains("QueryPlugin")
                 && framework_html.contains("vmux release --platform tui"),
             "/framework must render 2-track Full Rust / JS SDK switchers, vmux_query, and JS/TS target"
