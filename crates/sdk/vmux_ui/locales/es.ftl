@@ -1797,6 +1797,7 @@ explorer-http-history = Recientes
 explorer-http-tab-headers = Cabeceras
 explorer-http-tab-body = Cuerpo
 explorer-http-response = Respuesta
+explorer-sql-tables = Tablas
 explorer-sql-snippets = Fragmentos
 explorer-sql-history = Recientes
 explorer-sql-results = Resultados

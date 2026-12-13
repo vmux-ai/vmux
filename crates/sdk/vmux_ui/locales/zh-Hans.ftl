@@ -1794,6 +1794,7 @@ explorer-http-history = 最近
 explorer-http-tab-headers = 请求头
 explorer-http-tab-body = 请求体
 explorer-http-response = 响应
+explorer-sql-tables = 表
 explorer-sql-snippets = 片段
 explorer-sql-history = 最近
 explorer-sql-results = 结果

@@ -1794,6 +1794,7 @@ explorer-http-history = 최근
 explorer-http-tab-headers = 헤더
 explorer-http-tab-body = 본문
 explorer-http-response = 응답
+explorer-sql-tables = 테이블
 explorer-sql-snippets = 스니펫
 explorer-sql-history = 최근
 explorer-sql-results = 결과

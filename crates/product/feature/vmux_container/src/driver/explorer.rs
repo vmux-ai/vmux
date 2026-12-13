@@ -2,7 +2,6 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags};
 use vmux_job::process::{BoundedProcess, ProcessError};
 
 pub(crate) struct RawHttpOutput {
@@ -14,6 +13,7 @@ pub(crate) struct SqlExplorerOutput {
     pub(crate) columns: Vec<String>,
     pub(crate) rows: Vec<Vec<String>>,
     pub(crate) elapsed_ms: u64,
+    pub(crate) tables: Vec<crate::explorer::SqlTableSchema>,
 }
 
 pub(crate) struct ExplorerDriver;
@@ -22,6 +22,7 @@ impl ExplorerDriver {
     const MAX_ROWS: usize = 500;
     const MAX_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
     const PROCESS_TIMEOUT: Duration = Duration::from_secs(20);
+    const SQLITE_TABLES_SQL: &'static str = "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 32";
 
     fn run_bounded(
         command: Command,
@@ -135,6 +136,57 @@ impl ExplorerDriver {
         Self::run_sql_with_mode(conn, query, true)
     }
 
+    fn run_psql(target: &str, query: &str, started: Instant) -> Result<SqlExplorerOutput, String> {
+        if query.lines().any(|l| l.trim_start().starts_with('\\')) {
+            return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
+        }
+        let mut command = Command::new("psql");
+        command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
+        let (stdout, stderr, ok, _) = Self::run_bounded(command, "psql")?;
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        if !ok {
+            return Err(String::from_utf8_lossy(&stderr).trim().to_string());
+        }
+        let text = String::from_utf8_lossy(&stdout);
+        let mut parsed = CsvParser(&text).rows(Self::MAX_ROWS + 1);
+        let columns = if parsed.is_empty() {
+            Vec::new()
+        } else {
+            parsed.remove(0)
+        };
+        Ok(SqlExplorerOutput {
+            columns,
+            rows: parsed,
+            elapsed_ms,
+            tables: Vec::new(),
+        })
+    }
+
+    fn sqlite_tables(conn: &rusqlite::Connection) -> Vec<crate::explorer::SqlTableSchema> {
+        let mut tables = Vec::new();
+        if let Ok(mut list) = conn.prepare(Self::SQLITE_TABLES_SQL)
+            && let Ok(names) = list.query_map([], |row| row.get::<_, String>(0))
+        {
+            for name in names.flatten() {
+                let pragma = format!("PRAGMA table_info(\"{}\")", name.replace('"', "\"\""));
+                let cols = conn
+                    .prepare(&pragma)
+                    .ok()
+                    .and_then(|mut info| {
+                        info.query_map([], |r| r.get::<_, String>(1))
+                            .ok()
+                            .map(|rows| rows.flatten().collect())
+                    })
+                    .unwrap_or_default();
+                tables.push(crate::explorer::SqlTableSchema {
+                    name,
+                    columns: cols,
+                });
+            }
+        }
+        tables
+    }
+
     fn run_sql_with_mode(conn: &str, query: &str, ro: bool) -> Result<SqlExplorerOutput, String> {
         let query = query.trim();
         if query.is_empty() {
@@ -146,84 +198,64 @@ impl ExplorerDriver {
             if ro {
                 return Err("auto-run is disabled for remote Postgres URLs".to_string());
             }
-            if query.lines().any(|l| l.trim_start().starts_with('\\')) {
-                return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
-            }
-            let mut command = Command::new("psql");
-            command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
-            let (stdout, stderr, ok, _) = Self::run_bounded(command, "psql")?;
-            let elapsed_ms = started.elapsed().as_millis() as u64;
-            if !ok {
-                return Err(String::from_utf8_lossy(&stderr).trim().to_string());
-            }
-            let text = String::from_utf8_lossy(&stdout);
-            let mut parsed = CsvParser(&text).rows(Self::MAX_ROWS + 1);
-            let columns = if parsed.is_empty() {
-                Vec::new()
-            } else {
-                parsed.remove(0)
-            };
-            return Ok(SqlExplorerOutput {
-                columns,
-                rows: parsed,
-                elapsed_ms,
-            });
+            return Self::run_psql(target, query, started);
         }
-        let conn = if target.is_empty() || target == ":memory:" {
-            Connection::open_in_memory()
-        } else if ro {
-            Connection::open_with_flags(
-                target,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )
-        } else {
-            Connection::open(target)
+        let ro_flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = match (target.is_empty() || target == ":memory:", ro) {
+            (true, _) => rusqlite::Connection::open_in_memory(),
+            (false, true) => rusqlite::Connection::open_with_flags(target, ro_flags),
+            (false, false) => rusqlite::Connection::open(target),
         }
         .map_err(|error| format!("failed to open SQLite database: {error}"))?;
-        let mut statement = conn
-            .prepare(query)
-            .map_err(|e| format!("SQL prepare error: {e}"))?;
-        let columns: Vec<String> = statement
-            .column_names()
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-        if columns.is_empty() {
-            let changed = statement
-                .execute([])
-                .map_err(|e| format!("SQL execute error: {e}"))?;
-            return Ok(SqlExplorerOutput {
-                columns: vec!["rows_affected".to_string()],
-                rows: vec![vec![changed.to_string()]],
-                elapsed_ms: started.elapsed().as_millis() as u64,
-            });
-        }
-        let col_count = columns.len();
-        let mut cursor = statement
-            .query([])
-            .map_err(|e| format!("SQL query error: {e}"))?;
-        let mut rows = Vec::new();
-        while let Some(row) = cursor.next().map_err(|e| format!("SQL row error: {e}"))? {
-            if rows.len() >= Self::MAX_ROWS {
-                break;
+        let (columns, rows) = {
+            let mut statement = conn
+                .prepare(query)
+                .map_err(|e| format!("SQL prepare error: {e}"))?;
+            let columns: Vec<String> = statement
+                .column_names()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            if columns.is_empty() {
+                let changed = statement
+                    .execute([])
+                    .map_err(|e| format!("SQL execute error: {e}"))?;
+                return Ok(SqlExplorerOutput {
+                    columns: vec!["rows_affected".to_string()],
+                    rows: vec![vec![changed.to_string()]],
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    tables: Vec::new(),
+                });
             }
-            let mut values = Vec::with_capacity(col_count);
-            for index in 0..col_count {
-                let text = match row.get_ref_unwrap(index) {
-                    ValueRef::Null => "NULL".to_string(),
-                    ValueRef::Integer(value) => value.to_string(),
-                    ValueRef::Real(value) => value.to_string(),
-                    ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).into_owned(),
-                    ValueRef::Blob(bytes) => format!("<{} bytes>", bytes.len()),
-                };
-                values.push(text);
+            let col_count = columns.len();
+            let mut cursor = statement
+                .query([])
+                .map_err(|e| format!("SQL query error: {e}"))?;
+            let mut rows = Vec::new();
+            while rows.len() < Self::MAX_ROWS
+                && let Some(row) = cursor.next().map_err(|e| format!("SQL row error: {e}"))?
+            {
+                let mut values = Vec::with_capacity(col_count);
+                for index in 0..col_count {
+                    values.push(match row.get_ref_unwrap(index) {
+                        ValueRef::Null => "NULL".to_string(),
+                        ValueRef::Integer(value) => value.to_string(),
+                        ValueRef::Real(value) => value.to_string(),
+                        ValueRef::Text(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                        ValueRef::Blob(bytes) => format!("<{} bytes>", bytes.len()),
+                    });
+                }
+                rows.push(values);
             }
-            rows.push(values);
-        }
+            (columns, rows)
+        };
+        let tables = Self::sqlite_tables(&conn);
         Ok(SqlExplorerOutput {
             columns,
             rows,
             elapsed_ms: started.elapsed().as_millis() as u64,
+            tables,
         })
     }
 }

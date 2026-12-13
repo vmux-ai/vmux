@@ -1797,6 +1797,7 @@ explorer-http-history = الأخيرة
 explorer-http-tab-headers = الترويسات
 explorer-http-tab-body = المحتوى
 explorer-http-response = الاستجابة
+explorer-sql-tables = الجداول
 explorer-sql-snippets = مقتطفات
 explorer-sql-history = الأخيرة
 explorer-sql-results = النتائج

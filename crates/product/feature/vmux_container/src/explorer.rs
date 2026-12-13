@@ -64,6 +64,12 @@ pub struct HttpExplorerSendRequest {
 }
 
 #[vmux_api::contract(Default, Eq)]
+pub struct SqlTableSchema {
+    pub name: String,
+    pub columns: Vec<String>,
+}
+
+#[vmux_api::contract(Default, Eq)]
 pub struct SqlHistoryRow {
     pub connection: String,
     pub query: String,
@@ -83,6 +89,7 @@ pub struct SqlExplorerUiState {
     pub elapsed_ms: u64,
     pub error: String,
     pub history: Vec<SqlHistoryRow>,
+    pub tables: Vec<SqlTableSchema>,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
