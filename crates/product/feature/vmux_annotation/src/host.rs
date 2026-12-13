@@ -1,4 +1,5 @@
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, SystemSet};
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
@@ -45,7 +46,7 @@ impl Plugin for AnnotationPlugin {
         )
         .add_systems(
             Update,
-            bevy::ecs::schedule::ApplyDeferred
+            bevy_ecs::schedule::ApplyDeferred
                 .after(AnnotationSet::Sync)
                 .before(AnnotationSet::Persist),
         )

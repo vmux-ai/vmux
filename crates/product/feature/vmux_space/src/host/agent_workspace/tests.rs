@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use bevy::ecs::message::MessageCursor;
+use bevy_ecs::message::MessageCursor;
 use vmux_api::protocol::{AgentNotify, AgentRequest, ServiceMessage};
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_ecs::service::ServiceConnected;
@@ -55,9 +55,12 @@ impl WorkspaceFixture {
         }
         let project = repository.path().canonicalize().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AgentWorkspaceRequestPlugin))
-            .init_resource::<AppSettings>()
-            .insert_resource(ManagedWorktreeRoot(root.path().into()));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AgentWorkspaceRequestPlugin,
+        ))
+        .init_resource::<AppSettings>()
+        .insert_resource(ManagedWorktreeRoot(root.path().into()));
         let anchor = ProcessId::new();
         let tab = app
             .world_mut()

@@ -25,10 +25,14 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true }
+bevy_app = { workspace = true }
+bevy_asset = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
+bevy_tasks = { workspace = true }
+bevy_time = { workspace = true }
+bevy_window = { workspace = true }
 bevy_world_serialization = { workspace = true }
 moonshine-save = { workspace = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"] }
@@ -50,6 +54,7 @@ vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 dioxus = { workspace = true }
 
 [dev-dependencies]
+bevy_math = { workspace = true }
 tempfile = "3"
 
 [lints]

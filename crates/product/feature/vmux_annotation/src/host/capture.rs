@@ -1,11 +1,12 @@
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::{
-    App, Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader,
-    MessageWriter, Plugin, Query, Res, ResMut, Resource, Update,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
+    Query, Res, ResMut, Resource,
 };
-use bevy::window::{PrimaryWindow, Window};
+use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
 use vmux_capture::screenshots::{CaptureScreenshotRequest, CaptureScreenshotResponse};
@@ -402,7 +403,6 @@ fn apply(
 mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
-    use bevy::prelude::MinimalPlugins;
     use vmux_api::annotation::AnnotationCreateRequest;
     use vmux_capture::screenshots::CapturedScreenshot;
     use vmux_ecs::UiEvent;
@@ -449,7 +449,7 @@ mod tests {
     fn screenshot_response_writes_tight_crop_and_numbered_context_png() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()

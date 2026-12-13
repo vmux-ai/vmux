@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ServiceMessage};
 use vmux_ecs::Cwd;
 use vmux_ecs::agent::AgentRequestGate;

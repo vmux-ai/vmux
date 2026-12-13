@@ -1,4 +1,4 @@
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::{ProcessAnchor, ProcessId};
 use vmux_session::event::ChatChoiceSelected;
 use vmux_session::host::{PendingAgentChoice, SessionView};
@@ -144,7 +144,7 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     let projects_dir = tempfile::tempdir().unwrap();
     let projects = projects_dir.path().to_path_buf();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn((
@@ -235,7 +235,7 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
         .unwrap();
     let external = external.canonicalize().unwrap();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
 
     let linked_tab = app
         .world_mut()
@@ -325,7 +325,7 @@ fn selected_workspace_binds_non_git_directory_without_worktree() {
     let directory = tempfile::tempdir().unwrap();
     let selected = directory.path().canonicalize().unwrap();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     let tab = app
         .world_mut()
         .spawn(Tab {

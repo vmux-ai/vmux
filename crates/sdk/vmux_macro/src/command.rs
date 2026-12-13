@@ -106,7 +106,7 @@ pub(crate) fn expand(args: TokenStream, mut input: DeriveInput) -> syn::Result<T
     });
     input
         .attrs
-        .push(parse_quote!(#[derive(::bevy::prelude::Component)]));
+        .push(parse_quote!(#[derive(::bevy_ecs::prelude::Component)]));
     let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         #input

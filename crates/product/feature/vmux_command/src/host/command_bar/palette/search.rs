@@ -1,6 +1,7 @@
 use super::{OpenVersion, PaletteSnapshot};
-use bevy::prelude::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use std::time::Duration;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
@@ -216,7 +217,7 @@ mod tests {
     #[test]
     fn typing_keeps_file_rows_until_the_replacement_arrives() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(PaletteSearchPlugin);
         let page = app
             .world_mut()

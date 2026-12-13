@@ -1,6 +1,7 @@
 use crate::host::snapshot::{CommandBarWorkDirectory, CommandBarWorkSnapshot};
-use bevy::prelude::*;
-use bevy::prelude::{Added, Changed, Commands};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Added, Changed, Commands};
 use std::cmp::Reverse;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis, Url, VisitCount};
@@ -8,7 +9,7 @@ use vmux_feature::manifest::FeatureManifest;
 
 pub(super) struct WorkSnapshotPlugin;
 
-impl bevy::app::Plugin for WorkSnapshotPlugin {
+impl bevy_app::Plugin for WorkSnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
@@ -270,7 +271,7 @@ mod tests {
             PageMetadata {
                 url: "file:///work/main.rs".into(),
                 title: "main.rs".into(),
-                ..default()
+                ..Default::default()
             },
             VisitCount(1),
             LastVisitedAt(1000),
@@ -315,7 +316,7 @@ mod tests {
             Url,
             PageMetadata {
                 url: "https://example.com".into(),
-                ..default()
+                ..Default::default()
             },
             VisitCount(9),
             LastVisitedAt(1000),
@@ -326,7 +327,7 @@ mod tests {
             PageMetadata {
                 url: "file:///work/main.rs".into(),
                 title: "main.rs".into(),
-                ..default()
+                ..Default::default()
             },
             VisitCount(1),
             LastVisitedAt(1000),
@@ -367,7 +368,7 @@ mod tests {
                 Url,
                 PageMetadata {
                     url: url.into(),
-                    ..default()
+                    ..Default::default()
                 },
                 VisitCount(1),
                 LastVisitedAt(visited),

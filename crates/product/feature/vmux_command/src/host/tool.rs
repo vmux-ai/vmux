@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::prelude::{Added, Commands};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Added, Commands};
 use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{

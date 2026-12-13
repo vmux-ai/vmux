@@ -2,9 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::PathBuf;
 
-use bevy::ecs::schedule::common_conditions::any_with_component;
-use bevy::ecs::system::Command;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::any_with_component;
+use bevy_ecs::system::Command;
 use moonshine_save::prelude::*;
 use vmux_api::PageIcon;
 use vmux_ecs::profile::SessionEnvironment;
@@ -122,7 +123,7 @@ fn restore_children(
         .store
         .with_extension("ron.before-empty-session-children");
     if let Err(error) = crate::driver::SpaceFsIo::copy_backup_if_missing(&request.store, &backup) {
-        warn!("Unable to back up workspace before restoring session children: {error}");
+        tracing::warn!("Unable to back up workspace before restoring session children: {error}");
         return;
     }
     let mut removed = 0;
@@ -148,7 +149,7 @@ fn restore_children(
         }
     }
     if removed > 0 {
-        info!("Removed {removed} empty restored session children");
+        tracing::info!("Removed {removed} empty restored session children");
         commands.trigger(StoreDirty);
     }
 }
@@ -219,7 +220,7 @@ fn load_on_startup(
     let path = &path.0;
     let version = super::hydration::StoreFiles(path).schema_version();
     if path.exists() && version.is_some_and(|version| version > STORE_SCHEMA_VERSION) {
-        error!(
+        tracing::error!(
             "Refusing newer workspace {:?}; the original store is unchanged.",
             path
         );
@@ -242,7 +243,7 @@ fn load_on_startup(
         {
             match super::hydration::StoreFiles(path).backup_for_reset() {
                 Ok(backup) => {
-                    warn!(
+                    tracing::warn!(
                         ?backup,
                         "Preserved an older or incompatible workspace before resetting"
                     );
@@ -252,7 +253,7 @@ fn load_on_startup(
                     });
                 }
                 Err(error) => {
-                    error!(%error, "Cannot preserve workspace {:?}; refusing startup", path);
+                    tracing::error!(%error, "Cannot preserve workspace {:?}; refusing startup", path);
                     commands.insert_resource(WorkspaceLoadRefused);
                     commands.write_message(AppExit::error());
                     commands.queue(Warning {
@@ -268,13 +269,13 @@ fn load_on_startup(
     let exists = path.exists();
     restore.store_present = exists;
     if exists {
-        info!("Loading space from {:?}", path);
+        tracing::info!("Loading space from {:?}", path);
         let load = match crate::driver::SpaceFsIo::read_to_string(path)
             .ok()
             .and_then(|body| PageIcon::normalize_persisted(&body))
         {
             Some((body, unknown)) => {
-                warn!(?unknown, "Replacing unavailable persisted page icons");
+                tracing::warn!(?unknown, "Replacing unavailable persisted page icons");
                 LoadWorld::default_from_stream(Cursor::new(body.into_bytes()))
             }
             None => LoadWorld::default_from_file(path.clone()),

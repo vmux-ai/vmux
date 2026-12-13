@@ -7,8 +7,8 @@ use crate::{
     CommandBarProjector, CommandDefinition, CommandDefinitionOps, CommandInvocation, CommandPlugin,
     CommandShortcutsOps, ReadCommandRequests,
 };
-use bevy::ecs::schedule::{NodeId, Schedules, SystemSet};
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::launcher::HostsLauncher;
@@ -154,12 +154,12 @@ fn command_bar_open_payload_retries_until_rendered_ack() {
 #[test]
 fn hidden_prewarmed_modal_is_not_command_bar_open() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins(bevy_app::TaskPoolPlugin::default());
     app.world_mut().spawn((
         CommandBar,
         Node {
             display: Display::Flex,
-            ..default()
+            ..Default::default()
         },
         Visibility::Hidden,
     ));
@@ -179,14 +179,15 @@ fn hidden_prewarmed_modal_is_not_command_bar_open() {
 #[test]
 fn command_bar_modal_prewarms_hidden_and_renderable() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, prewarm);
+    app.add_plugins(bevy_app::TaskPoolPlugin::default())
+        .add_systems(Update, prewarm);
     let modal = app
         .world_mut()
         .spawn((
             CommandBar,
             Node {
                 display: Display::None,
-                ..default()
+                ..Default::default()
             },
             Visibility::Hidden,
         ))
@@ -207,7 +208,8 @@ fn command_bar_modal_prewarms_hidden_and_renderable() {
 #[test]
 fn ready_command_bar_modal_still_prewarms_hidden_and_renderable() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, prewarm);
+    app.add_plugins(bevy_app::TaskPoolPlugin::default())
+        .add_systems(Update, prewarm);
     let modal = app
         .world_mut()
         .spawn((
@@ -215,7 +217,7 @@ fn ready_command_bar_modal_still_prewarms_hidden_and_renderable() {
             CommandBarReady,
             Node {
                 display: Display::None,
-                ..default()
+                ..Default::default()
             },
             Visibility::Hidden,
         ))
@@ -368,7 +370,8 @@ fn native_overlay_waits_for_rendered_ack() {
 #[test]
 fn native_command_bar_stalled_reveal_stays_hidden() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, reveal);
+    app.add_plugins(bevy_app::TaskPoolPlugin::default())
+        .add_systems(Update, reveal);
     let modal = app
         .world_mut()
         .spawn((
@@ -400,7 +403,8 @@ fn native_command_bar_stalled_reveal_stays_hidden() {
 #[test]
 fn native_command_bar_does_not_timeout_from_rapid_updates() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).add_systems(Update, reveal);
+    app.add_plugins(bevy_app::TaskPoolPlugin::default())
+        .add_systems(Update, reveal);
     let modal = app
         .world_mut()
         .spawn((
@@ -559,7 +563,7 @@ fn the_start_page_gets_the_same_empty_command_bar_as_every_other_page() {
         HostsPage,
         PageMetadata {
             url: "vmux://start/".to_string(),
-            ..default()
+            ..Default::default()
         },
         ChildOf(stack),
     ));
@@ -637,7 +641,7 @@ fn page_dismiss_request_closes_the_panel() {
         CommandBar,
         Node {
             display: Display::None,
-            ..default()
+            ..Default::default()
         },
         Visibility::Hidden,
     ));
@@ -670,10 +674,14 @@ fn open_page_in_command_bar_marks_payload_as_in_place_target() {
 #[test]
 fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin, ControllerPlugin))
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
-        .init_resource::<EmittedToPage>()
-        .add_observer(EmittedToPage::capture);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        CommandPlugin,
+        ControllerPlugin,
+    ))
+    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
+    .init_resource::<EmittedToPage>()
+    .add_observer(EmittedToPage::capture);
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn(CommandBarWorkspaceSnapshot {
         stack: Some(stack),
@@ -685,7 +693,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
             CommandBar,
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             Visibility::Visible,
             KeyboardOwner,
@@ -722,7 +730,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
 #[test]
 fn dismiss_action_closes_command_bar_modal_in_one_pass() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin))
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin))
         .add_plugins(ControllerPlugin)
         .add_message::<RestoreKeyboardToStack>()
         .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>();
@@ -735,7 +743,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
             CommandBar,
             Node {
                 display: Display::Flex,
-                ..default()
+                ..Default::default()
             },
             Visibility::Visible,
             KeyboardOwner,
@@ -820,7 +828,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
 #[test]
 fn command_bar_open_runs_after_tab_commands() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CommandPlugin))
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin))
         .add_plugins(ControllerPlugin);
 
     let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();

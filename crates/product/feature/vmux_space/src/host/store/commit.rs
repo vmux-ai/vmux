@@ -1,5 +1,6 @@
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::profile::{ActiveProfile, CurrentProfile};
 use vmux_ecs::store::{
     AutoSave, Phase, State, StorePath, WorkspaceCommitCompleted, WorkspaceCommitRequest,

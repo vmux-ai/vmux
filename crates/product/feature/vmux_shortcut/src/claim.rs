@@ -1,5 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::WebviewSource;
+use bevy_ecs::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
 use vmux_command::{KeyContext, Keymap, KeymapOps};
 use vmux_ecs::page::HostsPage;
@@ -68,8 +69,8 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::input::keyboard::KeyCode;
     use bevy_cef::prelude::Browsers;
+    use bevy_input::keyboard::KeyCode;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
     use vmux_command::{Binding, KeyCombo, KeymapMut, Modifiers, Shortcut, Source, When};
 
@@ -159,7 +160,7 @@ mod tests {
             );
 
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_app::TaskPoolPlugin::default())
                 .add_plugins(ClaimPlugin)
                 .init_resource::<Pushed>()
                 .init_resource::<Rejected>()

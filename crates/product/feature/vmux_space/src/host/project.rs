@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 use vmux_ecs::store::StoreAppExt;
 use vmux_layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
@@ -36,7 +37,7 @@ impl Plugin for SpaceProjectPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct SpaceProjects<'w, 's> {
     settings: Option<Res<'w, AppSettings>>,
     active_space: FocusedSpace<'w, 's>,

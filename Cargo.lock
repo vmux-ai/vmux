@@ -10550,8 +10550,9 @@ dependencies = [
 name = "vmux_annotation"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_window",
  "dioxus",
  "image",
  "rkyv",
@@ -10857,10 +10858,12 @@ name = "vmux_command"
 version = "0.0.35"
 dependencies = [
  "async-io",
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_input",
+ "bevy_tasks",
+ "bevy_transform",
+ "bevy_window",
  "dioxus",
  "ignore",
  "inventory",
@@ -11856,9 +11859,10 @@ dependencies = [
 name = "vmux_setting"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
+ "bevy_time",
+ "bevy_window",
  "dioxus",
  "dioxus-ssr",
  "rkyv",
@@ -11886,11 +11890,15 @@ dependencies = [
 name = "vmux_shortcut"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_input",
+ "bevy_time",
+ "bevy_window",
  "dioxus",
  "rkyv",
  "serde",
+ "tracing",
  "vmux_api",
  "vmux_cef",
  "vmux_command",
@@ -11939,9 +11947,14 @@ dependencies = [
 name = "vmux_space"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
+ "bevy_asset",
  "bevy_ecs",
+ "bevy_math",
  "bevy_reflect",
+ "bevy_tasks",
+ "bevy_time",
+ "bevy_window",
  "bevy_world_serialization",
  "dioxus",
  "moonshine-save",

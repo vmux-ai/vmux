@@ -1,7 +1,9 @@
+use bevy_reflect::prelude::*;
 use std::ffi::OsStr;
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_command::{CommandBarProjectRoots, WriteCommandBarSnapshots};
 use vmux_ecs::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};

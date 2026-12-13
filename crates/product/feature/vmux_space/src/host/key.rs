@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 use vmux_ecs::UiStateWrite;
 #[cfg(test)]
@@ -146,7 +147,8 @@ mod tests {
     impl Keyboard {
         fn app() -> App {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins).add_plugins(SpaceKeyPlugin);
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+                .add_plugins(SpaceKeyPlugin);
             app
         }
 
@@ -158,11 +160,11 @@ mod tests {
                         spaces: vec![
                             SpaceRow {
                                 id: "one".into(),
-                                ..default()
+                                ..Default::default()
                             },
                             SpaceRow {
                                 id: "two".into(),
-                                ..default()
+                                ..Default::default()
                             },
                         ],
                         selected: 0,
@@ -173,7 +175,7 @@ mod tests {
 
         fn issue(app: &mut App, caller: Entity, id: &str) {
             app.world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<CommandInvocation>>()
+                .resource_mut::<bevy_ecs::message::Messages<CommandInvocation>>()
                 .write(CommandInvocation::new(caller, id));
             app.update();
         }

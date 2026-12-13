@@ -582,8 +582,9 @@ mod tests {
     #[cfg(all(host, feature = "host"))]
     mod replay {
         use super::*;
-        use bevy::prelude::*;
+        use bevy_app::prelude::*;
         use bevy_cef::prelude::Browsers;
+        use bevy_ecs::prelude::*;
         use vmux_ecs::{UiStatePlugin, UiStateWrite};
 
         #[derive(Resource, Default)]
@@ -618,7 +619,7 @@ mod tests {
             fn new() -> Self {
                 let mut app = App::new();
                 app.add_plugins((
-                    MinimalPlugins,
+                    bevy_app::TaskPoolPlugin::default(),
                     UiStatePlugin::<CommandBarUiState>::default(),
                 ))
                 .insert_non_send(Browsers::default())

@@ -20,17 +20,19 @@ impl ShortcutUrl {
 }
 
 #[cfg(host)]
-#[derive(bevy::prelude::EntityEvent, Clone, Debug)]
+#[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ShortcutProbePress {
     #[event_target]
-    pub target: bevy::prelude::Entity,
+    pub target: bevy_ecs::prelude::Entity,
     pub stroke: ShortcutStroke,
     pub pressed_at_ms: i64,
 }
 
 #[cfg(host)]
-impl From<(bevy::prelude::Entity, ShortcutStroke, i64)> for ShortcutProbePress {
-    fn from((target, stroke, pressed_at_ms): (bevy::prelude::Entity, ShortcutStroke, i64)) -> Self {
+impl From<(bevy_ecs::prelude::Entity, ShortcutStroke, i64)> for ShortcutProbePress {
+    fn from(
+        (target, stroke, pressed_at_ms): (bevy_ecs::prelude::Entity, ShortcutStroke, i64),
+    ) -> Self {
         Self {
             target,
             stroke,

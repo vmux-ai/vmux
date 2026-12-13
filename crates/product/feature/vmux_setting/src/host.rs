@@ -2,7 +2,9 @@ pub(crate) use crate::core::{
     AppSettings, SettingsPolicyPlugin, SettingsRuntimePlugin, SettingsSaveRequest, runtime,
 };
 pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SystemAppearance};
-use bevy::{ecs::message::MessageReader, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::message::MessageReader;
+use bevy_ecs::prelude::*;
 pub use state::Settings;
 pub use tool::SettingToolPlugin;
 use vmux_command::ReadCommandRequests;

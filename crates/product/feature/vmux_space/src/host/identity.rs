@@ -1,5 +1,5 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Name, Query, With};
+use bevy_ecs::prelude::{Name, Query, With};
+use bevy_ecs::system::SystemParam;
 use vmux_layout::space::{Space, SpaceId};
 
 const PLANETS: &[&str] = &[

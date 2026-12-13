@@ -1,8 +1,9 @@
 use std::time::SystemTime;
 
-use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Plugin, Query, ResMut, Resource, Update,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
+    ResMut, Resource,
 };
 use serde_json::Value;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationHoverTarget};
@@ -261,7 +262,7 @@ fn apply(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     pending_enrich: Query<(Entity, &PendingDomEnrich)>,
     pending_hover: Query<(Entity, &PendingHoverSnapshot)>,
-    existing_nodes: Query<Entity, bevy::prelude::With<CachedDomNode>>,
+    existing_nodes: Query<Entity, bevy_ecs::prelude::With<CachedDomNode>>,
     mut records: Query<&mut AnnotationRecord>,
     mut cache: ResMut<HoverSnapshotCache>,
     mut state: ResMut<AnnotationState>,
@@ -356,7 +357,6 @@ fn apply(
 mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
-    use bevy::prelude::MinimalPlugins;
     use vmux_api::annotation::{
         AnnotationCreateRequest, AnnotationModeToggleRequest, AnnotationPointerMoveRequest,
         AnnotationTool, VisualRegion,
@@ -367,7 +367,7 @@ mod tests {
     fn browser_snapshot_hit_test_upgrades_visual_region_to_innermost_element() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()
@@ -438,7 +438,7 @@ mod tests {
     fn hover_snapshot_cache_snaps_pointer_move_to_innermost_element() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
@@ -198,7 +199,7 @@ mod projection_tests {
     #[test]
     fn initial_settings_state_projects_typed_fields() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ProjectionPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
             .insert_resource(AppSettings::default())
             .init_resource::<Emitted>()
             .add_observer(record_settings_state);
@@ -276,7 +277,7 @@ mod projection_tests {
             include_str!("../../../../vmux_browser/src/feature.ron"),
         ];
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ProjectionPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
             .insert_resource(AppSettings::default());
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {

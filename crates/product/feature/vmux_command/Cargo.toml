@@ -14,8 +14,10 @@ host = [
     "vmux_ecs/host",
     "vmux_ecs/product",
     "dep:async-io",
-    "dep:bevy",
     "dep:bevy_cef",
+    "dep:bevy_tasks",
+    "dep:bevy_transform",
+    "dep:bevy_window",
     "dep:ignore",
     "dep:vmux_flex",
     "dep:vmux_runner",
@@ -40,11 +42,13 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 async-io = { version = "2", optional = true }
-bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_input = { workspace = true, features = ["keyboard"] }
+bevy_tasks = { workspace = true, optional = true }
+bevy_transform = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
 ignore = { version = "0.4", optional = true }
 tracing = "0.1"
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }

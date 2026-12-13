@@ -5,7 +5,8 @@ use super::menu::{
 use super::rows::{PaletteDraftRules, PaletteRowsBuilder, PaletteRowsSnapshot, PaletteRowsView};
 use super::{PaletteContext, PaletteDraftControl, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::time::Instant;
 use vmux_api::command_bar::{
     CommandBarPicker, CommandBarUiState, CommandPaletteProjection, CommandPaletteUiState, OpenId,

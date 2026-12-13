@@ -1,6 +1,9 @@
-use bevy::ecs::system::SystemParam;
-use bevy::input::keyboard::KeyCode;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_input::ButtonInput;
+use bevy_input::keyboard::KeyCode;
+use bevy_window::Window;
 use std::time::{Duration, Instant};
 use vmux_command::WriteCommandRequests;
 use vmux_command::{Binding, Source, When};
@@ -78,9 +81,7 @@ fn sync(
             let when = match entry.when.as_deref() {
                 Some(raw) => {
                     let Some(parsed) = When::parse(raw) else {
-                        bevy::log::warn!(
-                            "ignoring shortcut binding with invalid when clause: {raw}"
-                        );
+                        tracing::warn!("ignoring shortcut binding with invalid when clause: {raw}");
                         continue;
                     };
                     Some(parsed)

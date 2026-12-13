@@ -72,7 +72,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
     };
 
     Ok(quote! {
-        #[derive(::bevy::ecs::message::Message)]
+        #[derive(::bevy_ecs::message::Message)]
         #input
 
         impl ::vmux_api::service::ServiceMessageVariant for #ident {
@@ -108,7 +108,7 @@ mod tests {
 
         assert!(output.contains("ServiceMessage :: ProcessCreated"));
         assert!(output.contains("process_id : process_id . clone"));
-        assert!(output.contains("derive (:: bevy :: ecs :: message :: Message)"));
+        assert!(output.contains("derive (:: bevy_ecs :: message :: Message)"));
     }
 
     #[test]

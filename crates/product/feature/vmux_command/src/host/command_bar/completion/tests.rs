@@ -441,7 +441,7 @@ fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
     std::fs::write(two.path().join("beta/marker_two.rs"), "").unwrap();
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, CompletionPlugin))
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CompletionPlugin))
         .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
         .init_resource::<RecordedResponses>()
         .add_observer(RecordedResponses::capture);
@@ -546,7 +546,7 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
     let mut app = App::new();
     app.insert_resource(JobWake(Waker::from(counter.clone())))
         .add_plugins((
-            MinimalPlugins,
+            bevy_app::TaskPoolPlugin::default(),
             SearchPlugin::<PathSearch>::new(Duration::from_millis(1)),
             CompletionPlugin,
         ))

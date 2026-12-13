@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::page::StartupPageUrl;
 use vmux_ecs::{

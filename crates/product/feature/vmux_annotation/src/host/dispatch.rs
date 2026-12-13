@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 
-use bevy::prelude::{App, Commands, On, Plugin, Query, ResMut};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Commands, On, Query, ResMut};
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
     AnnotationJumpRequest, AnnotationStatus, VisualRegion,
@@ -351,10 +352,10 @@ impl JumpTarget<'_> {
 mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
-    use bevy::prelude::Entity;
+    use bevy_ecs::prelude::Entity;
     use vmux_api::annotation::AnnotationCreateRequest;
 
-    #[derive(bevy::prelude::Resource, Default)]
+    #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedPrompts(Vec<PromptRequest>);
 
     fn capture_prompt(trigger: On<UiEvent<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
@@ -382,7 +383,7 @@ mod tests {
     fn dispatch_formats_mixed_annotations_into_session_prompt_and_marks_dispatched() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
             .init_resource::<CapturedPrompts>()
             .add_observer(capture_prompt);
         app.world_mut().resource_mut::<AnnotationState>().store_root =
@@ -457,7 +458,7 @@ mod tests {
         );
     }
 
-    #[derive(bevy::prelude::Resource, Default)]
+    #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedOpens(Vec<OpenRequest>);
 
     fn capture_open(trigger: On<UiEvent<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
@@ -468,7 +469,7 @@ mod tests {
     fn jump_request_emits_open_request_for_diff_and_code_anchors() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
             .init_resource::<CapturedOpens>()
             .add_observer(capture_open);
         app.world_mut().resource_mut::<AnnotationState>().store_root =

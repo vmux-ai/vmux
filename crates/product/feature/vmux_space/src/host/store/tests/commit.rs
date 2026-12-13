@@ -1,9 +1,12 @@
+use bevy_asset::{AssetPlugin, AssetServer};
+use bevy_reflect::prelude::*;
+use bevy_window::Window;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::HostWindow;
+use bevy_window::PrimaryWindow;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
@@ -76,7 +79,11 @@ impl CommitFixture {
         let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins((MinimalPlugins, AssetPlugin::default(), PrimitivesPlugin))
+            .add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                AssetPlugin::default(),
+                PrimitivesPlugin,
+            ))
             .register_stored::<Space>()
             .register_stored::<CommitValue>()
             .register_stored::<CommitGateValue>()

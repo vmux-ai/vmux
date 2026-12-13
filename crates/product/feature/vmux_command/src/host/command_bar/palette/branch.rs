@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::prelude::{Changed, Commands};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, StartBranchesRequest, StartProjectBranches,
 };
@@ -186,7 +187,7 @@ mod tests {
     impl PalettePages {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, PaletteBranchPlugin))
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), PaletteBranchPlugin))
                 .init_resource::<Requests>()
                 .add_observer(Requests::capture);
             Self(app)

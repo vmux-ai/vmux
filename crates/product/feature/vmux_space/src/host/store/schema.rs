@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::prelude::*;
-use bevy::reflect::TypeRegistry;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
 use vmux_ecs::store::{StoreAppExt, WorkspaceStore};
@@ -49,12 +50,12 @@ impl WorkspaceStoreSource<'_> {
             return;
         };
         if let Err(error) = SpaceFsIo::write(path, normalized) {
-            warn!(
+            tracing::warn!(
                 "Failed to remove legacy workspace resources from {:?}: {error}",
                 path
             );
         } else {
-            info!("Removed legacy workspace resources from {:?}", path);
+            tracing::info!("Removed legacy workspace resources from {:?}", path);
         }
     }
 

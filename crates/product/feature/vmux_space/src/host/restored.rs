@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::reflect::ReflectMut;
+use bevy_ecs::prelude::*;
+use bevy_reflect::ReflectMut;
+use bevy_reflect::prelude::*;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use std::any::TypeId;
 use std::collections::HashSet;
@@ -59,7 +60,7 @@ impl Snapshot {
                 }
             }
         }
-        warn!(
+        tracing::warn!(
             count = discarded.len(),
             "Discarded saved transient metadata with missing owners"
         );
@@ -131,7 +132,7 @@ impl StoredPage<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::relationship::RelationshipTarget;
+    use bevy_ecs::relationship::RelationshipTarget;
     use vmux_ecs::store::WorkspaceRestoreValidator;
     use vmux_session::{Session, SessionId};
 

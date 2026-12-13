@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use bevy::prelude::{App, IntoScheduleConfigs, MessageReader, On, Plugin, Query, ResMut, Update};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, On, Query, ResMut};
 use serde_json::Value;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationReconcileRequest, AnnotationStatus,
@@ -241,14 +242,14 @@ fn on_tray_open(
 mod tests {
     use super::*;
     use crate::ActiveAnnotationSpace;
-    use bevy::prelude::{Entity, MinimalPlugins};
+    use bevy_ecs::prelude::Entity;
     use vmux_api::annotation::{AnnotationCreateRequest, VisualRegion};
 
     #[test]
     fn browser_snapshot_marks_missing_element_annotation_stale() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()
@@ -304,7 +305,7 @@ mod tests {
         .unwrap();
 
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()

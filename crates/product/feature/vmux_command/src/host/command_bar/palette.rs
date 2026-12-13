@@ -11,7 +11,8 @@ use self::request::{OpenVersion, RequestDelay, RequestGeneration};
 pub(super) use self::rows::PaletteOpenMode;
 use self::rows::PaletteRowsSnapshot;
 use crate::{CommandPaletteSurface, CommandRuntimePlugin};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandPaletteProjection, CommandPaletteRemoveAttachmentRequest,

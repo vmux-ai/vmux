@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::agent::AgentContinuationRequest;
 use vmux_ecs::service::ServiceRequest;
@@ -36,7 +37,7 @@ pub struct PendingProject(pub PathBuf);
 #[derive(Component, Clone, Copy)]
 pub struct RepositoryNeedsWorktree;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AgentWorkspaceState<'w, 's> {
     pub(super) tabs: Query<'w, 's, &'static mut Tab>,
     pub(super) worktrees: Query<'w, 's, &'static TabWorktree>,
