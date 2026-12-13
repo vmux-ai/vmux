@@ -1777,6 +1777,7 @@ explorer-http-history = 履歴
 explorer-http-tab-headers = ヘッダー
 explorer-http-tab-body = ボディ
 explorer-http-response = レスポンス
+explorer-sql-tables = テーブル
 explorer-sql-snippets = スニペット
 explorer-sql-history = 履歴
 explorer-sql-results = 結果

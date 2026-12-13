@@ -109,6 +109,17 @@ impl SeedDriver {
             "  ('token-issuer', 'us-west-2', 12, 2740, '0.00%', 'healthy'),\n",
             "  ('edge-proxy', 'eu-central-1', 9, 8120, '0.01%', 'healthy'),\n",
             "  ('cache-shard-01', 'eu-west-1', 4, 9640, '0.00%', 'healthy');\n",
+            "CREATE TABLE deployments (\n",
+            "  id INTEGER PRIMARY KEY,\n",
+            "  service TEXT NOT NULL,\n",
+            "  sha TEXT NOT NULL,\n",
+            "  region TEXT NOT NULL,\n",
+            "  deployed_at TEXT NOT NULL\n",
+            ");\n",
+            "INSERT INTO deployments VALUES\n",
+            "  (1, 'pulse-api', '9f4a21c', 'eu-west-1', '2026-12-13 18:10'),\n",
+            "  (2, 'billing-worker', '7c81e04', 'us-east-1', '2026-12-13 17:45'),\n",
+            "  (3, 'auth-gateway', '3b20d91', 'eu-west-1', '2026-12-13 16:30');\n",
         );
         let out = Command::new("sqlite3").arg(&db_path).arg(sql).output()?;
         if !out.status.success() {

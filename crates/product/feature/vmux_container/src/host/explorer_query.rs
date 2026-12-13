@@ -276,6 +276,9 @@ mod tests {
         let read_state = app.world().get::<SqlExplorerState>(read_page).unwrap();
         assert_eq!(read_state.columns, vec!["name", "ms"]);
         assert_eq!(read_state.rows, vec![vec!["pulse-api", "18"]]);
+        assert_eq!(read_state.tables.len(), 1);
+        assert_eq!(read_state.tables[0].name, "t");
+        assert_eq!(read_state.tables[0].columns, vec!["name", "ms"]);
         let write_state = app.world().get::<SqlExplorerState>(write_page).unwrap();
         assert!(!write_state.loading);
         assert!(write_state.columns.is_empty());

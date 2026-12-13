@@ -9,6 +9,7 @@ use vmux_ecs::{
 use crate::driver::explorer::{ExplorerDriver, SqlExplorerOutput};
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
+    SqlTableSchema,
 };
 
 use super::ExplorerSet;
@@ -50,6 +51,7 @@ pub(in crate::host) struct SqlExplorerState {
     pub(in crate::host) elapsed_ms: u64,
     pub(in crate::host) error: String,
     pub(in crate::host) history: Vec<SqlHistoryRow>,
+    pub(in crate::host) tables: Vec<SqlTableSchema>,
 }
 
 #[derive(Component)]
@@ -89,10 +91,16 @@ fn on_run(
 ) {
     let page = trigger.event_target();
     let payload = trigger.event().payload.clone();
-    let (request_id, history) = states
+    let (request_id, history, tables) = states
         .get(page)
-        .map(|state| (state.request_id.wrapping_add(1), state.history.clone()))
-        .unwrap_or_else(|_| (1, Vec::new()));
+        .map(|state| {
+            (
+                state.request_id.wrapping_add(1),
+                state.history.clone(),
+                state.tables.clone(),
+            )
+        })
+        .unwrap_or_else(|_| (1, Vec::new(), Vec::new()));
     for (task_entity, task) in &existing_tasks {
         if task.page == page {
             commands.entity(task_entity).despawn();
@@ -110,6 +118,7 @@ fn on_run(
         elapsed_ms: 0,
         error: String::new(),
         history,
+        tables,
     };
     if let Ok(mut state) = states.get_mut(page) {
         *state = next;
@@ -154,6 +163,9 @@ fn poll_tasks(
                     state.columns = output.columns;
                     state.rows = output.rows;
                     state.elapsed_ms = output.elapsed_ms;
+                    if !output.tables.is_empty() {
+                        state.tables = output.tables;
+                    }
                     state.error.clear();
                     let row = SqlHistoryRow {
                         connection: state.connection.clone(),
@@ -199,6 +211,7 @@ fn project_ui(
             elapsed_ms: state.elapsed_ms,
             error: state.error.clone(),
             history: state.history.clone(),
+            tables: state.tables.clone(),
         };
         if current
             .is_some_and(|existing| vmux_ecs::UiStateOps(existing).current() == Some(&snapshot))

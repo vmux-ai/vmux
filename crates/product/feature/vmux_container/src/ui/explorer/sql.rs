@@ -12,6 +12,7 @@ use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 use super::sql_highlight::SqlHighlightView;
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
+    SqlTableSchema,
 };
 
 const DEFAULT_SQL_CONNECTION: &str = ":memory:";
@@ -91,6 +92,7 @@ pub fn SqlExplorerView() -> Element {
             div { class: "flex h-full min-h-0 bg-background text-foreground",
                 SqlSidebar {
                     connection: connection.clone(),
+                    tables: state.tables.clone(),
                     history: state.history.clone(),
                 }
                 div { class: "flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
@@ -259,9 +261,56 @@ pub fn SqlExplorerView() -> Element {
 }
 
 #[component]
-fn SqlSidebar(connection: String, history: Vec<SqlHistoryRow>) -> Element {
+fn SqlSidebar(
+    connection: String,
+    tables: Vec<SqlTableSchema>,
+    history: Vec<SqlHistoryRow>,
+) -> Element {
     rsx! {
         aside { class: "hidden w-56 shrink-0 flex-col gap-4 overflow-y-auto border-r border-border/60 bg-foreground/[0.015] p-3 md:flex",
+            if !tables.is_empty() {
+                div { class: "flex flex-col gap-1.5",
+                    p { class: "px-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground",
+                        "{translate(\"explorer-sql-tables\")}"
+                    }
+                    for table in tables {
+                        {
+                            let conn = connection.clone();
+                            let escaped = table.name.replace('"', "\"\"");
+                            let q = format!("SELECT *\nFROM \"{escaped}\"\nLIMIT 50;");
+                            let cols_summary = table.columns.join(", ");
+                            let col_count = table.columns.len();
+                            rsx! {
+                                button {
+                                    key: "sql-table-{table.name}",
+                                    r#type: "button",
+                                    class: "flex w-full cursor-pointer flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-foreground/[0.05]",
+                                    onclick: move |_| {
+                                        let _ = send(&SqlExplorerRunRequest {
+                                            connection: conn.clone(),
+                                            query: q.clone(),
+                                        });
+                                    },
+                                    div { class: "flex w-full items-center justify-between gap-1.5",
+                                        div { class: "flex min-w-0 items-center gap-1.5",
+                                            LineIconView { icon: LineIcon::List, class: "size-3 shrink-0 text-muted-foreground".to_string() }
+                                            span { class: "truncate font-mono text-[11px] font-medium text-foreground/90", "{table.name}" }
+                                        }
+                                        span { class: "shrink-0 rounded bg-foreground/[0.06] px-1 py-px font-mono text-[9px] text-muted-foreground",
+                                            "{col_count}c"
+                                        }
+                                    }
+                                    if !cols_summary.is_empty() {
+                                        span { class: "truncate pl-4.5 font-mono text-[10px] text-muted-foreground/75",
+                                            "{cols_summary}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             div { class: "flex flex-col gap-1",
                 p { class: "px-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground",
                     "{translate(\"explorer-sql-snippets\")}"

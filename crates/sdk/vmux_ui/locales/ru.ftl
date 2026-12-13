@@ -1797,6 +1797,7 @@ explorer-http-history = Недавние
 explorer-http-tab-headers = Заголовки
 explorer-http-tab-body = Тело
 explorer-http-response = Ответ
+explorer-sql-tables = Таблицы
 explorer-sql-snippets = Сниппеты
 explorer-sql-history = Недавние
 explorer-sql-results = Результаты
