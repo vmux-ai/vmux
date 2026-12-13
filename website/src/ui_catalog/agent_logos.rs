@@ -32,7 +32,7 @@ pub(super) fn AgentLogosSection() -> Element {
                 div {
                     p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Icons" }
                     h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                        span { "ACP Agent Logos ({matching.len()})" }
+                        span { "ACP Agent Logos" }
                         SectionAnchorButton { id: "agent-logos".to_string() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
