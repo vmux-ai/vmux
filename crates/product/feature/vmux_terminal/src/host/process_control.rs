@@ -1,8 +1,5 @@
-use bevy_app::prelude::*;
+use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, WebviewSize};
-use bevy_ecs::prelude::*;
-#[cfg(test)]
-use bevy_math::Vec2;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
@@ -167,7 +164,7 @@ mod tests {
     #[test]
     fn resize_before_process_creation_is_retained_and_sent_when_bound() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        app.add_plugins(MinimalPlugins)
             .add_message::<ServiceRequest>()
             .add_observer(term_resize);
         let entity = app
@@ -209,7 +206,7 @@ mod tests {
     #[test]
     fn page_ready_without_service_owes_a_snapshot() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        app.add_plugins(MinimalPlugins)
             .add_message::<ServiceRequest>()
             .add_observer(term_ready);
         let webview = app.world_mut().spawn((Terminal, ProcessId::new())).id();
@@ -227,7 +224,7 @@ mod tests {
     #[test]
     fn native_page_dimensions_resize_the_pty_without_a_cef_size_component() {
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        app.add_plugins(MinimalPlugins)
             .add_message::<ServiceRequest>()
             .add_observer(term_resize);
         let process_id = ProcessId::new();

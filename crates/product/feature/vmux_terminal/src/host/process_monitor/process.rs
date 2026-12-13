@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::ProcessEntry;
 use vmux_ui::i18n::Locale;

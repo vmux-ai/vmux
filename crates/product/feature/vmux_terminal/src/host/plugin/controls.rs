@@ -1,8 +1,7 @@
-use bevy_app::prelude::*;
+use bevy::ecs::relationship::Relationship;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
-use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::event::TerminalUiState;
@@ -206,15 +205,27 @@ fn apply_osc_title(
         let Ok((current, surface_ready)) = terminals.get(entity) else {
             continue;
         };
-        if ev.title.is_empty() {
+        let normalized_title = if ev.title.starts_with('/') && !ev.title.contains(' ') {
+            let trimmed = ev.title.trim_end_matches('/');
+            let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
+            if segments.len() > 2 {
+                segments[segments.len() - 2..].join("/")
+            } else {
+                ev.title.clone()
+            }
+        } else {
+            ev.title.clone()
+        };
+        if normalized_title.is_empty() {
             if current.is_some() {
                 commands.entity(entity).remove::<PageIdentity>();
             }
-        } else if current.and_then(|identity| identity.title.as_deref()) != Some(ev.title.as_str())
+        } else if current.and_then(|identity| identity.title.as_deref())
+            != Some(normalized_title.as_str())
         {
             commands
                 .entity(entity)
-                .insert(PageIdentity::from(ev.title.clone()));
+                .insert(PageIdentity::from(normalized_title.clone()));
         }
         let can_emit = surface_ready
             || browsers
@@ -224,7 +235,7 @@ fn apply_osc_title(
             commands.trigger(UiStateWrite::<TerminalUiState>::from_event(
                 entity,
                 &TermTitleEvent {
-                    title: ev.title.clone(),
+                    title: normalized_title,
                 },
             ));
         }
@@ -249,7 +260,7 @@ fn clear_osc_title_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::message::Messages;
+    use bevy::ecs::message::Messages;
 
     use super::super::tests::process_id;
     use crate::host::input_queue::InputQueuePlugin;
@@ -328,12 +339,9 @@ mod tests {
     #[test]
     fn apply_osc_title_sets_and_clears() {
         let mut app = App::new();
-        app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            InputQueuePlugin,
-        ))
-        .add_message::<OscTitleChanged>()
-        .add_systems(Update, apply_osc_title);
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .add_message::<OscTitleChanged>()
+            .add_systems(Update, apply_osc_title);
         let pid = ProcessId::new();
         let e = app.world_mut().spawn((Terminal, pid)).id();
 
@@ -364,12 +372,9 @@ mod tests {
     #[test]
     fn clear_osc_title_on_exit_removes_override() {
         let mut app = App::new();
-        app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            InputQueuePlugin,
-        ))
-        .add_message::<ProcessExitedEvent>()
-        .add_systems(Update, clear_osc_title_on_exit);
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .add_message::<ProcessExitedEvent>()
+            .add_systems(Update, clear_osc_title_on_exit);
         let pid = ProcessId::new();
         let e = app
             .world_mut()

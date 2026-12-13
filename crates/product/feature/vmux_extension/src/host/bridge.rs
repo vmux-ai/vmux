@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bevy_ecs::prelude::Component;
+use bevy::prelude::Component;
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
 
@@ -173,16 +173,16 @@ impl ExtensionBridgePlugin {
     }
 }
 
-impl bevy_app::prelude::Plugin for ExtensionBridgePlugin {
-    fn build(&self, app: &mut bevy_app::prelude::App) {
+impl bevy::prelude::Plugin for ExtensionBridgePlugin {
+    fn build(&self, app: &mut bevy::prelude::App) {
         app.world_mut().spawn((
-            bevy_ecs::prelude::Name::new("Extension bridge"),
+            bevy::prelude::Name::new("Extension bridge"),
             ExtensionBridgeStartup {
                 profile: self.profile.clone(),
                 registrations: self.registrations.clone(),
             },
         ));
-        app.add_systems(bevy_app::prelude::Startup, start);
+        app.add_systems(bevy::prelude::Startup, start);
     }
 }
 
@@ -193,8 +193,8 @@ struct ExtensionBridgeStartup {
 }
 
 fn start(
-    mut commands: bevy_ecs::prelude::Commands,
-    startup: bevy_ecs::prelude::Single<(bevy_ecs::prelude::Entity, &ExtensionBridgeStartup)>,
+    mut commands: bevy::prelude::Commands,
+    startup: bevy::prelude::Single<(bevy::prelude::Entity, &ExtensionBridgeStartup)>,
 ) {
     let (entity, startup) = startup.into_inner();
     commands.entity(entity).remove::<ExtensionBridgeStartup>();
@@ -203,7 +203,7 @@ fn start(
             commands.entity(entity).insert(server);
         }
         Err(error) => {
-            tracing::error!("failed to start extension bridge: {error}");
+            bevy::log::error!("failed to start extension bridge: {error}");
         }
     }
 }

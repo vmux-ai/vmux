@@ -25,7 +25,7 @@ impl BrokerRecords<'_, '_> {
         if let Err(error) = Self::authorize_api_request(server, extension_id, &request, model) {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
             if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
-                tracing::warn!("failed to send extension bridge response: {error}");
+                bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             return;
         }
@@ -41,7 +41,7 @@ impl BrokerRecords<'_, '_> {
         };
         if let Some(response) = self.cached_response(extension_id, &request_id) {
             if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
-                tracing::warn!("failed to send cached extension bridge response: {error}");
+                bevy::log::warn!("failed to send cached extension bridge response: {error}");
             }
             return;
         }
@@ -51,7 +51,7 @@ impl BrokerRecords<'_, '_> {
                 ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
             ));
             if let Err(error) = bridge.send_to_session(extension_id, session_id, duplicate) {
-                tracing::warn!("failed to send extension bridge response: {error}");
+                bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             return;
         }
@@ -68,7 +68,7 @@ impl BrokerRecords<'_, '_> {
         let cache_order = vmux_ecs::SequenceCounterMut(order_sequence).next();
         self.record_cached_response(extension_id, request_id, response.clone(), cache_order);
         if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
-            tracing::warn!("failed to send extension bridge response: {error}");
+            bevy::log::warn!("failed to send extension bridge response: {error}");
         }
     }
 
@@ -84,7 +84,7 @@ impl BrokerRecords<'_, '_> {
             session_id,
             BridgeServerMessage::Fatal(ExtensionApiError::new(code, message)),
         ) {
-            tracing::warn!("failed to send extension bridge error: {error}");
+            bevy::log::warn!("failed to send extension bridge error: {error}");
         }
     }
 }

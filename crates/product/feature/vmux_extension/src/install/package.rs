@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, TaskPool};
+use bevy::prelude::*;
+use bevy::tasks::{IoTaskPool, TaskPool};
 
 use crate::driver::crx::CrxArchive;
 use crate::webstore::ChromeWebStore;
@@ -54,7 +54,7 @@ impl Drop for StagingDirectory {
                 if let Err(error) = driver::fs::ExtensionFsIo::remove_dir_all(&path)
                     && error.kind() != std::io::ErrorKind::NotFound
                 {
-                    tracing::warn!(path = %path.display(), %error, "failed to remove extension staging");
+                    warn!(path = %path.display(), %error, "failed to remove extension staging");
                 }
             })
             .detach();

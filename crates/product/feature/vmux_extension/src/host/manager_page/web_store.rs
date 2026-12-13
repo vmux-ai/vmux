@@ -1,10 +1,9 @@
 use crate::webstore::ChromeWebStore;
 use crate::{ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest};
-use bevy_app::prelude::*;
+use bevy::prelude::*;
 use bevy_cef::prelude::{
     Browsers, CefTransitionCore, JsEmitEventPlugin, Receive, WebviewCommittedNavigationEvent,
 };
-use bevy_ecs::prelude::*;
 use vmux_api::extension::ExtBrowseStoreRequest;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
@@ -22,7 +21,7 @@ impl Plugin for WebStorePlugin {
                 Update,
                 (
                     inject_on_navigation,
-                    bevy_ecs::schedule::ApplyDeferred,
+                    bevy::ecs::schedule::ApplyDeferred,
                     inject_on_load.after(vmux_browser::BrowserLoadSet),
                     emit_install_result,
                 )
@@ -59,7 +58,7 @@ struct AddExtensionRequest {
     nonce: String,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
+#[derive(bevy::ecs::system::SystemParam)]
 struct WebStoreInjection<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     entities: Query<'w, 's, ()>,

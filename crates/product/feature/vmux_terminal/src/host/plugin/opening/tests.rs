@@ -1,7 +1,6 @@
-use bevy_app::prelude::*;
-use bevy_ecs::message::Messages;
-use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
+use bevy::ecs::message::Messages;
+use bevy::ecs::relationship::Relationship;
+use bevy::prelude::*;
 use vmux_ecs::{PageMetadata, PageOpenError, PageOpenHandled, PageOpenId, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_layout::stack::Stack;
@@ -50,7 +49,7 @@ impl PageOpenFixture {
 #[test]
 fn terminal_page_open_accepts_url_without_trailing_slash() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(test_settings())
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -74,7 +73,7 @@ fn terminal_page_open_accepts_url_without_trailing_slash() {
 #[test]
 fn terminal_page_open_retains_the_previous_surface_until_commit() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(test_settings())
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -132,7 +131,7 @@ fn open_terminal_page_uses_per_space_startup_dir() {
     );
 
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(settings)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -152,7 +151,7 @@ fn open_terminal_page_uses_per_space_startup_dir() {
 #[test]
 fn open_terminal_page_without_workspace_uses_shell_default() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(test_settings())
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -184,7 +183,7 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
     );
 
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(settings)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -225,7 +224,7 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
     );
 
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .insert_resource(settings)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
@@ -266,7 +265,7 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
     );
 
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .add_message::<TerminalLayoutSpawnRequest>()
         .insert_resource(settings)
         .add_systems(Update, spawn_layout_requested_content);

@@ -221,7 +221,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         .id();
     app.world_mut().spawn(ExtensionCatalog::default());
     app.update();
-    let mut catalog = bevy_ecs::system::SystemState::<Catalog>::new(app.world_mut());
+    let mut catalog = bevy::ecs::system::SystemState::<Catalog>::new(app.world_mut());
     let ticket = catalog
         .get(app.world())
         .unwrap()

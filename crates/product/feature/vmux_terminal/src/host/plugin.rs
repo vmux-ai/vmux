@@ -1,6 +1,5 @@
-use bevy_app::prelude::*;
-use bevy_input::keyboard::Key;
-use bevy_input::keyboard::KeyCode;
+use bevy::input::keyboard::Key;
+use bevy::prelude::*;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::CopyModeKey;
 use vmux_command::{CommandRuntimePlugin, KeyCombo, Modifiers};
@@ -99,7 +98,7 @@ impl CopyModeBinding<'_> {
     fn map_key(key: &Key, ctrl: bool) -> Option<CopyModeKey> {
         CopyModeBinding(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })
@@ -200,7 +199,7 @@ impl CopyModeKeyMapper<'_> {
     fn map_key_with_state(&mut self, key: &Key, ctrl: bool) -> Option<CopyModeKey> {
         self.map_keys(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })
@@ -445,7 +444,7 @@ impl TerminalInput {
         let key = Self::key_code(code);
         if matches!(
             key,
-            KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified)
+            KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified)
         ) {
             None
         } else {
@@ -529,7 +528,7 @@ impl TerminalInput {
             "F10" => KeyCode::F10,
             "F11" => KeyCode::F11,
             "F12" => KeyCode::F12,
-            _ => KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            _ => KeyCode::Unidentified(bevy::input::keyboard::NativeKeyCode::Unidentified),
         }
     }
 }

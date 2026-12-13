@@ -61,7 +61,7 @@ impl BridgeConnection<'_> {
             socket.get_ref(),
             Some(ExtensionBridgeServer::IO_TIMEOUT),
         )?;
-        tracing::info!("extension bridge authenticated");
+        bevy::log::info!("extension bridge authenticated");
         let poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
             poller
@@ -140,7 +140,7 @@ impl BridgeAcceptLoop {
                 if error.kind() == ErrorKind::Interrupted {
                     continue;
                 }
-                tracing::warn!("extension bridge accept poll failed: {error}");
+                bevy::log::warn!("extension bridge accept poll failed: {error}");
                 break;
             }
             if shutdown.load(Ordering::Acquire) {
@@ -179,17 +179,19 @@ impl BridgeAcceptLoop {
                                     unauthenticated_permit,
                                     session_id,
                                 ) {
-                                    tracing::warn!("extension bridge connection failed: {error}");
+                                    bevy::log::warn!("extension bridge connection failed: {error}");
                                 }
                             })
                         {
-                            tracing::warn!("failed to spawn extension bridge connection: {error}");
+                            bevy::log::warn!(
+                                "failed to spawn extension bridge connection: {error}"
+                            );
                         }
                     }
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) if error.kind() == ErrorKind::WouldBlock => break,
                     Err(error) => {
-                        tracing::warn!("extension bridge accept failed: {error}");
+                        bevy::log::warn!("extension bridge accept failed: {error}");
                         break;
                     }
                 }
@@ -198,7 +200,7 @@ impl BridgeAcceptLoop {
                 &listener,
                 Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
             ) {
-                tracing::warn!("extension bridge accept rearm failed: {error}");
+                bevy::log::warn!("extension bridge accept rearm failed: {error}");
                 break;
             }
         }

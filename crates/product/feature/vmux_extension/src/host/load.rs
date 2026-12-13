@@ -2,7 +2,7 @@ use std::path::Path;
 
 use crate::filesystem::FileStore;
 use crate::{Catalog, Evidence, PreparedEvidence, driver, snapshot};
-use bevy_ecs::prelude::Component;
+use bevy::prelude::Component;
 
 use super::runtime::{self, PreparedRuntime};
 use super::service_worker_cache::ServiceWorkerCache;
@@ -55,7 +55,7 @@ impl PreparedRuntimeView<'_> {
                 match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
                     Ok(pattern) => host_permissions.push(pattern),
                     Err(error) => {
-                        tracing::warn!(
+                        bevy::log::warn!(
                             "ignoring invalid stored host permission for extension {}: {error}",
                             runtime.extension_id
                         );
@@ -189,8 +189,8 @@ impl CatalogPermissionsMigration<'_> {
 mod tests {
     use super::*;
     use crate::{Catalog, CorePlugin, ExtensionSchedule, Root, Seed};
-    use bevy_app::prelude::App;
-    use bevy_ecs::system::SystemState;
+    use bevy::ecs::system::SystemState;
+    use bevy::prelude::App;
 
     #[test]
     fn preparation_failure_disables_only_the_broken_extension() {

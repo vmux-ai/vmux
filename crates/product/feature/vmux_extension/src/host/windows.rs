@@ -1,6 +1,5 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
 use serde_json::{Map, Value};
 
 use crate::protocol::{ApiRequest, ExtensionApiError};

@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
+use bevy::ecs::relationship::Relationship;
+use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
@@ -57,7 +56,7 @@ fn process_navigate(
 ) {
     let pid = &trigger.event().payload.process_id;
     let Ok(process_id) = pid.parse::<ProcessId>() else {
-        tracing::warn!("Invalid process ID from navigate event: {pid}");
+        warn!("Invalid process ID from navigate event: {pid}");
         return;
     };
     if let Some(entity) = ProcessIndexLookup(&process_index).get(&process_id)

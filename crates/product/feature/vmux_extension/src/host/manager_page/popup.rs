@@ -1,8 +1,7 @@
-use bevy_app::prelude::*;
+use bevy::prelude::*;
 #[cfg(all(test, target_os = "macos"))]
 use bevy_cef::prelude::Browsers;
 use bevy_cef::prelude::{HostWindow, JsEmitEventPlugin};
-use bevy_ecs::prelude::*;
 use vmux_api::extension::{
     ExtRow, ExtensionPopupAnchor, ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest,
     ExtensionPopupEvent, ExtensionPopupOpenRequest,
@@ -72,7 +71,7 @@ pub(crate) struct CloseRequest {
     pub(crate) window_id: i32,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
+#[derive(bevy::ecs::system::SystemParam)]
 struct PopupHost<'w, 's> {
     popups: Query<
         'w,

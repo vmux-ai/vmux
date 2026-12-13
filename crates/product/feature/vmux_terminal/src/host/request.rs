@@ -1,6 +1,5 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
+use bevy::ecs::relationship::Relationship;
+use bevy::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::service::ServiceMessageSet;
 

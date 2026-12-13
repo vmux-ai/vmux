@@ -1,8 +1,6 @@
-use bevy_time::Time;
 use std::path::PathBuf;
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
@@ -69,7 +67,7 @@ fn spawn_layout_requested_content(
 
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
-#[derive(bevy_ecs::system::SystemParam)]
+#[derive(bevy::ecs::system::SystemParam)]
 struct PageOpenDirectory<'w, 's> {
     saved_launches: Query<'w, 's, &'static TerminalLaunch, With<Stack>>,
     tabs: TabHierarchy<'w, 's>,
@@ -164,7 +162,7 @@ fn handle_page_open(
                 commands.entity(entity).insert(PageOpenHandled);
                 continue;
             }
-            tracing::warn!("no terminal pane for pid {pid}; spawning new");
+            warn!("no terminal pane for pid {pid}; spawning new");
         }
         let (saved_launch, cwd) = match directories.select(task, restoring, &parsed) {
             Ok(selected) => selected,
@@ -173,10 +171,17 @@ fn handle_page_open(
                 continue;
             }
         };
-        let title = cwd
-            .as_ref()
-            .map(|cwd| format!("Terminal ({})", cwd.display()))
-            .unwrap_or_else(|| "Terminal".to_string());
+        let title = match cwd.as_deref() {
+            Some(dir) => match dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+            {
+                Some(name) => format!("Terminal ({name})"),
+                None => format!("Terminal ({})", vmux_path::DisplayPath::project(dir)),
+            },
+            None => "Terminal".to_string(),
+        };
         let previous = children
             .get(task.stack)
             .map(|children| children.iter().collect::<Vec<_>>())
@@ -208,7 +213,7 @@ fn handle_page_open(
                 url: TerminalPlugin::url().to_string(),
                 title,
                 bg_color: None,
-                ..Default::default()
+                ..default()
             },
         ));
         commands.entity(entity).insert(PageOpenHandled);

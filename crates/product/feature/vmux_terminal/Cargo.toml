@@ -29,13 +29,9 @@ vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy_app = { workspace = true }
+bevy = { workspace = true }
 bevy_cef = { workspace = true }
 bevy_ecs = { workspace = true }
-bevy_input = { workspace = true }
-bevy_math = { workspace = true }
-bevy_time = { workspace = true }
-bevy_transform = { workspace = true }
 sysinfo = "0.38"
 tokio = { workspace = true }
 url = { workspace = true }

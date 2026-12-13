@@ -1,5 +1,4 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_api::extension::{ExtInstallPhase, ExtInstallProgress};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationError, OperationState, OperationTarget,

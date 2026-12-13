@@ -1,9 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
 use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
@@ -59,7 +58,7 @@ impl PendingEventDispatch<'_, '_> {
             .count()
             + queued.get(extension_id).copied().unwrap_or(0);
         if count >= BridgeEvent::MAX_PENDING_EVENTS {
-            tracing::error!("extension bridge event queue overflow for extension {extension_id}");
+            bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
             if let Err(error) = ExtensionBridge(server).send(
                 extension_id,
                 BridgeServerMessage::Fatal(ExtensionApiError::new(
@@ -67,7 +66,7 @@ impl PendingEventDispatch<'_, '_> {
                     "extension bridge event queue exceeded 256 entries",
                 )),
             ) {
-                tracing::warn!("failed to send extension bridge error: {error}");
+                bevy::log::warn!("failed to send extension bridge error: {error}");
             }
             return;
         }
@@ -92,7 +91,7 @@ impl PendingEventDispatch<'_, '_> {
         if let Err(error) =
             ExtensionBridge(server).send(extension_id, BridgeServerMessage::Event(event))
         {
-            tracing::warn!("failed to send extension bridge event: {error}");
+            bevy::log::warn!("failed to send extension bridge event: {error}");
         }
     }
 }
@@ -137,7 +136,7 @@ fn forward_model_events(
                 && conformance_sent.insert(extension_id)
             {
                 let Ok(value) = serde_json::to_value(event) else {
-                    tracing::error!("failed to serialize extension model event");
+                    bevy::log::error!("failed to serialize extension model event");
                     continue;
                 };
                 pending.queue(
@@ -187,7 +186,7 @@ fn fire_conformance_wake_timer(
         }
         wake.deadline = None;
         let Ok(snapshot) = serde_json::to_value(*model) else {
-            tracing::error!("failed to serialize extension model snapshot");
+            bevy::log::error!("failed to serialize extension model snapshot");
             continue;
         };
         pending.queue(

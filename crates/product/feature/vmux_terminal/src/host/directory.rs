@@ -1,5 +1,4 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressUiState,
     PageAddressUiStatePatch,
@@ -17,7 +16,7 @@ use crate::Terminal;
 
 pub(super) struct DirectoryPlugin;
 
-impl bevy_app::Plugin for DirectoryPlugin {
+impl bevy::app::Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_service_message::<Received>()
             .add_service_message::<Entries>()
@@ -134,7 +133,7 @@ fn receive(
         listing.pending = false;
         listing.directories = event.directories.clone();
         if let Some(error) = &event.error {
-            tracing::warn!(%error, "terminal directory listing failed");
+            warn!(%error, "terminal directory listing failed");
         }
     }
 }
@@ -219,8 +218,14 @@ fn publish(
             });
             options.push(option);
         }
-        let mut entry =
-            AddressOption::file(vmux_path::DisplayPath::project(&cwd.0), path.clone(), true);
+        let display = vmux_path::DisplayPath::project(&cwd.0);
+        let segments: Vec<&str> = display.split('/').filter(|part| !part.is_empty()).collect();
+        let entry_label = if segments.len() > 3 {
+            format!("…/{}", segments[segments.len() - 2..].join("/"))
+        } else {
+            display
+        };
+        let mut entry = AddressOption::file(entry_label, path.clone(), true);
         entry.intent = None;
         let mut address = PageAddress {
             owner: entity.to_bits(),
@@ -266,7 +271,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::message::Messages;
+    use bevy::ecs::message::Messages;
     use vmux_api::protocol::ServiceMessage;
     use vmux_ecs::service::ServiceInbound;
 
@@ -280,7 +285,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                MinimalPlugins,
                 super::super::input_queue::InputQueuePlugin,
                 DirectoryPlugin,
             ))
@@ -434,5 +439,18 @@ mod tests {
                 .iter()
                 .any(|request| matches!(request.0, ClientMessage::ChangeProcessDirectory { .. }))
         );
+    }
+
+    #[test]
+    fn deep_directory_paths_shorten_breadcrumb_label_while_keeping_full_path() {
+        let mut fixture = TerminalFixture::new();
+        fixture.receive(ServiceMessage::ProcessDirectory {
+            process_id: fixture.process_id,
+            cwd: "/tmp/vmux-demo-shot/projects/pulse-api".into(),
+            ready: true,
+        });
+        let entry = &fixture.address().paths[0].entry;
+        assert_eq!(entry.label, "…/projects/pulse-api");
+        assert_eq!(entry.path, "/tmp/vmux-demo-shot/projects/pulse-api");
     }
 }

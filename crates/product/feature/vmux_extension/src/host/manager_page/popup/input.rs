@@ -1,6 +1,5 @@
-use bevy_app::prelude::*;
+use bevy::prelude::*;
 use bevy_cef::prelude::Receive;
-use bevy_ecs::prelude::*;
 use vmux_api::extension::{
     ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest, ExtensionPopupOpenRequest,
     ExtensionPopupSizeEvent,

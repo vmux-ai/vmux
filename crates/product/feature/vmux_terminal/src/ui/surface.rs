@@ -255,7 +255,7 @@ impl Viewport {
         .send();
         #[cfg(host)]
         if let Err(error) = &result {
-            tracing::warn!(%error, "terminal viewport report failed");
+            bevy::log::warn!(%error, "terminal viewport report failed");
         }
         result.is_ok()
     }

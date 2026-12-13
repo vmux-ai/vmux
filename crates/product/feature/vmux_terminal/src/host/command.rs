@@ -1,7 +1,7 @@
 use vmux_command::CommandInvocation;
 
 #[vmux_command::command(message)]
-#[derive(bevy_ecs::prelude::Message)]
+#[derive(bevy::prelude::Message)]
 pub(super) struct TerminalCloseRequest;
 
 impl TryFrom<&CommandInvocation> for TerminalCloseRequest {
@@ -15,7 +15,7 @@ impl TryFrom<&CommandInvocation> for TerminalCloseRequest {
 }
 
 #[vmux_command::command(message)]
-#[derive(bevy_ecs::prelude::Message)]
+#[derive(bevy::prelude::Message)]
 pub(super) struct TerminalNextRequest;
 
 impl TryFrom<&CommandInvocation> for TerminalNextRequest {
@@ -27,7 +27,7 @@ impl TryFrom<&CommandInvocation> for TerminalNextRequest {
 }
 
 #[vmux_command::command(message)]
-#[derive(bevy_ecs::prelude::Message)]
+#[derive(bevy::prelude::Message)]
 pub(super) struct TerminalPrevRequest;
 
 impl TryFrom<&CommandInvocation> for TerminalPrevRequest {
@@ -39,7 +39,7 @@ impl TryFrom<&CommandInvocation> for TerminalPrevRequest {
 }
 
 #[vmux_command::command(message)]
-#[derive(bevy_ecs::prelude::Message)]
+#[derive(bevy::prelude::Message)]
 pub(super) struct TerminalClearRequest;
 
 impl TryFrom<&CommandInvocation> for TerminalClearRequest {
@@ -53,7 +53,7 @@ impl TryFrom<&CommandInvocation> for TerminalClearRequest {
 }
 
 #[vmux_command::command(message)]
-#[derive(bevy_ecs::prelude::Message)]
+#[derive(bevy::prelude::Message)]
 pub(super) struct CopyModeRequest;
 
 impl TryFrom<&CommandInvocation> for CopyModeRequest {
@@ -83,7 +83,7 @@ mod tests {
             .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
             .filter(|tool| {
                 let invocation = vmux_command::CommandInvocation::new(
-                    bevy_ecs::prelude::Entity::PLACEHOLDER,
+                    bevy::prelude::Entity::PLACEHOLDER,
                     &tool.name,
                 );
                 TerminalCloseRequest::try_from(&invocation).is_ok()
@@ -108,10 +108,8 @@ mod tests {
             ],
         );
         for tool in tools {
-            let invocation = vmux_command::CommandInvocation::new(
-                bevy_ecs::prelude::Entity::PLACEHOLDER,
-                tool.name,
-            );
+            let invocation =
+                vmux_command::CommandInvocation::new(bevy::prelude::Entity::PLACEHOLDER, tool.name);
             let dispatches = TerminalCloseRequest::try_from(&invocation).is_ok()
                 || TerminalNextRequest::try_from(&invocation).is_ok()
                 || TerminalPrevRequest::try_from(&invocation).is_ok()

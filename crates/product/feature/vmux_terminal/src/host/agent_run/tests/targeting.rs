@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{LastActivatedAt, PageMetadata};
@@ -40,7 +39,7 @@ fn collect_run_candidates(
 #[test]
 fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .init_resource::<RunTerminalCandidateOutput>()
         .add_systems(Update, collect_run_candidates);
 
@@ -86,7 +85,7 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
 #[test]
 fn run_terminal_candidates_require_agent_run_marker() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .init_resource::<RunTerminalCandidateOutput>()
         .add_systems(Update, collect_run_candidates);
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -146,7 +145,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
     std::fs::create_dir_all(&current).unwrap();
     std::fs::create_dir_all(&stale).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .init_resource::<RunTerminalCandidateOutput>()
         .add_systems(Update, collect_run_candidates);
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -231,7 +230,7 @@ fn collect_run_bucket_panes(
 #[test]
 fn run_terminal_bucket_panes_include_pure_terminal_layout_panes() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .init_resource::<RunTerminalBucketPaneOutput>()
         .add_systems(Update, collect_run_bucket_panes);
     app.world_mut().spawn(crate::TerminalPlugin::manifest());
@@ -278,11 +277,8 @@ fn touch_reused_run_pane_spawn_seq(
 #[test]
 fn reusable_run_pane_touch_refreshes_spawn_seq() {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .add_systems(Update, touch_reused_run_pane_spawn_seq);
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .add_systems(Update, touch_reused_run_pane_spawn_seq);
 
     let reused = app.world_mut().spawn((Pane, SpawnSeq(2))).id();
     app.world_mut().spawn(SpawnCounter::default());
@@ -336,14 +332,11 @@ fn split_run_placed(
 #[test]
 fn split_run_pane_becomes_newest_for_followup_placement() {
     let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        LayoutContractPlugin,
-    ))
-    .init_resource::<SplitRunPaneOutput>()
-    .add_plugins(PlacementPlugin)
-    .add_observer(split_run_placed)
-    .add_systems(Update, split_run_pane.before(PlacementCommitSet));
+    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
+        .init_resource::<SplitRunPaneOutput>()
+        .add_plugins(PlacementPlugin)
+        .add_observer(split_run_placed)
+        .add_systems(Update, split_run_pane.before(PlacementCommitSet));
 
     let tab = app
         .world_mut()
@@ -362,7 +355,7 @@ fn split_run_pane_becomes_newest_for_followup_placement() {
         .entity_mut(browser_stack)
         .insert(PageMetadata {
             url: "https://news.ycombinator.com".into(),
-            ..Default::default()
+            ..default()
         });
     app.insert_resource(SplitRunPaneInput { pane: browser_pane });
 
@@ -453,7 +446,7 @@ fn focus_reused_run(
 #[test]
 fn reused_run_terminal_focus_activates_stack_pane_and_tab() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+    app.add_plugins(MinimalPlugins)
         .add_systems(Update, focus_reused_run);
     let tab = app
         .world_mut()
@@ -491,7 +484,7 @@ fn split_run_stacks_into_cached_terminal_bucket_pane() {
     let terminal_pane = Entity::from_bits(20);
     let region = AgentTerminalRegion {
         run_pane: Some(terminal_pane),
-        ..Default::default()
+        ..default()
     };
     let candidates = [RunTerminalCandidate {
         terminal: Entity::from_bits(19),
@@ -513,7 +506,7 @@ fn split_run_keeps_cached_terminal_bucket_after_process_exits() {
     let terminal_pane = Entity::from_bits(20);
     let region = AgentTerminalRegion {
         run_pane: Some(terminal_pane),
-        ..Default::default()
+        ..default()
     };
     let candidates = [];
 

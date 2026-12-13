@@ -1,4 +1,3 @@
-use bevy_time::{Timer, TimerMode};
 #[cfg(target_os = "macos")]
 use std::collections::{HashMap, HashSet};
 #[cfg(target_os = "macos")]
@@ -6,6 +5,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 #[cfg(any(target_os = "macos", test))]
 use std::time::Instant;
+
+use bevy::prelude::*;
 
 use discovery::DiscoveryGate;
 pub(super) use discovery::{LocalProcess, ProcSample, ProcessSnapshot};

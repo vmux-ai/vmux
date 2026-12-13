@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_window::{MonitorSelection, WindowMode, WindowPosition};
+use bevy::prelude::*;
+use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
 use vmux_ecs::PageMetadata;
 use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{CloseStackRequest, Stack};

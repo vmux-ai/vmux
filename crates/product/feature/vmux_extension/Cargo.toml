@@ -16,7 +16,7 @@ default = []
 conformance = ["host"]
 filesystem = ["dep:vmux_job", "dep:vmux_path", "dep:sha2"]
 host = [
-    "filesystem", "vmux_ecs/host", "vmux_ecs/product", "dep:vmux_layout", "dep:bevy_cef", "dep:bevy_tasks", "dep:bevy_window", "dep:tracing",
+    "filesystem", "vmux_ecs/host", "vmux_ecs/product", "dep:vmux_layout", "dep:bevy", "dep:bevy_cef",
     "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
     "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_tool", "dep:zip",
@@ -37,10 +37,8 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = t
 sha2 = { version = "0.10", optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
+bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
-bevy_tasks = { workspace = true, optional = true }
-bevy_window = { workspace = true, optional = true }
-tracing = { version = "0.1", optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 polling = { workspace = true, optional = true }

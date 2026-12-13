@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 
 use super::bridge::{BridgeAuthorization, ExtensionBridgeServer};
 use super::load::PreparedExtensions;
@@ -10,7 +9,7 @@ use crate::{Catalog, ExtensionSet, ProfileId};
 
 pub(super) struct AccessPlugin;
 
-impl bevy_app::prelude::Plugin for AccessPlugin {
+impl bevy::prelude::Plugin for AccessPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<BridgeAuthorizationRevoked>()
             .add_systems(Update, project.in_set(AccessSet).after(ExtensionSet::Step));
@@ -111,7 +110,7 @@ mod tests {
         CorePlugin, Grant, Install, Root, Seed, Ticket, Toggle, Uninstall, WriteCompleted,
         WriteTaskRequest,
     };
-    use bevy_ecs::system::SystemState;
+    use bevy::ecs::system::SystemState;
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
 
     const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

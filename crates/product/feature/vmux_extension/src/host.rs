@@ -2,9 +2,8 @@ use std::time::Duration;
 
 use crate::filesystem::FilesystemPlugin;
 use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemState;
+use bevy::ecs::system::SystemState;
+use bevy::prelude::*;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeView,
 };
@@ -83,7 +82,7 @@ impl Plugin for ExtensionPlugin {
                 prepared
             }
             Err(error) => {
-                tracing::error!(%error, "failed to prepare extensions; starting without them");
+                bevy::log::error!(%error, "failed to prepare extensions; starting without them");
                 unsafe { std::env::remove_var("VMUX_LOAD_EXTENSIONS") };
                 PreparedExtensions::default()
             }

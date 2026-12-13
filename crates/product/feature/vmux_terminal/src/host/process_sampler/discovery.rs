@@ -1,6 +1,7 @@
-use bevy_time::{Timer, TimerMode};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
+
+use bevy::prelude::*;
 
 pub(in crate::host) struct ProcessSnapshot {
     pub samples: HashMap<u32, ProcSample>,

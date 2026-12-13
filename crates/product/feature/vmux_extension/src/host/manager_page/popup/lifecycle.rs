@@ -1,4 +1,4 @@
-use bevy_ecs::prelude::*;
+use bevy::prelude::*;
 use vmux_api::extension::{ExtRow, ExtensionPopupEvent, ExtensionPopupSizeEvent};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::overlay::WindowOverlay;
