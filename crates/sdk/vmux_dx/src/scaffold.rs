@@ -135,51 +135,58 @@ fn start() {
 "#;
 
 const MOBILE_MAIN: &str = r#"use bevy_ecs::prelude::*;
-use dioxus::prelude::*;
+use dioxus::prelude::{component, *};
 use vmux_sdk::prelude::*;
 
 fn main() {
+    let config = MobileHostConfig::new("__NAME__").page(&HOME_PAGE);
     App::new()
-        .add_plugins((MinimalPlugins, MobileAppPlugin))
+        .add_plugins((MobilePlugins.set(MobileHostPlugin::new(config)), HomePlugin))
         .run();
 }
 
-struct MobileAppPlugin;
+static HOME_PAGE: Page = Page::pane("app://home/", HomeView)
+    .titled("__NAME__")
+    .with_permissions(&[HomeUiState::PERMISSION]);
 
-impl Plugin for MobileAppPlugin {
+struct HomePlugin;
+
+impl Plugin for HomePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<MobileUiState, MobileEvent>::default())
-            .add_systems(Startup, setup_screen);
+        app.add_plugins(UiPlugin::<HomeUiState, HomeEvent>::default())
+            .add_observer(attach_home);
     }
 }
 
 #[component]
-fn MobileScreenView(title: String) -> Element {
+fn HomeView() -> Element {
+    let binding = use_ui_state::<HomeUiState>();
+    let title = binding.state.read().title.clone();
     rsx! {
-        section { class: "min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6",
+        main { class: "min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6",
             h1 { class: "text-xl font-semibold tracking-tight", "{title}" }
         }
     }
 }
 
-fn setup_screen(mut writer: UiStateWriter<MobileUiState>, mut commands: Commands) {
-    let screen = commands
-        .spawn(UiSurface::new(
-            "mobile://home/",
-            "__NAME__",
-            &[MobileUiState::PERMISSION, MobileEvent::PERMISSION],
-        ))
-        .id();
-    writer.push(screen, MobileUiState { title: "__NAME__".into() });
+fn attach_home(
+    trigger: On<Add<UiIpcReady>>,
+    pages: Query<(), With<HostedPage>>,
+    mut writer: UiStateWriter<HomeUiState>,
+) {
+    let page = trigger.event_target();
+    if pages.contains(page) {
+        writer.push(page, HomeUiState { title: "__NAME__".into() });
+    }
 }
 
 #[ui_state(Default, Eq)]
-struct MobileUiState {
+struct HomeUiState {
     title: String,
 }
 
 #[ui_event(Eq)]
-struct MobileEvent {}
+struct HomeEvent {}
 "#;
 
 const SERVICE_MAIN: &str = r#"use std::net::SocketAddr;
@@ -258,7 +265,7 @@ impl ScaffoldTemplate {
             Self::Desktop => ("\"window-native\", \"ui\"", ui_deps),
             Self::Web => ("\"web\"", ui_deps),
             Self::Tui => ("\"ecs\", \"flex\"", ""),
-            Self::Mobile => ("\"ui\"", ui_deps),
+            Self::Mobile => ("\"mobile-native\", \"ui\"", ui_deps),
             Self::Service => ("\"http-server\", \"runner\"", ""),
             Self::ReactVite => ("\"ui-bridge\"", ""),
         };

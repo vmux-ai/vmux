@@ -40,12 +40,15 @@ js-sdk = [
 ]
 mobile = [
     "dep:dioxus",
-    "dep:dioxus-ssr",
     "dep:rkyv",
     "dep:serde",
     "dep:vmux_api",
     "dep:vmux_sdk",
-    "vmux_sdk/ui",
+    "vmux_sdk/mobile",
+]
+mobile-native = [
+    "mobile",
+    "vmux_sdk/mobile-native",
 ]
 service = [
     "dep:serde",

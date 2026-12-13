@@ -2,6 +2,8 @@
 pub use groups::DefaultPlugins;
 #[cfg(feature = "ecs")]
 pub use groups::MinimalPlugins;
+#[cfg(feature = "mobile")]
+pub use groups::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use groups::ServerPlugins;
 
