@@ -1,6 +1,8 @@
 use crate::host::editor::EditReadOnly;
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Entity, MessageReader, On, Plugin, Query, With};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Commands, Entity, MessageReader, On, Query, With};
 
 use super::editor::FileView;
 use super::file_lifecycle::SelfWrites;
@@ -114,7 +116,7 @@ fn apply(request: On<ApplyWorkspaceEdit>, mut edits: WorkspaceEdits) {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct WorkspaceEdits<'w, 's> {
     views: Query<'w, 's, (Entity, &'static FileView, EditReadOnly)>,
     parked: Query<

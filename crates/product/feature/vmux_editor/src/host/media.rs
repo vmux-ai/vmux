@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Entity, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
 use bevy_cef::prelude::set_media_allowlist;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::media::MediaKind;
 use vmux_ecs::event::{
     FileMediaEvent, FileOpenExternalRequest, FilePreviewItem, FilePreviewRequest, FilePreviewState,

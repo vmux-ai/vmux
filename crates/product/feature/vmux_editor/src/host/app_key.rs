@@ -1,8 +1,9 @@
 use crate::host::editor::EditReadOnly;
-use bevy::prelude::*;
-use bevy::prelude::{
-    App, Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Plugin, Query, Res,
-    With,
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{
+    Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, Res, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_command::{
@@ -394,7 +395,7 @@ mod tests {
             let find_sink = find.clone();
             let panel_sink = panel.clone();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_time::TimePlugin)
                 .add_plugins(KeyPlugin)
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<FileFindOpenRequest>| {
@@ -409,7 +410,7 @@ mod tests {
         fn issue(&mut self, caller: Entity, id: &str) {
             self.app
                 .world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<CommandInvocation>>()
+                .resource_mut::<bevy_ecs::message::Messages<CommandInvocation>>()
                 .write(CommandInvocation::new(caller, id));
             self.app.update();
         }
@@ -448,7 +449,7 @@ mod tests {
             let reopened = Arc::new(Mutex::new(Vec::new()));
             let sink = reopened.clone();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_time::TimePlugin)
                 .add_plugins(KeyPlugin)
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {
@@ -479,7 +480,7 @@ mod tests {
         fn submit(&mut self, stack: Option<Entity>, pick: CommandBarPick) {
             self.app
                 .world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<FileStatusPicked>>()
+                .resource_mut::<bevy_ecs::message::Messages<FileStatusPicked>>()
                 .write(FileStatusPicked { stack, pick });
             self.app.update();
         }

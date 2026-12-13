@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
 use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
@@ -26,7 +27,7 @@ mod queue;
 
 pub(super) struct HistoryReadPlugin;
 
-impl bevy::prelude::Plugin for HistoryReadPlugin {
+impl bevy_app::prelude::Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_session::history::HistoryPlugin>() {
             app.add_plugins(vmux_session::history::HistoryPlugin);

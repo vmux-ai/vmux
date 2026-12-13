@@ -1,5 +1,6 @@
 use super::super::document::Document;
 use super::*;
+use bevy_ecs::prelude::{Entity, World};
 use std::path::PathBuf;
 
 use crate::keymap::{KeyInput, Mods};

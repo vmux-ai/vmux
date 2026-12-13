@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
 use vmux_ecs::OperationPlugin;
 use vmux_ecs::event::{
     ExplorerCreateDirectoryPromptRequest, ExplorerCreateFilePromptRequest,

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
-use bevy::time::Real;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_time::Real;
+use bevy_time::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentTurnEnded, ProcessId};
@@ -207,6 +209,7 @@ fn handle_turn_ended(
 mod tests {
     use super::*;
     use crate::host::event::CommandOrigin;
+    use bevy_window::Window;
 
     struct AttentionFixture(App);
 
@@ -214,7 +217,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                bevy_time::TimePlugin,
                 vmux_layout::LayoutContractPlugin,
                 AttentionPlugin,
             ))
@@ -250,9 +253,9 @@ mod tests {
                 Window {
                     focused,
                     visible: true,
-                    ..default()
+                    ..Default::default()
                 },
-                bevy::window::PrimaryWindow,
+                bevy_window::PrimaryWindow,
             ));
         }
 
@@ -265,7 +268,7 @@ mod tests {
         fn send_attention(&mut self, entity: Entity) {
             self.0
                 .world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<AgentAttention>>()
+                .resource_mut::<bevy_ecs::message::Messages<AgentAttention>>()
                 .write(AgentAttention {
                     entity,
                     title: None,
@@ -276,7 +279,7 @@ mod tests {
         fn send_turn_ended(&mut self, anchor: ProcessId) {
             self.0
                 .world_mut()
-                .resource_mut::<bevy::ecs::message::Messages<AgentRequestInput>>()
+                .resource_mut::<bevy_ecs::message::Messages<AgentRequestInput>>()
                 .write(AgentRequestInput {
                     request_id: vmux_api::protocol::AgentRequestId::new(),
                     origin: CommandOrigin::Agent {
@@ -291,7 +294,7 @@ mod tests {
             let messages = self
                 .0
                 .world()
-                .resource::<bevy::ecs::message::Messages<AgentAttention>>();
+                .resource::<bevy_ecs::message::Messages<AgentAttention>>();
             let mut cursor = messages.get_cursor();
             cursor.read(messages).map(|a| a.entity).collect()
         }
@@ -300,7 +303,7 @@ mod tests {
             let messages = self
                 .0
                 .world()
-                .resource::<bevy::ecs::message::Messages<OsNotify>>();
+                .resource::<bevy_ecs::message::Messages<OsNotify>>();
             let mut cursor = messages.get_cursor();
             cursor.read(messages).count()
         }
@@ -333,7 +336,7 @@ mod tests {
         fixture
             .0
             .world_mut()
-            .resource_mut::<bevy::ecs::message::Messages<BellReceived>>()
+            .resource_mut::<bevy_ecs::message::Messages<BellReceived>>()
             .write(BellReceived { process_id: pid });
         fixture.0.update();
         assert_eq!(fixture.attentions(), vec![agent]);
@@ -346,7 +349,7 @@ mod tests {
         fixture
             .0
             .world_mut()
-            .resource_mut::<bevy::ecs::message::Messages<BellReceived>>()
+            .resource_mut::<bevy_ecs::message::Messages<BellReceived>>()
             .write(BellReceived {
                 process_id: ProcessId::new(),
             });

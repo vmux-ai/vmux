@@ -18,7 +18,7 @@ impl SearchFixture {
         std::fs::write(&anchor, "").expect("anchor");
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_time::TimePlugin,
             crate::contract::ContractPlugin,
             SearchPlugin,
             crate::host::explorer::ExplorerPlugin,

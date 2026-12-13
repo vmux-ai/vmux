@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::team::{Profile, User};
 use vmux_ecs::{EntityTarget, PageMetadata};
 use vmux_session::{

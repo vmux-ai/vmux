@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::push::PushWorld;
 use super::{ChatProjection, PushState};

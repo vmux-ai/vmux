@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::path::Path;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::FileCheckoutPreviewRequest;

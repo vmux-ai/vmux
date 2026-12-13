@@ -10499,10 +10499,12 @@ version = "0.0.35"
 dependencies = [
  "agent-client-protocol",
  "base64",
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
+ "bevy_time",
+ "bevy_window",
  "chrono",
  "crossbeam-channel",
  "image",
@@ -11036,9 +11038,13 @@ name = "vmux_editor"
 version = "0.0.35"
 dependencies = [
  "base64",
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_math",
  "bevy_reflect",
+ "bevy_tasks",
+ "bevy_time",
+ "bevy_transform",
  "chardetng",
  "crossbeam-channel",
  "dioxus",
@@ -11814,11 +11820,12 @@ name = "vmux_session"
 version = "0.0.35"
 dependencies = [
  "base64",
- "bevy",
  "bevy_app",
  "bevy_asset",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
+ "bevy_time",
  "chrono",
  "dioxus",
  "dioxus-html",

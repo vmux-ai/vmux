@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use vmux_ecs::UiEvent;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     FileDirectoryActivateRequest, FileDirectoryAscendRequest, FileDirectoryBackRequest,
     FileDirectoryDescendRequest, FileDirectoryNextRequest, FileDirectoryOpenRequest,

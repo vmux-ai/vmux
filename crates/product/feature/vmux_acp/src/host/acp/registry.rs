@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_artifact::package_path::Sha256Digest;
 

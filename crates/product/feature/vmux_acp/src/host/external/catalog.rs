@@ -2,8 +2,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AcpProviderSession;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
@@ -33,7 +34,7 @@ pub(super) struct CatalogTimeout;
 
 pub(super) struct CatalogPlugin;
 
-impl bevy::prelude::Plugin for CatalogPlugin {
+impl bevy_app::prelude::Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);

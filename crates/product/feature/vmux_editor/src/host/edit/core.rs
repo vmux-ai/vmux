@@ -3,8 +3,7 @@ use super::undo::History;
 use std::ops::Range;
 
 use crate::host::edit::buffer::{BufferOps, TextBufferMut, TextBufferOps};
-use bevy::ecs::query::QueryData;
-use bevy::prelude::*;
+use bevy_ecs::query::QueryData;
 
 use crate::edit::buffer::TextBuffer;
 #[cfg(test)]

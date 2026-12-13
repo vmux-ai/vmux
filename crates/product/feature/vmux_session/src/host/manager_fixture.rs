@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::UiStateWrite;
 
 use crate::state::ManagerUiState;
@@ -13,7 +14,7 @@ impl ManagerFixture {
     pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, ManagerFixturePlugin));
+        app.add_plugins((bevy_time::TimePlugin, ManagerFixturePlugin));
         let profile = vmux_ecs::profile::Profile::named("manager-fixture");
         app.world_mut().spawn((
             vmux_ecs::profile::ActiveProfile(profile.clone()),

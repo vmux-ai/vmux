@@ -2,9 +2,11 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::prelude::{
-    App, Commands, Component, Entity, Message, MessageReader, Name, On, Plugin, Query, SystemSet,
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, Message, MessageReader, Name, On, Query, SystemSet,
 };
 use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
@@ -242,7 +244,7 @@ mod tests {
     impl Harness {
         fn start() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, ServerRequestPlugin));
+            app.add_plugins((bevy_time::TimePlugin, ServerRequestPlugin));
             app.update();
             let inputs = {
                 let world = app.world_mut();

@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
@@ -500,7 +501,7 @@ mod tests {
         let path_str = path.to_string_lossy().into_owned();
 
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AttachmentsPlugin))
+        app.add_plugins((bevy_time::TimePlugin, AttachmentsPlugin))
             .init_resource::<RecordedCommandBarAttachments>()
             .add_observer(capture_command_bar);
         let webview = app.world_mut().spawn_empty().id();

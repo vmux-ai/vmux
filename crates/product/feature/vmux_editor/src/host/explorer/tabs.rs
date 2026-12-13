@@ -3,9 +3,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use vmux_ecs::UiEvent;
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
 use bevy_cef::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
+use bevy_reflect::prelude::*;
 use vmux_ecs::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
 
 use super::{ExplorerState, OpenEditorsDirty, TabsPlugin};
@@ -347,7 +350,7 @@ fn sync_open_editors(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct Delivery<'w, 's> {
     views: Query<'w, 's, (), With<FileView>>,
     browsers: Option<NonSend<'w, Browsers>>,
@@ -423,7 +426,7 @@ fn emit_open_editors(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct EditorStacks<'w, 's> {
     views: Query<'w, 's, &'static FileView>,
     child_of: Query<'w, 's, &'static ChildOf>,

@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{EntityTarget, PageMetadata, PageNavigation};
 use vmux_flex::Visibility;

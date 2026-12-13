@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::event::*;
 use vmux_ecs::{JobWake, TaskPoll};
 

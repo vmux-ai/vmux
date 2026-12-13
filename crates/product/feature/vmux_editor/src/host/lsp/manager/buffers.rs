@@ -3,7 +3,7 @@ use crate::lsp::registry::ServerSpec;
 use std::path::Path;
 use vmux_setting::AppSettings;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
 use super::{BufferSnapshot, BufferStamp, LspManager, LspOrigin, RequestStamp};

@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::protocol::AgentAttachment;
 use vmux_session::SessionId;

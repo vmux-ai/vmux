@@ -256,7 +256,7 @@ fn connect(
     let cwd = match projects.path() {
         Ok(path) => path.to_path_buf(),
         Err(error) => {
-            bevy::log::warn!("agent setup cannot start: {error}");
+            tracing::warn!("agent setup cannot start: {error}");
             draft.failed = true;
             return;
         }

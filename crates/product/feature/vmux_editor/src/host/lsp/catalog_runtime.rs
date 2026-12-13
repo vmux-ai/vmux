@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
@@ -416,7 +417,7 @@ fn written(
             continue;
         }
         if !matches!(result.0, Ok(Ok(()))) {
-            bevy::log::warn!("LSP registry cache write failed");
+            tracing::warn!("LSP registry cache write failed");
         }
         commands
             .entity(entity)
@@ -484,7 +485,8 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::{Add, App, Commands, Entity, Name, On, Plugin, With};
+    use bevy_app::prelude::{App, Plugin};
+    use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, With};
     use std::time::{Duration, Instant};
     use vmux_ecs::profile::Profile;
 

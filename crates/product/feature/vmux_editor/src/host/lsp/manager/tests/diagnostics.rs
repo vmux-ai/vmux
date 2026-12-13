@@ -444,7 +444,7 @@ fn drain_empties_outbox() {
     let mut app = App::new();
     let (outbox, inbox) = LspDiagnosticsSender::channel();
     let probe = inbox.0.clone();
-    app.add_plugins(MinimalPlugins);
+    app.add_plugins(bevy_time::TimePlugin);
     app.world_mut().spawn(inbox);
     outbox.send(PathDiagnostics {
         path: PathBuf::from("/x.rs"),
@@ -476,8 +476,12 @@ fn diagnostics_map_through_editor() {
     let path = PathBuf::from("/tmp/vmux_lsp_editor.rs");
     let mut app = App::new();
     let (outbox, inbox) = LspDiagnosticsSender::channel();
-    app.add_plugins((MinimalPlugins, vmux_lsp::LspPlugin, DiagnosticsPlugin))
-        .insert_non_send(Browsers::default());
+    app.add_plugins((
+        bevy_time::TimePlugin,
+        vmux_lsp::LspPlugin,
+        DiagnosticsPlugin,
+    ))
+    .insert_non_send(Browsers::default());
     app.world_mut().spawn(inbox);
     let (_, lint_rx) = crossbeam_channel::unbounded();
     app.world_mut()
@@ -582,8 +586,12 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let mut app = App::new();
     let (_outbox, inbox) = LspDiagnosticsSender::channel();
     let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
-    app.add_plugins((MinimalPlugins, vmux_lsp::LspPlugin, DiagnosticsPlugin))
-        .insert_non_send(Browsers::default());
+    app.add_plugins((
+        bevy_time::TimePlugin,
+        vmux_lsp::LspPlugin,
+        DiagnosticsPlugin,
+    ))
+    .insert_non_send(Browsers::default());
     app.world_mut().spawn(inbox);
     app.world_mut()
         .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));

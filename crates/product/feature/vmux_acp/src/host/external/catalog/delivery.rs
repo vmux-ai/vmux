@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline};
@@ -19,7 +20,7 @@ use crate::host::acp::installed::Checked;
 
 pub(super) struct DeliveryPlugin;
 
-impl bevy::prelude::Plugin for DeliveryPlugin {
+impl bevy_app::prelude::Plugin for DeliveryPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

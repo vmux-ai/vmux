@@ -12,7 +12,7 @@ struct Node {
     children: Vec<usize>,
 }
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct History {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     nodes: Vec<Node>,
@@ -139,7 +139,8 @@ mod tests {
 
     use crate::edit::{Document, EditCommand, EditMode};
     use crate::host::editing::EditRequest;
-    use bevy::prelude::*;
+    use bevy_app::prelude::*;
+    use bevy_ecs::prelude::*;
 
     struct Doc {
         app: App,

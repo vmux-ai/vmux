@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult};

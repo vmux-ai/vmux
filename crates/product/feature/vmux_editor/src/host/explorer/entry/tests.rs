@@ -1,8 +1,8 @@
 use super::*;
 use crate::host::editor::FileView;
 use crate::host::explorer::{ExplorerState, ExplorerTree, ExplorerTreeDirty, UsesExplorerTree};
-use bevy::tasks::{IoTaskPool, futures_lite::future};
 use bevy_cef::prelude::Browsers;
+use bevy_tasks::{IoTaskPool, futures_lite::future};
 use std::path::Path;
 use std::sync::{
     Arc,
@@ -32,7 +32,7 @@ impl RenameFixture {
             std::fs::write(root.join("renamed.md"), "# Existing\n").unwrap();
         }
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .insert_non_send(Browsers::default())
             .add_plugins(ExplorerEntryPlugin);
         let view = app.world_mut().spawn_empty().id();
@@ -195,7 +195,7 @@ impl QueuedRenames {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .insert_non_send(Browsers::default())
             .add_plugins(ExplorerEntryPlugin);
         app.world_mut().flush();

@@ -1,5 +1,5 @@
 use super::*;
-use bevy::ecs::system::SystemState;
+use bevy_ecs::system::SystemState;
 use vmux_ecs::OperationState;
 
 struct Fixture {

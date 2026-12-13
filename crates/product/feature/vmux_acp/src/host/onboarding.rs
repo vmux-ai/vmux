@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_session::host::ProvidersChanged;
 use vmux_session::onboarding::AgentOption;
 use vmux_setting::AppSettings;
@@ -12,7 +13,7 @@ use vmux_session::{AgentId, RunState, Session, SessionId};
 
 pub(super) struct OnboardingPlugin;
 
-impl bevy::app::Plugin for OnboardingPlugin {
+impl bevy_app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PublishedProviders>()
             .add_message::<ProvidersChanged>()
@@ -204,7 +205,7 @@ pub(super) struct AgentCredential {
 }
 
 #[derive(Component)]
-struct CredentialScan(bevy::tasks::Task<AgentCredential>);
+struct CredentialScan(bevy_tasks::Task<AgentCredential>);
 
 fn capture(
     settings: Res<AppSettings>,
@@ -213,7 +214,7 @@ fn capture(
 ) {
     let shell = vmux_setting::AppSettingsOps(&settings).shell();
     let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-    let task = bevy::tasks::IoTaskPool::get().spawn(async move {
+    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = AgentKey(&shell).capture_shell();
         if let Some(wake) = wake {
             wake.wake();
@@ -265,7 +266,7 @@ impl AgentKey<'_> {
                     }
                 }
                 Ok(None) => {}
-                Err(error) => bevy::log::warn!("ACP credential could not be read: {error}"),
+                Err(error) => tracing::warn!("ACP credential could not be read: {error}"),
             }
         }
         environment
@@ -352,7 +353,7 @@ mod tests {
     #[test]
     fn credential_discovery_waits_for_startup_settings() {
         let mut app = App::new();
-        app.add_plugins(bevy::app::TaskPoolPlugin::default())
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(vmux_ecs::UiStatePlugin::<
                 vmux_session::onboarding::KeyEntryUiState,
             >::default())

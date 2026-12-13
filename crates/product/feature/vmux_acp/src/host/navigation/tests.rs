@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_time::Time;
 use vmux_ecs::UiEvent;
 use vmux_setting::AcpAgentConfig;
 
@@ -81,7 +82,7 @@ fn catalog_prefers_registry_name_then_config_then_id() {
 #[test]
 fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins(bevy_time::TimePlugin)
         .insert_resource(AppSettings::default())
         .add_message::<SwapStackSession>()
         .add_systems(Update, swap);
@@ -137,7 +138,7 @@ fn manager_target_preserves_requested_agent() {
 fn stale_inline_transition_restores_the_previous_view() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        bevy_time::TimePlugin,
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
         vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
     ))
@@ -487,8 +488,8 @@ impl SetupRouting {
         registration
             .add_plugins((vmux_start::StartPlugin, vmux_session::SessionPlugin))
             .insert_resource(AppSettings::default());
-        registration.world_mut().run_schedule(bevy::app::PreStartup);
-        registration.world_mut().run_schedule(bevy::app::Startup);
+        registration.world_mut().run_schedule(bevy_app::PreStartup);
+        registration.world_mut().run_schedule(bevy_app::Startup);
         let pools: Vec<_> = registration
             .world_mut()
             .query::<&vmux_ecs::page::PrewarmPage>()
@@ -497,7 +498,7 @@ impl SetupRouting {
             .collect();
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_time::TimePlugin,
             vmux_session::DomainPlugin,
             vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
             vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),

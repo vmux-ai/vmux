@@ -1,9 +1,8 @@
 use super::*;
 use crate::host::acp::registry::{Catalog, CatalogSource};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    App, Commands, Entity, On, Plugin, Query, Remove, Res, SystemSet, Update, With, Without,
-};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::CurrentProfile;
 
 mod delivery;

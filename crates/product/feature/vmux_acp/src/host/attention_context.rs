@@ -1,9 +1,10 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_window::prelude::*;
 use vmux_layout::stack::{FocusedStack, Stack};
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AttentionContext<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
+    windows: Query<'w, 's, &'static Window, With<bevy_window::PrimaryWindow>>,
     pub(super) focused: FocusedStack<'w, 's>,
     stacks: Query<'w, 's, (), With<Stack>>,
     child_of: Query<'w, 's, &'static ChildOf>,

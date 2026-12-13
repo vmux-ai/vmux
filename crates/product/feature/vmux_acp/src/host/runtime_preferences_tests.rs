@@ -1,4 +1,4 @@
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 
 use super::tests::TestSession;
 use super::*;
@@ -9,7 +9,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
     std::fs::write(directory.path().join("agent-modes.json"), "{").unwrap();
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin::default(),
+        bevy_app::TaskPoolPlugin::default(),
         vmux_session::QueuePlugin,
         vmux_session::preferences::PreferencesPlugin,
         super::RuntimePlugin,

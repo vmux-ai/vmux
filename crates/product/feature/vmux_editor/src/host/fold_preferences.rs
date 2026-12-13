@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use bevy::app::{App, Plugin, Update};
-use bevy::ecs::prelude::*;
-use bevy::ecs::system::SystemParam;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 pub use vmux_ecs::store::{
     Phase, State, StoreScope as Scope, StoreTicket as Ticket, StoreTicketClock as Clock,

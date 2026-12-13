@@ -3,7 +3,8 @@ use crate::host::lsp::store::Receipt;
 use std::collections::BTreeMap;
 use vmux_ecs::{Operation, OperationRetained, OperationTarget};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_ecs::event::InstallPhase;
 use vmux_job::{JobRequest, JobResult};

@@ -1,5 +1,6 @@
 use super::*;
-use bevy::prelude::{App, Name};
+use bevy_app::prelude::App;
+use bevy_ecs::prelude::Name;
 use vmux_ecs::Cwd;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
@@ -255,7 +256,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
     .unwrap();
 
     let mut app = App::new();
-    app.add_plugins((bevy::app::TaskPoolPlugin::default(), install::InstallPlugin))
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), install::InstallPlugin))
         .add_message::<ServiceRequest>()
         .add_message::<vmux_ecs::agent::SwapStackSession>();
     app.world_mut().spawn((

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::buffer::TextBuffer;
 use super::command::{EditMode, Selection};

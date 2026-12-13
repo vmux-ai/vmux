@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use vmux_ecs::event::InstallPhase;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::LspInstallProgress;
 use vmux_job::JobPlugin;
 use vmux_tool::io::{CloseTemporary, CreateTemporary};

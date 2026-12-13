@@ -1,7 +1,7 @@
-use bevy::prelude::IntoScheduleConfigs;
-use bevy::prelude::{
-    App, ChildOf, Commands, Entity, Has, MessageReader, Name, Plugin, Query, Res, Update, With,
-    Without,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::IntoScheduleConfigs;
+use bevy_ecs::prelude::{
+    ChildOf, Commands, Entity, Has, MessageReader, Name, Query, Res, With, Without,
 };
 use vmux_ecs::EntityTarget;
 use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
@@ -28,7 +28,7 @@ impl Plugin for SetupPlugin {
     }
 }
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 struct OfflineBlocked;
 
 fn queue(

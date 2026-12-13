@@ -41,13 +41,13 @@ mod basic;
 mod visual_and_mappings;
 
 pub(crate) struct Fixture {
-    world: bevy::prelude::World,
-    entity: bevy::prelude::Entity,
+    world: bevy_ecs::prelude::World,
+    entity: bevy_ecs::prelude::Entity,
 }
 
 impl Fixture {
     pub(crate) fn with_mappings(specs: &[vmux_api::editor::KeyMapping], leader: &str) -> Self {
-        let mut world = bevy::prelude::World::new();
+        let mut world = bevy_ecs::prelude::World::new();
         let entity = world
             .spawn((
                 VimKeymap::with_mappings(specs, leader),

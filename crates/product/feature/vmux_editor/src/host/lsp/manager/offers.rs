@@ -2,7 +2,8 @@ use crate::host::editor::EditReadOnly;
 use std::path::Path;
 use vmux_ecs::UiEvent;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use lsp_types::{HoverContents, MarkedString};
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{

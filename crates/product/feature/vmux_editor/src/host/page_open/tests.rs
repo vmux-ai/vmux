@@ -1,5 +1,5 @@
 use super::*;
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
 use vmux_ecs::PageOpenId;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::FileOpenEvent;
@@ -14,7 +14,7 @@ impl PageOpenFixture {
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_time::TimePlugin,
             NavigationPlugin,
             TabsPlugin,
             PageOpenPlugin,

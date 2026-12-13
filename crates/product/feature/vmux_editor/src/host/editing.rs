@@ -4,13 +4,15 @@ use crate::event::{
 };
 use crate::host::editor::Editor;
 use crate::host::editor::{Edit, EditReadOnly};
-use bevy::prelude::*;
-use bevy::prelude::{
-    App, Commands, Component, Entity, EntityEvent, Message, MessageReader, MessageWriter, On,
-    Plugin, Query, Res, With,
-};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
 #[cfg(test)]
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, EntityEvent, Message, MessageReader, MessageWriter, On, Query,
+    Res, With,
+};
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
@@ -316,7 +318,7 @@ fn reapply_keymap_on_change(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PreviewAccess<'w, 's> {
     checkout: crate::host::navigation::CheckoutContext<'w, 's>,
     previews: Query<'w, 's, (), With<crate::host::navigation::CheckoutPreview>>,

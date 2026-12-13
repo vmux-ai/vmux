@@ -2,7 +2,8 @@ use super::install_io::{Remove, Unlink};
 use super::install_runtime::{ConfigurationPending, Lease, Released};
 use super::package_path::PackageName;
 use super::store::{PackageStore, Receipt};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobPlugin, JobRequest, JobResult};
@@ -293,7 +294,8 @@ fn wake(ready: WakeReady<'_, '_>, wake: Option<Res<vmux_ecs::JobWake>>) {
 mod tests {
     use super::super::package_path::PackagePath;
     use super::*;
-    use bevy::prelude::{App, Entity};
+    use bevy_app::prelude::App;
+    use bevy_ecs::prelude::Entity;
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 

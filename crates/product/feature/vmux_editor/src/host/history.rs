@@ -1,5 +1,7 @@
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Entity, MessageReader, MessageWriter, Plugin, Query, With};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Commands, Entity, MessageReader, MessageWriter, Query, With};
 use vmux_ecs::PageMetadata;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
@@ -78,7 +80,7 @@ mod tests {
         fn opened(name: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_time::TimePlugin)
                 .add_plugins(vmux_ecs::page::PagePlugin)
                 .add_plugins(PrimitivesPlugin)
                 .add_plugins(NavigationPlugin)

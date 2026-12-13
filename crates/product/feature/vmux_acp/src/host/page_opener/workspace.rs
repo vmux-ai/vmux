@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AgentAttachment;
 use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
 use vmux_layout::space::FocusedSpace;

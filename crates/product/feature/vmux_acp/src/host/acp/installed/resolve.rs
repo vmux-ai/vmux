@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{Operation, OperationRetained, OperationState};

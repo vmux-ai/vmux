@@ -1,6 +1,7 @@
 use super::super::registry::{Distribution, PackageDist};
 use super::*;
-use bevy::prelude::{Add, App, Entity, Name, On, Plugin, ResMut, Resource};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Add, Entity, Name, On, ResMut, Resource};
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
@@ -36,7 +37,7 @@ fn configuration(
 
 struct IoGate {
     release: Vec<std::sync::mpsc::Sender<()>>,
-    tasks: Vec<bevy::tasks::Task<()>>,
+    tasks: Vec<bevy_tasks::Task<()>>,
     _owner: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -56,7 +57,7 @@ impl std::task::Wake for WakeChannel {
 impl IoGate {
     fn new() -> Self {
         let owner = IO_GATES.lock().unwrap_or_else(|poison| poison.into_inner());
-        let pool = bevy::tasks::IoTaskPool::get();
+        let pool = bevy_tasks::IoTaskPool::get();
         let (started, entered) = std::sync::mpsc::channel();
         let mut release = Vec::new();
         let mut tasks = Vec::new();
@@ -114,12 +115,12 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let mut app = App::new();
         app.init_resource::<Effects>().add_plugins((
-            bevy::app::TaskPoolPlugin::default(),
+            bevy_app::TaskPoolPlugin::default(),
             vmux_tool::ToolRuntimePlugin,
             AcpToolPlugin,
             FixtureIoPlugin,

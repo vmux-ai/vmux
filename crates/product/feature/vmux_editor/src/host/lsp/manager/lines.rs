@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use vmux_ecs::event::FileLine;
 use vmux_ecs::event::RefItem;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::{LspManager, LspPendingRequest, ReqKind};
 

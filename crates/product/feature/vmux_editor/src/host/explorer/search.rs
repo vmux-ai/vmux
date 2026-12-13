@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiIpcEventPlugin;
@@ -165,8 +166,8 @@ mod tests {
     use crate::host::editor::FileView;
     use crate::host::explorer::ExplorerPanelDefaults;
     use crate::host::explorer::panel::StackExplorerVisibility;
-    use bevy::ecs::message::Messages;
     use bevy_cef::prelude::Browsers;
+    use bevy_ecs::message::Messages;
     use vmux_ecs::event::ExplorerSearchRequest;
 
     use crate::lsp::manager::LspGoto;
@@ -179,7 +180,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
+        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let first_stack = app
             .world_mut()
@@ -253,7 +254,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
+        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/later.rs");
         app.world_mut()
@@ -306,7 +307,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
+        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let view = app
             .world_mut()
@@ -354,7 +355,7 @@ mod tests {
     #[test]
     fn explorer_goto_writes_lsp_goto_message() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SearchPlugin))
+        app.add_plugins((bevy_time::TimePlugin, SearchPlugin))
             .add_message::<LspGoto>();
         let entity = app
             .world_mut()
@@ -384,7 +385,7 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((MinimalPlugins, ContractPlugin, SearchPlugin));
+        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/a.rs");
         let view = app

@@ -1,5 +1,7 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_time::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{
     EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
@@ -19,7 +21,7 @@ use crate::AcpSessionId;
 
 pub(super) struct AttachPlugin;
 
-impl bevy::prelude::Plugin for AttachPlugin {
+impl bevy_app::prelude::Plugin for AttachPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
@@ -333,7 +335,7 @@ mod tests {
     #[test]
     fn acp_attach_gives_profile_agent_and_icon() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
@@ -378,7 +380,7 @@ mod tests {
     #[test]
     fn acp_attach_preserves_queued_prompts() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         app.add_systems(Update, queue_prompt.before(attach));
         let session = app.world_mut().spawn(vmux_session::Session).id();
@@ -407,7 +409,7 @@ mod tests {
     #[test]
     fn resumed_attachment_keeps_the_prompt_derived_title() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
@@ -442,7 +444,7 @@ mod tests {
     #[test]
     fn page_open_finishes_only_after_attachment_succeeds() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
@@ -486,7 +488,7 @@ mod tests {
     #[test]
     fn non_inline_attachment_retains_the_previous_surface_until_paint() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let navigation = vmux_ecs::PageOpenId::new();
@@ -548,7 +550,7 @@ mod tests {
     #[test]
     fn superseded_page_navigation_discards_pending_attachment() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let current = vmux_ecs::PageOpenId::new();
@@ -582,7 +584,7 @@ mod tests {
     #[test]
     fn despawned_session_attachment_is_discarded_without_panicking() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin));
+        app.add_plugins((bevy_time::TimePlugin, vmux_session::QueuePlugin));
         app.add_plugins(super::AttachPlugin);
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let stack = app.world_mut().spawn_empty().id();

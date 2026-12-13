@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcripts};
 
@@ -20,7 +21,7 @@ impl Plugin for HistoryPlugin {
                 Update,
                 (
                     resolve_queries,
-                    bevy::ecs::schedule::ApplyDeferred,
+                    bevy_ecs::schedule::ApplyDeferred,
                     apply_results,
                     sync,
                 )

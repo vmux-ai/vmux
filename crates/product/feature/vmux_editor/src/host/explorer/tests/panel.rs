@@ -221,7 +221,11 @@ fn collapse_all_leaves_the_root_expanded_and_nothing_else() {
 #[test]
 fn showing_the_panel_reveals_without_taking_the_caret() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TreePlugin, PanelPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TreePlugin,
+        PanelPlugin,
+    ));
     let stack = app
         .world_mut()
         .spawn(StackExplorerVisibility { visible: false })
@@ -255,7 +259,11 @@ fn showing_the_panel_reveals_without_taking_the_caret() {
 #[test]
 fn panel_visibility_is_shared_only_within_stack() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TreePlugin, PanelPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TreePlugin,
+        PanelPlugin,
+    ));
     let first_stack = app
         .world_mut()
         .spawn(StackExplorerVisibility { visible: true })
@@ -360,7 +368,10 @@ fn panel_open_reveals_current_file() {
 #[test]
 fn panel_width_clamps() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PanelPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        PanelPlugin,
+    ));
     app.update();
     let e = app
         .world_mut()
@@ -382,7 +393,10 @@ fn open_editors_track_on_navigate_and_close() {
     let dir = tmp.path().join("src");
     fs::create_dir(&dir).unwrap();
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TabsPlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        TabsPlugin,
+    ));
 
     let a = PathBuf::from("/proj/a.rs");
     let b = PathBuf::from("/proj/b.rs");

@@ -1,6 +1,7 @@
 use std::cmp::Reverse;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
 use vmux_command::{CommandBarWorkDirectory, ContributedPage, WriteCommandBarSnapshots};
 use vmux_ecs::{Cwd, EntityTarget, LastActivatedAt};

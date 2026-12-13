@@ -1,5 +1,6 @@
 use crate::host::event::CommandOrigin;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify};
 use vmux_command::WriteCommandRequests;
 use vmux_ecs::agent::AgentRequestReady;
@@ -17,7 +18,7 @@ pub(crate) enum CommandSet {
 
 pub(super) struct CommandPlugin;
 
-impl bevy::prelude::Plugin for CommandPlugin {
+impl bevy_app::prelude::Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
             app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);

@@ -1,6 +1,8 @@
 use crate::host::editor::EditReadOnly;
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
 use vmux_ecs::event::{OutlineEvent, OutlineRow};
 
 use super::OutlineDirty;
@@ -183,7 +185,7 @@ mod tests {
     impl OutlinePage {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, OutlinePlugin))
+            app.add_plugins((bevy_time::TimePlugin, OutlinePlugin))
                 .init_non_send::<Browsers>()
                 .init_resource::<Published>()
                 .add_observer(Published::capture);

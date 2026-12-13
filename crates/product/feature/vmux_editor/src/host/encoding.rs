@@ -1,6 +1,7 @@
 use crate::host::editor::EditReadOnly;
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
 use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};

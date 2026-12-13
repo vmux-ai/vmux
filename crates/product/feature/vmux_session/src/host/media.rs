@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use std::path::PathBuf;
 
 use attachments::AttachmentsPlugin;

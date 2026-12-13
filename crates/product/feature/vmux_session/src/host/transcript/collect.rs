@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_session::PromptQueue;
 

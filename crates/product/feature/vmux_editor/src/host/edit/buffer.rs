@@ -4,7 +4,7 @@ use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_ecs::event::FileEncoding;
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct TextBuffer {
     pub rope: Rope,
     pub path: PathBuf,

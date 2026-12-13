@@ -2,7 +2,8 @@ use super::ConfigurationFor;
 use crate::host::lsp::store::PackageStore;
 use std::marker::PhantomData;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,

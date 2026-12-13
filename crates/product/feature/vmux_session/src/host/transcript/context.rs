@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::team::Profile;
 use vmux_session::{AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, RunState};

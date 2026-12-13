@@ -4,7 +4,8 @@ use bevy_cef::prelude::Browsers;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use lsp_types::GotoDefinitionResponse::*;
 use vmux_ecs::event::{CompletionItem, FileCodeActions};
 use vmux_ecs::{FileUiStateWrite, OperationState};

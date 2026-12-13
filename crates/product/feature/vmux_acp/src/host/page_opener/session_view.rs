@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;

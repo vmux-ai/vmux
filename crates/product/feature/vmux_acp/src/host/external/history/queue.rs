@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
 use vmux_job::{BlockingRuntime, BlockingRuntimeOps};
 use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
@@ -18,7 +19,7 @@ use crate::host::external::{ConversationSource, SourcePaths};
 
 pub(super) struct QueuePlugin;
 
-impl bevy::prelude::Plugin for QueuePlugin {
+impl bevy_app::prelude::Plugin for QueuePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

@@ -76,7 +76,7 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
     fixture
         .app
         .add_plugins(crate::host::language::LanguagePlugin)
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(150),
         ));
     let owner = fixture.views[0];

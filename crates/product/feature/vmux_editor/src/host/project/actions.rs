@@ -3,8 +3,9 @@ use crate::host::project_store::RemoveProjectRequest;
 use crate::project::{ProjectCatalogView, ProjectId, ProjectUiState, ProjectView};
 use std::path::PathBuf;
 
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{JobWake, Operation, UiEvent};
 use vmux_git::RepositoryProvisionRequest;

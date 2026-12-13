@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::task::Waker;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_git::RepositoryProvisionOperation;
 use vmux_git::worktree::RepoLabel;

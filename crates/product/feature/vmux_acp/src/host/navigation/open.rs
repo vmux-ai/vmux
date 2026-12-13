@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::terminal::TerminalLaunch;
@@ -23,7 +24,7 @@ use crate::host::page_opener::{
 
 pub(super) struct OpenPlugin;
 
-impl bevy::prelude::Plugin for OpenPlugin {
+impl bevy_app::prelude::Plugin for OpenPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(retry)
             .add_systems(Update, release.in_set(NavigationPhase::Release))

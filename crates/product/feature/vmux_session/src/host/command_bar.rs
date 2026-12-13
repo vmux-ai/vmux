@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::chat::{ResumableSessionEntry, ResumableSessions, ResumeListRequest, ResumeSession};
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;
@@ -8,7 +9,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 pub(super) struct CommandBarPlugin;
 
-impl bevy::app::Plugin for CommandBarPlugin {
+impl bevy_app::Plugin for CommandBarPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(query)
             .add_observer(receive)

@@ -2,8 +2,9 @@ use crate::host::explorer::UsesExplorerTree;
 use std::path::Path;
 use vmux_knowledge::RawSnapshot;
 
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationRetained, OperationState, OperationTarget,
     Order, TaskPoll,

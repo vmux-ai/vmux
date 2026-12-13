@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::AgentRequestReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
@@ -29,7 +30,7 @@ mod surface;
 
 pub(in crate::host) struct ConfigPlugin;
 
-impl bevy::prelude::Plugin for ConfigPlugin {
+impl bevy_app::prelude::Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_ecs::agent::AgentRequestDispatchPlugin>() {
             app.add_plugins(vmux_ecs::agent::AgentRequestDispatchPlugin);

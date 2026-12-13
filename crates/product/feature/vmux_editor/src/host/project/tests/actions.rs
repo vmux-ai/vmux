@@ -167,7 +167,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                     .is_some()
             );
             let mut registrations =
-                bevy::ecs::system::SystemState::<Registrations>::new(page.app.world_mut());
+                bevy_ecs::system::SystemState::<Registrations>::new(page.app.world_mut());
             assert!(
                 registrations
                     .get(page.app.world())

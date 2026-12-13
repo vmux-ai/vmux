@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 
 use super::super::session::ChatAttachmentProjection;
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
@@ -26,7 +26,7 @@ pub(super) enum ChatAttachmentDelivery {
     Hydrated,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AttachmentTasks<'w, 's> {
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
     pub(super) commands: Commands<'w, 's>,

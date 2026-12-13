@@ -1,6 +1,7 @@
-use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, MessageWriter, Plugin, Query, RelationshipTarget,
-    Res, Single, Update, With, Without,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Entity, IntoScheduleConfigs, MessageWriter, Query, RelationshipTarget, Res, Single,
+    With, Without,
 };
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
@@ -250,7 +251,8 @@ fn deliver(
 mod tests {
     use std::path::PathBuf;
 
-    use bevy::prelude::*;
+    use bevy_app::prelude::*;
+    use bevy_ecs::prelude::*;
     use vmux_api::protocol::{ClientMessage, ManagedMcpServer, ManagedMcpTransport, ProcessId};
     use vmux_ecs::service::ServiceConnected;
 

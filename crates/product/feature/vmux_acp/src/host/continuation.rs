@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::ClientMessage;
 use vmux_api::protocol::SharedMessage;

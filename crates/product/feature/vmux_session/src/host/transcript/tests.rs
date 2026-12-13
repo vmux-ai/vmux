@@ -1,7 +1,7 @@
 use super::*;
-use crate::host::TranscriptPage;
-use crate::host::session::ChatTranscriptProjectionMut as MutProj;
-use bevy::ecs::system::RunSystemOnce;
+use crate::host::{TranscriptPage, session::ChatTranscriptProjectionMut as MutProj};
+use bevy_ecs::system::RunSystemOnce;
+use bevy_time::TimePlugin;
 use vmux_ecs::page::PageReady;
 
 #[derive(Resource, Default)]
@@ -22,7 +22,7 @@ impl Published {
 #[test]
 fn queue_only_updates_publish_without_mutating_the_current_transcript() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_session::QueuePlugin, TranscriptPlugin))
+    app.add_plugins((TimePlugin, vmux_session::QueuePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let session = app
@@ -176,7 +176,7 @@ impl Opened {
 #[test]
 fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Opened>()
         .add_observer(Opened::record);
     let view = app
@@ -234,7 +234,7 @@ fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations()
 #[test]
 fn first_snapshot_binds_the_session_before_page_ready() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let session = app
@@ -267,7 +267,7 @@ fn first_snapshot_binds_the_session_before_page_ready() {
 #[test]
 fn first_snapshot_restores_the_history_window_before_page_ready() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let viewport = ChatViewport {
@@ -320,7 +320,7 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
 #[test]
 fn retained_history_pages_load_without_a_runtime_stack_binding() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .add_message::<vmux_session::ConversationHistoryMoreRequest>()
         .init_resource::<Published>()
         .add_observer(Published::record);
@@ -413,7 +413,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
 #[test]
 fn setup_lifecycle_reaches_a_synced_page_without_messages_or_status_changes() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let session = app
@@ -454,7 +454,7 @@ fn setup_lifecycle_reaches_a_synced_page_without_messages_or_status_changes() {
 #[test]
 fn history_loading_transitions_reach_a_synced_page_without_new_messages() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let session = app
@@ -501,7 +501,7 @@ fn history_loading_transitions_reach_a_synced_page_without_new_messages() {
 #[test]
 fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin))
+    app.add_plugins((TimePlugin, TranscriptPlugin))
         .init_resource::<Published>()
         .add_observer(Published::record);
     let session = app
@@ -902,7 +902,7 @@ fn transcript_rejects_stale_generation_and_cursor_results() {
 #[test]
 fn page_ready_clears_chat_synced_only_for_chat_views() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    app.add_plugins((TimePlugin, TranscriptPlugin));
     let chat = app.world_mut().spawn((SessionView, ChatSynced)).id();
     let other = app.world_mut().spawn(ChatSynced).id();
     for webview in [chat, other] {
@@ -917,7 +917,7 @@ fn page_ready_clears_chat_synced_only_for_chat_views() {
 #[test]
 fn route_changes_clear_chat_synced_before_reusing_a_view() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    app.add_plugins((TimePlugin, TranscriptPlugin));
     let view = app
         .world_mut()
         .spawn((
@@ -947,7 +947,7 @@ fn route_changes_clear_chat_synced_before_reusing_a_view() {
 #[test]
 fn streaming_then_idle_records_one_duration() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    app.add_plugins((TimePlugin, TranscriptPlugin));
     let e = app.world_mut().spawn(RunState::Streaming).id();
     app.update();
     let meta = app.world().get::<AgentTurnMeta>(e).unwrap();
@@ -962,7 +962,7 @@ fn streaming_then_idle_records_one_duration() {
 #[test]
 fn awaiting_approval_does_not_finalize() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    app.add_plugins((TimePlugin, TranscriptPlugin));
     let e = app.world_mut().spawn(RunState::Streaming).id();
     app.update();
     *app.world_mut().get_mut::<RunState>(e).unwrap() = RunState::AwaitingApproval;
@@ -975,7 +975,7 @@ fn awaiting_approval_does_not_finalize() {
 #[test]
 fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, TranscriptPlugin));
+    app.add_plugins((TimePlugin, TranscriptPlugin));
     let session = app
         .world_mut()
         .spawn((

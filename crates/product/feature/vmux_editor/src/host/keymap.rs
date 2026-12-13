@@ -1,4 +1,4 @@
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 
 use crate::edit::command::{EditCommand, EditMode};
 pub use vmux_api::editor::KeymapKind;

@@ -19,7 +19,7 @@ impl FoldRegion {
     }
 }
 
-#[derive(bevy::prelude::Component, Default, Clone, Debug)]
+#[derive(bevy_ecs::prelude::Component, Default, Clone, Debug)]
 pub struct FoldState {
     pub regions: Vec<FoldRegion>,
     pub collapsed: HashSet<u32>,

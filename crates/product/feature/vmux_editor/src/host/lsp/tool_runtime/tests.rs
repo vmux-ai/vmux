@@ -2,9 +2,8 @@ use super::super::store::Receipt;
 use super::*;
 use crate::host::lsp::package_path::PackageName;
 use crate::host::lsp::store::PackageStore;
-use bevy::prelude::{
-    Add, App, Commands, Entity, Name, On, Plugin, Query, Res, ResMut, Resource, With,
-};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
@@ -113,14 +112,14 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
         )
         .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let mut app = App::new();
         app.insert_resource(NpmEndpoint(program))
             .init_resource::<Delivery>()
             .add_plugins((
-                bevy::app::TaskPoolPlugin::default(),
+                bevy_app::TaskPoolPlugin::default(),
                 vmux_tool::ToolRuntimePlugin,
                 LspToolPlugin,
                 NativeFixturePlugin,

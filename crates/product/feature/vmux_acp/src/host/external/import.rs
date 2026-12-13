@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use vmux_ecs::page::PageReady;
@@ -22,7 +23,7 @@ use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct ImportPlugin;
 
-impl bevy::prelude::Plugin for ImportPlugin {
+impl bevy_app::prelude::Plugin for ImportPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);

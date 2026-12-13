@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentFileSearch, AgentFileTouched, AgentListAgents, AgentNewChat,
     AgentTurnEnded,
@@ -15,7 +16,7 @@ use vmux_session::Route as SessionRoute;
 
 pub(super) struct OperationPlugin;
 
-impl bevy::prelude::Plugin for OperationPlugin {
+impl bevy_app::prelude::Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<vmux_ecs::OperationPlugin>() {
             app.add_plugins(vmux_ecs::OperationPlugin);

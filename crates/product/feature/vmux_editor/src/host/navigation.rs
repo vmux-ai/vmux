@@ -2,7 +2,8 @@ use crate::host::editor::EditItem;
 use crate::lsp::manager::LspLine;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::RecordVisitRequest;
 
 use crate::host::viewport::FileViewport;
@@ -23,7 +24,7 @@ impl Plugin for NavigationPlugin {
 #[derive(Component, Clone, PartialEq)]
 pub(crate) struct CheckoutPreview(pub(crate) vmux_ecs::event::FileCheckoutState);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct CheckoutContext<'w, 's> {
     info: Query<'w, 's, &'static vmux_git::RepoInfoCache>,
     hierarchy: vmux_layout::tab::TabHierarchy<'w, 's>,
@@ -140,7 +141,7 @@ impl PendingGoto {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct GotoActions<'w, 's> {
     browsers: crate::host::delivery::Surface<'w, 's>,
     commands: Commands<'w, 's>,
@@ -186,7 +187,7 @@ impl GotoActions<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct FileVisitRecorder<'w> {
     visits: MessageWriter<'w, RecordVisitRequest>,
 }
@@ -263,7 +264,7 @@ mod tests {
             let emitted = Arc::new(Mutex::new(Vec::new()));
             let sink = emitted.clone();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_time::TimePlugin)
                 .add_message::<crate::lsp::manager::LspGoto>()
                 .add_plugins((
                     NavigationPlugin,

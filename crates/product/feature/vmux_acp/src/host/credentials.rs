@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{TaskPoll, UiEvent, UiIpcEventPlugin, UiStateWriter, profile::CredentialStore};
@@ -10,7 +11,7 @@ use super::onboarding::{AgentCredential, AgentKey};
 
 pub(super) struct CredentialsPlugin;
 
-impl bevy::app::Plugin for CredentialsPlugin {
+impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiIpcEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
             .add_message::<vmux_session::host::RecoverPrompt>()
@@ -25,13 +26,13 @@ impl bevy::app::Plugin for CredentialsPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct KeyEntry<'w, 's> {
     progress: Query<'w, 's, &'static mut KeyPending>,
     writer: UiStateWriter<'w, 's, KeyEntryUiState>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct Recovery<'w, 's> {
     views: SessionViews<'w, 's>,
     sessions: Query<
@@ -56,7 +57,7 @@ struct Recovery<'w, 's> {
 struct Save {
     webview: Entity,
     session: Option<SessionId>,
-    task: bevy::tasks::Task<Result<(), String>>,
+    task: bevy_tasks::Task<Result<(), String>>,
 }
 
 impl Save {
@@ -71,7 +72,7 @@ impl Save {
         if key.expose().trim().is_empty() {
             return None;
         }
-        let task = bevy::tasks::IoTaskPool::get().spawn(async move {
+        let task = bevy_tasks::IoTaskPool::get().spawn(async move {
             let result =
                 CredentialStore::current("acp").write(variable, key.expose().trim().as_bytes());
             drop(key);
@@ -209,7 +210,7 @@ fn finish(
         };
         let failed = result.is_err();
         if let Err(error) = result {
-            bevy::log::warn!("agent key could not be saved: {error}");
+            tracing::warn!("agent key could not be saved: {error}");
         } else {
             if let Ok(mut keys) = keys.single_mut() {
                 AgentKey(&agent.0).mark_saved(&mut keys);

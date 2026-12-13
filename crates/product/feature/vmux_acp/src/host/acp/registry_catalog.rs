@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{JobRequest, JobResult};
@@ -291,9 +292,9 @@ fn written(
             continue;
         }
         if let Err(error) = &result.0 {
-            bevy::log::warn!("ACP registry cache write failed: {error}");
+            tracing::warn!("ACP registry cache write failed: {error}");
         } else if let Ok(Err(error)) = &result.0 {
-            bevy::log::warn!("ACP registry cache write failed: {error}");
+            tracing::warn!("ACP registry cache write failed: {error}");
         }
         commands
             .entity(entity)

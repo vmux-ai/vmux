@@ -30,7 +30,7 @@ impl RegisterValue {
     }
 }
 
-#[derive(bevy::prelude::Component, Default)]
+#[derive(bevy_ecs::prelude::Component, Default)]
 pub struct Registers {
     slots: BTreeMap<char, RegisterValue>,
     pub clipboard_shadow: String,

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use bevy::prelude::{App, Component, Plugin};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Component;
 use serde_json::Value;
 
 use crate::lsp::package_path::{PackageName, PackagePath, Sha256Digest};

@@ -72,7 +72,7 @@ fn select_route(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PageOutput<'w, 's> {
     commands: Commands<'w, 's>,
     views: Query<'w, 's, Has<SetupView>, With<vmux_ecs::page::HostsPage>>,

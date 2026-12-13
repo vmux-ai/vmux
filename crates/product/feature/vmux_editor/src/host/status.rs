@@ -1,6 +1,8 @@
 use crate::host::editor::{Edit, EditReadOnly};
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use vmux_ecs::FileUiStateWrite;
 pub use vmux_ecs::event::FileViewModeRequest;
 use vmux_ecs::event::*;
@@ -358,7 +360,7 @@ fn file_keymap_set(
         Ok(()) => {
             saves.write(SettingsSaveRequest);
         }
-        Err(error) => bevy::log::warn!("editor: keymap update rejected: {error}"),
+        Err(error) => tracing::warn!("editor: keymap update rejected: {error}"),
     }
 }
 
@@ -372,7 +374,7 @@ mod tests {
     #[test]
     fn file_view_mode_is_shared_across_editors() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_time::TimePlugin)
             .add_observer(file_view_mode_set);
         app.world_mut().spawn((
             SharedFileViewMode::default(),
@@ -418,7 +420,7 @@ mod tests {
     #[test]
     fn switching_to_note_reveals_the_current_cursor_line() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_time::TimePlugin)
             .add_observer(file_view_mode_set);
         app.world_mut().spawn((
             SharedFileViewMode(FileViewMode::Editor),
@@ -463,7 +465,7 @@ mod tests {
     #[test]
     fn file_view_mode_request_updates_shared_mode() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_time::TimePlugin)
             .add_message::<FileViewModeRequest>()
             .add_systems(Update, apply_file_view_mode_requests);
         app.world_mut().spawn((
@@ -493,7 +495,7 @@ mod tests {
     #[test]
     fn non_editor_cannot_change_file_view_mode() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_time::TimePlugin)
             .add_observer(file_view_mode_set);
         app.world_mut().spawn((
             SharedFileViewMode::default(),

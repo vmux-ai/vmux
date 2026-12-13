@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Entity, Name, Plugin, Query, Res};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Commands, Entity, Name, Query, Res};
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::ProjectsRoot;
 use vmux_ecs::{Cwd, JobWake};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};

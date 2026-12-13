@@ -1,8 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
-use bevy::prelude::{Children, Commands, Has, MessageWriter, Query, Res, Time, With};
+use bevy_app::prelude::*;
 use bevy_cef::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Children, Commands, Has, MessageWriter, Query, Res, With};
+use bevy_math::Vec2;
+use bevy_time::prelude::Time;
+use bevy_transform::components::Transform;
 use std::option::Option;
 use vmux_ecs::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
 use vmux_ecs::profile::Projects;
@@ -59,7 +63,7 @@ type ExistingViews<'w, 's> = Query<
     ),
 >;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct FileOpenContext<'w, 's> {
     restored: Query<'w, 's, &'static super::explorer::ArchivedEditorState>,
     workspace: vmux_layout::page_context::Context<'w, 's>,
@@ -269,7 +273,7 @@ impl FileViewBundle {
                     right: Val::Px(0.0),
                     top: Val::Px(0.0),
                     bottom: Val::Px(0.0),
-                    ..default()
+                    ..Default::default()
                 },
                 Visibility::Visible,
             ),
@@ -277,7 +281,7 @@ impl FileViewBundle {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct FileViewPreparer<'w> {
     time: Res<'w, Time>,
 }

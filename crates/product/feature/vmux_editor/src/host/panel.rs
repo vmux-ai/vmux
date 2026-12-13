@@ -1,7 +1,8 @@
 use crate::host::editor::EditReadOnlyItem;
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     CompletionItem, FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick,
     FilePanelState, RefItem,

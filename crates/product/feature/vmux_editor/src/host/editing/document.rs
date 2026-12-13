@@ -1,7 +1,8 @@
 use super::PreviewAccess;
 use crate::edit::core::EditCoreItem;
 use crate::edit::{EditCore, EditOutcome};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 pub(super) use commands::{
     AddCaretRequest, BeginBlockInsertRequest, ChangeRequest, CollapseCaretsRequest,
     CommittedTextRequest, FinishBlockInsertRequest, GotoMarkRequest, IncrementRequest, JumpRequest,

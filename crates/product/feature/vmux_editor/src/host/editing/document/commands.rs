@@ -1,5 +1,5 @@
 use crate::edit::EditMode;
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 
 use super::Intent;
 use crate::edit::core::EditCoreItem;

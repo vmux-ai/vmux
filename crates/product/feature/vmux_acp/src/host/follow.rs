@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 use vmux_ecs::agent::AgentRequestReady;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, ProcessId};
 use vmux_command::WriteCommandRequests;
 use vmux_ecs::event::{
@@ -55,7 +56,7 @@ impl Plugin for FollowPlugin {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct AgentFileResolve<'w, 's> {
     activate: MessageWriter<'w, ActivatePane>,
     page_open: MessageWriter<'w, PageOpenRequest>,
@@ -74,7 +75,7 @@ struct PendingFilePreview {
     kind: FileTouchKind,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct SessionLiveView<'w, 's> {
     agent_terms: Query<'w, 's, (&'static ProcessId, &'static ChildOf)>,
     session_targets: Query<'w, 's, &'static EntityTarget<Session>>,

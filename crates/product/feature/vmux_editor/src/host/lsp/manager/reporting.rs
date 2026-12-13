@@ -5,8 +5,9 @@ use std::path::Path;
 use vmux_ecs::event::FileLine;
 use vmux_setting::AppSettings;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,

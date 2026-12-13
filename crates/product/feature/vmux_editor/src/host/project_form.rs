@@ -5,9 +5,10 @@ use vmux_ecs::UiEvent;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_git::RepositoryProvisionOperation;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::Task;
 use vmux_ecs::OperationPlugin;
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
 use vmux_window::dialog::NativeDialogPlugin;
@@ -276,7 +277,7 @@ mod tests {
         fn at(root: &std::path::Path, url: &str) -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                bevy_time::TimePlugin,
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))
@@ -317,13 +318,13 @@ mod tests {
 
         fn snapshot(&mut self, root: &std::path::Path) -> super::super::project_store::Snapshot {
             let mut state =
-                bevy::ecs::system::SystemState::<Registrations>::new(self.app.world_mut());
+                bevy_ecs::system::SystemState::<Registrations>::new(self.app.world_mut());
             state.get(self.app.world()).unwrap().snapshot(root)
         }
 
         fn resolve(&mut self, root: &std::path::Path, url: &str) -> std::path::PathBuf {
             let mut state =
-                bevy::ecs::system::SystemState::<Registrations>::new(self.app.world_mut());
+                bevy_ecs::system::SystemState::<Registrations>::new(self.app.world_mut());
             state
                 .get(self.app.world())
                 .unwrap()

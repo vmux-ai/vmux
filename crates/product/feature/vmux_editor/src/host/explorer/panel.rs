@@ -1,6 +1,9 @@
-use bevy::ecs::message::Messages;
-use bevy::prelude::*;
-use bevy::prelude::{App, Changed, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
+use bevy_reflect::prelude::*;
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::UiEvent;
 use vmux_ecs::event::{
@@ -197,7 +200,7 @@ fn emit(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct ExplorerPanelMutation<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     visibility: Query<'w, 's, &'static mut StackExplorerVisibility>,
@@ -247,7 +250,7 @@ impl ExplorerPanelMutation<'_, '_> {
             self.commands.entity(scope).insert(StackExplorerView {
                 search,
                 search_focus_revision: u64::from(search),
-                ..default()
+                ..Default::default()
             });
         }
     }
@@ -274,7 +277,7 @@ impl ExplorerPanelMutation<'_, '_> {
         } else {
             self.commands.entity(scope).insert(StackExplorerView {
                 open_editors: false,
-                ..default()
+                ..Default::default()
             });
         }
     }
@@ -285,7 +288,7 @@ impl ExplorerPanelMutation<'_, '_> {
         } else {
             self.commands.entity(scope).insert(StackExplorerView {
                 files: false,
-                ..default()
+                ..Default::default()
             });
         }
     }
@@ -296,7 +299,7 @@ impl ExplorerPanelMutation<'_, '_> {
         } else {
             self.commands.entity(scope).insert(StackExplorerView {
                 outline: false,
-                ..default()
+                ..Default::default()
             });
         }
     }
@@ -409,9 +412,10 @@ fn viewport_width(
         }
         viewport.width = width;
     } else {
-        commands
-            .entity(entity)
-            .insert(ExplorerPanelViewport { width, ..default() });
+        commands.entity(entity).insert(ExplorerPanelViewport {
+            width,
+            ..Default::default()
+        });
     }
     commands
         .entity(entity)
