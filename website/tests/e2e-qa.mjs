@@ -70,6 +70,8 @@ async function main() {
     const routes = [
       "/",
       "/ui",
+      "/ui/desktop",
+      "/ja/ui/desktop",
       "/features",
       "/use-cases",
       "/framework",
@@ -117,7 +119,15 @@ async function main() {
         assert.equal(audit.dir, "rtl", `[${route}] must set dir=rtl`);
       }
       if (route === "/ui") {
-        assert.ok(audit.sectionCount >= 65, `[/ui] expected >= 65 sections, got ${audit.sectionCount}`);
+        assert.ok(audit.sectionCount >= 67, `[/ui] expected >= 67 sections, got ${audit.sectionCount}`);
+        await page.locator("#playground button", { hasText: "Destructive" }).first().click();
+        await page.waitForTimeout(150);
+        const generatedText = await page.locator('[data-playground-code="true"]').innerText();
+        assert.ok(
+          generatedText.includes("ButtonVariant::Destructive"),
+          "[/ui#playground] clicking Destructive must update generated RSX code live"
+        );
+
         await page.locator("#dialog button", { hasText: "Open Dialog" }).click();
         await page.locator('[role="dialog"]').first().waitFor({ state: "visible", timeout: 4000 });
         await page.keyboard.press("Escape");
@@ -154,6 +164,48 @@ async function main() {
             await inactiveTab.getAttribute("aria-selected"),
             "true",
             "[/ui#tabs] clicking inactive tab must select it"
+          );
+        }
+      }
+      if (route === "/ui/desktop") {
+        const polarity = await page.evaluate(() => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d");
+          const lum = (cssColor, backdrop) => {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = backdrop;
+            ctx.fillRect(0, 0, 1, 1);
+            ctx.fillStyle = cssColor;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            const lin = (c) => {
+              const s = c / 255;
+              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+          };
+          const checkPair = (specimen, bgRole, fgRole, backdrop) => {
+            const root = document.querySelector(`[data-desktop-qa-specimen="${specimen}"]`);
+            const bgEl = bgRole === "self" ? root : root?.querySelector(`[data-qa-role="${bgRole}"]`);
+            const fgEl = root?.querySelector(`[data-qa-role="${fgRole}"]`);
+            if (!bgEl || !fgEl) return { ok: false, specimen, reason: "missing element" };
+            const bgLum = lum(getComputedStyle(bgEl).backgroundColor, backdrop);
+            const fgLum = lum(getComputedStyle(fgEl).backgroundColor, backdrop);
+            return { ok: fgLum > bgLum, specimen, bgLum, fgLum };
+          };
+          return [
+            checkPair("side-sheet-light", "shell", "active-row", "#e8eaf0"),
+            checkPair("side-sheet-dark", "shell", "active-row", "#18191e"),
+            checkPair("start-page-light", "self", "forward-card", "#f2f3f5"),
+            checkPair("start-page-dark", "self", "forward-card", "#18191e"),
+          ];
+        });
+        for (const item of polarity) {
+          assert.ok(
+            item.ok,
+            `[/ui/desktop] polarity violated on ${item.specimen}: forward(${item.fgLum}) must be lighter than background(${item.bgLum})`
           );
         }
       }

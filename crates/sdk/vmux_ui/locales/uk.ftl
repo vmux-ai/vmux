@@ -1803,3 +1803,4 @@ explorer-sql-results = Результати
 explorer-sql-clear = Очистити
 common-decrease = Зменшити
 common-increase = Збільшити
+gallery-category-guidelines = Настанови

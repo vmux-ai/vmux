@@ -15,56 +15,127 @@ use crate::site::SectionAnchorButton;
 
 use super::ShowcaseSection;
 
-const CODE_DATA_TABLE: &str = r#"use vmux_ui::components::data_table::{DataTable, DataTableColumn, DataTableRow};
+const CODE_DATA_TABLE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::data_table::{DataTable, DataTableColumn, DataTableRow, SortSpec};
 
-rsx! {
-    DataTable {
-        columns,
-        rows,
-        sort: sort(),
-        on_sort_change: move |s| sort.set(s),
-        filter: filter(),
+#[component]
+fn ServiceTable() -> Element {
+    let mut sort = use_signal(|| Option::<SortSpec>::None);
+    let filter = use_signal(String::new);
+    let columns = vec![
+        DataTableColumn::new("service", "Service").sortable(),
+        DataTableColumn::new("p95", "p95 (ms)").sortable(),
+    ];
+    let rows = vec![
+        DataTableRow { id: "1".into(), cells: vec!["pulse-api".into(), "18".into()] },
+        DataTableRow { id: "2".into(), cells: vec!["auth-gateway".into(), "24".into()] },
+    ];
+    rsx! {
+        DataTable {
+            columns,
+            rows,
+            sort: sort(),
+            on_sort_change: move |next| sort.set(next),
+            filter: filter(),
+        }
     }
 }"#;
 
-const CODE_PROPERTY_GRID: &str = r#"use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
+const CODE_PROPERTY_GRID: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::property_grid::{PropertyEntry, PropertyGrid};
 
-rsx! {
-    PropertyGrid { title: "Container".into(), entries }
-}"#;
-
-const CODE_DIFF_VIEWER: &str = r#"use vmux_ui::components::diff_viewer::{DiffViewer, DiffViewMode};
-
-rsx! {
-    DiffViewer {
-        title: "src/router.rs".into(),
-        lines,
-        mode: mode(),
-        on_mode_change: move |m| mode.set(m),
+#[component]
+fn ContainerProperties() -> Element {
+    let entries = vec![
+        PropertyEntry { key: "Image".into(), value: "postgres:16-alpine".into(), monospace: true },
+        PropertyEntry { key: "Port".into(), value: "127.0.0.1:5432".into(), monospace: true },
+    ];
+    rsx! {
+        PropertyGrid { title: "Container".into(), entries }
     }
 }"#;
 
-const CODE_LOG_VIEWER: &str = r#"use vmux_ui::components::log_viewer::{LogEntry, LogLevel, LogViewer};
+const CODE_DIFF_VIEWER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::diff_viewer::{DiffLine, DiffLineKind, DiffViewMode, DiffViewer};
 
-rsx! {
-    LogViewer {
-        entries,
-        filter: filter(),
-        highlight: filter(),
-        min_level: min_level(),
+#[component]
+fn RouterDiff() -> Element {
+    let mut mode = use_signal(|| DiffViewMode::Unified);
+    let lines = vec![
+        DiffLine { kind: DiffLineKind::Hunk, old_line: None, new_line: None, text: "@@ -40,3 +40,3 @@".into() },
+        DiffLine { kind: DiffLineKind::Removed, old_line: Some(41), new_line: None, text: "let delay = base << shift;".into() },
+        DiffLine { kind: DiffLineKind::Added, old_line: None, new_line: Some(41), text: "let delay = (base << shift).min(max_backoff);".into() },
+    ];
+    rsx! {
+        DiffViewer {
+            title: "src/router.rs".into(),
+            lines,
+            mode: mode(),
+            on_mode_change: move |next| mode.set(next),
+        }
     }
 }"#;
 
-const CODE_KANBAN: &str = r#"use vmux_ui::components::kanban::{KanbanBoard, KanbanCard, KanbanColumn};
+const CODE_LOG_VIEWER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::log_viewer::{LogEntry, LogLevel, LogViewer};
 
-rsx! {
-    KanbanBoard { columns }
+#[component]
+fn RuntimeLogs() -> Element {
+    let filter = use_signal(String::new);
+    let min_level = use_signal(|| Option::<LogLevel>::None);
+    let entries = vec![
+        LogEntry { timestamp: "12:01:02".into(), level: LogLevel::Info, source: "vmux".into(), message: "Listening on 127.0.0.1:4173".into() },
+        LogEntry { timestamp: "12:01:04".into(), level: LogLevel::Warn, source: "relay".into(), message: "Retrying peer handshake".into() },
+    ];
+    rsx! {
+        LogViewer {
+            entries,
+            filter: filter(),
+            highlight: filter(),
+            min_level: min_level(),
+        }
+    }
 }"#;
 
-const CODE_TIMELINE: &str = r#"use vmux_ui::components::timeline::{Timeline, TimelineEntry, TimelineTone};
+const CODE_KANBAN: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::kanban::{KanbanBoard, KanbanCard, KanbanColumn};
 
-rsx! {
-    Timeline { entries }
+#[component]
+fn SprintBoard() -> Element {
+    let columns = vec![
+        KanbanColumn {
+            id: "in-progress".into(),
+            title: "In Progress".into(),
+            cards: vec![KanbanCard {
+                id: "VMX-918".into(),
+                title: "Cross-page annotations".into(),
+                subtitle: Some("PR #1965".into()),
+                badge: Some("High".into()),
+            }],
+        },
+    ];
+    rsx! {
+        KanbanBoard { columns }
+    }
+}"#;
+
+const CODE_TIMELINE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::timeline::{Timeline, TimelineEntry, TimelineTone};
+
+#[component]
+fn ReleaseTimeline() -> Element {
+    let entries = vec![
+        TimelineEntry {
+            id: "1".into(),
+            title: "PR checks passed".into(),
+            detail: Some("All 5,646 workspace tests green".into()),
+            timestamp: "12:04".into(),
+            tone: TimelineTone::Success,
+        },
+    ];
+    rsx! {
+        Timeline { entries }
+    }
 }"#;
 
 #[component]

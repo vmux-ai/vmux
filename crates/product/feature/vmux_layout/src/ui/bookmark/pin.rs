@@ -52,11 +52,11 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         },
                         style: "{visual.style()}",
                         class: if visual.dragging {
-                            "absolute inset-0 flex cursor-grabbing select-none items-center justify-center rounded-md bg-foreground/[0.12]"
+                            "absolute inset-0 flex cursor-grabbing select-none items-center justify-center rounded-md bg-card shadow-sm ring-1 ring-inset ring-border"
                         } else if active {
-                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-foreground/[0.09] text-foreground transition-colors"
+                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-card text-foreground shadow-xs ring-1 ring-inset ring-border-subtle transition-colors"
                         } else {
-                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
+                            "absolute inset-0 flex cursor-pointer select-none items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors hover:bg-card/65 hover:text-foreground"
                         },
                         onclick: {
                             let u = url_open.clone();

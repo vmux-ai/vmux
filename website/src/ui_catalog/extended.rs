@@ -7,39 +7,72 @@ use vmux_ui::components::slider::RangeSlider;
 
 use super::ShowcaseSection;
 
-const CODE_DATE_PICKER: &str = r#"use vmux_ui::components::date_picker::{DatePicker, DateValue};
+const CODE_DATE_PICKER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::date_picker::{DatePicker, DateValue};
 
-rsx! {
-    DatePicker { value: date(), on_change: move |next| date.set(next) }
-}"#;
-
-const CODE_OTP_INPUT: &str = r#"use vmux_ui::components::otp_input::OtpInput;
-
-rsx! {
-    OtpInput { aria_label: "Pairing code".into(), value: code(), length: 6, on_change: move |v| code.set(v) }
-}"#;
-
-const CODE_RANGE_SLIDER: &str = r#"use vmux_ui::components::slider::RangeSlider;
-
-rsx! {
-    RangeSlider {
-        start: lo(),
-        end: hi(),
-        min: 0.0,
-        max: 100.0,
-        show_value: true,
-        unit: "%".into(),
-        on_start_change: move |v| lo.set(v),
-        on_end_change: move |v| hi.set(v),
+#[component]
+fn TargetDate() -> Element {
+    let mut date = use_signal(|| Some(DateValue::new(2026, 12, 12)));
+    rsx! {
+        DatePicker {
+            value: date(),
+            on_change: move |next| date.set(next),
+        }
     }
 }"#;
 
-const CODE_MENU_ITEMS: &str = r#"use vmux_ui::components::menu_items::{MenuCheckboxItem, MenuRadioItem, MenuSubmenu};
+const CODE_OTP_INPUT: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::otp_input::OtpInput;
 
-rsx! {
-    MenuCheckboxItem { label: "Word wrap".into(), checked: wrap(), on_checked_change: move |v| wrap.set(v) }
-    MenuRadioItem { label: "Dark".into(), checked: theme() == "dark", on_select: move |_| theme.set("dark") }
-    MenuSubmenu { label: "Export".into(), ... }
+#[component]
+fn PairingCode() -> Element {
+    let mut code = use_signal(String::new);
+    rsx! {
+        OtpInput {
+            aria_label: "Pairing code".into(),
+            value: code(),
+            length: 6,
+            on_change: move |next| code.set(next),
+        }
+    }
+}"#;
+
+const CODE_RANGE_SLIDER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::slider::RangeSlider;
+
+#[component]
+fn LatencyRange() -> Element {
+    let mut lo = use_signal(|| 20.0_f64);
+    let mut hi = use_signal(|| 76.0_f64);
+    rsx! {
+        RangeSlider {
+            start: lo(),
+            end: hi(),
+            min: 0.0,
+            max: 100.0,
+            show_value: true,
+            unit: "%".into(),
+            on_start_change: move |v| lo.set(v),
+            on_end_change: move |v| hi.set(v),
+        }
+    }
+}"#;
+
+const CODE_MENU_ITEMS: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::menu_items::{MenuCheckboxItem, MenuRadioItem, MenuSubmenu};
+
+#[component]
+fn ViewMenuItems() -> Element {
+    let mut wrap = use_signal(|| true);
+    let mut theme = use_signal(|| "dark");
+    rsx! {
+        MenuCheckboxItem { label: "Word wrap".into(), checked: wrap(), on_checked_change: move |v| wrap.set(v) }
+        MenuRadioItem { label: "Dark".into(), checked: theme() == "dark", on_select: move |_| theme.set("dark") }
+        MenuSubmenu {
+            label: "Export".into(),
+            MenuCheckboxItem { label: "Embed fonts".into(), checked: false, on_checked_change: move |_| {} }
+        }
+    }
 }"#;
 
 #[component]

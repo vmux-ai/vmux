@@ -6,12 +6,15 @@ use dioxus::prelude::*;
 #[vmux_macro::story_catalog(
     state = GalleryUiState,
     categories = [
+        "gallery-category-guidelines",
         "gallery-category-primitives", "gallery-category-forms", "gallery-category-composition",
         "gallery-category-navigation", "gallery-category-feedback", "gallery-category-icons"
     ]
 )]
 #[vmux_api::contract(Default, Copy, Eq)]
 pub enum Story {
+    #[story(metadata = "../../../sdk/vmux_ui/src/guidelines.stories.ron", component = crate::ui::previews::GuidelinesPreview)]
+    DesignSystem,
     #[story(metadata = "../../../sdk/vmux_ui/src/favicon.stories.ron", component = crate::ui::previews::AuxiliaryPreview)]
     Favicon,
     #[story(metadata = "../../../sdk/vmux_ui/src/file_icon.stories.ron", component = crate::ui::previews::AuxiliaryPreview)]

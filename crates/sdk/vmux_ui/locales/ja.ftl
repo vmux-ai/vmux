@@ -1783,3 +1783,4 @@ explorer-sql-results = 結果
 explorer-sql-clear = クリア
 common-decrease = 減らす
 common-increase = 増やす
+gallery-category-guidelines = ガイドライン

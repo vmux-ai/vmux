@@ -16,90 +16,186 @@ use vmux_ui::icon::LineIcon;
 
 use super::ShowcaseSection;
 
-const CODE_ACCORDION: &str = r#"use vmux_ui::components::accordion::{Accordion, AccordionSection};
+const CODE_ACCORDION: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::accordion::{Accordion, AccordionSection};
 
-rsx! {
-    Accordion { items, expanded_ids: expanded(), on_toggle: move |id| toggle(id) }
-}"#;
-
-const CODE_POPOVER: &str = r#"use vmux_ui::components::popover::{Popover, PopoverPlacement};
-
-rsx! {
-    Popover {
-        open: open(),
-        placement: PopoverPlacement::Bottom,
-        on_open_change: move |next| open.set(next),
-        trigger: rsx! { Button { variant: ButtonVariant::Outline, "Open Popover" } },
-        "Anchored popover content"
-    }
-}"#;
-
-const CODE_TOOLTIP: &str = r#"use vmux_ui::components::tooltip::{Tooltip, TooltipPlacement};
-
-rsx! {
-    Tooltip { label: "Split pane right (⌘D)".into(), placement: TooltipPlacement::Top,
-        Button { variant: ButtonVariant::Outline, "Hover or focus me" }
-    }
-}"#;
-
-const CODE_DIALOG: &str = r#"use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
-
-rsx! {
-    DialogRoot { open: Some(open()), on_open_change: Callback::new(move |v| open.set(v)),
-        DialogContent {
-            DialogTitle { "Create Workspace" }
-            DialogDescription { "Configure repository branch and isolated worktree." }
+#[component]
+fn ArchitectureFaq() -> Element {
+    let mut expanded = use_signal(|| vec!["ecs".to_string()]);
+    let items = vec![
+        AccordionSection::new("ecs", "Pure-data ECS", "State and transitions live in Bevy systems."),
+        AccordionSection::new("ui", "Thin UI projection", "Dioxus reads UiState and emits UiEvent."),
+    ];
+    rsx! {
+        Accordion {
+            items,
+            expanded_ids: expanded(),
+            on_toggle: move |id: String| {
+                expanded.with_mut(|list| {
+                    if let Some(pos) = list.iter().position(|item| item == &id) {
+                        list.remove(pos);
+                    } else {
+                        list.push(id);
+                    }
+                });
+            },
         }
     }
 }"#;
 
-const CODE_ALERT_DIALOG: &str = r#"use vmux_ui::components::alert_dialog::*;
+const CODE_POPOVER: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::button::{Button, ButtonVariant};
+use vmux_ui::components::popover::{Popover, PopoverPlacement};
 
-rsx! {
-    AlertDialogRoot { open: Some(open()), on_open_change: Callback::new(move |v| open.set(v)),
-        AlertDialogContent {
-            AlertDialogTitle { "Delete worktree?" }
-            AlertDialogDescription { "Uncommitted changes will be removed." }
-            AlertDialogActions {
-                AlertDialogCancel { "Cancel" }
-                AlertDialogAction { "Delete" }
+#[component]
+fn InfoPopover() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        Popover {
+            open: open(),
+            placement: PopoverPlacement::Bottom,
+            on_open_change: move |next| open.set(next),
+            trigger: rsx! { Button { variant: ButtonVariant::Outline, "Open Popover" } },
+            "Anchored popover content"
+        }
+    }
+}"#;
+
+const CODE_TOOLTIP: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::button::{Button, ButtonVariant};
+use vmux_ui::components::tooltip::{Tooltip, TooltipPlacement};
+
+#[component]
+fn SplitHint() -> Element {
+    rsx! {
+        Tooltip {
+            label: "Split pane right (⌘D)".into(),
+            placement: TooltipPlacement::Top,
+            Button { variant: ButtonVariant::Outline, "Hover or focus me" }
+        }
+    }
+}"#;
+
+const CODE_DIALOG: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::dialog::{DialogContent, DialogDescription, DialogRoot, DialogTitle};
+
+#[component]
+fn WorkspaceDialog() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        DialogRoot {
+            open: Some(open()),
+            on_open_change: Callback::new(move |next| open.set(next)),
+            DialogContent {
+                DialogTitle { "Create Workspace" }
+                DialogDescription { "Configure repository branch and isolated worktree." }
             }
         }
     }
 }"#;
 
-const CODE_ACTION_MENU: &str = r#"use vmux_ui::components::dropdown::{ActionMenu, MenuItem, MenuSeparator};
+const CODE_ALERT_DIALOG: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::alert_dialog::{
+    AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogRoot, AlertDialogTitle,
+};
 
-rsx! {
-    ActionMenu { open: open(), label: "Actions".into(), on_open_change: move |v| open.set(v),
-        MenuItem { label: "Rename".into(), shortcut: Some("F2".into()), onclick: move |_| {} }
-        MenuSeparator {}
-        MenuItem { label: "Delete".into(), destructive: true, onclick: move |_| {} }
+#[component]
+fn DeleteWorktreeAlert() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        AlertDialogRoot {
+            open: Some(open()),
+            on_open_change: Callback::new(move |next| open.set(next)),
+            AlertDialogContent {
+                AlertDialogTitle { "Delete worktree?" }
+                AlertDialogDescription { "Uncommitted changes will be removed." }
+                AlertDialogActions {
+                    AlertDialogCancel { "Cancel" }
+                    AlertDialogAction { "Delete" }
+                }
+            }
+        }
     }
 }"#;
 
-const CODE_TOAST: &str = r#"use vmux_ui::components::toast::{ToastItem, ToastStack, ToastTone};
+const CODE_ACTION_MENU: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::dropdown::{ActionMenu, MenuItem, MenuSeparator};
 
-rsx! {
-    ToastStack { items: toasts(), on_dismiss: move |id| dismiss(id) }
+#[component]
+fn ItemActions() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        ActionMenu {
+            open: open(),
+            label: "Actions".into(),
+            on_open_change: move |next| open.set(next),
+            MenuItem { label: "Rename".into(), shortcut: Some("F2".into()), onclick: move |_| open.set(false) }
+            MenuSeparator {}
+            MenuItem { label: "Delete".into(), destructive: true, onclick: move |_| open.set(false) }
+        }
+    }
 }"#;
 
-const CODE_NOTICE: &str = r#"use vmux_ui::components::notice::{Notice, NoticeKind};
+const CODE_TOAST: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::toast::{ToastItem, ToastStack, ToastTone};
 
-rsx! {
-    Notice { kind: NoticeKind::Info, message: "Linux VM ready on localhost:8080".into() }
+#[component]
+fn BuildToasts() -> Element {
+    let mut toasts = use_signal(|| vec![
+        ToastItem {
+            id: "t-1".into(),
+            title: "Build succeeded".into(),
+            detail: Some("vmux_ui compiled in 1.4s".into()),
+            tone: ToastTone::Success,
+            action_label: None,
+        },
+    ]);
+    rsx! {
+        ToastStack {
+            items: toasts(),
+            on_dismiss: move |id: String| toasts.with_mut(|list| list.retain(|t| t.id != id)),
+        }
+    }
 }"#;
 
-const CODE_EMPTY_STATE: &str = r#"use vmux_ui::components::error_state::EmptyState;
+const CODE_NOTICE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::notice::{Notice, NoticeKind};
 
-rsx! {
-    EmptyState { title: "No matching notes".into(), detail: "Try a broader filter.".into(), icon: Some(LineIcon::Brain) }
+#[component]
+fn VmStatusNotice() -> Element {
+    rsx! {
+        Notice { kind: NoticeKind::Info, message: "Linux VM ready on localhost:8080".into() }
+    }
 }"#;
 
-const CODE_ERROR_STATE: &str = r#"use vmux_ui::components::error_state::ErrorState;
+const CODE_EMPTY_STATE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::error_state::EmptyState;
+use vmux_ui::icon::LineIcon;
 
-rsx! {
-    ErrorState { message: "Could not reach local daemon.".into(), on_retry: move |_| retry() }
+#[component]
+fn EmptyNotes() -> Element {
+    rsx! {
+        EmptyState {
+            title: "No matching notes".into(),
+            detail: "Try a broader filter.".into(),
+            icon: Some(LineIcon::Brain),
+        }
+    }
+}"#;
+
+const CODE_ERROR_STATE: &str = r#"use dioxus::prelude::*;
+use vmux_ui::components::error_state::ErrorState;
+
+#[component]
+fn DaemonError() -> Element {
+    let mut attempts = use_signal(|| 0u32);
+    rsx! {
+        ErrorState {
+            message: "Could not reach local daemon.".into(),
+            on_retry: move |_| attempts += 1,
+        }
+    }
 }"#;
 
 #[component]

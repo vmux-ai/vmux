@@ -63,6 +63,8 @@ pub enum Route {
     FrameworkPage {},
     #[route("/ui")]
     UiPage {},
+    #[route("/ui/desktop")]
+    UiDesktopPage {},
     #[route("/privacy")]
     PrivacyPage {},
     #[route("/support")]
@@ -83,6 +85,8 @@ pub enum Route {
     LocaleFrameworkPage { lang: String },
     #[route("/:lang/ui")]
     LocaleUiPage { lang: String },
+    #[route("/:lang/ui/desktop")]
+    LocaleUiDesktopPage { lang: String },
     #[route("/:lang/privacy")]
     LocalePrivacyPage { lang: String },
     #[route("/:lang/support")]
@@ -144,6 +148,15 @@ impl Route {
         }
     }
 
+    pub fn ui_desktop(locale: Locale) -> Self {
+        match locale.url_prefix() {
+            Some(prefix) => Self::LocaleUiDesktopPage {
+                lang: prefix.to_string(),
+            },
+            None => Self::UiDesktopPage {},
+        }
+    }
+
     pub fn privacy(locale: Locale) -> Self {
         match locale.url_prefix() {
             Some(prefix) => Self::LocalePrivacyPage {
@@ -175,6 +188,7 @@ impl Route {
             | Self::LocaleSdkPage { .. }
             | Self::LocaleFrameworkPage { .. } => "/sdk",
             Self::UiPage {} | Self::LocaleUiPage { .. } => "/ui",
+            Self::UiDesktopPage {} | Self::LocaleUiDesktopPage { .. } => "/ui/desktop",
             Self::PrivacyPage {} | Self::LocalePrivacyPage { .. } => "/privacy",
             Self::SupportPage {} | Self::LocaleSupportPage { .. } => "/support",
         }
@@ -187,6 +201,7 @@ impl Route {
             "/features" => Self::features(target),
             "/sdk" | "/framework" => Self::framework(target),
             "/ui" => Self::ui(target),
+            "/ui/desktop" => Self::ui_desktop(target),
             "/privacy" => Self::privacy(target),
             "/support" => Self::support(target),
             _ => Self::home(target),
@@ -227,7 +242,13 @@ impl Route {
     }
 
     pub fn is_ui(&self) -> bool {
-        matches!(self, Self::UiPage {} | Self::LocaleUiPage { .. })
+        matches!(
+            self,
+            Self::UiPage {}
+                | Self::LocaleUiPage { .. }
+                | Self::UiDesktopPage {}
+                | Self::LocaleUiDesktopPage { .. }
+        )
     }
 }
 
@@ -242,6 +263,7 @@ pub fn all_static_paths() -> Vec<String> {
         "/sdk".to_string(),
         "/framework".to_string(),
         "/ui".to_string(),
+        "/ui/desktop".to_string(),
         "/privacy".to_string(),
         "/support".to_string(),
     ];
@@ -254,6 +276,7 @@ pub fn all_static_paths() -> Vec<String> {
             routes.push(format!("/{prefix}/sdk"));
             routes.push(format!("/{prefix}/framework"));
             routes.push(format!("/{prefix}/ui"));
+            routes.push(format!("/{prefix}/ui/desktop"));
             routes.push(format!("/{prefix}/privacy"));
             routes.push(format!("/{prefix}/support"));
         }
@@ -556,6 +579,32 @@ fn UiPage() -> Element {
 fn LocaleUiPage(lang: String) -> Element {
     let locale = resolve_locale(Some(&lang));
     rsx! { UiView { locale } }
+}
+
+#[component]
+fn UiDesktopView(locale: Locale) -> Element {
+    rsx! {
+        Metadata {
+            title: "Vmux Desktop Components — Product UI Gallery & Visual QA".to_string(),
+            description: "Shared Vmux Desktop chrome and product surfaces—Side Sheet, Window Header, Start Page, and 2-pane Session + Git Review—in Light and Dark.".to_string(),
+            keywords: "vmux desktop ui, side sheet, design system qa, dioxus, oklch".to_string(),
+            base_path: "/ui/desktop",
+            locale,
+        }
+        ui_catalog::UiDesktopGallery {}
+    }
+}
+
+#[component]
+fn UiDesktopPage() -> Element {
+    let locale = resolve_locale(None);
+    rsx! { UiDesktopView { locale } }
+}
+
+#[component]
+fn LocaleUiDesktopPage(lang: String) -> Element {
+    let locale = resolve_locale(Some(&lang));
+    rsx! { UiDesktopView { locale } }
 }
 
 #[component]
@@ -917,9 +966,14 @@ mod tests {
         assert!(paths.contains(&"/ja/sdk".to_string()));
         assert!(paths.contains(&"/ja/framework".to_string()));
         assert!(paths.contains(&"/ja/ui".to_string()));
+        assert!(paths.contains(&"/ui/desktop".to_string()));
+        assert!(paths.contains(&"/ja/ui/desktop".to_string()));
         assert!(paths.contains(&"/zh-hans/features".to_string()));
         assert!(paths.contains(&"/pt-br/use-cases".to_string()));
-        assert_eq!(paths.len(), 11 + 14 * 9);
+        assert_eq!(paths.len(), 12 + 14 * 10);
+        let desktop_ui = render_route("/ui/desktop");
+        assert!(desktop_ui.contains("data-desktop-qa-specimen=\"side-sheet-light\""));
+        assert!(desktop_ui.contains("data-desktop-qa-specimen=\"side-sheet-dark\""));
     }
 
     fn extract_attr_values(html: &str, attr: &str) -> Vec<String> {

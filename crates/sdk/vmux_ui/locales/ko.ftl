@@ -1800,3 +1800,4 @@ explorer-sql-results = 결과
 explorer-sql-clear = 지우기
 common-decrease = 감소
 common-increase = 증가
+gallery-category-guidelines = 가이드라인

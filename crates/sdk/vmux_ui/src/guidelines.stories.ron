@@ -1,0 +1,12 @@
+#![enable(implicit_some)]
+(
+    id: "design-system",
+    title: "Design System Guidelines",
+    category: "gallery-category-guidelines",
+    components: ["ElevationPolarity", "WorkspaceAnatomy", "OklchRamps", "MotionAndFocus"],
+    controls: [],
+    defaults: (),
+    presets: [
+        (name: "Default", args: ()),
+    ],
+)

@@ -1803,3 +1803,4 @@ explorer-sql-results = Resultaten
 explorer-sql-clear = Wissen
 common-decrease = Verlagen
 common-increase = Verhogen
+gallery-category-guidelines = Richtlijnen
