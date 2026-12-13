@@ -40,7 +40,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                     {translate("common-open")}
                 }
             }
-            div { class: "grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-12",
+            div { class: "grid grid-cols-2 gap-2 lg:grid-cols-12",
                 div { class: "min-w-0 lg:col-span-2",
                     Input {
                         size: InputSize::Sm,
@@ -71,7 +71,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         },
                     }
                 }
-                div { class: "min-w-0 sm:col-span-2 lg:col-span-3",
+                div { class: "col-span-2 min-w-0 lg:col-span-3",
                     Input {
                         size: InputSize::Sm,
                         placeholder: if is_stdio { "npx" } else { "https://mcp.example.com/mcp" },
@@ -84,10 +84,11 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         },
                     }
                 }
-                if is_stdio {
-                    div { class: "min-w-0 lg:col-span-4",
+                div { class: "col-span-2 flex min-w-0 items-center gap-2 lg:col-span-5",
+                    if is_stdio {
                         Input {
                             size: InputSize::Sm,
+                            class: "min-w-0 flex-1",
                             placeholder: "-y @scope/mcp",
                             value: "{draft.args}",
                             oninput: move |event: FormEvent| {
@@ -97,9 +98,7 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                                 });
                             },
                         }
-                    }
-                } else {
-                    div { class: "min-w-0 lg:col-span-4 flex items-center gap-2",
+                    } else {
                         Input {
                             size: InputSize::Sm,
                             class: "min-w-0 flex-1",
@@ -126,8 +125,6 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                             "OAuth"
                         }
                     }
-                }
-                div { class: "flex justify-end lg:col-span-1",
                     ManagerButton {
                         variant: ManagerButtonVariant::Primary,
                         disabled: !can_submit,

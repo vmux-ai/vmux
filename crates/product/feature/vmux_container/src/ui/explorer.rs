@@ -4,6 +4,7 @@ pub use http::HttpExplorerView;
 pub use sql::SqlExplorerView;
 
 mod http;
+mod json;
 mod sql;
 
 #[vmux_page::page(

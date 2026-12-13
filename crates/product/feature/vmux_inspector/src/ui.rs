@@ -107,8 +107,8 @@ pub fn Page() -> Element {
                     InspectorSidebar { state: current.clone() }
                 },
                 PageContent { content_class: "@container/inspector mx-auto w-full max-w-7xl space-y-4",
-                    header { class: "flex flex-wrap items-center justify-between gap-2 pb-2",
-                        div { class: "flex flex-wrap items-center gap-2",
+                    header { class: "flex flex-wrap items-center justify-between gap-1.5 pb-2",
+                        div { class: "flex flex-wrap items-center gap-1.5",
                             if current.runtimes.len() > 1 {
                                 SegmentedControl {
                                     active: current.active_runtime.clone(),
@@ -135,10 +135,12 @@ pub fn Page() -> Element {
                             }
                             if let Some(status) = runtime_status {
                                 Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
-                                    "{status}"
+                                    {match runtime_rev {
+                                        Some(rev) => format!("{status} · {rev}"),
+                                        None => status,
+                                    }}
                                 }
-                            }
-                            if let Some(rev) = runtime_rev {
+                            } else if let Some(rev) = runtime_rev {
                                 Badge { class: "rounded-md bg-foreground/[0.04] px-2 py-1 font-mono text-[10px] text-muted-foreground",
                                     "{rev}"
                                 }
