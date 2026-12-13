@@ -78,6 +78,7 @@ pub mod prompt;
 pub mod prompt_box;
 #[cfg(feature = "product")]
 pub mod prompt_media_options;
+pub mod property_form;
 pub mod property_grid;
 pub mod radio;
 pub mod resize;

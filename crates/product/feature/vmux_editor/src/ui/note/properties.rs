@@ -5,11 +5,11 @@ use vmux_ecs::event::{
 };
 use vmux_knowledge::{KnowledgeProperty, KnowledgePropertyKind};
 use vmux_ui::components::input::{Input, InputSize};
+use vmux_ui::components::property_form::TagListEditor;
 use vmux_ui::components::switch::{Switch, SwitchSize};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::ime::use_ime_guard;
 
 use crate::event::DocumentPropertyInput;
 
@@ -167,7 +167,6 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
     let key = draft.key.clone();
     let scalar = draft.scalar.clone();
     let item = draft.item.clone();
-    let ime = use_ime_guard();
     let values = property.values.clone();
     let key_for_kind = original_key.clone();
     let key_for_delete = original_key.clone();
@@ -237,70 +236,65 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                         },
                     }
                 } else if matches!(kind, KnowledgePropertyKind::List | KnowledgePropertyKind::Tags) {
-                    div { class: "flex flex-wrap items-center gap-1",
-                        for (index, value) in values.iter().enumerate() {
-                            {
-                                let remove_key = original_key.clone();
-                                let property_key = key.clone();
-                                let remove_values = values.clone();
-                                rsx! {
-                                    button {
-                                        key: "{index}:{value}",
-                                        r#type: "button",
-                                        title: translate("common-remove"),
-                                        class: if kind == KnowledgePropertyKind::Tags { "rounded-full bg-foreground/[0.065] px-2 py-0.5 text-[11px] font-medium text-foreground/80 hover:bg-destructive/10 hover:text-destructive" } else { "rounded-md bg-foreground/[0.05] px-2 py-0.5 text-[11px] text-foreground/75 hover:bg-destructive/10 hover:text-destructive" },
-                                        onclick: move |_| {
-                                            let mut next = remove_values.clone();
-                                            next.remove(index);
-                                            DocumentPropertyInput::submit(document_revision, remove_key.clone(), property_key.clone(), kind, next, false);
-                                        },
-                                        if kind == KnowledgePropertyKind::Tags { "#" }
-                                        "{value}"
-                                    }
+                    TagListEditor {
+                        items: values.clone(),
+                        draft: Some(item.clone()),
+                        prefix: if kind == KnowledgePropertyKind::Tags {
+                            "#".to_string()
+                        } else {
+                            String::new()
+                        },
+                        placeholder: if kind == KnowledgePropertyKind::Tags {
+                            translate("editor-add-tag")
+                        } else {
+                            translate("editor-add-item")
+                        },
+                        on_draft_change: Some(EventHandler::new({
+                            let draft = draft.clone();
+                            move |next: String| {
+                                let mut draft = draft.clone();
+                                draft.item = next;
+                                let _ = send(&FilePropertyDraftRequest { draft });
+                            }
+                        })),
+                        on_add: {
+                            let add_key = original_key.clone();
+                            let property_key = key.clone();
+                            let add_values = values.clone();
+                            move |value: String| {
+                                let mut next = add_values.clone();
+                                if !next.iter().any(|existing| existing.eq_ignore_ascii_case(&value)) {
+                                    next.push(value);
+                                }
+                                DocumentPropertyInput::submit(
+                                    document_revision,
+                                    add_key.clone(),
+                                    property_key.clone(),
+                                    kind,
+                                    next,
+                                    false,
+                                );
+                            }
+                        },
+                        on_remove: {
+                            let remove_key = original_key.clone();
+                            let property_key = key.clone();
+                            let remove_values = values.clone();
+                            move |index: usize| {
+                                let mut next = remove_values.clone();
+                                if index < next.len() {
+                                    next.remove(index);
+                                    DocumentPropertyInput::submit(
+                                        document_revision,
+                                        remove_key.clone(),
+                                        property_key.clone(),
+                                        kind,
+                                        next,
+                                        false,
+                                    );
                                 }
                             }
-                        }
-                        input {
-                            value: "{item}",
-                            placeholder: if kind == KnowledgePropertyKind::Tags { translate("editor-add-tag") } else { translate("editor-add-item") },
-                            class: "min-w-20 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
-                            oninput: {
-                                let draft = draft.clone();
-                                move |event: FormEvent| {
-                                    let mut draft = draft.clone();
-                                    draft.item = event.value();
-                                    let _ = send(&FilePropertyDraftRequest {
-                                        draft,
-                                    });
-                                }
-                            },
-                            oncompositionstart: move |_| ime.start(),
-                            oncompositionend: move |_| ime.commit(),
-                            onkeydown: {
-                                let add_key = original_key.clone();
-                                let property_key = key.clone();
-                                let draft_item = item.clone();
-                                let add_values = values.clone();
-                                move |event: Event<KeyboardData>| {
-                                    if ime.swallows(&event) {
-                                        return;
-                                    }
-                                    if event.key() != Key::Enter {
-                                        return;
-                                    }
-                                    event.prevent_default();
-                                    let value = draft_item.trim().trim_start_matches('#').to_string();
-                                    if value.is_empty() {
-                                        return;
-                                    }
-                                    let mut next = add_values.clone();
-                                    if !next.iter().any(|existing| existing.eq_ignore_ascii_case(&value)) {
-                                        next.push(value);
-                                    }
-                                    DocumentPropertyInput::submit(document_revision, add_key.clone(), property_key.clone(), kind, next, false);
-                                }
-                            },
-                        }
+                        },
                     }
                 } else {
                     Input {

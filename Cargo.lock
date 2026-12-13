@@ -11080,6 +11080,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "toml 0.8.2",
  "tracing",
  "unicode-segmentation",
  "unicode-width",
@@ -11112,6 +11113,7 @@ dependencies = [
  "vmux_ui",
  "vmux_window",
  "web-time",
+ "yaml-rust2",
  "zip",
 ]
 

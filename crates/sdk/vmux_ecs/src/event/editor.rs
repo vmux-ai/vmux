@@ -71,6 +71,7 @@ pub enum FileDocumentKind {
     #[default]
     Text,
     Markdown,
+    Config,
 }
 
 #[vmux_api::contract(Copy, Eq, Default)]
@@ -385,6 +386,7 @@ pub enum FileViewMode {
     #[default]
     Editor,
     Note,
+    Form,
     Diff,
 }
 

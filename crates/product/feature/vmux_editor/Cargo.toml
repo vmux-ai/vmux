@@ -61,6 +61,8 @@ vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features
 ron = { workspace = true }
 ropey = "1"
 serde_json = { workspace = true }
+toml = { workspace = true }
+yaml-rust2 = { version = "0.13", default-features = false }
 sha2 = "0.10"
 syntect = { workspace = true }
 tar = "0.4"

@@ -47,6 +47,7 @@ impl Plugin for EditorPlugin {
             encoding::EncodingPlugin,
         ))
         .add_plugins((
+            config_form::ConfigFormPlugin,
             navigation::NavigationPlugin,
             history::HistoryPlugin,
             explorer::ExplorerPlugin,
@@ -96,6 +97,7 @@ pub mod tool;
 mod address;
 pub(crate) mod app_key;
 mod command_bar;
+pub(crate) mod config_form;
 mod delivery;
 pub(crate) mod directory;
 pub(crate) mod editing;

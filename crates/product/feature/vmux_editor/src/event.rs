@@ -55,3 +55,9 @@ pub(crate) struct DocumentPropertyInput {
     pub revision: u64,
     pub edit: vmux_ecs::event::FilePropertyEdit,
 }
+
+#[vmux_api::ui_event(Eq)]
+pub(crate) struct DocumentConfigInput {
+    pub revision: u64,
+    pub edit: vmux_ecs::event::FileConfigEdit,
+}

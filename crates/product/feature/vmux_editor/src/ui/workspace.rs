@@ -18,6 +18,7 @@ use super::sidebar::{ExplorerSidebar, PaneWidth};
 use super::state::FileUi;
 use super::status::EncodingRecovery;
 use super::text_geometry::{CellMetrics, GutterWidth};
+use config_pane::WorkspaceConfigPane;
 use effects::use_workspace_effects;
 use frame::{
     EditorHeader, WorkspaceDirPane, WorkspaceFooter, WorkspaceMediaPane, WorkspaceNotices,
@@ -26,6 +27,7 @@ use model::WorkspaceState;
 use note_pane::WorkspaceNotePane;
 use text_pane::WorkspaceTextPane;
 
+mod config_pane;
 mod effects;
 mod frame;
 mod model;
@@ -258,6 +260,7 @@ fn EditorWorkspace() -> Element {
                         find_total: (ws.cn.find_total)(),
                         find_index: (ws.cn.find_index)(),
                         is_markdown: (ws.doc.is_markdown)(),
+                        is_config: (ws.doc.document_kind)() == FileDocumentKind::Config,
                         git_has_diff: (ws.lg.git_has_diff)(),
                         markdown_has_diff: (ws.doc.markdown_diff)()
                             .as_ref()
@@ -328,6 +331,10 @@ fn EditorWorkspace() -> Element {
                                         comp_filtered,
                                         comp_sel_clamped,
                                     }
+                                } else if (ws.doc.file_view_mode)() == FileViewMode::Form
+                                    && (ws.doc.document_kind)() == FileDocumentKind::Config
+                                {
+                                    WorkspaceConfigPane { document_revision }
                                 } else if !show_md_diff
                                     && ((ws.doc.file_view_mode)() != FileViewMode::Diff || !(ws.lg.git_has_diff)())
                                 {

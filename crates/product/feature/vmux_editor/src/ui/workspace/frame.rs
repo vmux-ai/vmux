@@ -14,6 +14,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::Mode;
+use super::config_pane::EditorViewModeToggle;
 use super::model::WorkspaceState;
 use crate::ui::address::EditorAddress;
 use crate::ui::diagnostic::DiagnosticPresentation;
@@ -37,6 +38,7 @@ pub(super) fn EditorHeader(
     find_total: u32,
     find_index: u32,
     is_markdown: bool,
+    is_config: bool,
     git_has_diff: bool,
     markdown_has_diff: bool,
     kanban_available: bool,
@@ -66,8 +68,8 @@ pub(super) fn EditorHeader(
                     index: find_index,
                 }
             }
-            if mode() == Mode::Text && (is_markdown || has_diff) {
-                EditorViewModeToggle { is_markdown, git_has_diff: has_diff, view_mode }
+            if mode() == Mode::Text && (is_markdown || is_config || has_diff) {
+                EditorViewModeToggle { is_markdown, is_config, git_has_diff: has_diff, view_mode }
             }
             if mode() == Mode::Text {
                 EditorAnnotateButton {}
@@ -99,45 +101,6 @@ fn DirectoryBoardToggle(board_mode: bool) -> Element {
                     let _ = send(&vmux_api::knowledge::KnowledgeBoardToggleRequest { board_mode: true });
                 },
                 {translate("knowledge-kanban-board")}
-            }
-        }
-    }
-}
-
-#[component]
-fn EditorViewModeToggle(is_markdown: bool, git_has_diff: bool, view_mode: FileViewMode) -> Element {
-    rsx! {
-        div { class: "flex shrink-0 items-center gap-0.5 text-[10px] font-medium",
-            if is_markdown {
-                button {
-                    class: Mode::button_class(view_mode == FileViewMode::Note),
-                    title: translate("editor-rendered-markdown"),
-                    onclick: move |_| {
-                        let _ = send(&FileViewModeSet { mode: FileViewMode::Note });
-                    },
-                    {translate("editor-note")}
-                }
-            }
-            button {
-                class: Mode::button_class(
-                    view_mode == FileViewMode::Editor
-                        || (view_mode == FileViewMode::Note && !is_markdown),
-                ),
-                title: translate("editor-source-editor"),
-                onclick: move |_| {
-                    let _ = send(&FileViewModeSet { mode: FileViewMode::Editor });
-                },
-                {translate("editor-editor")}
-            }
-            if git_has_diff {
-                button {
-                    class: Mode::button_class(view_mode == FileViewMode::Diff),
-                    title: translate("editor-git-diff"),
-                    onclick: move |_| {
-                        let _ = send(&FileViewModeSet { mode: FileViewMode::Diff });
-                    },
-                    {translate("editor-diff")}
-                }
             }
         }
     }

@@ -1,0 +1,197 @@
+use bevy::prelude::*;
+use bevy_cef::prelude::Browsers;
+use vmux_ecs::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+
+use crate::event::DocumentConfigInput;
+use crate::host::edit::buffer::TextBufferOps;
+use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
+use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
+
+pub(crate) use codec::{ConfigFormatCodec, ConfigPath};
+pub(crate) use mutate::ConfigMutator;
+
+mod codec;
+mod mutate;
+mod project;
+
+pub(crate) struct ConfigFormPlugin;
+
+impl Plugin for ConfigFormPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(UiIpcEventPlugin::<(DocumentConfigInput,)>::default())
+            .add_observer(on_view_mode_set)
+            .add_observer(on_edit)
+            .add_systems(Update, (invalidate_on_buffer_change, send).chain());
+    }
+}
+
+#[derive(Component)]
+pub(crate) struct ConfigFormSent;
+
+#[derive(Component, Default)]
+struct ConfigTextFingerprint(u64);
+
+type ReadyConfigFile = (
+    Without<ConfigFormSent>,
+    With<vmux_ecs::page::PageReady>,
+    With<FileInitialMetaSent>,
+    With<Editor>,
+);
+
+fn on_edit(
+    trigger: On<UiEvent<DocumentConfigInput>>,
+    q: Query<(EditReadOnly, &FileDocumentRevision)>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let Ok((edit, revision)) = q.get(entity) else {
+        return;
+    };
+    if revision.0 != trigger.event().payload.revision {
+        return;
+    }
+    let Some(format) = ConfigPath(&edit.core.buffer.path).format() else {
+        return;
+    };
+    let text = TextBufferOps(edit.core.buffer).text();
+    let (header, mut node) = match ConfigFormatCodec(format).parse(&text) {
+        Ok(parsed) => parsed,
+        Err(message) => {
+            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                entity,
+                &FileErrorEvent {
+                    message,
+                    undecodable: false,
+                },
+            ));
+            return;
+        }
+    };
+    if let Err(message) = ConfigMutator(&mut node).apply(&trigger.event().payload.edit) {
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+            entity,
+            &FileErrorEvent {
+                message,
+                undecodable: false,
+            },
+        ));
+        return;
+    }
+    let updated = match ConfigFormatCodec(format).serialize(header.as_deref(), &node) {
+        Ok(serialized) => serialized,
+        Err(message) => {
+            commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
+                entity,
+                &FileErrorEvent {
+                    message,
+                    undecodable: false,
+                },
+            ));
+            return;
+        }
+    };
+    if updated == text {
+        return;
+    }
+    commands.trigger(crate::host::editing::document::ReplaceTextRequest {
+        entity,
+        document: Some(edit.core.revision.identity),
+        text: updated,
+    });
+}
+
+fn on_view_mode_set(
+    trigger: On<UiEvent<FileViewModeSet>>,
+    files: Query<&FileView>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event().page;
+    if trigger.event().payload.mode == FileViewMode::Form
+        && let Ok(file) = files.get(entity)
+        && ConfigPath(&file.path).format().is_some()
+    {
+        commands.entity(entity).remove::<ConfigFormSent>();
+    }
+}
+
+fn invalidate_on_buffer_change(
+    mut files: Query<
+        (
+            Entity,
+            &FileView,
+            EditReadOnly,
+            Option<&mut ConfigTextFingerprint>,
+        ),
+        With<ConfigFormSent>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, file, edit, fp) in &mut files {
+        if ConfigPath(&file.path).format().is_none() {
+            continue;
+        }
+        let text = TextBufferOps(edit.core.buffer).text();
+        let hash = TextDigest(&text).hash();
+        match fp {
+            Some(mut current) => {
+                if current.0 != hash {
+                    current.0 = hash;
+                    commands.entity(entity).remove::<ConfigFormSent>();
+                }
+            }
+            None => {
+                commands
+                    .entity(entity)
+                    .insert(ConfigTextFingerprint(hash))
+                    .remove::<ConfigFormSent>();
+            }
+        }
+    }
+}
+
+fn send(
+    mode: Single<&SharedFileViewMode>,
+    pending: Query<(Entity, &FileView, &FileDocumentRevision, EditReadOnly), ReadyConfigFile>,
+    browsers: NonSend<Browsers>,
+    mut commands: Commands,
+) {
+    let _ = mode;
+    for (entity, file, revision, edit) in &pending {
+        let Some(format) = ConfigPath(&file.path).format() else {
+            commands.entity(entity).insert(ConfigFormSent);
+            continue;
+        };
+        if !browsers.can_emit_to(&entity) {
+            continue;
+        }
+        let text = TextBufferOps(edit.core.buffer).text();
+        let hash = TextDigest(&text).hash();
+        let event = match ConfigFormatCodec(format).parse(&text) {
+            Ok((_, root)) => ConfigFormatCodec(format).project(revision.0, &root),
+            Err(error) => FileConfigEvent {
+                format,
+                sections: Vec::new(),
+                parse_error: Some(error),
+                revision: revision.0,
+            },
+        };
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &event));
+        commands
+            .entity(entity)
+            .insert((ConfigFormSent, ConfigTextFingerprint(hash)));
+    }
+}
+
+struct TextDigest<'a>(&'a str);
+
+impl TextDigest<'_> {
+    fn hash(self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in self.0.as_bytes() {
+            h ^= u64::from(*byte);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        h
+    }
+}

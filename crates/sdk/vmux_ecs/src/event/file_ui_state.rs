@@ -1,11 +1,11 @@
 use super::{
     ExplorerFocusEvent, ExplorerNotice, ExplorerPanelEvent, ExplorerPromptState,
-    ExplorerSearchEvent, ExplorerTreeEvent, FileBreadcrumbState, FileCodeActions, FileCursorEvent,
-    FileDiagnostics, FileDirectoryState, FileDirtyEvent, FileEditNotice, FileEncodingEvent,
-    FileErrorEvent, FileFindEvent, FileHoverState, FileKeymapEvent, FileLspStatus, FileMediaEvent,
-    FileMetaEvent, FileNoteEvent, FilePanelState, FilePreviewState, FileRenameState,
-    FileScrollByEvent, FileShapeEvent, FileThemeEvent, FileTidyState, FileViewModeEvent,
-    FileViewportPatch, LspInstallNotice, OpenEditorsEvent, OutlineEvent,
+    ExplorerSearchEvent, ExplorerTreeEvent, FileBreadcrumbState, FileCodeActions, FileConfigEvent,
+    FileCursorEvent, FileDiagnostics, FileDirectoryState, FileDirtyEvent, FileEditNotice,
+    FileEncodingEvent, FileErrorEvent, FileFindEvent, FileHoverState, FileKeymapEvent,
+    FileLspStatus, FileMediaEvent, FileMetaEvent, FileNoteEvent, FilePanelState, FilePreviewState,
+    FileRenameState, FileScrollByEvent, FileShapeEvent, FileThemeEvent, FileTidyState,
+    FileViewModeEvent, FileViewportPatch, LspInstallNotice, OpenEditorsEvent, OutlineEvent,
 };
 use vmux_api::git::FileGitState;
 use vmux_api::knowledge::{KnowledgeKanbanState, MarkdownRevisionDiffState};
@@ -16,6 +16,7 @@ pub struct FileUiStatePatch {
     pub meta: Option<FileMetaEvent>,
     pub viewport: Option<FileViewportPatch>,
     pub note: Option<FileNoteEvent>,
+    pub config: Option<FileConfigEvent>,
     pub error: Option<FileErrorEvent>,
     pub scroll_by: Option<FileScrollByEvent>,
     pub directory: Option<FileDirectoryState>,
@@ -52,7 +53,7 @@ pub struct FileUiStatePatch {
     pub find: Option<FileFindEvent>,
 }
 
-#[vmux_api::ui_state(Default, patch = FileUiStatePatch, version = 6)]
+#[vmux_api::ui_state(Default, patch = FileUiStatePatch, version = 7)]
 pub struct FileUiState {
     pub document: FileDocumentUiState,
     pub viewport: FileViewportUiState,
@@ -67,6 +68,7 @@ pub struct FileDocumentUiState {
     pub checkout: Option<super::FileCheckoutState>,
     pub meta: Option<FileMetaEvent>,
     pub note: Option<FileNoteEvent>,
+    pub config: Option<FileConfigEvent>,
     pub error: Option<FileErrorEvent>,
     pub directory: Option<FileDirectoryState>,
     pub kanban: Option<KnowledgeKanbanState>,
@@ -169,20 +171,18 @@ impl vmux_api::UiStateProjection<FileUiStatePatch> for FileUiState {
                 .as_ref()
                 .is_none_or(|current| current.revision != meta.revision)
         {
-            self.reset_document(meta);
+            FileUiStateReset(self).run(meta);
             self.document.kanban = None;
             self.document.markdown_diff = None;
         }
-        self.apply_document(&mut patch);
+        FileUiStateDocumentApplier(&mut self.document).apply(&mut patch);
         if let Some(kanban) = patch.kanban.take() {
             self.document.kanban = Some(kanban);
         }
         if let Some(markdown_diff) = patch.markdown_diff.take() {
             self.document.markdown_diff = Some(markdown_diff);
         }
-        self.apply_viewport(&mut patch);
-        self.apply_explorer(&mut patch);
-        self.apply_language(&mut patch);
+        FileUiStatePanelsApplier(self).apply(&mut patch);
         if patch.panel.is_some() {
             self.panel.panel = patch.panel;
         }
@@ -192,158 +192,171 @@ impl vmux_api::UiStateProjection<FileUiStatePatch> for FileUiState {
     }
 }
 
-impl FileUiState {
-    fn reset_document(&mut self, meta: &FileMetaEvent) {
+struct FileUiStateReset<'a>(&'a mut FileUiState);
+
+impl FileUiStateReset<'_> {
+    fn run(self, meta: &FileMetaEvent) {
         if self
+            .0
             .document
             .checkout
             .as_ref()
             .is_some_and(|checkout| checkout.path != meta.abs_path)
         {
-            self.document.checkout = None;
+            self.0.document.checkout = None;
         }
-        self.viewport.content = None;
-        self.document.note = None;
-        self.document.error = None;
-        self.viewport.scroll_by = None;
-        self.document.directory = None;
-        self.document.breadcrumb = FileBreadcrumbState::default();
-        self.document.preview = None;
-        self.document.media = None;
-        self.viewport.cursor = None;
-        self.document.dirty = None;
-        self.document.shape = None;
-        self.document.encoding = None;
-        self.explorer.tidy = FileTidyState::default();
-        self.explorer.outline = None;
-        self.explorer.explorer_notice = ExplorerNotice::default();
-        self.explorer.explorer_search = ExplorerSearchEvent::default();
-        self.explorer.explorer_prompt = ExplorerPromptState::default();
-        self.language.diagnostics = None;
-        self.language.lsp_status = None;
-        self.language.lsp_install_notice = LspInstallNotice::default();
-        self.language.hover = FileHoverState::default();
-        self.language.code_actions = None;
-        self.document.edit_notice = FileEditNotice::default();
-        self.language.rename = FileRenameState::default();
-        self.panel.panel = None;
-        self.git.git_state = None;
+        self.0.viewport.content = None;
+        self.0.document.note = None;
+        self.0.document.config = None;
+        self.0.document.error = None;
+        self.0.viewport.scroll_by = None;
+        self.0.document.directory = None;
+        self.0.document.breadcrumb = FileBreadcrumbState::default();
+        self.0.document.preview = None;
+        self.0.document.media = None;
+        self.0.viewport.cursor = None;
+        self.0.document.dirty = None;
+        self.0.document.shape = None;
+        self.0.document.encoding = None;
+        self.0.explorer.tidy = FileTidyState::default();
+        self.0.explorer.outline = None;
+        self.0.explorer.explorer_notice = ExplorerNotice::default();
+        self.0.explorer.explorer_search = ExplorerSearchEvent::default();
+        self.0.explorer.explorer_prompt = ExplorerPromptState::default();
+        self.0.language.diagnostics = None;
+        self.0.language.lsp_status = None;
+        self.0.language.lsp_install_notice = LspInstallNotice::default();
+        self.0.language.hover = FileHoverState::default();
+        self.0.language.code_actions = None;
+        self.0.document.edit_notice = FileEditNotice::default();
+        self.0.language.rename = FileRenameState::default();
+        self.0.panel.panel = None;
+        self.0.git.git_state = None;
     }
+}
 
-    fn apply_document(&mut self, patch: &mut FileUiStatePatch) {
+struct FileUiStateDocumentApplier<'a>(&'a mut FileDocumentUiState);
+
+impl FileUiStateDocumentApplier<'_> {
+    fn apply(self, patch: &mut FileUiStatePatch) {
+        let doc = self.0;
         if let Some(meta) = patch.meta.take() {
-            self.document.meta = Some(meta);
+            doc.meta = Some(meta);
         }
         if let Some(note) = patch.note.take() {
-            self.document.note = Some(note);
+            doc.note = Some(note);
+        }
+        if let Some(config) = patch.config.take() {
+            doc.config = Some(config);
         }
         if let Some(error) = patch.error.take() {
-            self.document.error = Some(error);
+            doc.error = Some(error);
         }
         if let Some(directory) = patch.directory.take() {
-            self.document.error = None;
-            self.document.media = None;
-            self.document.preview = None;
-            self.document.directory = Some(directory);
+            doc.error = None;
+            doc.media = None;
+            doc.preview = None;
+            doc.directory = Some(directory);
         }
         if let Some(breadcrumb) = patch.breadcrumb.take() {
-            self.document.breadcrumb = breadcrumb;
+            doc.breadcrumb = breadcrumb;
         }
         if let Some(theme) = patch.theme.take() {
-            self.document.theme = Some(theme);
+            doc.theme = Some(theme);
         }
         if let Some(preview) = patch.preview.take() {
-            self.document.preview = Some(preview);
+            doc.preview = Some(preview);
         }
         if let Some(media) = patch.media.take() {
-            self.document.error = None;
-            self.document.directory = None;
-            self.document.preview = None;
-            self.document.media = Some(media);
+            doc.error = None;
+            doc.directory = None;
+            doc.preview = None;
+            doc.media = Some(media);
         }
         if let Some(dirty) = patch.dirty.take() {
-            self.document.dirty = Some(dirty);
+            doc.dirty = Some(dirty);
         }
         if let Some(view_mode) = patch.view_mode.take() {
-            self.document.view_mode = Some(view_mode);
+            doc.view_mode = Some(view_mode);
         }
         if let Some(shape) = patch.shape.take() {
-            self.document.shape = Some(shape);
+            doc.shape = Some(shape);
         }
         if let Some(encoding) = patch.encoding.take() {
-            self.document.encoding = Some(encoding);
+            doc.encoding = Some(encoding);
         }
         if let Some(notice) = patch.edit_notice.take() {
-            self.document.edit_notice = notice;
+            doc.edit_notice = notice;
         }
     }
+}
 
-    fn apply_viewport(&mut self, patch: &mut FileUiStatePatch) {
+struct FileUiStatePanelsApplier<'a>(&'a mut FileUiState);
+
+impl FileUiStatePanelsApplier<'_> {
+    fn apply(self, patch: &mut FileUiStatePatch) {
+        let vp = &mut self.0.viewport;
         if let Some(viewport) = patch.viewport.take() {
-            self.viewport.content = Some(viewport);
+            vp.content = Some(viewport);
         }
         if let Some(scroll_by) = patch.scroll_by.take() {
-            self.viewport.scroll_by = Some(scroll_by);
+            vp.scroll_by = Some(scroll_by);
         }
         if let Some(cursor) = patch.cursor.take() {
-            self.viewport.cursor = Some(cursor);
+            vp.cursor = Some(cursor);
         }
         if let Some(keymap) = patch.keymap.take() {
-            self.viewport.keymap = Some(keymap);
+            vp.keymap = Some(keymap);
         }
         if let Some(find) = patch.find.take() {
-            self.viewport.find = Some(find);
+            vp.find = Some(find);
         }
-    }
-
-    fn apply_explorer(&mut self, patch: &mut FileUiStatePatch) {
+        let ex = &mut self.0.explorer;
         if let Some(tidy) = patch.tidy.take() {
-            self.explorer.tidy = tidy;
+            ex.tidy = tidy;
         }
         if let Some(tree) = patch.explorer_tree.take() {
-            self.explorer.explorer_tree = Some(tree);
+            ex.explorer_tree = Some(tree);
         }
         if let Some(focus) = patch.explorer_focus.take() {
-            self.explorer.explorer_focus = Some(focus);
+            ex.explorer_focus = Some(focus);
         }
         if let Some(notice) = patch.explorer_notice.take() {
-            self.explorer.explorer_notice = notice;
+            ex.explorer_notice = notice;
         }
         if let Some(editors) = patch.open_editors.take() {
-            self.explorer.open_editors = Some(editors);
+            ex.open_editors = Some(editors);
         }
         if let Some(outline) = patch.outline.take() {
-            self.explorer.outline = Some(outline);
+            ex.outline = Some(outline);
         }
         if let Some(panel) = patch.explorer_panel.take() {
-            self.explorer.explorer_panel = Some(panel);
+            ex.explorer_panel = Some(panel);
         }
         if let Some(search) = patch.explorer_search.take() {
-            self.explorer.explorer_search = search;
+            ex.explorer_search = search;
         }
         if let Some(prompt) = patch.explorer_prompt.take() {
-            self.explorer.explorer_prompt = prompt;
+            ex.explorer_prompt = prompt;
         }
-    }
-
-    fn apply_language(&mut self, patch: &mut FileUiStatePatch) {
+        let lang = &mut self.0.language;
         if let Some(diagnostics) = patch.diagnostics.take() {
-            self.language.diagnostics = Some(diagnostics);
+            lang.diagnostics = Some(diagnostics);
         }
         if let Some(status) = patch.lsp_status.take() {
-            self.language.lsp_status = Some(status);
+            lang.lsp_status = Some(status);
         }
         if let Some(notice) = patch.lsp_install_notice.take() {
-            self.language.lsp_install_notice = notice;
+            lang.lsp_install_notice = notice;
         }
         if let Some(hover) = patch.hover.take() {
-            self.language.hover = hover;
+            lang.hover = hover;
         }
         if let Some(actions) = patch.code_actions.take() {
-            self.language.code_actions = Some(actions);
+            lang.code_actions = Some(actions);
         }
         if let Some(rename) = patch.rename.take() {
-            self.language.rename = rename;
+            lang.rename = rename;
         }
     }
 }
