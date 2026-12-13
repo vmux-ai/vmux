@@ -388,15 +388,39 @@ type PresentedLauncher = (
     With<KeyboardOwner>,
     With<PagePresented>,
     Without<crate::StartInlineTransitionView>,
-    Or<(Added<KeyboardOwner>, Added<PagePresented>)>,
+    Without<vmux_layout::hosted_page::SurfaceBlocked>,
 );
 
+#[allow(clippy::type_complexity)]
 fn focus_presented(
-    starts: Query<(Entity, &PageMetadata), PresentedLauncher>,
+    starts: Query<
+        (Entity, &PageMetadata),
+        (
+            PresentedLauncher,
+            Or<(
+                Added<KeyboardOwner>,
+                Added<PagePresented>,
+                Added<vmux_layout::hosted_page::SurfacePresentationReady>,
+            )>,
+        ),
+    >,
+    ready_starts: Query<&PageMetadata, PresentedLauncher>,
+    mut unblocked: RemovedComponents<vmux_layout::hosted_page::SurfaceBlocked>,
     mut commands: Commands,
 ) {
+    let mut seen = Vec::new();
     for (webview, metadata) in &starts {
         if metadata.url.starts_with(StartPlugin::url()) {
+            seen.push(webview);
+            commands.trigger(CommandBarFocusRequested { webview });
+        }
+    }
+    for webview in unblocked.read() {
+        if !seen.contains(&webview)
+            && ready_starts
+                .get(webview)
+                .is_ok_and(|metadata| metadata.url.starts_with(StartPlugin::url()))
+        {
             commands.trigger(CommandBarFocusRequested { webview });
         }
     }
@@ -699,5 +723,36 @@ mod tests {
 
         let emitted = &fixture.0.world().resource::<EmittedIds>().0;
         assert_eq!(emitted, &[("focus", 1), ("focus", 2)]);
+    }
+
+    #[test]
+    fn unblocking_warm_start_page_requests_prompt_focus() {
+        let mut fixture = StartFocusFixture::start();
+        let metadata = PageMetadata {
+            url: StartPlugin::url().to_string(),
+            ..Default::default()
+        };
+        let warm = fixture
+            .0
+            .world_mut()
+            .spawn((
+                HostsLauncher,
+                StartWorkSynced,
+                KeyboardOwner,
+                PagePresented,
+                vmux_layout::hosted_page::SurfaceBlocked,
+                metadata,
+            ))
+            .id();
+        fixture.0.update();
+        assert!(fixture.0.world().resource::<EmittedIds>().0.is_empty());
+
+        fixture
+            .0
+            .world_mut()
+            .entity_mut(warm)
+            .remove::<vmux_layout::hosted_page::SurfaceBlocked>();
+        fixture.0.update();
+        assert_eq!(fixture.0.world().resource::<EmittedIds>().0, [("focus", 1)]);
     }
 }
