@@ -32,8 +32,7 @@ impl AgentConfigPaths {
             Self::CODEX_SKILLS_START,
             Self::CODEX_SKILLS_END,
         )?;
-        updated
-            .parse::<toml::Value>()
+        toml::from_str::<toml::Table>(&updated)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Self::write_changed(path, &existing, &updated)
     }
@@ -43,8 +42,7 @@ impl AgentConfigPaths {
         let mut values = if existing.is_empty() {
             Vec::new()
         } else {
-            let parsed = existing
-                .parse::<toml::Value>()
+            let parsed = toml::from_str::<toml::Table>(&existing)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
             match parsed.get("skill_paths") {
                 Some(value) => value
@@ -78,8 +76,7 @@ impl AgentConfigPaths {
                 .join(", ")
         );
         let updated = TomlDocument(&existing).replace_root_array("skill_paths", &rendered);
-        updated
-            .parse::<toml::Value>()
+        toml::from_str::<toml::Table>(&updated)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Self::write_changed(path, &existing, &updated)
     }
@@ -339,11 +336,11 @@ mod toml_scanner_tests {
         let doc = "# example \"\"\"\nmatrix = [\n  [\"a\", \"b\"],\n]\n\"skill_paths\" = [\"/old\"]\nproject_doc_max_bytes = 100\n";
         let updated_array =
             TomlDocument(doc).replace_root_array("skill_paths", "[\"/old\", \"/new\"]");
-        let parsed_array: toml::Value = updated_array.parse().expect("valid toml");
+        let parsed_array: toml::Table = toml::from_str(&updated_array).expect("valid toml");
         assert_eq!(parsed_array["skill_paths"].as_array().unwrap().len(), 2);
 
         let updated_int = TomlDocument(doc).ensure_root_integer("project_doc_max_bytes", 500);
-        let parsed_int: toml::Value = updated_int.parse().expect("valid toml");
+        let parsed_int: toml::Table = toml::from_str(&updated_int).expect("valid toml");
         assert_eq!(parsed_int["project_doc_max_bytes"].as_integer(), Some(500));
     }
 }

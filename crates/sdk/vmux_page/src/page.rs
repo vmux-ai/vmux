@@ -105,25 +105,29 @@ impl Page {
 }
 
 #[cfg(native_webview)]
-impl Page {
-    pub(crate) fn shell(
-        &self,
+pub(crate) struct PageShell<'a>(pub(crate) &'a Page);
+
+#[cfg(native_webview)]
+impl PageShell<'_> {
+    pub(crate) fn render(
+        self,
         appearance: crate::webview::Appearance,
         initial_frame: Option<crate::webview::InitialFrame>,
     ) -> wry::http::Response<Vec<u8>> {
+        let page = self.0;
         let scheme = match appearance {
             crate::webview::Appearance::Light => "light",
             crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
         };
-        let favicon = if self.favicon {
-            vmux_ui::favicon::FaviconSource::vmux(self.url)
-                .or_else(|| vmux_ui::favicon::FaviconSource::vmux(self.document_url()))
+        let favicon = if page.favicon {
+            vmux_ui::favicon::FaviconSource::vmux(page.url)
+                .or_else(|| vmux_ui::favicon::FaviconSource::vmux(page.document_url()))
                 .map(|url| format!(r#"<link rel="icon" type="image/svg+xml" href="{url}"/>"#))
                 .unwrap_or_default()
         } else {
             String::new()
         };
-        let surface = if self.transparent {
+        let surface = if page.transparent {
             String::new()
         } else {
             let (red, green, blue, _) = appearance.surface_rgba(false);
@@ -133,20 +137,20 @@ impl Page {
         };
         let head = format!(
             "<title>{}</title>\n<base href=\"/\"/>\n{surface}\n<link rel=\"stylesheet\" href=\"{}\"/>\n{favicon}",
-            self.title, self.stylesheet,
+            page.title, page.stylesheet,
         );
         let html_attributes = format!(
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
-            self.html_attributes
+            page.html_attributes
         );
         crate::InterpreterShell::new(
-            self.root_id,
-            &crate::webview::route::PageRoutes::platform_document_url(self),
+            page.root_id,
+            crate::webview::route::PageRoutes::platform_document_url(page),
         )
         .with_head(head)
         .with_html_attributes(html_attributes)
-        .with_body_class(self.body_class)
-        .with_root_class(self.root_class)
+        .with_body_class(page.body_class)
+        .with_root_class(page.root_class)
         .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
         .into_response()
     }
@@ -164,8 +168,13 @@ mod shell_tests {
 
     #[test]
     fn the_interpreter_talks_to_the_origin_the_document_came_from() {
-        let html =
-            String::from_utf8(page().shell(crate::Appearance::Dark, None).into_body()).unwrap();
+        let page = page();
+        let html = String::from_utf8(
+            PageShell(&page)
+                .render(crate::Appearance::Dark, None)
+                .into_body(),
+        )
+        .unwrap();
 
         #[cfg(target_os = "windows")]
         let expected = r#"new NativeInterpreter("http://vmux.files", false)"#;
@@ -180,10 +189,10 @@ mod shell_tests {
 
     #[test]
     fn the_page_registers_its_vmux_favicon() {
+        let page = Page::pane("vmux://history/", || unreachable!()).titled("History");
         let html = String::from_utf8(
-            Page::pane("vmux://history/", || unreachable!())
-                .titled("History")
-                .shell(crate::Appearance::Dark, None)
+            PageShell(&page)
+                .render(crate::Appearance::Dark, None)
                 .into_body(),
         )
         .unwrap();
@@ -194,10 +203,10 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_paints_its_surface_before_the_component_mounts() {
+        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
         let html = String::from_utf8(
-            Page::pane("vmux://start/", || unreachable!())
-                .titled("Start")
-                .shell(crate::Appearance::Dark, None)
+            PageShell(&page)
+                .render(crate::Appearance::Dark, None)
                 .into_body(),
         )
         .unwrap();
@@ -211,10 +220,10 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_uses_the_resolved_light_surface_before_styles_load() {
+        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
         let html = String::from_utf8(
-            Page::pane("vmux://start/", || unreachable!())
-                .titled("Start")
-                .shell(crate::Appearance::Light, None)
+            PageShell(&page)
+                .render(crate::Appearance::Light, None)
                 .into_body(),
         )
         .unwrap();
@@ -225,9 +234,8 @@ mod shell_tests {
 
     #[test]
     fn the_page_shell_emits_csp_nonce_and_nosniff_headers() {
-        let response = Page::pane("vmux://start/", || unreachable!())
-            .titled("Start")
-            .shell(crate::Appearance::Dark, None);
+        let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
+        let response = PageShell(&page).render(crate::Appearance::Dark, None);
         let csp = response
             .headers()
             .get("content-security-policy")

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::driver::oauth::{DeviceToken, OauthCallbackTarget, OauthTransport};
 use bevy::prelude::*;
-use parking_lot::Mutex;
+use std::sync::Mutex;
 use vmux_api::mcp::{
     McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,
 };
@@ -203,7 +203,7 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         let mut app = App::new();
         app.add_plugins(super::McpConnectionPlugin).add_observer(
             move |event: On<ConnectorConnectionCompleted>| {
-                received.lock().push(event.event().0.clone());
+                received.lock().unwrap().push(event.event().0.clone());
             },
         );
         let cancellation = Cancellation::default();
@@ -225,7 +225,7 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         }
         app.world_mut().entity_mut(owner).despawn();
         app.world_mut().flush();
-        let outcomes = recorded.lock();
+        let outcomes = recorded.lock().unwrap();
         assert_eq!(outcomes.len(), 1);
         assert_eq!(outcomes[0].id, "github");
         assert!(!outcomes[0].success);
@@ -562,7 +562,7 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
     let mut app = App::new();
     app.add_plugins(super::McpConnectionPlugin).add_observer(
         move |event: On<ConnectorConnectionCompleted>| {
-            received.lock().push(event.event().0.clone());
+            received.lock().unwrap().push(event.event().0.clone());
         },
     );
     let cancellation = Cancellation::default();
@@ -616,8 +616,8 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
     });
     app.update();
     assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
-    assert_eq!(recorded.lock().len(), 1);
-    assert!(!recorded.lock()[0].success);
+    assert_eq!(recorded.lock().unwrap().len(), 1);
+    assert!(!recorded.lock().unwrap()[0].success);
     assert_eq!(
         app.world()
             .get::<super::McpServerClaim>(server)

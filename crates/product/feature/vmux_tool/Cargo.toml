@@ -39,7 +39,6 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 base64 = "0.22"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
-parking_lot = "0.12"
 libc = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 ring = { workspace = true }

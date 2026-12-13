@@ -67,7 +67,7 @@ tokio = { version = "1", features = [
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ron = "0.12"
-toml = "0.8"
+toml = "1"
 chrono = { version = "0.4", default-features = false, features = [
     "clock",
     "std",
@@ -80,7 +80,6 @@ notify = "9"
 dioxus = { version = "0.7.9", default-features = false, features = [
     "minimal",
     "document",
-    "asset",
     "mounted",
 ] }
 fluent-bundle = "0.16"

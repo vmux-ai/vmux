@@ -156,7 +156,7 @@ mod tests {
         ))
         .insert_resource(vmux_setting::AppSettings::default())
         .insert_non_send(Browsers::default())
-        .insert_non_send(ClipboardHandle(None))
+        .insert_resource(ClipboardHandle(false))
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
         app.add_plugins(crate::lsp::registry::RegistryPlugin);
         app.update();
@@ -298,7 +298,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, FileLifecyclePlugin, EditExecutionPlugin))
             .insert_non_send(Browsers::default())
-            .insert_non_send(ClipboardHandle(None));
+            .insert_resource(ClipboardHandle(false));
         let view = app
             .world_mut()
             .spawn((

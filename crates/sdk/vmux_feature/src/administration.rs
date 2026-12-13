@@ -22,7 +22,7 @@ pub struct Snapshot<F = Configuration> {
     pub environment: String,
     pub revision: u64,
     pub capabilities: Capabilities,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
     pub draft: Option<Draft<F>>,
     pub history: Vec<Publication<F>>,
@@ -135,7 +135,7 @@ pub struct Draft<F = Configuration> {
     pub revision: u64,
     pub base_revision: u64,
     pub reviewed_revision: Option<u64>,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
 }
 
@@ -149,7 +149,7 @@ pub struct Publication<F = Configuration> {
     pub revision: u64,
     pub actor: String,
     pub created_at: u64,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub flags: BTreeMap<String, F>,
 }
 
@@ -164,7 +164,7 @@ pub struct Save<F: Send + Sync + 'static = Configuration> {
     pub draft_id: String,
     pub expected_revision: u64,
     pub base_revision: u64,
-    #[serde(with = "serde_with::rust::maps_duplicate_key_is_error")]
+    #[serde(deserialize_with = "crate::serde_map::UniqueMap::deserialize")]
     pub changes: BTreeMap<String, F>,
 }
 

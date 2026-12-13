@@ -1,11 +1,9 @@
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 
 use crate::storage::{GeneratedRecoveryKey, VaultRecovery};
 use bevy::prelude::*;
 use bevy::tasks::Task;
-use parking_lot::Mutex;
 use vmux_ecs::{UiState, UiStatePlugin};
 
 use crate::state::{

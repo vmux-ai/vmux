@@ -18,7 +18,6 @@ bevy_ecs = { workspace = true }
 dioxus = { version = "=0.7.9", default-features = false, features = [
     "minimal",
     "document",
-    "asset",
     "mounted",
 ] }
 rkyv = { workspace = true }

@@ -60,6 +60,7 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = [
     "CALayer",
 ] }
 raw-window-handle = "0.6"
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", features = ["webview"] }
 wry = { version = "0.53", features = ["transparent"] }
 
 [dev-dependencies]

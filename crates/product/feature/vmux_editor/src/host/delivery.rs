@@ -1,5 +1,5 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, NonSend, NonSendMut, Query, With};
+use bevy::prelude::{Entity, NonSend, Query, Res, With};
 use bevy_cef::prelude::Browsers;
 
 use super::edit::document::Revision;
@@ -59,7 +59,7 @@ impl Surface<'_, '_> {
 
 #[derive(SystemParam)]
 pub(super) struct Clipboard<'w, 's> {
-    handle: Option<NonSendMut<'w, ClipboardHandle>>,
+    handle: Option<Res<'w, ClipboardHandle>>,
     documents: Query<'w, 's, Entity, With<Revision>>,
 }
 
@@ -68,7 +68,10 @@ impl Clipboard<'_, '_> {
         if !self.documents.contains(entity) {
             return None;
         }
-        crate::driver::clipboard::ClipboardIo::read_text(self.handle.as_deref_mut()?)
+        if !self.handle.as_deref()?.0 {
+            return None;
+        }
+        vmux_ecs::clipboard::Clipboard::read_text()
     }
 
     pub(super) fn write(&mut self, entity: Entity, text: String) -> bool {
@@ -76,7 +79,7 @@ impl Clipboard<'_, '_> {
             return false;
         }
         self.handle
-            .as_deref_mut()
-            .is_some_and(|handle| crate::driver::clipboard::ClipboardIo::write_text(handle, text))
+            .as_deref()
+            .is_some_and(|handle| handle.0 && vmux_ecs::clipboard::Clipboard::write_blocking(&text))
     }
 }

@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 impl super::Clipboard {
-    pub(super) fn write_blocking(text: &str) {
+    pub fn write_blocking(text: &str) -> bool {
         let candidates: &[(&str, &[&str])] = &[
             ("/usr/bin/wl-copy", &[]),
             ("/usr/bin/xclip", &["-selection", "clipboard"]),
@@ -23,7 +23,7 @@ impl super::Clipboard {
                             let _ = stdin.write_all(text.as_bytes());
                         }
                         if child.wait().is_ok_and(|status| status.success()) {
-                            return;
+                            return true;
                         }
                         warn!("{bin} exited with non-zero status");
                     }
@@ -32,6 +32,7 @@ impl super::Clipboard {
             }
         }
         warn!("no clipboard helper found (need wl-copy or xclip)");
+        false
     }
 
     pub fn read_text() -> Option<String> {

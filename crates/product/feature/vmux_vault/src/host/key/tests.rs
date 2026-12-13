@@ -1,8 +1,7 @@
 use std::sync::atomic::AtomicUsize;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
 use vmux_ecs::{Cwd, Operation, OperationRetained};
 
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyFixture};
@@ -35,7 +34,7 @@ impl KeyFiles {
     }
 
     fn wait(gate: &Mutex<Option<mpsc::Receiver<()>>>) -> Result<(), String> {
-        let gate = gate.lock().take();
+        let gate = gate.lock().unwrap().take();
         if let Some(gate) = gate {
             gate.recv_timeout(Duration::from_secs(3))
                 .map_err(|e| e.to_string())?;
@@ -265,7 +264,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let mut replies = Vec::new();
     for _ in 0..8 {
@@ -334,7 +333,7 @@ fn retired_namespace_drains_native_context_before_release() {
     let reads = files.reads.clone();
     let weak = Arc::downgrade(&files);
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
     let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
@@ -384,7 +383,7 @@ fn generated_key_is_published_after_durable_write_only() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let writes = files.writes.clone();
     let (release, gate) = mpsc::channel();
-    *files.write_gate.lock() = Some(gate);
+    *files.write_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
     let request = scenario.create_request(port.origin, "vault");
@@ -409,7 +408,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
     let first = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
@@ -459,7 +458,7 @@ fn locking_during_native_read_discards_the_late_key() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
     let reply = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
@@ -488,7 +487,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let port = scenario.caller();
     let old = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
@@ -544,7 +543,7 @@ fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let (release, gate) = mpsc::channel();
-    *files.read_gate.lock() = Some(gate);
+    *files.read_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let old_port = scenario.caller();
     let old_reply = scenario.request(old_port, |p| KeyPortIo(&p).load("vault"));
@@ -570,7 +569,7 @@ fn canceled_creator_with_load_only_waiter_refuses_native_write() {
     let generates = files.generates.clone();
     let writes = files.writes.clone();
     let (release, gate) = mpsc::channel();
-    *files.generate_gate.lock() = Some(gate);
+    *files.generate_gate.lock().unwrap() = Some(gate);
     let mut scenario = Scenario::new(files);
     let creator = scenario.caller();
     let creator_op = creator.origin.operation;

@@ -108,17 +108,15 @@ fn syncs_native_agent_config_and_points_agents_at_canonical() {
         1
     );
     assert!(
-        codex
-            .parse::<::toml::Value>()
+        ::toml::from_str::<::toml::Table>(&codex)
             .unwrap()
             .get("project_doc_max_bytes")
             .and_then(::toml::Value::as_integer)
             .is_some_and(|value| value >= AgentConfigPaths::MIN_CODEX_PROJECT_DOC_BYTES as i64)
     );
-    let vibe = std::fs::read_to_string(&paths.vibe_config)
-        .unwrap()
-        .parse::<::toml::Value>()
-        .unwrap();
+    let vibe =
+        ::toml::from_str::<::toml::Table>(&std::fs::read_to_string(&paths.vibe_config).unwrap())
+            .unwrap();
     assert_eq!(
         vibe.get("skill_paths")
             .and_then(::toml::Value::as_array)
@@ -367,7 +365,7 @@ fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
     AgentConfigPaths::sync_codex_config(&codex_config, &[], 0).unwrap();
 
     let vibe_text = std::fs::read_to_string(&vibe_config).unwrap();
-    let vibe = vibe_text.parse::<::toml::Value>().unwrap();
+    let vibe = ::toml::from_str::<::toml::Table>(&vibe_text).unwrap();
     assert_eq!(
         vibe.get("skill_paths-extra")
             .and_then(::toml::Value::as_array)
@@ -392,7 +390,7 @@ fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
     );
 
     let codex_text = std::fs::read_to_string(&codex_config).unwrap();
-    let codex = codex_text.parse::<::toml::Value>().unwrap();
+    let codex = ::toml::from_str::<::toml::Table>(&codex_text).unwrap();
     assert_eq!(
         codex
             .get("project_doc_max_bytes-extra")

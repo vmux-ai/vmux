@@ -48,7 +48,6 @@ chrono = { workspace = true, optional = true }
 dioxus = { version = "=0.7.9", default-features = false, features = [
     "minimal",
     "document",
-    "asset",
     "mounted",
 ], optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown", features = ["html"], optional = true }

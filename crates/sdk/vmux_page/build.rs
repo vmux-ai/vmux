@@ -7,19 +7,19 @@ fn main() {
 
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let phone = os == "ios";
+    let webview_feature = std::env::var_os("CARGO_FEATURE_WEBVIEW").is_some();
     let native_feature = std::env::var_os("CARGO_FEATURE_NATIVE").is_some();
 
     if phone || os == "macos" {
         println!("cargo::rustc-cfg=ui");
-        println!("cargo::rustc-cfg=native_webview");
     }
     if !phone {
         println!("cargo::rustc-cfg=host");
     }
+    if webview_feature && matches!(os.as_str(), "ios" | "macos" | "linux" | "windows") {
+        println!("cargo::rustc-cfg=native_webview");
+    }
     if native_feature && matches!(os.as_str(), "macos" | "linux" | "windows") {
         println!("cargo::rustc-cfg=native_host");
-        if matches!(os.as_str(), "linux" | "windows") {
-            println!("cargo::rustc-cfg=native_webview");
-        }
     }
 }

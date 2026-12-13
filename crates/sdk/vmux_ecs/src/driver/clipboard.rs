@@ -13,7 +13,9 @@ impl Clipboard {
             return;
         }
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move { Self::write_blocking(&text) })
+            .spawn(async move {
+                let _ = Self::write_blocking(&text);
+            })
             .detach();
     }
 }
