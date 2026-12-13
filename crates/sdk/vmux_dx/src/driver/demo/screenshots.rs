@@ -1,8 +1,11 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
+
+use serde_json::{Value, json};
 
 use crate::Result;
 use crate::demo::browser_actions::DemoBrowserActions;
@@ -11,7 +14,7 @@ use crate::demo::quality::PngSurface;
 use crate::demo::session::{
     DemoPageActions, DemoSession, ScreenshotStager, SinglePaneNav, SpaceRenamer,
 };
-use crate::demo::spec::{ScenarioCatalog, ScreenshotSpec};
+use crate::demo::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::DemoPaths;
 use crate::demo::steps::DemoTerminalRunner;
 
@@ -115,6 +118,7 @@ impl ScreenshotDriver {
                 shot,
                 &catalog.defaults.profile,
                 root,
+                &data_dir,
                 &workspace_dir,
                 &mock_http_url,
                 &paths,
@@ -163,7 +167,7 @@ impl ScreenshotDriver {
                 0o644,
             )?;
         }
-        let workspace_dir = data_dir.join("pulse-api");
+        let workspace_dir = data_dir.join("projects/pulse-api");
         if shot.seed_git_repo || !shot.seed_tasks.is_empty() {
             fs::create_dir_all(&workspace_dir)?;
             if shot.seed_git_repo {
@@ -184,11 +188,13 @@ impl ScreenshotDriver {
         Ok(workspace_dir)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn capture_one(
         session: &mut DemoSession,
         shot: &ScreenshotSpec,
         profile: &str,
         root: &Path,
+        data_dir: &Path,
         workspace_dir: &Path,
         mock_http_url: &str,
         paths: &DemoPaths<'_>,
@@ -204,8 +210,7 @@ impl ScreenshotDriver {
             std::thread::sleep(Duration::from_millis(800));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
-            ScreenshotStager(session)
-                .seed_bookmark_folders(&shot.bookmark_folders, &shot.bookmarks);
+            Self::seed_bookmark_folders(session, &shot.bookmark_folders, &shot.bookmarks);
             std::thread::sleep(Duration::from_millis(400));
         }
         for pre in &shot.pre_urls {
@@ -237,23 +242,19 @@ impl ScreenshotDriver {
         std::thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
             if mode == "edit" {
-                session.call_checked("command_bar_edit_page", serde_json::json!({}))?;
+                session.call_checked("command_bar_edit_page", json!({}))?;
             } else {
                 let normalized = match mode {
                     "commands" | "path" => mode,
                     _ => "default",
                 };
-                session.call_checked(
-                    "open_command_bar",
-                    serde_json::json!({ "mode": normalized }),
-                )?;
+                session.call_checked("open_command_bar", json!({ "mode": normalized }))?;
             }
             std::thread::sleep(Duration::from_millis(900));
         }
         if let Some(expect) = &shot.expect {
             DemoExpectVerifier(session).verify(expect, &shot.slug)?;
             if expect.zero_errors {
-                let data_dir = workspace_dir.parent().unwrap_or(workspace_dir);
                 Self::audit_logs(data_dir, profile, &shot.slug)?;
             }
         }
@@ -331,5 +332,98 @@ impl ScreenshotDriver {
             }
         }
         LogAudit(&combined).verify_clean(label)
+    }
+
+    fn seed_bookmark_folders(
+        session: &mut DemoSession,
+        folders: &[String],
+        items: &[BookmarkSeed],
+    ) {
+        let mut folder_ids = BTreeMap::<String, String>::new();
+        let mut ordered_ids = Vec::new();
+        for spec in folders {
+            if !spec.contains('/') {
+                let _ = session.call("bookmark_folder_create", json!({ "name": spec }));
+            }
+        }
+        if !folders.is_empty() {
+            for pass in 0..2 {
+                std::thread::sleep(Duration::from_millis(350));
+                folder_ids.clear();
+                ordered_ids.clear();
+                if let Ok((false, txt)) = session.call("bookmark_list", json!({}))
+                    && let Ok(val) = serde_json::from_str::<Value>(&txt)
+                    && let Some(roots) = val.get("roots").and_then(Value::as_array)
+                {
+                    let mut stack: Vec<(String, &Value)> =
+                        roots.iter().rev().map(|n| (String::new(), n)).collect();
+                    while let Some((prefix, node)) = stack.pop() {
+                        if node.get("kind").and_then(Value::as_str) != Some("folder") {
+                            continue;
+                        }
+                        let (Some(name), Some(uuid)) = (
+                            node.get("name").and_then(Value::as_str),
+                            node.get("uuid").and_then(Value::as_str),
+                        ) else {
+                            continue;
+                        };
+                        let path = if prefix.is_empty() {
+                            name.to_owned()
+                        } else {
+                            format!("{prefix}/{name}")
+                        };
+                        folder_ids.insert(path.clone(), uuid.to_owned());
+                        ordered_ids.push(uuid.to_owned());
+                        if let Some(children) = node.get("children").and_then(Value::as_array) {
+                            for child in children.iter().rev() {
+                                stack.push((path.clone(), child));
+                            }
+                        }
+                    }
+                }
+                if pass == 0 {
+                    let mut created_nested = false;
+                    for spec in folders {
+                        if let Some((parent_path, child_name)) = spec.rsplit_once('/')
+                            && let Some(parent_uuid) = folder_ids.get(parent_path).cloned()
+                        {
+                            let _ = session.call(
+                                "bookmark_folder_create",
+                                json!({ "name": child_name, "parent": parent_uuid }),
+                            );
+                            created_nested = true;
+                        }
+                    }
+                    if !created_nested {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut fallback_idx = 0usize;
+        for bm in items {
+            if bm.pinned {
+                let _ = session.call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
+            } else {
+                let mut args = json!({ "url": bm.url, "title": bm.title });
+                let target_folder = bm
+                    .folder
+                    .as_deref()
+                    .and_then(|name| folder_ids.get(name))
+                    .or_else(|| {
+                        if ordered_ids.is_empty() {
+                            None
+                        } else {
+                            let id = &ordered_ids[fallback_idx % ordered_ids.len()];
+                            fallback_idx += 1;
+                            Some(id)
+                        }
+                    });
+                if let Some(fid) = target_folder {
+                    args["folder"] = json!(fid);
+                }
+                let _ = session.call("bookmark_add", args);
+            }
+        }
     }
 }

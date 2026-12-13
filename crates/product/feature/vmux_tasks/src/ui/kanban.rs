@@ -11,7 +11,7 @@ use crate::{
 #[component]
 pub(super) fn TasksKanbanView(tasks: Vec<TaskItem>, selected_id: Option<String>) -> Element {
     rsx! {
-        div { class: "grid min-h-0 flex-1 grid-cols-1 items-start gap-2.5 overflow-y-auto p-4 md:grid-cols-2 xl:grid-cols-4 xl:overflow-y-hidden",
+        div { class: "grid min-h-0 flex-1 grid-cols-1 items-start gap-2.5 overflow-y-auto p-4 md:grid-cols-2 lg:grid-cols-4 lg:overflow-y-hidden",
             for status in TaskStatus::ALL {
                 {
                     let column_tasks: Vec<TaskItem> = tasks
@@ -83,6 +83,15 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
             div { class: "text-ui font-medium leading-snug text-foreground", "{task.title}" }
             if !task.description.is_empty() {
                 div { class: "line-clamp-2 text-ui-xs text-muted-foreground", "{task.description}" }
+            }
+            if !task.labels.is_empty() {
+                div { class: "flex flex-wrap items-center gap-1 text-[10px]",
+                    for label in &task.labels {
+                        span { class: "rounded-md bg-foreground/[0.05] px-1.5 py-0.5 font-mono text-muted-foreground",
+                            "{label}"
+                        }
+                    }
+                }
             }
             if !task.branch.is_empty() || !task.session_status.is_empty() || task.pr_checks != PrCheckState::None {
                 div { class: "flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]",

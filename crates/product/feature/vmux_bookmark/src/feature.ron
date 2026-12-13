@@ -60,11 +60,14 @@
             ),
             (
                 name: "bookmark_folder_create",
-                description: "Create a bookmark folder with the given name.",
+                description: "Create a bookmark folder with the given name and optional parent folder uuid.",
                 input_schema: (
                     type: Object,
                     required: ["name"],
-                    properties: {"name": (type: String)},
+                    properties: {
+                        "name": (type: String),
+                        "parent": (type: String),
+                    },
                 ),
             ),
     ],

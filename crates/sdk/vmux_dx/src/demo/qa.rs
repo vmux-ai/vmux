@@ -14,9 +14,18 @@ impl DemoExpectVerifier<'_> {
         let snap: Value = serde_json::from_str(&layout_txt)?;
         expect.verify_layout(&snap, label)?;
         if expect.needs_snapshot() {
-            let dom_txt = self.0.call_checked("browser_snapshot", json!({}))?;
-            let dom_snap: Value = serde_json::from_str(&dom_txt)?;
-            expect.verify_snapshot(&dom_snap, label)?;
+            let (is_err, dom_txt) = self.0.call("browser_snapshot", json!({}))?;
+            if is_err && dom_txt.contains("no browser page to snapshot") {
+                eprintln!(
+                    "  [note] [{label}] skipping browser_snapshot check on native vmux_page surface"
+                );
+            } else if is_err {
+                let preview: String = dom_txt.chars().take(240).collect();
+                return Err(format!("demo MCP tool 'browser_snapshot' failed: {preview}").into());
+            } else {
+                let dom_snap: Value = serde_json::from_str(&dom_txt)?;
+                expect.verify_snapshot(&dom_snap, label)?;
+            }
         }
         Ok(())
     }

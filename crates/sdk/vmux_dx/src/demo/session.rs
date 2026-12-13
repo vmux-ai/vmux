@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::thread;
@@ -257,60 +256,6 @@ impl ScreenshotStager<'_> {
             let _ = self
                 .0
                 .call("update_settings", json!({ "path": path, "value": value }));
-        }
-    }
-
-    pub(crate) fn seed_bookmark_folders(&mut self, folders: &[String], items: &[BookmarkSeed]) {
-        for name in folders {
-            let _ = self
-                .0
-                .call("bookmark_folder_create", json!({ "name": name }));
-        }
-        let mut folder_ids = BTreeMap::<String, String>::new();
-        let mut ordered_ids = Vec::new();
-        if !folders.is_empty() {
-            thread::sleep(Duration::from_millis(350));
-            if let Ok((false, txt)) = self.0.call("bookmark_list", json!({}))
-                && let Ok(val) = serde_json::from_str::<Value>(&txt)
-                && let Some(roots) = val.get("roots").and_then(Value::as_array)
-            {
-                for node in roots {
-                    if node.get("kind").and_then(Value::as_str) == Some("folder")
-                        && let Some(name) = node.get("name").and_then(Value::as_str)
-                        && let Some(uuid) = node.get("uuid").and_then(Value::as_str)
-                    {
-                        folder_ids.insert(name.to_owned(), uuid.to_owned());
-                        ordered_ids.push(uuid.to_owned());
-                    }
-                }
-            }
-        }
-        let mut fallback_idx = 0usize;
-        for bm in items {
-            if bm.pinned {
-                let _ = self
-                    .0
-                    .call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
-            } else {
-                let mut args = json!({ "url": bm.url, "title": bm.title });
-                let target_folder = bm
-                    .folder
-                    .as_deref()
-                    .and_then(|name| folder_ids.get(name))
-                    .or_else(|| {
-                        if ordered_ids.is_empty() {
-                            None
-                        } else {
-                            let id = &ordered_ids[fallback_idx % ordered_ids.len()];
-                            fallback_idx += 1;
-                            Some(id)
-                        }
-                    });
-                if let Some(fid) = target_folder {
-                    args["folder"] = json!(fid);
-                }
-                let _ = self.0.call("bookmark_add", args);
-            }
         }
     }
 

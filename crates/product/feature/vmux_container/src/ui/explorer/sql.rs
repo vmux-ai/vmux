@@ -1,11 +1,12 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::icon::BuiltinIcon;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::page::PageShell;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
-use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
 use crate::explorer::{
     SqlExplorerDraftRequest, SqlExplorerRunRequest, SqlExplorerUiState, SqlHistoryRow,
@@ -62,7 +63,7 @@ pub fn SqlExplorerView() -> Element {
                 div { class: "flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
                     div { class: "flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-card p-1.5",
                         div { class: "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.04] text-muted-foreground",
-                            LineIconView { icon: LineIcon::Search, class: "size-3.5".to_string() }
+                            BuiltinIconView { icon: BuiltinIcon::Server, class: "size-3.5".to_string() }
                         }
                         input {
                             r#type: "text",

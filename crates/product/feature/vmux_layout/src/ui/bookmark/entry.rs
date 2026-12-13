@@ -12,7 +12,6 @@ use vmux_ui::navigation::NavigationGesture;
 use super::drag::{BookmarkDragItem, BookmarkDragState};
 use super::{BookmarkContextMenu, BookmarkEditInput, SideSheetContextMenuContent};
 use crate::event::BookmarkEntryState;
-use crate::ui::stack::StackTitle;
 
 #[component]
 pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) -> Element {
@@ -36,10 +35,7 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
     let root_target_count = usize::from(move_to_root);
     let remove_index = 3 + root_target_count + move_targets.len();
     let row_style = format!("margin-left:{}px;", depth.saturating_mul(14));
-    let title_class = format!(
-        "min-w-0 flex-1 {} text-ui",
-        StackTitle::truncate_class(&title)
-    );
+    let title_class = "min-w-0 flex-1 truncate whitespace-nowrap text-ui";
     let drag_item = BookmarkDragItem::Bookmark {
         uuid: row.uuid.clone(),
     };
