@@ -807,14 +807,19 @@
 }
 
 .vmux-primary-fill {
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .vmux-primary-action {
   position: relative;
-  background: var(--foreground);
-  color: var(--background);
+  background: linear-gradient(
+    135deg,
+    var(--primary-action-start),
+    var(--primary-action-middle),
+    var(--primary-action-end)
+  );
+  color: var(--primary-action-foreground);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.14);
   transition:
     opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
