@@ -1,9 +1,7 @@
 use crate::present::CommandBarWindowedFrame;
-pub(crate) use agent::{
-    AgentBrowserClick, AgentBrowserFill, AgentBrowserGoBack, AgentBrowserGoForward,
-    AgentBrowserHistorySearch, AgentBrowserNavigate, AgentBrowserPlugin, AgentBrowserReadPage,
-    AgentBrowserScroll, AgentBrowserSnapshot,
-};
+#[cfg(test)]
+pub(crate) use crate::tool::AgentBrowserNavigate;
+pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
 use bevy_cef::core::prelude::CommandLineConfig;

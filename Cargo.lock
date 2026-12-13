@@ -10495,6 +10495,8 @@ version = "0.0.35"
 dependencies = [
  "async-channel",
  "bevy",
+ "bevy_app",
+ "bevy_ecs",
  "image",
  "objc2-app-kit 0.3.2",
  "objc2-quartz-core 0.3.2",

@@ -18,6 +18,12 @@ use vmux_layout::{
 };
 use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt};
 
+pub(crate) use crate::tool::{
+    AgentBrowserClick, AgentBrowserFill, AgentBrowserGoBack, AgentBrowserGoForward,
+    AgentBrowserHistorySearch, AgentBrowserNavigate, AgentBrowserReadPage, AgentBrowserScroll,
+    AgentBrowserSnapshot,
+};
+
 use super::agent_pane::AgentBrowserResolve;
 pub(super) use open::BrowserOpenPlugin;
 use queries::QueriesPlugin;
@@ -26,65 +32,6 @@ mod open;
 mod queries;
 #[cfg(test)]
 mod tests;
-
-#[vmux_api::agent]
-pub(crate) struct AgentBrowserNavigate {
-    pub url: String,
-    pub pane: Option<String>,
-}
-
-#[vmux_api::agent]
-pub(crate) struct AgentBrowserGoBack {
-    pub pane: Option<String>,
-}
-
-#[vmux_api::agent]
-pub(crate) struct AgentBrowserGoForward {
-    pub pane: Option<String>,
-}
-
-#[vmux_api::agent]
-pub(crate) struct AgentBrowserHistorySearch {
-    pub query: String,
-    pub limit: u32,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserSnapshot {
-    pub pane: Option<String>,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserReadPage {
-    pub pane: Option<String>,
-    pub max_steps: u8,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserScroll {
-    pub pane: Option<String>,
-    pub to: Option<String>,
-    pub delta: Option<i32>,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserClick {
-    pub pane: Option<String>,
-    pub reference: u32,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserFill {
-    pub pane: Option<String>,
-    pub reference: u32,
-    pub value: String,
-    pub submit: bool,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
 
 #[vmux_api::agent]
 pub(crate) struct AgentOpenInNewStack {

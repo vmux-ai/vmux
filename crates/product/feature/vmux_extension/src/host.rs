@@ -1,14 +1,14 @@
 use std::time::Duration;
 
 use crate::filesystem::FilesystemPlugin;
+use crate::tool::AgentBrowserInstallExtension;
+pub use crate::tool::ExtensionToolPlugin;
 use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeView,
 };
-use tool::AgentBrowserInstallExtension;
-pub use tool::ExtensionToolPlugin;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
 };
@@ -29,7 +29,6 @@ mod service_worker_cache;
 mod shim;
 mod tabs;
 mod template;
-mod tool;
 mod windows;
 
 pub struct ExtensionPlugin;
