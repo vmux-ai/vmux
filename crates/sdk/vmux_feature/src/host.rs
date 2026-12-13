@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
 

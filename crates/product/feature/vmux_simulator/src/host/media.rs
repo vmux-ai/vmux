@@ -3,8 +3,9 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiIpcEventPlugin};
 
 use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};

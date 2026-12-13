@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};

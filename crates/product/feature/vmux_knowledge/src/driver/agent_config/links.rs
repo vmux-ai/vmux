@@ -17,7 +17,7 @@ impl AgentConfigPaths {
                     if Self::symlink_points_to(path, canonical)? {
                         return Ok(());
                     }
-                    bevy::log::warn!(
+                    tracing::warn!(
                         "vmux Knowledge: leaving existing symlink {} untouched (it points outside the Knowledge vault)",
                         path.display()
                     );
@@ -25,7 +25,7 @@ impl AgentConfigPaths {
                 }
                 let existing = Self::read_optional(path)?;
                 if !existing.contains(Self::KNOWLEDGE_START) {
-                    bevy::log::warn!(
+                    tracing::warn!(
                         "vmux Knowledge: leaving existing {} untouched; edit {} to share it across agents",
                         path.display(),
                         canonical.display()

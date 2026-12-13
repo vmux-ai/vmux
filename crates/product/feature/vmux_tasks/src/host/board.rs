@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use bevy::prelude::{Add, App, Commands, Component, Entity, EntityEvent, On, Plugin, Query, Res};
-use bevy::time::Time;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Add, Commands, Component, Entity, EntityEvent, On, Query, Res};
+use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::{UiEvent, UiState, UiStatePlugin};
 
@@ -391,7 +392,10 @@ mod tests {
     fn creates_updates_launches_and_deletes_tasks_in_markdown_store() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, BoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            BoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(TasksBoard {
@@ -491,7 +495,10 @@ mod tests {
         )
         .unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, BoardPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            BoardPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(TasksBoard {

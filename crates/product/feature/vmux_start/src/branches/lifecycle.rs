@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::time::Instant;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartBranchesRequest;
 use vmux_ecs::{
     IoTask, Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, TaskError,

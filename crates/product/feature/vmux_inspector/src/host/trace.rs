@@ -1,4 +1,5 @@
-use bevy::prelude::{App, EntityEvent, MessageWriter, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
 use vmux_ecs::UiEvent;
 use vmux_inspect::InspectTraceControlRequest;
 

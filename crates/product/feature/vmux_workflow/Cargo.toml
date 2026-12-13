@@ -14,8 +14,9 @@ default = ["host"]
 host = [
     "vmux_ecs/host",
     "vmux_feature/page-binding",
-    "dep:bevy",
+    "dep:bevy_app",
     "dep:bevy_ecs",
+    "dep:bevy_tasks",
     "dep:vmux_layout",
     "dep:vmux_page",
     "dep:yaml-rust2",
@@ -35,8 +36,9 @@ yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 libc = "0.2"
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]

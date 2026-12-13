@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
@@ -132,7 +133,7 @@ fn answer_queries(
 mod tests {
     use super::*;
     use crate::host::{VaultRegistry, VaultStatusProjection};
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     struct StatusScenario {
         app: App,

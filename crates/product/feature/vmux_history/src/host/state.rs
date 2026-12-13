@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::page::{PageRoute, PageRoutePlugin};
 
 use crate::state::HistoryUiState;
@@ -50,7 +51,11 @@ mod tests {
     #[test]
     fn search_resets_pagination_and_duplicate_load_more_is_ignored() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StatePlugin, HistoryQueryPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            StatePlugin,
+            HistoryQueryPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn(HistoryPageState {

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite};
 
 use crate::state::{

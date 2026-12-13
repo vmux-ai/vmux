@@ -5,9 +5,10 @@ use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{
     LocalEntry, RecoveryEnvelope, RemoteManifest, VaultLocalState, VaultRepositoryPath, VaultSync,
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::Task;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;

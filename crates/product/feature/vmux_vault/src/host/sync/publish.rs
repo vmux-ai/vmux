@@ -14,7 +14,8 @@ use super::{
 use crate::driver::vault::{
     GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake,
 };
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
 
 pub(super) struct PublishPlugin;

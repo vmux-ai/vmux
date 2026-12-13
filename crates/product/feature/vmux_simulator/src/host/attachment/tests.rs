@@ -1,5 +1,5 @@
 use super::*;
-use bevy::tasks::TaskPoolBuilder;
+use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};

@@ -3,9 +3,10 @@ use super::key::{KeyAuthoritySet, KeyCanceled, KeyNamespace, VaultKey, VaultName
 use super::sync::SyncSet;
 use crate::driver::vault::{RepoClaim, VaultOperationOutcome};
 use crate::storage::{LocalEntry, RemoteManifest, RepositoryVisibility};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::Task;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;

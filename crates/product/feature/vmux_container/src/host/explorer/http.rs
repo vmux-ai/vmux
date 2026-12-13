@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{
     JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,

@@ -1,8 +1,9 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::Task;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin, UiStateWrite};
 use vmux_feature::manifest::FeaturePlugin;

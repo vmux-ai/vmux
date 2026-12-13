@@ -3,7 +3,9 @@ use super::super::{
     SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
 };
 use crate::event::{HardwareButton, SimulatorClipboardOperation};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::keyboard::KeyCode;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::Active;
 use vmux_input::{
@@ -60,7 +62,7 @@ type SimulatorNativeKeyBindings<'w, 's> = Query<
 fn spawn_native_key_bindings(mut commands: Commands) {
     let command = KeyModifiers {
         super_key: true,
-        ..default()
+        ..Default::default()
     };
     for (key, button) in [
         (KeyCode::KeyH, HardwareButton::Home),
@@ -143,7 +145,7 @@ fn spawn_native_key_bindings(mut commands: Commands) {
                     modifiers: KeyModifiers {
                         shift,
                         alt: true,
-                        ..default()
+                        ..Default::default()
                     },
                 },
                 PassesNativeKey,
@@ -203,7 +205,7 @@ fn handle_native_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     struct NativeKeyHarness {
         app: App,
@@ -212,7 +214,7 @@ mod tests {
     impl NativeKeyHarness {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_app::TaskPoolPlugin::default())
                 .add_message::<HardwareButtonRequest>()
                 .add_message::<SimulatorClipboardRequest>()
                 .add_message::<SimulatorSoftwareKeyboardRequest>()
@@ -243,7 +245,7 @@ mod tests {
                     text: String::new(),
                     modifiers: KeyModifiers {
                         super_key: true,
-                        ..default()
+                        ..Default::default()
                     },
                     repeat: false,
                     captured: false,

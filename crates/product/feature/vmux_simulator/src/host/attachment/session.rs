@@ -8,7 +8,8 @@ use super::{
 };
 use crate::driver::hid::HidBroker;
 use crate::url::SimulatorRoute;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
@@ -341,7 +342,7 @@ fn finish(
             SimulatorKeyboard,
             StreamServer,
         )>(view);
-        info!("mirroring {} on loopback port {}", device.name, stream.port);
+        tracing::info!("mirroring {} on loopback port {}", device.name, stream.port);
         let mut view = commands.entity(view);
         view.remove::<EntityTarget<Attempt>>().insert((
             Axe::at(axe.path.clone()),

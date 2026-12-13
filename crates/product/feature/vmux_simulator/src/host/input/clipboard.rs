@@ -1,5 +1,5 @@
 use super::super::device::{Axe, SimulatorDevice};
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -41,7 +41,7 @@ impl SimulatorClipboardRunner {
     fn run(&self, receiver: mpsc::Receiver<SimulatorClipboardInput>) {
         for input in receiver {
             if let Err(error) = self.execute(input) {
-                error!("simulator clipboard failed: {error}");
+                tracing::error!("simulator clipboard failed: {error}");
             }
         }
     }

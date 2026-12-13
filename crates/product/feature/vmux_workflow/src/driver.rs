@@ -133,7 +133,7 @@ impl WorkflowIo {
         waker: Option<Waker>,
     ) {
         let io = Self::new(self.root.clone());
-        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::new)
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
                 let final_status = io.execute_stages(&jobs, &cancel, &tx, waker.as_ref());
                 io.send_signal(&tx, waker.as_ref(), RunSignal::Finished(final_status));

@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
 use access::{AuthorizedSnapshot, RemoteAccessPlugin};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use lifecycle::RemoteLifecyclePlugin;
 use observe::RemoteObservePlugin;
 use vmux_api::remote::RemotePhase;

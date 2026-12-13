@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::inspect::{InspectorEffectKind, MutationActor};
 use vmux_ecs::UiEvent;
 use vmux_inspect::{

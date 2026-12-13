@@ -1,8 +1,9 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
-    Plugin, Query, Remove, ResMut, Update,
+use bevy_app::prelude::{App, Last, Plugin, Update};
+use bevy_ecs::prelude::{
+    Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove,
+    ResMut,
 };
+use bevy_ecs::system::SystemParam;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::inspect::{
     EcsSection, EntityDetail, InspectorEffect, InspectorEffectKind, InspectorView, MutationRecord,

@@ -1,8 +1,10 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarPromptContext, OpenId};
 use vmux_api::open_target::OpenTarget;
 use vmux_command::{
@@ -481,7 +483,7 @@ fn begin_inline(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::Resource;
+    use bevy_ecs::prelude::Resource;
     use vmux_api::command_bar::CommandBarUiState;
     #[cfg(ui)]
     use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
@@ -513,7 +515,7 @@ mod tests {
     impl StartFocusFixture {
         fn start() -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, StartPlugin))
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin))
                 .insert_non_send(bevy_cef::prelude::Browsers::default())
                 .init_resource::<EmittedIds>()
                 .add_observer(capture_state);
@@ -539,7 +541,7 @@ mod tests {
     #[test]
     fn completed_session_transitions_release_the_hidden_launcher() {
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, StartPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin))
             .insert_non_send(bevy_cef::prelude::Browsers::default());
         let page = app
             .world_mut()
@@ -619,7 +621,7 @@ mod tests {
     #[test]
     fn presented_start_reclaims_prompt_focus_once_without_focusing_prewarmed_pages() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, StartPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), StartPlugin))
             .insert_non_send(bevy_cef::prelude::Browsers::default())
             .init_resource::<EmittedIds>()
             .add_observer(capture_state);

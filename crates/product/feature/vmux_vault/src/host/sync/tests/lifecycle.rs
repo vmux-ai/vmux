@@ -4,8 +4,9 @@ use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, TaskPool};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{Operation, OperationRetained, OperationTarget};
 
 use crate::driver::vault::{ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultWake};

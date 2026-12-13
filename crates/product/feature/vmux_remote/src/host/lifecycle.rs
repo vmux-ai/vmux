@@ -6,8 +6,9 @@ use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
     RemotePairingRegistration, RemoteState, RemoteUpdateSet,
 };
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent};

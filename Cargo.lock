@@ -10886,7 +10886,6 @@ dependencies = [
 name = "vmux_container"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
@@ -10900,6 +10899,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "url",
  "vmux_api",
  "vmux_cef",
@@ -11159,7 +11159,6 @@ name = "vmux_feature"
 version = "0.0.35"
 dependencies = [
  "async-io",
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "chrono",
@@ -11203,7 +11202,7 @@ dependencies = [
 name = "vmux_gallery"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
  "dioxus",
  "fluent-syntax",
@@ -11255,7 +11254,6 @@ dependencies = [
 name = "vmux_history"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
@@ -11339,7 +11337,7 @@ dependencies = [
 name = "vmux_inspector"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
  "dioxus",
  "dioxus-ssr",
@@ -11377,10 +11375,10 @@ dependencies = [
 name = "vmux_knowledge"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
  "libc",
  "moonshine-save",
  "rkyv",
@@ -11388,6 +11386,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
  "vmux_api",
  "vmux_ecs",
  "vmux_feature",
@@ -11687,7 +11686,6 @@ dependencies = [
 name = "vmux_remote"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
@@ -11910,8 +11908,10 @@ dependencies = [
 name = "vmux_simulator"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_input",
+ "bevy_tasks",
  "dioxus",
  "image",
  "libc",
@@ -11975,7 +11975,6 @@ dependencies = [
 name = "vmux_start"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
  "dioxus",
@@ -11985,6 +11984,7 @@ dependencies = [
  "rkyv",
  "serde",
  "tempfile",
+ "tracing",
  "vmux_api",
  "vmux_cef",
  "vmux_command",
@@ -12033,8 +12033,9 @@ dependencies = [
 name = "vmux_tasks"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_time",
  "dioxus",
  "libc",
  "rkyv",
@@ -12054,9 +12055,9 @@ dependencies = [
 name = "vmux_team"
 version = "0.0.35"
 dependencies = [
- "bevy",
  "bevy_app",
  "bevy_ecs",
+ "bevy_time",
  "dioxus",
  "rkyv",
  "ron",
@@ -12309,7 +12310,7 @@ dependencies = [
 name = "vmux_vault"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
  "bevy_tasks",
  "chrono",
@@ -12323,6 +12324,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
+ "tracing",
  "url",
  "vmux_api",
  "vmux_ecs",
@@ -12409,8 +12411,9 @@ dependencies = [
 name = "vmux_workflow"
 version = "0.0.35"
 dependencies = [
- "bevy",
+ "bevy_app",
  "bevy_ecs",
+ "bevy_tasks",
  "dioxus",
  "libc",
  "rkyv",

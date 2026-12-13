@@ -3,11 +3,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::task::Waker;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    Add, App, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, Last, On,
-    Plugin, Query, Remove, Res, Update,
+use bevy_app::prelude::{App, Last, Plugin, Update};
+use bevy_ecs::prelude::{
+    Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove,
+    Res,
 };
+use bevy_ecs::system::SystemParam;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::{
     JobWake, PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,

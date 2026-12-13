@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_api::space::ProjectBranch;
 use vmux_ecs::{IoTask, OperationRetained, OperationState, TaskError};
@@ -269,9 +270,10 @@ fn publish(
                     Vec::new()
                 };
                 if let Some(failure) = failure {
-                    warn!(
+                    tracing::warn!(
                         "Start branch lookup failed for {}: {}",
-                        request.project, failure.0
+                        request.project,
+                        failure.0
                     );
                 }
                 commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(

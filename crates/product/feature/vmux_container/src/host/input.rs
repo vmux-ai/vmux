@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, Revision, UiEvent, UiPageReady};
 use vmux_vm::Settings;
 

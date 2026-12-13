@@ -1,6 +1,7 @@
 use super::{Preview, PreviewMutation};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{App, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{On, Query};
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::UiEvent;
 
 use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest};

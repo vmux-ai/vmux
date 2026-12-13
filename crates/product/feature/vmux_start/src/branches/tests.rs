@@ -112,7 +112,7 @@ struct BranchPages(App, Repository);
 impl BranchPages {
     fn new(repository: Repository) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, BranchesPlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), BranchesPlugin))
             .init_resource::<Received>()
             .add_observer(Received::record);
         Self(app, repository)

@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use checkout::WorkspaceCheckoutPlugin;
 use dialog::WorkspaceDialogPlugin;
 use vmux_api::command_bar::{
@@ -25,7 +26,7 @@ enum WorkspacePhase {
     Dialog,
 }
 
-impl bevy::app::Plugin for WorkspacePlugin {
+impl bevy_app::Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<CheckoutPlugin>() {
             app.add_plugins(CheckoutPlugin);

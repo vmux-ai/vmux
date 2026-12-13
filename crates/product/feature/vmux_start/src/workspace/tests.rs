@@ -32,7 +32,7 @@ impl Composers {
         let original = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, WorkspacePlugin))
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), WorkspacePlugin))
             .insert_resource(ManagedWorktreeRoot(other.path().join("worktrees")))
             .init_resource::<Published>()
             .add_observer(Published::record);

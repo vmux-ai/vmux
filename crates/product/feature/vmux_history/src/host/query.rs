@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 
 use crate::event::{
     HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
@@ -333,7 +334,7 @@ mod handler_tests {
         fn new(limit: u32) -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                bevy_app::TaskPoolPlugin::default(),
                 vmux_ecs::PrimitivesPlugin,
                 super::super::state::StatePlugin,
                 HistoryQueryPlugin,
@@ -352,10 +353,13 @@ mod handler_tests {
             let page = app
                 .world_mut()
                 .spawn((
-                    HistoryPageState { limit, ..default() },
+                    HistoryPageState {
+                        limit,
+                        ..Default::default()
+                    },
                     PageMetadata {
                         url: "vmux://history/".into(),
-                        ..default()
+                        ..Default::default()
                     },
                 ))
                 .id();
@@ -380,7 +384,7 @@ mod handler_tests {
                     PageMetadata {
                         url: url.into(),
                         title: title.into(),
-                        ..default()
+                        ..Default::default()
                     },
                     VisitCount(count),
                     LastVisitedAt(last),
@@ -522,7 +526,7 @@ mod handler_tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: "vmux://other/".into(),
-                ..default()
+                ..Default::default()
             })
             .id();
         fixture.app.world_mut().trigger(UiEvent {

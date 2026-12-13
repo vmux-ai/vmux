@@ -1,6 +1,7 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
 use bevy_app::Plugin;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use intent::IntentPlugin;
 use projection::ProjectionPlugin;
 use uuid::Uuid;
@@ -134,7 +135,7 @@ mod tests {
     #[test]
     fn team_page_open_titles_webview_profiles() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(vmux_layout::hosted_page::HostedPagePlugin)
             .add_plugins(HostedUiPlugin::<Team>::new(TeamPlugin::manifest()));
 
@@ -193,7 +194,7 @@ mod tests {
             vmux_account::Owner(live_account),
         ));
 
-        let mut state = bevy::ecs::system::SystemState::<AccountBinding>::new(&mut world);
+        let mut state = bevy_ecs::system::SystemState::<AccountBinding>::new(&mut world);
         let binding = state.get(&world).unwrap();
         assert_eq!(binding.profile("personal"), Some((root, valid_uuid)));
         assert!(binding.label(root, "personal").is_some());

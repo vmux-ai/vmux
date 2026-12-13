@@ -1,5 +1,6 @@
 use super::{Preview, PreviewMutation};
-use bevy::prelude::{App, On, Plugin, Query};
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{On, Query};
 use vmux_ecs::UiEvent;
 
 use crate::{

@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::explorer::{ContainerLogFilterRequest, ContainerLogFilterUiState};
@@ -198,8 +199,8 @@ mod tests {
             }
         }
 
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
@@ -215,7 +216,7 @@ mod tests {
             .id();
         let gate = Arc::new(Mutex::new((false, None::<Waker>)));
         let gate_task = Arc::clone(&gate);
-        let task = bevy::tasks::IoTaskPool::get().spawn(async move {
+        let task = bevy_tasks::IoTaskPool::get().spawn(async move {
             Gate(gate_task).await;
             Ok(RawHttpOutput {
                 raw: "HTTP/1.1 200 OK\r\n\r\nok".into(),

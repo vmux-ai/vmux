@@ -2,9 +2,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::result::Result;
 
-use bevy::prelude::*;
-use bevy::prelude::{App, Commands, Plugin};
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::{JobWake, OperationState, Order, TaskPoll};
 use vmux_markdown::{DocumentLink, LinkSyntax};
 use vmux_path::PathIdentity;
@@ -362,7 +364,7 @@ mod tests {
             )
             .unwrap();
             let mut app = App::new();
-            app.add_plugins(MinimalPlugins)
+            app.add_plugins(bevy_app::TaskPoolPlugin::default())
                 .add_plugins(KnowledgeRenamePlugin)
                 .init_resource::<Completed>()
                 .add_observer(Completed::capture);

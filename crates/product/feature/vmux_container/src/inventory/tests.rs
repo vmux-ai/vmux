@@ -3,12 +3,12 @@ use std::sync::{Arc, Mutex};
 use std::task::{Poll, Wake, Waker};
 
 use super::*;
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_vm::{Phase, Status};
 
 #[test]
 fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
-    IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
+    IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache = Cache::new(&settings);
@@ -173,7 +173,7 @@ fn stopping_an_engine_retains_known_container_configuration() {
 
 #[test]
 fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
-    IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(1).build());
+    IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(1).build());
     let mut app = App::new();
     app.add_plugins(InventoryPlugin);
     let settings = Settings::new("/fixtures/data", "/fixtures/shared");
@@ -258,7 +258,7 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
             self.0.fetch_add(1, Ordering::SeqCst);
         }
     }
-    IoTaskPool::get_or_init(|| bevy::tasks::TaskPoolBuilder::new().num_threads(2).build());
+    IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
     let mut app = App::new();
     app.add_plugins(InventoryPlugin)

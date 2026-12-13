@@ -1,8 +1,9 @@
 use super::{AccountBinding, ProfileFormState, Team};
 use crate::projection::TeamPresentation;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
 use bevy_app::Plugin;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::avatar::AvatarSpec;
 use vmux_api::protocol::{AgentCommandResult, AgentListTeam};
 use vmux_api::space::SpacesUiState;
@@ -321,7 +322,7 @@ fn sync_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
     use uuid::Uuid;
     use vmux_ecs::profile::{Profile as StoredProfile, ProfileDirectories, ProfilePaths};
 
@@ -478,7 +479,7 @@ mod tests {
             PageMetadata {
                 url: "vmux://sessions/mistral-vibe".to_string(),
                 icon: vmux_api::PageIcon::favicon("https://cdn.example/vibe.svg"),
-                ..default()
+                ..Default::default()
             },
             ChildOf(space),
         ));
@@ -519,7 +520,7 @@ mod tests {
                 PageMetadata {
                     url: "vmux://sessions/session-1".into(),
                     icon: vmux_api::PageIcon::favicon("https://cdn.example/codex.svg"),
-                    ..default()
+                    ..Default::default()
                 },
                 ChildOf(space),
             ))
@@ -528,7 +529,7 @@ mod tests {
             PageMetadata {
                 url: "vmux://sessions/session-1".into(),
                 title: "Task".into(),
-                ..default()
+                ..Default::default()
             },
             ChildOf(stack),
         ));

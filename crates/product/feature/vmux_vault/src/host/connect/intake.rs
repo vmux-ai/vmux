@@ -15,7 +15,8 @@ use crate::state::{
     VaultCreateCloudFolderRequest, VaultCreateRequest,
 };
 use crate::storage::RepositoryVisibility;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

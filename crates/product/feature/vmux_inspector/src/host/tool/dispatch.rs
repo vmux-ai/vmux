@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};

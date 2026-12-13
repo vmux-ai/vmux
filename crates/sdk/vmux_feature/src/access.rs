@@ -1,5 +1,6 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 
 use crate::driver::native::{Endpoint, EndpointOps};
 use crate::http::{Credential, CredentialOps, CredentialSource};

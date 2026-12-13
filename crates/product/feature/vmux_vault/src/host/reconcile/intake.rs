@@ -9,7 +9,8 @@ use super::{
 };
 use crate::driver::vault::VaultWake;
 use crate::storage::{EntryKind, LocalEntry, RonMap};
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::Ordering;

@@ -5,7 +5,8 @@ use super::{
     Reported, Selecting,
 };
 use crate::url::IosVersion;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::process::Command;
 use vmux_ecs::{JobWake, OperationState, Order};
 
@@ -52,7 +53,7 @@ fn probe(
             if let Ok(output) = &result.output
                 && output.status.success()
             {
-                info!(
+                tracing::info!(
                     "axe {} at {}",
                     String::from_utf8_lossy(&output.stdout).trim(),
                     result.path.display()
@@ -284,7 +285,7 @@ fn select(
                 .insert((device.clone(), Phase::Points));
             continue;
         }
-        info!("booting {} ({})", device.name, device.udid);
+        tracing::info!("booting {} ({})", device.name, device.udid);
         let mut command = Command::new(&paths.xcrun);
         command.args(["simctl", "boot", &device.udid]);
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
@@ -355,7 +356,7 @@ fn wait_boot(
         }
         match &result.0 {
             Ok(output) if output.status.success() => {
-                info!("booted {} ({})", device.name, device.udid);
+                tracing::info!("booted {} ({})", device.name, device.udid);
                 commands
                     .entity(entity)
                     .remove::<(Boot, BootReady)>()

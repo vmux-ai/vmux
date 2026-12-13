@@ -2,8 +2,9 @@ use super::attachment::Attempt;
 use super::{
     ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
 };
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
@@ -267,7 +268,7 @@ fn update_hardware_keyboard(
             let pending = state.pending.take().unwrap();
             match result {
                 Ok(()) => state.enabled = pending.enabled,
-                Err(error) => error!("could not change simulator keyboard mode: {error}"),
+                Err(error) => tracing::error!("could not change simulator keyboard mode: {error}"),
             }
         }
     }

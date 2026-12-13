@@ -1,8 +1,9 @@
 use crate::driver::vault::{VaultWake, VaultWakeHandle};
 use crate::storage::{LocalEntry, RonMap};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::tasks::Task;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_tasks::Task;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use vmux_ecs::{Operation, OperationRetained, OperationTarget};

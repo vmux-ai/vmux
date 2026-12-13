@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use zeroize::Zeroizing;
 
@@ -192,7 +193,7 @@ fn drain_store(
         let result = match result {
             Ok(receipt) => {
                 if receipt.created && !authority.io_current(io) {
-                    warn!("Retired Vault key creation retained its durable file");
+                    tracing::warn!("Retired Vault key creation retained its durable file");
                 }
                 match buffer {
                     Some(buffer) => Ok(Zeroizing::new(buffer.0.to_vec())),

@@ -19,7 +19,6 @@ host = [
     "dep:uuid",
     "dep:serde_json",
     "dep:vmux_ecs",
-    "dep:bevy",
     "dep:ron",
     "dep:vmux_command",
     "dep:vmux_layout",
@@ -46,7 +45,6 @@ vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true 
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
-bevy = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
@@ -57,6 +55,9 @@ vmux_space = { version = "=0.0.35", path = "../vmux_space", optional = true }
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
 dioxus = { workspace = true, optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+
+[dev-dependencies]
+bevy_time = { workspace = true }
 
 [lints]
 workspace = true
