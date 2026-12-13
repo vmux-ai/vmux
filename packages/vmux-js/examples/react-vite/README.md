@@ -1,6 +1,6 @@
 # React + Vite + `@vmux/sdk` Starter
 
-Dumb React client paired with a Rust Bevy ECS Host (`UiHttpBridgePlugin`).
+Dumb React client paired with a Rust Bevy ECS Host (`WebPlugin`).
 
 ```bash
 # Quickstart: run the bundled JS Todo host example
