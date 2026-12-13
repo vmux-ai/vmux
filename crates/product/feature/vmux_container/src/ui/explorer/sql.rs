@@ -185,9 +185,9 @@ pub fn SqlExplorerView() -> Element {
                                             for (col_idx, column) in state.columns.iter().enumerate() {
                                                 th {
                                                     class: if numeric_columns.get(col_idx).copied().unwrap_or(false) {
-                                                        "px-3 py-2 text-right text-[11px] font-semibold text-foreground/85"
+                                                        "px-4 py-2 text-right text-[11px] font-semibold text-foreground/85"
                                                     } else {
-                                                        "px-3 py-2 text-[11px] font-semibold text-foreground/85"
+                                                        "px-4 py-2 text-[11px] font-semibold text-foreground/85"
                                                     },
                                                     "{column}"
                                                 }
@@ -204,9 +204,9 @@ pub fn SqlExplorerView() -> Element {
                                                     td {
                                                         key: "{col_idx}",
                                                         class: if numeric_columns.get(col_idx).copied().unwrap_or(false) {
-                                                            "px-3 py-1.5 text-right tabular-nums text-foreground"
+                                                            "px-4 py-1.5 text-right tabular-nums text-foreground"
                                                         } else {
-                                                            "px-3 py-1.5 text-foreground"
+                                                            "px-4 py-1.5 text-foreground"
                                                         },
                                                         "{cell}"
                                                     }

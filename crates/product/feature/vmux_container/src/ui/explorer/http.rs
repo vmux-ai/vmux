@@ -104,6 +104,10 @@ pub fn HttpExplorerView() -> Element {
     let url_method = method.clone();
     let url_headers = headers_text.clone();
     let url_body = body.clone();
+    let select_url = url.clone();
+    let select_headers = headers_text.clone();
+    let select_body = body.clone();
+    let select_tone = MethodTone(&method).badge_class();
     let hdr_method = method.clone();
     let hdr_url = url.clone();
     let hdr_body = body.clone();
@@ -119,9 +123,24 @@ pub fn HttpExplorerView() -> Element {
         PageShell {
             div { class: "flex h-full min-h-0 bg-background text-foreground",
                 HttpSidebar { history: state.history.clone() }
-                div { class: "flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
+                div { class: "@container flex min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4",
                     div { class: "flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-card p-1.5",
-                        div { class: "flex items-center gap-0.5 rounded-lg bg-foreground/[0.04] p-0.5",
+                        select {
+                            value: "{method}",
+                            class: "h-8 shrink-0 cursor-pointer rounded-lg px-2 font-mono text-[11px] font-semibold outline-none @xl:hidden {select_tone}",
+                            onchange: move |event: FormEvent| {
+                                let _ = send(&HttpExplorerDraftRequest {
+                                    method: event.value(),
+                                    url: select_url.clone(),
+                                    headers_text: select_headers.clone(),
+                                    body: select_body.clone(),
+                                });
+                            },
+                            for verb in HTTP_METHODS {
+                                option { key: "opt-{verb}", value: "{verb}", "{verb}" }
+                            }
+                        }
+                        div { class: "hidden items-center gap-0.5 rounded-lg bg-foreground/[0.04] p-0.5 @xl:flex",
                             for verb in HTTP_METHODS {
                                 {
                                     let active = method == verb;
@@ -157,7 +176,7 @@ pub fn HttpExplorerView() -> Element {
                             r#type: "text",
                             value: "{url}",
                             placeholder: translate("explorer-http-url-placeholder"),
-                            class: "h-8 min-w-48 flex-1 bg-transparent px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
+                            class: "h-8 min-w-0 flex-1 bg-transparent px-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60",
                             oncompositionstart: move |_| ime.start(),
                             oncompositionend: move |_| ime.commit(),
                             oninput: move |event: FormEvent| {
