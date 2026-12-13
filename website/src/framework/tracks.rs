@@ -242,28 +242,32 @@ pub fn QuickstartTrackSwitcher() -> Element {
                 active: current,
                 onselect: move |idx| active.set(idx),
             }
-            div { class: if current == 0 { "space-y-4" } else { "hidden" },
-                CodeBlock {
-                    label: "Terminal".to_string(),
-                    lang: "bash".to_string(),
-                    code: RUST_QS_CMD.to_string(),
-                    toast: t("toast-command-copied").to_string(),
-                }
-                CodeFileTabs {
-                    files: rust_files,
-                    aria_label: "Rust Counter app files",
+            if !cfg!(target_arch = "wasm32") || current == 0 {
+                div { class: if current == 0 { "space-y-4" } else { "hidden" },
+                    CodeBlock {
+                        label: "Terminal".to_string(),
+                        lang: "bash".to_string(),
+                        code: RUST_QS_CMD.to_string(),
+                        toast: t("toast-command-copied").to_string(),
+                    }
+                    CodeFileTabs {
+                        files: rust_files,
+                        aria_label: "Rust Counter app files",
+                    }
                 }
             }
-            div { class: if current == 1 { "space-y-4" } else { "hidden" },
-                CodeBlock {
-                    label: "Terminal".to_string(),
-                    lang: "bash".to_string(),
-                    code: JS_QS_CMD.to_string(),
-                    toast: t("toast-command-copied").to_string(),
-                }
-                CodeFileTabs {
-                    files: js_files,
-                    aria_label: "React and Rust Counter app files",
+            if !cfg!(target_arch = "wasm32") || current == 1 {
+                div { class: if current == 1 { "space-y-4" } else { "hidden" },
+                    CodeBlock {
+                        label: "Terminal".to_string(),
+                        lang: "bash".to_string(),
+                        code: JS_QS_CMD.to_string(),
+                        toast: t("toast-command-copied").to_string(),
+                    }
+                    CodeFileTabs {
+                        files: js_files,
+                        aria_label: "React and Rust Counter app files",
+                    }
                 }
             }
         }
@@ -282,28 +286,34 @@ pub fn HostUiTrackSwitcher() -> Element {
                 active: current,
                 onselect: move |idx| active.set(idx),
             }
-            div { class: if current == 0 { "block" } else { "hidden" },
-                CodeBlock {
-                    label: "src/counter_view.rs (Binary rkyv wire)".to_string(),
-                    lang: "rust".to_string(),
-                    code: HOST_UI_DIOXUS.trim_end().to_string(),
-                    toast: t("toast-code-copied").to_string(),
+            if !cfg!(target_arch = "wasm32") || current == 0 {
+                div { class: if current == 0 { "block" } else { "hidden" },
+                    CodeBlock {
+                        label: "src/counter_view.rs (Binary rkyv wire)".to_string(),
+                        lang: "rust".to_string(),
+                        code: HOST_UI_DIOXUS.trim_end().to_string(),
+                        toast: t("toast-code-copied").to_string(),
+                    }
                 }
             }
-            div { class: if current == 1 { "block" } else { "hidden" },
-                CodeBlock {
-                    label: "src/CounterPage.tsx (JSON wire · WebPlugin)".to_string(),
-                    lang: "tsx".to_string(),
-                    code: HOST_UI_REACT.to_string(),
-                    toast: t("toast-code-copied").to_string(),
+            if !cfg!(target_arch = "wasm32") || current == 1 {
+                div { class: if current == 1 { "block" } else { "hidden" },
+                    CodeBlock {
+                        label: "src/CounterPage.tsx (JSON wire · WebPlugin)".to_string(),
+                        lang: "tsx".to_string(),
+                        code: HOST_UI_REACT.to_string(),
+                        toast: t("toast-code-copied").to_string(),
+                    }
                 }
             }
-            div { class: if current == 2 { "block" } else { "hidden" },
-                CodeBlock {
-                    label: "src/counter.js (Zero-dependency JS)".to_string(),
-                    lang: "js".to_string(),
-                    code: HOST_UI_VANILLA.to_string(),
-                    toast: t("toast-code-copied").to_string(),
+            if !cfg!(target_arch = "wasm32") || current == 2 {
+                div { class: if current == 2 { "block" } else { "hidden" },
+                    CodeBlock {
+                        label: "src/counter.js (Zero-dependency JS)".to_string(),
+                        lang: "js".to_string(),
+                        code: HOST_UI_VANILLA.to_string(),
+                        toast: t("toast-code-copied").to_string(),
+                    }
                 }
             }
         }
