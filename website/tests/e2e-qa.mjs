@@ -170,10 +170,12 @@ async function main() {
 
         const inactiveTab = page.locator('#tabs [role="tab"][aria-selected="false"]').first();
         if ((await inactiveTab.count()) > 0) {
+          const tabLabel = (await inactiveTab.innerText()).trim();
           await inactiveTab.click();
           await page.waitForTimeout(150);
+          const clickedTab = page.locator('#tabs [role="tab"]', { hasText: tabLabel }).first();
           assert.equal(
-            await inactiveTab.getAttribute("aria-selected"),
+            await clickedTab.getAttribute("aria-selected"),
             "true",
             "[/ui#tabs] clicking inactive tab must select it"
           );
@@ -240,10 +242,12 @@ async function main() {
 
         const stepBtn = page.locator('#code-editor button[aria-pressed="false"]').first();
         if ((await stepBtn.count()) > 0) {
+          const stepLabel = (await stepBtn.innerText()).trim();
           await stepBtn.click();
           await page.waitForTimeout(150);
+          const clickedStep = page.locator("#code-editor button[aria-pressed]", { hasText: stepLabel }).first();
           assert.equal(
-            await stepBtn.getAttribute("aria-pressed"),
+            await clickedStep.getAttribute("aria-pressed"),
             "true",
             "[/features#code-editor] clicking inactive step must activate it"
           );
