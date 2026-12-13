@@ -2,6 +2,18 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+function loadPlaywright() {
+  const req = createRequire(import.meta.url);
+  for (const base of (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean)) {
+    const candidate = path.join(base, "playwright");
+    if (fs.existsSync(candidate)) {
+      return req(candidate);
+    }
+  }
+  return req("playwright");
+}
 
 const distDir = path.resolve(
   process.argv[2] || "website/target/dx/vmux_website/release/web/public"
@@ -62,7 +74,7 @@ function startStaticServer(rootDir) {
 
 async function main() {
   assert.ok(fs.existsSync(distDir), `SSG output directory missing: ${distDir}`);
-  const { chromium } = await import("playwright");
+  const { chromium } = loadPlaywright();
   const { server, baseUrl } = await startStaticServer(distDir);
   const browser = await chromium.launch({ headless: true });
 
