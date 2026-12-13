@@ -18,7 +18,6 @@ path = "src/lib.rs"
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "page-binding"] }
 uuid.workspace = true
 regex.workspace = true
-web-time.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
@@ -53,9 +52,6 @@ flate2 = "1"
 ignore = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 lsp-types = "0.97"
-moonshine-save = { workspace = true }
-percent-encoding = "2"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"] }
 ron = { workspace = true }
 ropey = "1"
@@ -64,7 +60,6 @@ toml = { workspace = true }
 yaml-rust2 = { version = "0.13", default-features = false }
 sha2 = "0.10"
 syntect = { workspace = true }
-tar = "0.4"
 tempfile = "3"
 tracing = "0.1"
 unicode-segmentation = "1"

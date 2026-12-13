@@ -15,7 +15,6 @@ host = [
     "vmux_ecs/host",
     "vmux_ecs/product",
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:vmux_window",
     "dep:vmux_layout",
     "dep:vmux_page",
@@ -38,7 +37,6 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_tasks = { workspace = true }
 chrono = { workspace = true }

@@ -15,7 +15,6 @@ path = "src/lib.rs"
 default = ["host"]
 host = [
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:vmux_account",
     "vmux_ecs/clipboard",
     "dep:vmux_service",
@@ -50,7 +49,6 @@ client = [
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 quinn = { workspace = true, optional = true }

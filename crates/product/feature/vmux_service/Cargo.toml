@@ -10,7 +10,6 @@ keywords = ["daemon", "service", "ipc", "bevy", "vmux"]
 categories = ["network-programming", "asynchronous"]
 [features]
 default = []
-winit = ["dep:bevy_winit"]
 
 [lib]
 name = "vmux_service"
@@ -25,19 +24,15 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-base64 = "0.22"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_time = "0.20.1"
-bevy_winit = { workspace = true, optional = true }
 libc = "0.2"
 async-io = "2"
 socket2 = "0.6"
 tokio = { workspace = true, features = ["process", "io-util"] }
 quinn = { workspace = true }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-tracing-appender = "0.2"
 chrono = { workspace = true }
 crossbeam-channel = "0.5"
 ring = { workspace = true }

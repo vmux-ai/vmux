@@ -15,7 +15,6 @@ bevy_ecs.workspace = true
 crossbeam-channel.workspace = true
 lsp-types = "0.97"
 serde_json.workspace = true
-web-time.workspace = true
 uuid.workspace = true
 url.workspace = true
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }

@@ -22,7 +22,6 @@ rkyv = { workspace = true }
 rustls = { workspace = true }
 webpki-roots = { workspace = true }
 tokio = { workspace = true }
-tracing = "0.1"
 url = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -12,7 +12,6 @@ categories = ["gui", "web-programming"]
 [features]
 default = []
 host = [
-    "dep:bevy_math",
     "dep:bevy_window",
     "dep:crossbeam-channel",
     "dep:vmux_ecs",
@@ -39,7 +38,6 @@ hot-reload = ["host", "vmux_ecs/watch"]
 base64 = "0.22"
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-bevy_math = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 dioxus-core = "0.7.9"
