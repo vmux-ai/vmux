@@ -171,7 +171,6 @@ mod projection_tests {
     use super::*;
     use crate::schema::{FieldSpec, SectionSpec, WidgetKind};
     use crate::state::SettingsRenderFieldKind;
-    use bevy_cef::prelude::Browsers;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
 
     #[derive(Resource, Default)]
@@ -210,30 +209,23 @@ mod projection_tests {
             .unwrap()
             .expect("settings manifest");
         app.world_mut().spawn((feature, settings));
-        let entity = app
-            .world_mut()
-            .spawn((
-                Settings,
-                PageReady,
-                PageMetadata {
-                    url: "vmux://settings/".to_string(),
-                    ..Default::default()
-                },
-                vmux_ecs::UiIpcGeneration(1),
-                vmux_ecs::UiIpcNavigationRevision(1),
-                vmux_ecs::UiIpcEpoch(1),
-                vmux_ecs::UiIpcReady,
-            ))
-            .id();
+        app.world_mut().spawn((
+            Settings,
+            PageReady,
+            PageMetadata {
+                url: "vmux://settings/".to_string(),
+                ..Default::default()
+            },
+            vmux_ecs::UiIpcGeneration(1),
+            vmux_ecs::UiIpcNavigationRevision(1),
+            vmux_ecs::UiIpcEpoch(1),
+            vmux_ecs::UiIpcReady,
+        ));
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: "vmux://settings/",
             owns_subtree: false,
             permissions: &[SettingsUiState::PERMISSION],
         });
-        let mut browsers = Browsers::default();
-        browsers.set_externally_hosted(entity);
-        app.world_mut().insert_non_send(browsers);
-
         app.update();
 
         let emitted = &app.world().resource::<Emitted>().0;

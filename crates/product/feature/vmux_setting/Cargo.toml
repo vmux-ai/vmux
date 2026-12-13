@@ -15,7 +15,6 @@ host = [
     "vmux_command/host",
     "vmux_feature/page-binding",
     "vmux_layout/host",
-    "dep:bevy_cef",
     "dep:bevy_window",
     "dep:vmux_flex",
     "dep:vmux_history",
@@ -39,7 +38,6 @@ vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy_app = { workspace = true }
-bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
 bevy_window = { workspace = true, optional = true }
 ron = { workspace = true }
