@@ -27,6 +27,8 @@ pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "web")]
 pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 
+#[cfg(feature = "client")]
+pub mod client;
 mod driver;
 mod message;
 #[cfg(test)]

@@ -23,7 +23,7 @@ relaunch = []
 dialog = ["dep:rfd"]
 shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
 tray = ["menu", "dep:image", "dep:tray-icon", "dep:objc2-foundation", "dep:gtk"]
-update = ["dep:bevy_tasks", "dep:cargo-packager-updater", "dep:semver", "dep:url"]
+update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:minisign-verify", "dep:semver", "dep:serde", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
     "dep:block2",
@@ -35,16 +35,21 @@ macos-glass = [
 ]
 
 [dependencies]
+base64 = { version = "0.22", optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_log = { workspace = true, optional = true }
 bevy_math = { workspace = true }
 bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true }
-cargo-packager-updater = { version = "0.2", optional = true }
 dioxus = { workspace = true, optional = true }
+flate2 = { version = "1", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+minisign-verify = { version = "0.2", optional = true }
 semver = { version = "1", optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tar = { version = "0.4", optional = true }
 tokio = { workspace = true, optional = true }
 tracing = "0.1"
 tracing-appender = { version = "0.2", optional = true }
@@ -53,6 +58,7 @@ tray-icon = { version = "0.24", optional = true }
 url = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["ui"] }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"] }
+vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_menu = { version = "=0.0.35", path = "../vmux_menu", optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", features = ["host"] }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }

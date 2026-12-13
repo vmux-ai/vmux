@@ -281,3 +281,92 @@ impl AcceptConfig {
         }
     }
 }
+
+#[cfg(feature = "client")]
+pub(crate) enum ClientStream {
+    Plain(std::net::TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>>),
+}
+
+#[cfg(feature = "client")]
+impl std::io::Read for ClientStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.read(buf),
+            Self::Tls(stream) => stream.read(buf),
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+impl std::io::Write for ClientStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            Self::Plain(stream) => stream.write(buf),
+            Self::Tls(stream) => stream.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Self::Plain(stream) => stream.flush(),
+            Self::Tls(stream) => stream.flush(),
+        }
+    }
+}
+
+#[cfg(feature = "client")]
+pub(crate) struct ClientSocket;
+
+#[cfg(feature = "client")]
+impl ClientSocket {
+    pub(crate) fn open(
+        scheme: &str,
+        host: &str,
+        port: u16,
+        connect_timeout: Duration,
+        io_timeout: Duration,
+        tls: &Arc<rustls::ClientConfig>,
+    ) -> Result<ClientStream, String> {
+        let addrs: Vec<SocketAddr> = std::net::ToSocketAddrs::to_socket_addrs(&(host, port))
+            .map_err(|error| format!("DNS resolution failed for {host}:{port}: {error}"))?
+            .collect();
+        if addrs.is_empty() {
+            return Err(format!("no addresses resolved for {host}:{port}"));
+        }
+        let mut last_error = None;
+        let mut connected = None;
+        for addr in addrs {
+            match std::net::TcpStream::connect_timeout(&addr, connect_timeout) {
+                Ok(stream) => {
+                    connected = Some(stream);
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        let tcp = connected.ok_or_else(|| {
+            format!(
+                "failed to connect to {host}:{port}: {}",
+                last_error
+                    .map(|error| error.to_string())
+                    .unwrap_or_else(|| "unknown error".into())
+            )
+        })?;
+        let _ = tcp.set_read_timeout(Some(io_timeout));
+        let _ = tcp.set_write_timeout(Some(io_timeout));
+        match scheme {
+            "http" => Ok(ClientStream::Plain(tcp)),
+            "https" => {
+                let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
+                    .map_err(|_| format!("invalid TLS server name '{host}'"))?;
+                let conn = rustls::ClientConnection::new(Arc::clone(tls), server_name)
+                    .map_err(|error| error.to_string())?;
+                Ok(ClientStream::Tls(Box::new(rustls::StreamOwned::new(
+                    conn, tcp,
+                ))))
+            }
+            other => Err(format!("unsupported URL scheme '{other}'")),
+        }
+    }
+}

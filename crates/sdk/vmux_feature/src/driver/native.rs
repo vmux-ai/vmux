@@ -1,9 +1,10 @@
-use std::io::Read as _;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
-use reqwest::Url;
 use sha2::{Digest, Sha256};
+use url::Url;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::{HeaderName, HeaderValue, Method};
 use vmux_job::Job;
 
 use crate::administration::{self, Snapshot};
@@ -134,53 +135,48 @@ impl EndpointOps<'_> {
     }
 }
 
-struct NativeHttpClient;
+struct NativeHttpClient<'a>(&'a Endpoint);
 
-impl NativeHttpClient {
+impl NativeHttpClient<'_> {
     fn request(
-        endpoint: &Endpoint,
-        method: reqwest::Method,
+        &self,
+        method: Method,
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
-        let url = endpoint.url.join(path).map_err(|error| error.to_string())?;
-        Self::request_url(endpoint, method, url, body)
+        let url = self.0.url.join(path).map_err(|error| error.to_string())?;
+        self.request_url(method, url, body)
     }
 
     fn request_url(
-        endpoint: &Endpoint,
-        method: reqwest::Method,
+        &self,
+        method: Method,
         url: Url,
         body: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, String> {
-        let client = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(8))
-            .build()
-            .map_err(|error| error.to_string())?;
-        let mut request = client.request(method, url);
-        if let Some(credential) = &endpoint.captured {
-            request = request.bearer_auth(credential.as_str());
-        } else if let Some(credential) = &endpoint.credential {
-            request = request.bearer_auth(credential);
+        let client = HttpClient::new(HttpClientConfig {
+            redirect: RedirectPolicy::None,
+            connect_timeout: Duration::from_secs(3),
+            timeout: Duration::from_secs(8),
+            ..Default::default()
+        })?;
+        let mut request = HttpClientRequest::new(method, url);
+        if let Some(credential) = &self.0.captured {
+            request = request.bearer_auth(credential.as_str())?;
+        } else if let Some(credential) = &self.0.credential {
+            request = request.bearer_auth(credential)?;
         }
         if let Some(body) = body {
             request = request
-                .header("content-type", "application/json")
+                .header(
+                    HeaderName::from_static("content-type"),
+                    HeaderValue::from_static("application/json"),
+                )
                 .body(body);
         }
-        let response = request.send().map_err(|error| error.to_string())?;
+        let response = client.send(request)?;
         let status = response.status();
-        let mut bytes = Vec::new();
-        response
-            .take(2 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > 2 * 1024 * 1024 {
-            return Err("Feature response exceeds 2 MiB".into());
-        }
+        let bytes = response.read_bounded(2 * 1024 * 1024, "Feature response")?;
         if !status.is_success() {
             let detail = match serde_json::from_slice::<administration::Refusal>(&bytes) {
                 Ok(refusal) => refusal.message,
@@ -212,7 +208,7 @@ impl Job for Inspect {
             "/v1/flags/snapshot?environment={}",
             self.endpoint.environment
         );
-        let bytes = NativeHttpClient::request(&self.endpoint, reqwest::Method::GET, &path, None)?;
+        let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
         crate::snapshot::Document::decode(&bytes)
     }
 }
@@ -230,9 +226,8 @@ impl Job for Load {
     }
 
     fn run(self) -> Self::Output {
-        let bytes = NativeHttpClient::request(
-            &self.endpoint,
-            reqwest::Method::GET,
+        let bytes = NativeHttpClient(&self.endpoint).request(
+            Method::GET,
             &EndpointOps(&self.endpoint).path("/v1/flags/administration", ""),
             None,
         )?;
@@ -277,12 +272,11 @@ impl Job for Save {
         .map_err(|error| error.to_string())?;
         let url =
             EndpointOps(&self.endpoint).draft_url("/v1/flags/draft", &self.request.draft_id)?;
-        let bytes = NativeHttpClient::request_url(
-            &self.endpoint,
+        let bytes = NativeHttpClient(&self.endpoint).request_url(
             if self.endpoint.schema == 1 {
-                reqwest::Method::POST
+                Method::POST
             } else {
-                reqwest::Method::PUT
+                Method::PUT
             },
             url,
             Some(body),
@@ -310,9 +304,8 @@ impl Job for Review {
             request.operation_id.clear();
         }
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient::request(
-            &self.endpoint,
-            reqwest::Method::POST,
+        let bytes = NativeHttpClient(&self.endpoint).request(
+            Method::POST,
             &EndpointOps(&self.endpoint).path("/v1/flags/review", "/review"),
             Some(body),
         )?;
@@ -335,9 +328,8 @@ impl Job for Publish {
 
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient::request(
-            &self.endpoint,
-            reqwest::Method::POST,
+        let bytes = NativeHttpClient(&self.endpoint).request(
+            Method::POST,
             &EndpointOps(&self.endpoint).path("/v1/flags/publish", "/publish"),
             Some(body),
         )?;
@@ -365,12 +357,11 @@ impl Job for Discard {
         }
         let url = EndpointOps(&self.endpoint).draft_url("/v1/flags/discard", &request.draft_id)?;
         let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient::request_url(
-            &self.endpoint,
+        let bytes = NativeHttpClient(&self.endpoint).request_url(
             if self.endpoint.schema == 1 {
-                reqwest::Method::POST
+                Method::POST
             } else {
-                reqwest::Method::DELETE
+                Method::DELETE
             },
             url,
             Some(body),
@@ -396,7 +387,7 @@ impl Job for Audit {
         if let Some(before) = self.request.before {
             path.push_str(&format!("&before={before}"));
         }
-        let bytes = NativeHttpClient::request(&self.endpoint, reqwest::Method::GET, &path, None)?;
+        let bytes = NativeHttpClient(&self.endpoint).request(Method::GET, &path, None)?;
         administration::AuditPage::decode(&bytes, &self.endpoint.environment, &self.request)
     }
 }
@@ -414,9 +405,8 @@ impl Job for Rollback {
     }
     fn run(self) -> Self::Output {
         let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let bytes = NativeHttpClient::request(
-            &self.endpoint,
-            reqwest::Method::POST,
+        let bytes = NativeHttpClient(&self.endpoint).request(
+            Method::POST,
             &EndpointOps(&self.endpoint).path("/v1/flags/rollback", "/rollback"),
             Some(body),
         )?;
