@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::Result;
 
 const INITIAL_FILES: &[(&str, &str)] = &[
-    (".gitignore", "/target\nCargo.lock\n"),
+    (".gitignore", "/target\nCargo.lock\n/data/*.sqlite\n"),
     (
         "Cargo.toml",
         "[package]\nname = \"pulse-api\"\nversion = \"0.4.0\"\nedition = \"2024\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
@@ -79,6 +79,41 @@ impl SeedDriver {
         }
         for (rel, body) in DIFF_FILES {
             vmux_path::AtomicFile::write_with_mode(repo_dir.join(rel), body.as_bytes(), 0o644)?;
+        }
+        Self::seed_sqlite(repo_dir)?;
+        Ok(())
+    }
+
+    fn seed_sqlite(repo_dir: &Path) -> Result<()> {
+        let data_dir = repo_dir.join("data");
+        fs::create_dir_all(&data_dir)?;
+        let db_path = data_dir.join("pulse.sqlite");
+        let _ = fs::remove_file(&db_path);
+        let sql = concat!(
+            "CREATE TABLE service_metrics (\n",
+            "  service TEXT NOT NULL,\n",
+            "  region TEXT NOT NULL,\n",
+            "  p95_ms INTEGER NOT NULL,\n",
+            "  rps INTEGER NOT NULL,\n",
+            "  error_rate TEXT NOT NULL,\n",
+            "  status TEXT NOT NULL\n",
+            ");\n",
+            "INSERT INTO service_metrics VALUES\n",
+            "  ('billing-worker', 'us-east-1', 61, 420, '0.14%', 'degraded'),\n",
+            "  ('webhook-relay', 'ap-northeast-1', 44, 680, '0.04%', 'healthy'),\n",
+            "  ('checkout-api', 'us-east-1', 38, 1290, '0.03%', 'healthy'),\n",
+            "  ('invoice-pdf', 'eu-west-1', 31, 210, '0.02%', 'healthy'),\n",
+            "  ('auth-gateway', 'eu-west-1', 24, 3410, '0.01%', 'healthy'),\n",
+            "  ('pulse-api', 'eu-west-1', 18, 4820, '0.02%', 'healthy'),\n",
+            "  ('search-index', 'eu-west-1', 15, 1950, '0.00%', 'healthy'),\n",
+            "  ('token-issuer', 'us-west-2', 12, 2740, '0.00%', 'healthy'),\n",
+            "  ('edge-proxy', 'eu-central-1', 9, 8120, '0.01%', 'healthy'),\n",
+            "  ('cache-shard-01', 'eu-west-1', 4, 9640, '0.00%', 'healthy');\n",
+        );
+        let out = Command::new("sqlite3").arg(&db_path).arg(sql).output()?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("sqlite3 seed failed: {}", err.trim()).into());
         }
         Ok(())
     }

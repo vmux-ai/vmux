@@ -41,7 +41,13 @@ impl Highlighter {
         let syntaxes = Self::syntax_set();
         path.extension()
             .and_then(|e| e.to_str())
-            .and_then(|ext| syntaxes.find_syntax_by_extension(ext))
+            .and_then(|ext| {
+                syntaxes.find_syntax_by_extension(ext).or_else(|| {
+                    ext.eq_ignore_ascii_case("ron")
+                        .then(|| syntaxes.find_syntax_by_extension("rs"))
+                        .flatten()
+                })
+            })
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
     }
 
@@ -227,13 +233,29 @@ mod tests {
 
     #[test]
     fn recognizes_languages_beyond_syntect_defaults() {
-        for file in ["a.ts", "a.tsx", "a.go", "a.py", "a.kt", "a.swift", "a.zig"] {
+        for file in [
+            "a.ts", "a.tsx", "a.go", "a.py", "a.kt", "a.swift", "a.zig", "mcp.ron",
+        ] {
             assert_ne!(
                 Highlighter::syntax(std::path::Path::new(file)).name,
                 "Plain Text",
                 "{file} not recognized"
             );
         }
+        let ron = Highlighter::highlight(
+            "(\n    version: 1,\n    url: \"https://example.com\",\n)\n",
+            std::path::Path::new("mcp.ron"),
+            false,
+        );
+        let colors: std::collections::HashSet<_> = ron
+            .lines
+            .iter()
+            .flat_map(|l| l.spans.iter().map(|s| s.fg))
+            .collect();
+        assert!(
+            colors.len() > 1,
+            "expected RON highlighting, got {colors:?}"
+        );
     }
 
     #[test]

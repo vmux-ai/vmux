@@ -1,8 +1,8 @@
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
 use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags};
 use vmux_job::process::{BoundedProcess, ProcessError};
 
 pub(crate) struct RawHttpOutput {
@@ -128,20 +128,26 @@ impl ExplorerDriver {
     }
 
     pub(crate) fn run_sql(connection: &str, query: &str) -> Result<SqlExplorerOutput, String> {
+        Self::run_sql_with_mode(connection, query, false)
+    }
+
+    pub(crate) fn run_sql_readonly(conn: &str, query: &str) -> Result<SqlExplorerOutput, String> {
+        Self::run_sql_with_mode(conn, query, true)
+    }
+
+    fn run_sql_with_mode(conn: &str, query: &str, ro: bool) -> Result<SqlExplorerOutput, String> {
         let query = query.trim();
         if query.is_empty() {
             return Err("Enter a SQL query to run".to_string());
         }
-        let target = connection.trim();
+        let target = conn.trim();
         let started = Instant::now();
         if target.starts_with("postgres://") || target.starts_with("postgresql://") {
-            if query
-                .lines()
-                .any(|line| line.trim_start().starts_with('\\'))
-            {
-                return Err(
-                    "psql backslash meta-commands are not allowed in SQL Explorer".to_string(),
-                );
+            if ro {
+                return Err("auto-run is disabled for remote Postgres URLs".to_string());
+            }
+            if query.lines().any(|l| l.trim_start().starts_with('\\')) {
+                return Err("psql backslash meta-commands are not allowed in SQL Explorer".into());
             }
             let mut command = Command::new("psql");
             command.args(["-X", target, "--csv", "-v", "ON_ERROR_STOP=1", "-c", query]);
@@ -165,13 +171,18 @@ impl ExplorerDriver {
         }
         let conn = if target.is_empty() || target == ":memory:" {
             Connection::open_in_memory()
+        } else if ro {
+            Connection::open_with_flags(
+                target,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
         } else {
             Connection::open(target)
         }
         .map_err(|error| format!("failed to open SQLite database: {error}"))?;
         let mut statement = conn
             .prepare(query)
-            .map_err(|error| format!("SQL prepare error: {error}"))?;
+            .map_err(|e| format!("SQL prepare error: {e}"))?;
         let columns: Vec<String> = statement
             .column_names()
             .into_iter()
@@ -180,7 +191,7 @@ impl ExplorerDriver {
         if columns.is_empty() {
             let changed = statement
                 .execute([])
-                .map_err(|error| format!("SQL execute error: {error}"))?;
+                .map_err(|e| format!("SQL execute error: {e}"))?;
             return Ok(SqlExplorerOutput {
                 columns: vec!["rows_affected".to_string()],
                 rows: vec![vec![changed.to_string()]],
@@ -190,12 +201,9 @@ impl ExplorerDriver {
         let col_count = columns.len();
         let mut cursor = statement
             .query([])
-            .map_err(|error| format!("SQL query error: {error}"))?;
+            .map_err(|e| format!("SQL query error: {e}"))?;
         let mut rows = Vec::new();
-        while let Some(row) = cursor
-            .next()
-            .map_err(|error| format!("SQL row error: {error}"))?
-        {
+        while let Some(row) = cursor.next().map_err(|e| format!("SQL row error: {e}"))? {
             if rows.len() >= Self::MAX_ROWS {
                 break;
             }
