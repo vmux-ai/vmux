@@ -5,7 +5,7 @@ use sdk_core::counter::{Count, CountRequest, NativePlugin};
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
 use vmux_app::manifest::hosting::{
-    Contract, HostedApplication, HostedApplicationReady, Package, WebHostPlugin,
+    Contract, HostedApplication, HostedApplicationReady, Package, FeatureHostPlugin,
 };
 
 const WEB: &str = r#"(
@@ -29,7 +29,7 @@ impl Consumer {
         if native {
             app.add_plugins(NativePlugin);
         }
-        app.add_plugins(WebHostPlugin::new(
+        app.add_plugins(FeatureHostPlugin::new(
             contract,
             Package::try_parse(source).unwrap(),
         ));

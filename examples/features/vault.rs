@@ -14,7 +14,7 @@ fn main() {
     let sample = storage.root().join("settings.ron");
     let managed_check = format!("settings.ron -> managed={}", storage.manages(&sample));
 
-    let mut config = WindowHostConfig::new("Vmux Vault Studio")
+    let mut config = DesktopConfig::new("Vmux Vault Studio")
         .size(760, 480)
         .page(&VAULT_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -31,7 +31,7 @@ fn main() {
             recovery_preview,
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             VaultDemoPlugin,
         ))
         .run();

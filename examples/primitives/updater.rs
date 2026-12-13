@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("SDK Primitive: UpdatePlugin")
+    let mut config = DesktopConfig::new("SDK Primitive: UpdatePlugin")
         .size(640, 440)
         .page(&UPDATER_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
         .with_initial_delay(Duration::from_secs(3600));
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             UpdatePlugin::new(update_config),
             UpdaterExamplePlugin,
         ))

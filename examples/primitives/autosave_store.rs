@@ -17,7 +17,7 @@ use vmux_app::prelude::*;
 fn main() {
     let temp_dir = tempfile::tempdir().unwrap();
     let store_path = temp_dir.path().join("notes.txt");
-    let mut config = WindowHostConfig::new("ECS Primitive: AutoSave Store")
+    let mut config = DesktopConfig::new("ECS Primitive: AutoSave Store")
         .size(720, 520)
         .page(&AUTOSAVE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -30,7 +30,7 @@ fn main() {
             path: store_path,
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             SchemaPlugin::<NoteStore>::default(),
             AutoSavePlugin::<NoteStore>::default(),
             AutoSaveExamplePlugin,

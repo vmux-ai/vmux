@@ -27,7 +27,7 @@ fn main() {
         .init_resource::<WebCounter>()
         .add_plugins((
             ServerPlugins.set(runner),
-            WebPagePlugin::bind(addr)
+            WebPlugin::bind(addr)
                 .title("Vmux Web Client")
                 .stylesheet(vmux_examples::STYLESHEET),
         ))

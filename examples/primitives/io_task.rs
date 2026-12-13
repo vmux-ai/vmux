@@ -8,7 +8,7 @@ use vmux_app::prelude::*;
 // Solves typed async IO completion by inserting the Ok component directly onto the task
 // entity, or inserting TaskError<T> on Err.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: IoTaskPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: IoTaskPlugin")
         .size(720, 520)
         .page(&IO_TASK_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -17,7 +17,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             IoTaskPlugin::<(FetchedCount,)>::default(),
             IoTaskExamplePlugin,
         ))

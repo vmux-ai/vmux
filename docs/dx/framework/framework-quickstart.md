@@ -37,7 +37,7 @@ dioxus = "0.7.9"
 vmux_sdk = { git = "https://github.com/vmux-ai/vmux", rev = "<commit>", features = ["window-native", "ui"] }
 ```
 
-Define one `#[ui_state]`, one `#[ui_event]`, one Dioxus `Page`, and compose them with `WindowHostPlugin`:
+Define one `#[ui_state]`, one `#[ui_event]`, one Dioxus `Page`, and compose them with `DesktopPlugin`:
 
 ```rust
 use bevy_ecs::prelude::*;
@@ -111,8 +111,8 @@ static COUNTER_PAGE: Page = Page::pane("app://counter/", CounterPageView)
 fn main() {
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(
-                WindowHostConfig::new("Counter")
+            DefaultPlugins.set(DesktopPlugin::new(
+                DesktopConfig::new("Counter")
                     .size(480, 320)
                     .page(&COUNTER_PAGE),
             )),

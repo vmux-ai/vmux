@@ -9,7 +9,7 @@ pub fn main() {
     App::new()
         .add_plugins((
             ServerPlugins,
-            UiHttpBridgePlugin::bind(addr).title("Todo"),
+            HttpBridgePlugin::bind(addr).title("Todo"),
             TodoPlugin,
         ))
         .run();

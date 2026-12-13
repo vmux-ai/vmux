@@ -18,18 +18,18 @@ use serde::Serialize;
 mod tests;
 
 #[derive(Default)]
-pub struct WebPagePlugin {
-    config: WebServerConfig,
+pub struct WebPlugin {
+    config: WebConfig,
 }
 
-impl WebPagePlugin {
-    pub fn new(config: WebServerConfig) -> Self {
+impl WebPlugin {
+    pub fn new(config: WebConfig) -> Self {
         Self { config }
     }
 
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
-            config: WebServerConfig::bind(addr),
+            config: WebConfig::bind(addr),
         }
     }
 
@@ -44,7 +44,7 @@ impl WebPagePlugin {
     }
 }
 
-impl Plugin for WebPagePlugin {
+impl Plugin for WebPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TokioRuntimePlugin>() {
             app.add_plugins(TokioRuntimePlugin::default());
@@ -55,11 +55,7 @@ impl Plugin for WebPagePlugin {
         app.insert_resource(self.config.clone())
             .configure_sets(
                 Update,
-                (
-                    WebPageSet::Dispatch,
-                    WebPageSet::Route,
-                    WebPageSet::Fallback,
-                )
+                (WebSet::Dispatch, WebSet::Route, WebSet::Fallback)
                     .chain()
                     .in_set(HttpServerSet::Serve),
             )
@@ -67,17 +63,15 @@ impl Plugin for WebPagePlugin {
             .add_systems(
                 Update,
                 (
-                    (dispatch, ApplyDeferred)
-                        .chain()
-                        .in_set(WebPageSet::Dispatch),
-                    fallback.in_set(WebPageSet::Fallback),
+                    (dispatch, ApplyDeferred).chain().in_set(WebSet::Dispatch),
+                    fallback.in_set(WebSet::Fallback),
                 ),
             );
     }
 }
 
 #[vmux_ecs::system_set]
-pub enum WebPageSet {
+pub enum WebSet {
     Dispatch,
     Route,
     Fallback,
@@ -87,13 +81,13 @@ pub enum WebPageSet {
 pub struct WebServer;
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
-pub struct WebServerConfig {
+pub struct WebConfig {
     pub addr: SocketAddr,
     pub title: String,
     pub stylesheet: Option<String>,
 }
 
-impl Default for WebServerConfig {
+impl Default for WebConfig {
     fn default() -> Self {
         Self {
             addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
@@ -103,7 +97,7 @@ impl Default for WebServerConfig {
     }
 }
 
-impl WebServerConfig {
+impl WebConfig {
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
             addr,
@@ -246,12 +240,12 @@ impl WebRequest {
 
 #[derive(SystemParam)]
 pub struct WebResponder<'w, 's> {
-    config: Res<'w, WebServerConfig>,
+    config: Res<'w, WebConfig>,
     requests: Query<'w, 's, (&'static HttpRequest, &'static mut HttpResponder)>,
 }
 
 impl WebResponder<'_, '_> {
-    pub fn config(&self) -> &WebServerConfig {
+    pub fn config(&self) -> &WebConfig {
         &self.config
     }
 
@@ -346,7 +340,7 @@ impl WebResponder<'_, '_> {
 #[derive(Component)]
 struct Dispatched;
 
-fn bind_server(config: Res<WebServerConfig>, mut commands: Commands) {
+fn bind_server(config: Res<WebConfig>, mut commands: Commands) {
     commands.spawn((HttpServer::bind(config.addr), WebServer));
 }
 

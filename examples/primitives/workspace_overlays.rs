@@ -6,7 +6,7 @@ use vmux_app::prelude::*;
 // Solves renderer-free workspace tabs, docked/overlay resizable side panels, and stacked
 // blocking/non-blocking overlays with outside-click dismissal via LayoutPlugin.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: Workspace & Overlays")
+    let mut config = DesktopConfig::new("ECS Primitive: Workspace & Overlays")
         .size(800, 560)
         .page(&OVERLAYS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             WorkspaceOverlaysExamplePlugin,
         ))
         .run();

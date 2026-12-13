@@ -9,7 +9,7 @@ use vmux_sdk::prelude::*;
 
 fn main() {
     let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
-    let mut bridge = UiHttpBridgePlugin::bind(addr)
+    let mut bridge = HttpBridgePlugin::bind(addr)
         .title("__NAME__")
         .page_url("http://127.0.0.1:3030/")
         .allowed_origin("http://127.0.0.1:5173")
@@ -37,7 +37,7 @@ impl Plugin for HostPlugin {
     fn build(&self, app: &mut App) {
         let addr = self.addr;
         app.insert_resource(Counter(0))
-            .add_observer(move |trigger: On<Add<UiHttpBridge>>, bridges: Query<&UiHttpBridge>| {
+            .add_observer(move |trigger: On<Add<HttpBridge>>, bridges: Query<&HttpBridge>| {
                 if let Ok(bridge) = bridges.get(trigger.event_target()) {
                     println!(
                         "__NAME__ Rust ECS host listening on http://{addr} (open http://127.0.0.1:5173/?token={})",

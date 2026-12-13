@@ -4,13 +4,13 @@ pub(super) const MAX_OUTBOX_FRAMES: usize = 256;
 pub(super) const MAX_LONG_POLL_MS: u64 = 25_000;
 
 #[derive(Component, Clone, Debug)]
-pub struct UiHttpOutbox {
+pub struct HttpBridgeOutbox {
     pub(super) epoch: String,
     pub(super) next_cursor: u64,
     pub(super) frames: Vec<(u64, String)>,
 }
 
-impl Default for UiHttpOutbox {
+impl Default for HttpBridgeOutbox {
     fn default() -> Self {
         Self {
             epoch: uuid::Uuid::new_v4().simple().to_string(),
@@ -20,7 +20,7 @@ impl Default for UiHttpOutbox {
     }
 }
 
-pub(super) struct PollPayload<'a>(pub(super) &'a UiHttpOutbox);
+pub(super) struct PollPayload<'a>(pub(super) &'a HttpBridgeOutbox);
 
 impl PollPayload<'_> {
     pub(super) fn parse_since(uri: &http::Uri) -> u64 {

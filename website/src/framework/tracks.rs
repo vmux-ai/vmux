@@ -292,7 +292,7 @@ pub fn HostUiTrackSwitcher() -> Element {
             }
             div { class: if current == 1 { "block" } else { "hidden" },
                 CodeBlock {
-                    label: "src/CounterPage.tsx (JSON wire · UiHttpBridgePlugin)".to_string(),
+                    label: "src/CounterPage.tsx (JSON wire · HttpBridgePlugin)".to_string(),
                     lang: "tsx".to_string(),
                     code: HOST_UI_REACT.to_string(),
                     toast: t("toast-code-copied").to_string(),

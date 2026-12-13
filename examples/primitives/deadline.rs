@@ -12,7 +12,7 @@ use vmux_app::prelude::*;
 // driving Deadline, Debounce, and ExpiresAt auto-despawn.
 fn main() {
     let clock = Clock::fake(START_MS);
-    let mut config = WindowHostConfig::new("ECS Primitive: Deadlines & Clock")
+    let mut config = DesktopConfig::new("ECS Primitive: Deadlines & Clock")
         .size(760, 540)
         .page(&DEADLINE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -22,7 +22,7 @@ fn main() {
     App::new()
         .insert_resource(clock)
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             DeadlinePlugin::<Refresh>::default(),
             DeadlinePlugin::<Autosave>::default(),
             DeadlineExamplePlugin,

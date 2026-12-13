@@ -9,7 +9,7 @@ use vmux_app::prelude::*;
 // Solves declarative feature composition by validating RON manifests, semver dependencies,
 // capabilities, and permissions against an active Profile via CompositionPlugin.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: External Feature Manifest")
+    let mut config = DesktopConfig::new("ECS Primitive: External Feature Manifest")
         .size(780, 560)
         .page(&FEATURE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             CompositionPlugin(Profile::new("headless").permission("data.write")),
             FeaturePlugin::<StorageFeature>::from_manifest(
                 FeatureManifest::try_parse(StorageFeature::SOURCE).unwrap(),

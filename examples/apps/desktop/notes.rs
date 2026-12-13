@@ -16,7 +16,7 @@ fn main() {
         None => default_notes_path(),
     };
     let initial_titles = load_saved_titles(&store_path);
-    let mut config = WindowHostConfig::new("Vmux Notes")
+    let mut config = DesktopConfig::new("Vmux Notes")
         .size(640, 480)
         .page(&NOTES_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -31,7 +31,7 @@ fn main() {
         })
         .add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             NotesPlugin,
         ))
         .run();

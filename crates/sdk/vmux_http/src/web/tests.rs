@@ -2,7 +2,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use crate::web::{WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer};
+use crate::web::{WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 use crate::{
     HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound,
     HttpServerPlugin, HttpServerSet, StatusCode, TokioRuntimePlugin,
@@ -108,7 +108,7 @@ fn serves_ssr_html_post_mutations_json_and_404_fallback() {
     app.add_plugins((
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
-        WebPagePlugin::bind("127.0.0.1:0".parse().unwrap())
+        WebPlugin::bind("127.0.0.1:0".parse().unwrap())
             .title("Vmux & Web <App>")
             .stylesheet("body{background:#09090b}"),
     ))
@@ -248,12 +248,12 @@ fn multiple_observers_and_route_systems_compose_without_clobbering() {
     app.add_plugins((
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
-        WebPagePlugin::bind("127.0.0.1:0".parse().unwrap()).title("Plain Title"),
+        WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Plain Title"),
     ))
     .init_resource::<ContestedReplies>()
     .add_observer(handle_first_observer)
     .add_observer(handle_second_observer)
-    .add_systems(Update, serve_custom_route.in_set(WebPageSet::Route));
+    .add_systems(Update, serve_custom_route.in_set(WebSet::Route));
 
     app.update();
     let (server, addr) = bound_web_server(&mut app);
@@ -322,13 +322,13 @@ fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
     app.add_plugins((
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
-        WebPagePlugin::bind("127.0.0.1:0".parse().unwrap()),
+        WebPlugin::bind("127.0.0.1:0".parse().unwrap()),
     ))
     .add_systems(
         Update,
         handle_manual_http_server
             .in_set(HttpServerSet::Serve)
-            .after(WebPageSet::Fallback),
+            .after(WebSet::Fallback),
     );
 
     let manual_server = app

@@ -10,7 +10,7 @@ use vmux_app::prelude::*;
 fn main() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().to_path_buf();
-    let mut config = WindowHostConfig::new("ECS Primitive: FileWatchPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: FileWatchPlugin")
         .size(760, 520)
         .page(&WATCH_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -26,7 +26,7 @@ fn main() {
             events: Vec::new(),
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             FileWatchPlugin,
             WatchExamplePlugin,
         ))

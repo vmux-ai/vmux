@@ -8,18 +8,18 @@ use crate::manifest::{
     FeatureManifest, FeatureManifestOwner, FeatureManifestSource, FeaturePlugin,
 };
 
-pub struct WebHostPlugin {
+pub struct FeatureHostPlugin {
     contract: Contract,
     package: Package,
 }
 
-impl WebHostPlugin {
+impl FeatureHostPlugin {
     pub fn new(contract: Contract, package: Package) -> Self {
         Self { contract, package }
     }
 }
 
-impl Plugin for WebHostPlugin {
+impl Plugin for FeatureHostPlugin {
     fn build(&self, app: &mut App) {
         assert!(
             !app.world().contains_resource::<Contract>(),

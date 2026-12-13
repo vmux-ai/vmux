@@ -13,9 +13,7 @@ pub use bevy_app::{
 #[cfg(feature = "ecs")]
 pub use crate::VmuxEcsPlugin;
 #[cfg(feature = "web")]
-pub use crate::{
-    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
-};
+pub use crate::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 #[cfg(feature = "acp")]
 pub use vmux_acp::AcpPlugin;
 #[cfg(feature = "contracts")]
@@ -102,7 +100,7 @@ pub use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
 pub use vmux_window::ReactiveWakePlugin;
 #[cfg(feature = "window")]
 pub use vmux_window::{
-    CloseWindowRequest, DisplayRelocationPlugin, HideAllWindowsRequest, HostWindow,
-    OpenWindowRequest, ReactiveWakePolicy, ShowAllWindowsRequest, WindowHostConfig,
-    WindowHostPlugin,
+    CloseWindowRequest, DesktopConfig, DesktopPlugin, DisplayRelocationPlugin,
+    HideAllWindowsRequest, HostWindow, OpenWindowRequest, ReactiveWakePolicy,
+    ShowAllWindowsRequest,
 };

@@ -16,7 +16,7 @@ fn main() {
     checkout.ensure_initial_snapshot("Initial commit").unwrap();
     std::fs::write(root.join("notes.txt"), "untracked change\n").unwrap();
 
-    let mut config = WindowHostConfig::new("Vmux Git Inspector")
+    let mut config = DesktopConfig::new("Vmux Git Inspector")
         .size(760, 540)
         .page(&GIT_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -36,7 +36,7 @@ fn main() {
             applied_sequence: 0,
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             GitDemoPlugin,
         ))
         .run();

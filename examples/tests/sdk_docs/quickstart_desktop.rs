@@ -8,11 +8,11 @@ use vmux_sdk::prelude::*;
 pub fn main() {
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(
-                WindowHostConfig::new("Counter")
+            DefaultPlugins.set(
+                DesktopPlugin::titled("Counter")
                     .size(480, 320)
                     .page_of::<CounterPage>(),
-            )),
+            ),
             CounterPlugin,
         ))
         .run();

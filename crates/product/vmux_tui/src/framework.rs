@@ -87,19 +87,30 @@ impl TuiHostConfig {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct TuiFrameworkPlugin {
+pub struct TuiHostPlugin {
     config: TuiHostConfig,
 }
 
-impl TuiFrameworkPlugin {
+impl TuiHostPlugin {
     pub fn new(config: TuiHostConfig) -> Self {
         Self { config }
+    }
+
+    pub fn titled(title: impl Into<String>) -> Self {
+        Self {
+            config: TuiHostConfig::new(title),
+        }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
             config: TuiHostConfig::new(title).headless(),
         }
+    }
+
+    pub fn size(mut self, cols: u16, rows: u16) -> Self {
+        self.config = self.config.size(cols, rows);
+        self
     }
 
     fn run_app(mut app: App) -> AppExit {
@@ -129,7 +140,7 @@ impl TuiFrameworkPlugin {
     }
 }
 
-impl Plugin for TuiFrameworkPlugin {
+impl Plugin for TuiHostPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(self.config.clone())
             .add_message::<TuiKeyEvent>()
@@ -459,7 +470,7 @@ mod tests {
     #[test]
     fn framework_plugin_bootstraps_screen_and_renders_boxed_frame_headlessly() {
         let mut app = App::new();
-        app.add_plugins(TuiFrameworkPlugin::new(
+        app.add_plugins(TuiHostPlugin::new(
             TuiHostConfig::new("Demo")
                 .size(60, 12)
                 .color(false)

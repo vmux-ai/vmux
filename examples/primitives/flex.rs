@@ -7,7 +7,7 @@ use vmux_app::prelude::*;
 // Solves renderer-independent flexbox layout computation (Taffy-backed) for desktop, TUI,
 // or headless geometry by writing HiDPI-aware ComputedNode rects onto ECS entities.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: FlexPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: FlexPlugin")
         .size(760, 540)
         .page(&FLEX_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -16,7 +16,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             FlexExamplePlugin,
         ))
         .run();

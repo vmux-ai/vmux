@@ -114,7 +114,7 @@ fn pure_sdk_consumer_bootstraps_and_expands_all_facade_macros_without_internal_d
 
     let mut app = App::new();
     app.add_plugins((
-        DefaultPlugins.set(WindowHostPlugin::headless("Pure SDK")),
+        DefaultPlugins.set(DesktopPlugin::headless("Pure SDK")),
         CounterFeaturePlugin,
         MenuActionPlugin::<AppMenu>::default(),
     ));

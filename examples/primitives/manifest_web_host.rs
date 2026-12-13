@@ -2,14 +2,14 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, Ready};
 use vmux_app::manifest::hosting::{
-    Contract, ContractOps, HostedApplication, HostedApplicationReady, Package, WebHostPlugin,
+    Contract, ContractOps, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
 };
 use vmux_app::prelude::*;
 
 // Solves pinned web-package validation against a host Contract, attaching Ready and
 // EffectiveStartupUrl to the HostedApplication entity and publishing HostedApplicationReady.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: WebHostPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: FeatureHostPlugin")
         .size(760, 540)
         .page(&WEB_HOST_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,8 +18,8 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
-            WebHostPlugin::new(
+            DefaultPlugins.set(DesktopPlugin::new(config)),
+            FeatureHostPlugin::new(
                 Contract::new(SDK_REVISION),
                 Package::try_parse(PACKAGE).unwrap(),
             ),
@@ -62,7 +62,7 @@ fn ManifestWebHostView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "WebHostPlugin — Package & Contract" }
+                h1 { class: "text-xl font-semibold tracking-tight", "FeatureHostPlugin — Package & Contract" }
                 p { class: "text-xs text-zinc-400",
                     "Validates a pinned Package envelope against Contract::new(revision), marks HostedApplication Ready, and emits HostedApplicationReady."
                 }

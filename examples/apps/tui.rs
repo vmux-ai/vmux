@@ -16,7 +16,7 @@ fn main() {
             MinimalPlugins,
             FlexPlugin,
             LayoutPlugin,
-            TuiFrameworkPlugin::new(config),
+            TuiHostPlugin::new(config),
             WorkspacePlugin,
         ))
         .run();
@@ -91,7 +91,7 @@ fn setup_workspace(config: Res<TuiHostConfig>, mut commands: Commands) {
                     "    MinimalPlugins,".into(),
                     "    FlexPlugin,".into(),
                     "    LayoutPlugin,".into(),
-                    "    TuiFrameworkPlugin::default(),".into(),
+                    "    TuiHostPlugin::default(),".into(),
                     "  ))".into(),
                     "  .run();".into(),
                 ],

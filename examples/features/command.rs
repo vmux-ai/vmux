@@ -8,7 +8,7 @@ use vmux_app::prelude::*;
 
 fn main() {
     // Launch an interactive command registry and context-aware shortcut resolver.
-    let mut config = WindowHostConfig::new("Vmux Command Registry")
+    let mut config = DesktopConfig::new("Vmux Command Registry")
         .size(820, 620)
         .page(&COMMAND_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             CommandDemoPlugin,
         ))
         .run();

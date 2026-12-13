@@ -9,7 +9,7 @@ use vmux_app::session::{AgentId, Session};
 
 fn main() {
     // Launch an interactive demo for remembering and checking ACP tool approval grants.
-    let mut config = WindowHostConfig::new("Vmux ACP Tool Approvals")
+    let mut config = DesktopConfig::new("Vmux ACP Tool Approvals")
         .size(780, 460)
         .page(&ACP_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -19,7 +19,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             AcpDemoPlugin,
         ))
         .run();

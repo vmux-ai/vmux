@@ -9,7 +9,7 @@ pub fn main() {
     App::new()
         .add_plugins((
             ServerPlugins,
-            WebPagePlugin::bind(addr).title("Todo Web"),
+            WebPlugin::bind(addr).title("Todo Web"),
             TodoPlugin,
         ))
         .run();

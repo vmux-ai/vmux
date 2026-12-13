@@ -10,7 +10,7 @@ fn main() {
     let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
     let store_path = paths.profile().join("bookmarks.ron").display().to_string();
 
-    let mut config = WindowHostConfig::new("Vmux Bookmarks")
+    let mut config = DesktopConfig::new("Vmux Bookmarks")
         .size(820, 560)
         .page(&BOOKMARK_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -26,7 +26,7 @@ fn main() {
             status: String::from("Ready — edits auto-save to temp bookmarks.ron"),
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             BookmarkDemoPlugin,
         ))
         .run();

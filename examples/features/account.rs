@@ -15,7 +15,7 @@ fn main() {
     let temp = tempfile::tempdir().unwrap();
     let data_dir = temp.path().to_path_buf();
 
-    let mut config = WindowHostConfig::new("Vmux Accounts")
+    let mut config = DesktopConfig::new("Vmux Accounts")
         .size(720, 480)
         .page(&ACCOUNTS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -30,7 +30,7 @@ fn main() {
             status: String::from("Opening local SQLite store"),
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             AccountPlugin,
             LocalPlugin,
             AccountDemoPlugin,

@@ -8,7 +8,7 @@ use vmux_app::prelude::*;
 // Solves declarative, typed application menus by deriving ECS menu entities and dispatching
 // native or programmatic menu clicks as typed Selected<AppMenu> messages.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: Declarative Menu")
+    let mut config = DesktopConfig::new("ECS Primitive: Declarative Menu")
         .size(720, 500)
         .page(&MENU_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -17,7 +17,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             MenuExamplePlugin,
         ))
         .run();

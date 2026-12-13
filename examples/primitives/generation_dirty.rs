@@ -10,7 +10,7 @@ use vmux_app::prelude::*;
 // Solves stale async-work races (marking older in-flight jobs Stale on edit) and avoids
 // redundant derived-view recalculation by projecting only Dirty entities.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: Generation & Dirty")
+    let mut config = DesktopConfig::new("ECS Primitive: Generation & Dirty")
         .size(720, 520)
         .page(&GEN_DIRTY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -19,7 +19,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             GenerationPlugin::<DocEpoch>::default(),
             DirtyPlugin::<OutlineView>::default(),
             GenDirtyExamplePlugin,

@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: vmux_query")
+    let mut config = DesktopConfig::new("ECS Primitive: vmux_query")
         .size(760, 520)
         .page(&QUERY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             QueryPlugin::<CrateInfoQuery>::default(),
             QueryExamplePlugin,
         ))

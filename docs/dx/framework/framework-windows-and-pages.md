@@ -2,13 +2,13 @@
 
 Vmux keeps ECS as the single authority for application state while rendering Dioxus pages inside lightweight native WebViews (`vmux_page` + `wry`), without requiring Chromium (`bevy_cef`).
 
-## WindowHostPlugin
+## DesktopPlugin
 
-`WindowHostPlugin` (`vmux_app::window`) is the one-line reactive desktop window shell:
+`DesktopPlugin` (`vmux_app::window`) is the one-line reactive desktop window shell:
 
 ```rust
-App::new().add_plugins(WindowHostPlugin::new(
-    WindowHostConfig::new("My App")
+App::new().add_plugins(DesktopPlugin::new(
+    DesktopConfig::new("My App")
         .size(1024, 720)
         .appearance(PageAppearance::Dark)
         .page(&MY_PAGE),
@@ -22,7 +22,7 @@ It composes:
 - `PageHostPlugin` (`vmux_page/host`) and automatic attachment of `startup_page` as a full-window `PageRoot`.
 - Multi-window messages: `OpenWindowRequest`, `CloseWindowRequest`, and `HideAllWindowsRequest`.
 
-Call `.headless()` on `WindowHostConfig` to run the same plugin graph in tests or CI without opening an OS window.
+Call `.headless()` on `DesktopConfig` to run the same plugin graph in tests or CI without opening an OS window.
 
 ## Page hosting and static assets
 
@@ -30,7 +30,7 @@ Call `.headless()` on `WindowHostConfig` to run the same plugin graph in tests o
 
 - **Single-page apps**: attach `PageRoot` alongside `HostedPage::new(&PAGE)` and `ChildOf(window)` to automatically fill the window viewport.
 - **Multi-pane apps**: omit `PageRoot` and pair `HostedPage` with `vmux_flex::Node` / `ComputedNode` and `vmux_layout::Pane`. `PageHostPlugin` synchronizes each page's native bounds after `LayoutSystems::Layout`.
-- **Static assets**: attach `PageStylesheet(css)` and/or shared `vmux_ecs::FilePath` directly to a `HostedPage` entity (or via `WindowHostConfig::stylesheet` / `.asset_directory`). The native Wry driver serves files over the page's custom scheme (`app://...`, `vmux://...`) with path-traversal protection and a minimal fallback stylesheet.
+- **Static assets**: attach `PageStylesheet(css)` and/or shared `vmux_ecs::FilePath` directly to a `HostedPage` entity (or via `DesktopConfig::stylesheet` / `.asset_directory`). The native Wry driver serves files over the page's custom scheme (`app://...`, `vmux://...`) with path-traversal protection and a minimal fallback stylesheet.
 - **Appearance and scripts**: mutate `PageAppearance` (`Light`, `Dark`, `System`) on a page entity, or trigger `PageScriptRequest { page, script }` for targeted DOM evaluation.
 
 ## UiPlugin, UiState, and UiEvent contracts
@@ -83,4 +83,4 @@ Enable `vmux_app/hosting` to host an existing HTTP(S) web app with a versioned R
 )
 ```
 
-Decode with `Package::try_parse` and add `WebHostPlugin::new(Contract::new(verified_sdk_revision), package)`. Web packages remain presentation-only; native behavior comes from statically linked Rust plugins declared in `metadata.dependencies` and exposed via `Contract::event::<Request>()`. See [`examples/apps/desktop/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/web_host.rs) and [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs).
+Decode with `Package::try_parse` and add `FeatureHostPlugin::new(Contract::new(verified_sdk_revision), package)`. Web packages remain presentation-only; native behavior comes from statically linked Rust plugins declared in `metadata.dependencies` and exposed via `Contract::event::<Request>()`. See [`examples/apps/desktop/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/web_host.rs) and [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs).

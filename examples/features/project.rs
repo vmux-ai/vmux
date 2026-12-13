@@ -17,7 +17,7 @@ fn main() {
     std::fs::create_dir_all(repo_dir.join(".git")).unwrap();
     let initial_route = ProjectRoute::from_path(&root, &repo_dir).unwrap_or_default();
 
-    let mut config = WindowHostConfig::new("Vmux Projects")
+    let mut config = DesktopConfig::new("Vmux Projects")
         .size(720, 480)
         .page(&PROJECTS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -36,7 +36,7 @@ fn main() {
     App::new()
         .insert_resource(workspace)
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             ProjectPlugin,
             FilesystemPlugin,
             ProjectDemoPlugin,
