@@ -7,7 +7,7 @@ use vmux_job::blocking::Lane;
 
 use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::DemoPaths;
-use crate::demo::stale::{DemoFingerprintRoot, DemoScenarioHash, StaleAuditor};
+use crate::demo::stale::{DemoScenarioHash, StaleAuditor};
 use crate::demo::sync::{ManifestSummary, RecordedDemo};
 
 use super::DemoDriver;
@@ -66,8 +66,7 @@ impl Job for DemoLoadJob {
         } else {
             ManifestSummary::default()
         };
-        let ui_hash = DemoFingerprintRoot(&self.root)
-            .hash_watched_paths(&catalog.defaults.watch_paths)
+        let ui_hash = DemoDriver::hash_watched_paths(&self.root, &catalog.defaults.watch_paths)
             .map_err(|e| e.to_string())?;
         let stale_slugs = StaleAuditor(&catalog)
             .audit(&ui_hash, &manifest)
@@ -172,8 +171,8 @@ impl Job for DemoRecordVideoJob {
                 &raw_dir,
             )?;
             let mut meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
-            let ui_hash = DemoFingerprintRoot(&self.root)
-                .hash_watched_paths(&self.catalog.defaults.watch_paths)?;
+            let ui_hash =
+                DemoDriver::hash_watched_paths(&self.root, &self.catalog.defaults.watch_paths)?;
             meta.ui_fingerprint = Some(DemoScenarioHash(&self.demo).compute(&ui_hash));
             println!(
                 "  -> {} ({:.1}s, fp={}, audit={})",

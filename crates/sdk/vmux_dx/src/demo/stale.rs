@@ -1,14 +1,9 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::Result;
-
 use super::spec::{DemoSpec, ScenarioCatalog};
 use super::sync::ManifestSummary;
-
-const MAX_WATCHED_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StaleDemoItem {
@@ -57,55 +52,20 @@ impl StaleAuditReport {
     }
 }
 
-pub(crate) struct DemoFingerprintRoot<'a>(pub &'a Path);
+pub(crate) struct WatchedFilesHasher<'a>(pub &'a [(String, Vec<u8>)]);
 
-impl DemoFingerprintRoot<'_> {
-    pub(crate) fn hash_watched_paths(&self, watch_paths: &[String]) -> Result<String> {
-        let mut files = Vec::<PathBuf>::new();
-        for raw in watch_paths {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let target = self.0.join(trimmed);
-            if target.is_file() {
-                files.push(target);
-            } else if target.is_dir() {
-                Self::collect_dir(&target, &mut files)?;
-            }
-        }
-        files.sort();
-        files.dedup();
+impl WatchedFilesHasher<'_> {
+    pub(crate) fn compute(&self) -> String {
+        let mut sorted: Vec<&(String, Vec<u8>)> = self.0.iter().collect();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
         let mut hasher = Sha256::new();
-        for path in &files {
-            let rel = path
-                .strip_prefix(self.0)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .replace('\\', "/");
+        for (rel, bytes) in sorted {
             hasher.update(rel.as_bytes());
             hasher.update([0u8]);
-            let bytes = vmux_path::BoundedFile::read_regular(path, MAX_WATCHED_FILE_BYTES)?;
-            hasher.update(&bytes);
+            hasher.update(bytes);
             hasher.update([0u8]);
         }
-        Ok(HexPrefix(&hasher.finalize()).short_hex())
-    }
-
-    fn collect_dir(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-        let mut entries = Vec::new();
-        for entry in std::fs::read_dir(dir)? {
-            entries.push(entry?.path());
-        }
-        entries.sort();
-        for path in entries {
-            if path.is_dir() {
-                Self::collect_dir(&path, out)?;
-            } else if path.is_file() {
-                out.push(path);
-            }
-        }
-        Ok(())
+        HexPrefix(&hasher.finalize()).short_hex()
     }
 }
 
@@ -245,15 +205,12 @@ mod tests {
 
     #[test]
     fn watched_ui_change_invalidates_demos_and_scenario_change_invalidates_only_target() {
-        let dir = tempfile::tempdir().unwrap();
-        let theme = dir.path().join("ui/theme.css");
-        vmux_path::AtomicFile::write_with_mode(&theme, b":root { --card: #fff; }\n", 0o644)
-            .unwrap();
-
         let catalog = sample_catalog();
-        let hash_v1 = DemoFingerprintRoot(dir.path())
-            .hash_watched_paths(&catalog.defaults.watch_paths)
-            .unwrap();
+        let v1_files = vec![(
+            "ui/theme.css".to_owned(),
+            b":root { --card: #fff; }\n".to_vec(),
+        )];
+        let hash_v1 = WatchedFilesHasher(&v1_files).compute();
         let fps = StaleAuditor(&catalog).fingerprints(&hash_v1);
         assert!(
             fps.values()
@@ -274,11 +231,11 @@ mod tests {
         assert_eq!(only_cooking.stale_slugs(), vec!["cooking"]);
         assert_eq!(only_cooking.fresh, vec!["layout"]);
 
-        vmux_path::AtomicFile::write_with_mode(&theme, b":root { --card: #fafafa; }\n", 0o644)
-            .unwrap();
-        let hash_v2 = DemoFingerprintRoot(dir.path())
-            .hash_watched_paths(&catalog.defaults.watch_paths)
-            .unwrap();
+        let v2_files = vec![(
+            "ui/theme.css".to_owned(),
+            b":root { --card: #fafafa; }\n".to_vec(),
+        )];
+        let hash_v2 = WatchedFilesHasher(&v2_files).compute();
         assert_ne!(hash_v1, hash_v2);
         let all_stale = StaleAuditor(&catalog).audit(&hash_v2, &manifest);
         assert_eq!(all_stale.stale_slugs(), vec!["cooking", "layout"]);

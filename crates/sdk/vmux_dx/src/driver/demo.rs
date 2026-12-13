@@ -18,7 +18,7 @@ use crate::demo::DemoOptions;
 use crate::demo::session::DemoSession;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
-use crate::demo::stale::{DemoFingerprintRoot, StaleAuditor};
+use crate::demo::stale::{StaleAuditor, WatchedFilesHasher};
 use crate::demo::steps::DemoRecorder;
 use crate::demo::sync::RecordedDemo;
 use crate::repository::Checkout;
@@ -55,8 +55,7 @@ impl DemoDriver {
                 &catalog.defaults.r2_bucket,
                 &catalog.defaults.media_base_url,
             )?;
-            let ui_hash =
-                DemoFingerprintRoot(root).hash_watched_paths(&catalog.defaults.watch_paths)?;
+            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
             let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
             return PublishDriver::publish_manifest(&resolved, &demos_ron_path, &creds, &fps);
         }
@@ -67,8 +66,7 @@ impl DemoDriver {
             let resolved = paths.resolve(manifest_path);
             let raw = fs::read_to_string(&resolved)?;
             let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
-            let ui_hash =
-                DemoFingerprintRoot(root).hash_watched_paths(&catalog.defaults.watch_paths)?;
+            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
             let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
             for entry in &mut entries {
                 if entry.ui_fingerprint.is_none() {
@@ -99,8 +97,7 @@ impl DemoDriver {
         } else {
             ManifestSummary::default()
         };
-        let ui_hash =
-            DemoFingerprintRoot(root).hash_watched_paths(&catalog.defaults.watch_paths)?;
+        let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
         let report = StaleAuditor(catalog).audit(&ui_hash, &manifest);
         println!(
             "Demo freshness (ui_hash={}): {} fresh, {} stale.",
@@ -134,6 +131,39 @@ impl DemoDriver {
             .into());
         }
         Ok(())
+    }
+
+    pub(super) fn hash_watched_paths(root: &Path, watch_paths: &[String]) -> Result<String> {
+        let mut stack = Vec::<PathBuf>::new();
+        for raw in watch_paths {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                stack.push(root.join(trimmed));
+            }
+        }
+        let mut files = Vec::<PathBuf>::new();
+        while let Some(target) = stack.pop() {
+            if target.is_file() {
+                files.push(target);
+            } else if target.is_dir() {
+                for entry in fs::read_dir(&target)? {
+                    stack.push(entry?.path());
+                }
+            }
+        }
+        files.sort();
+        files.dedup();
+        let mut entries = Vec::with_capacity(files.len());
+        for path in &files {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = vmux_path::BoundedFile::read_regular(path, 8 * 1024 * 1024)?;
+            entries.push((rel, bytes));
+        }
+        Ok(WatchedFilesHasher(&entries).compute())
     }
 
     pub(super) fn load_and_validate(
