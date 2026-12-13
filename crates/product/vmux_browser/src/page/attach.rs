@@ -14,6 +14,7 @@ use vmux_layout::stack::Stack;
 use vmux_ui::i18n::translate;
 
 use crate::host::PageOpenFallbackDeferred;
+pub(crate) use crate::tool::NavigationUrlPolicy;
 
 pub(super) struct PageAttachPlugin;
 
@@ -95,24 +96,6 @@ impl ErrorPageAttachmentOps<'_> {
 fn queue_cef_requests(mut reader: MessageReader<CefPageAttachRequest>, mut commands: Commands) {
     for request in reader.read() {
         commands.spawn(CefPageAttachment::from(request));
-    }
-}
-
-pub(crate) struct NavigationUrlPolicy<'a>(pub(crate) &'a str);
-
-impl NavigationUrlPolicy<'_> {
-    pub(crate) fn is_allowed(&self) -> bool {
-        let trimmed = self.0.trim();
-        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-            return false;
-        }
-        if trimmed.eq_ignore_ascii_case("about:blank") {
-            return true;
-        }
-        let Ok(parsed) = url::Url::parse(trimmed) else {
-            return false;
-        };
-        matches!(parsed.scheme(), "http" | "https" | "file" | "vmux" | "git")
     }
 }
 

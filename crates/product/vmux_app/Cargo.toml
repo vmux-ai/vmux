@@ -28,10 +28,13 @@ cli = [
     "annotation",
     "dep:vmux_container",
     "bookmark",
-    "browser",
+    "dep:vmux_browser",
+    "vmux_browser/tool",
     "capture",
-    "editor",
-    "extension",
+    "dep:vmux_editor",
+    "vmux_editor/tool",
+    "dep:vmux_extension",
+    "vmux_extension/tool",
     "knowledge",
     "layout",
     "service",
@@ -134,14 +137,14 @@ session = ["session-core", "vmux_session/app"]
 layout = ["ecs", "dep:vmux_layout"]
 layout-geometry = ["layout", "flex", "vmux_layout/geometry"]
 layout-runtime = ["layout", "command", "setting", "vmux_layout/host"]
-browser = ["command", "layout-runtime", "dep:vmux_browser"]
+browser = ["command", "layout-runtime", "dep:vmux_browser", "vmux_browser/host"]
 extension-core = ["ecs", "dep:vmux_extension"]
 extension = ["extension-core", "browser", "vmux_extension/host"]
 terminal = ["layout-runtime", "service", "dep:vmux_terminal"]
 project = ["ecs", "dep:vmux_project"]
 project-filesystem = ["project", "vmux_project/filesystem"]
 lsp = ["ecs", "dep:vmux_lsp"]
-editor = ["layout-runtime", "project", "lsp", "dep:vmux_editor"]
+editor = ["layout-runtime", "project", "lsp", "dep:vmux_editor", "vmux_editor/host"]
 git-core = ["ecs", "dep:vmux_git"]
 git = ["git-core", "layout-runtime", "vmux_git/desktop"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
@@ -197,10 +200,10 @@ vmux_account = { version = "=0.0.35", path = "../feature/vmux_account", optional
 vmux_acp = { version = "=0.0.35", path = "../feature/vmux_acp", default-features = false, optional = true }
 vmux_annotation = { version = "=0.0.35", path = "../feature/vmux_annotation", default-features = false, optional = true }
 vmux_bookmark = { version = "=0.0.35", path = "../feature/vmux_bookmark", default-features = false, optional = true }
-vmux_browser = { version = "=0.0.35", path = "../vmux_browser", optional = true }
+vmux_browser = { version = "=0.0.35", path = "../vmux_browser", default-features = false, optional = true }
 vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true }
-vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", optional = true }
+vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", default-features = false, optional = true }
 vmux_extension = { version = "=0.0.35", path = "../feature/vmux_extension", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }

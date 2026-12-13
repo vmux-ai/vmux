@@ -5,9 +5,11 @@ pub use catalog::OpenManagerRequest;
 #[cfg(all(host, feature = "host"))]
 pub use crx::ChromeExtensionId;
 #[cfg(all(host, feature = "host"))]
-pub use host::{ExtensionPlugin as ExtensionHostPlugin, ExtensionToolPlugin};
+pub use host::ExtensionPlugin as ExtensionHostPlugin;
 #[cfg(all(host, feature = "host"))]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
+#[cfg(all(host, any(feature = "tool", feature = "host")))]
+pub use tool::ExtensionToolPlugin;
 
 pub use core::CorePlugin as ExtensionPlugin;
 
@@ -20,9 +22,11 @@ pub use core::{
     Uninstall, Version, WriteCompleted, WriteError, WriteTaskRequest,
 };
 
-#[cfg(all(host, feature = "host"))]
+#[cfg(all(host, any(feature = "tool", feature = "host")))]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
+#[cfg(all(host, any(feature = "tool", feature = "host")))]
+mod tool;
 
 #[cfg(all(host, feature = "host"))]
 mod catalog;

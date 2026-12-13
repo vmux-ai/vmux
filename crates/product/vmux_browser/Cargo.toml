@@ -8,41 +8,81 @@ homepage.workspace = true
 repository.workspace = true
 keywords = ["bevy", "cef", "browser", "vmux"]
 categories = ["gui", "web-programming"]
+
+[features]
+default = ["host"]
+tool = ["dep:bevy_app", "dep:bevy_ecs", "dep:rkyv", "dep:url", "dep:vmux_tool"]
+host = [
+    "tool",
+    "dep:async-channel",
+    "dep:bevy",
+    "dep:bevy_cef",
+    "dep:image",
+    "dep:rkyv",
+    "dep:ron",
+    "dep:serde_json",
+    "dep:uuid",
+    "dep:vmux_command",
+    "dep:vmux_project",
+    "dep:vmux_editor",
+    "dep:vmux_flex",
+    "dep:vmux_git",
+    "dep:vmux_history",
+    "dep:vmux_http",
+    "dep:vmux_input",
+    "dep:vmux_job",
+    "dep:vmux_layout",
+    "dep:vmux_page",
+    "dep:vmux_path",
+    "dep:vmux_setting",
+    "dep:vmux_session",
+    "dep:vmux_space",
+    "dep:vmux_start",
+    "dep:vmux_terminal",
+    "dep:vmux_ui",
+    "dep:objc2-app-kit",
+    "dep:objc2-quartz-core",
+    "dep:raw-window-handle",
+    "dep:wry",
+]
+
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
-async-channel = "2"
-bevy = { workspace = true }
-bevy_cef = { workspace = true }
-image = { version = "0.25", default-features = false, features = ["png"] }
-rkyv = { workspace = true }
-ron = { workspace = true }
+async-channel = { version = "2", optional = true }
+bevy = { workspace = true, optional = true }
+bevy_app = { workspace = true, optional = true }
+bevy_cef = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+rkyv = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-url = { workspace = true }
-uuid = { workspace = true }
-vmux_command = { version = "=0.0.35", path = "../feature/vmux_command" }
+serde_json = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
-vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"] }
-vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor" }
-vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex" }
-vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
-vmux_history = { version = "=0.0.35", path = "../feature/vmux_history" }
-vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", default-features = false, features = ["client"] }
-vmux_input = { version = "=0.0.35", path = "../feature/vmux_input" }
-vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
-vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"] }
-vmux_tool = { version = "=0.0.35", path = "../feature/vmux_tool" }
-vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page" }
-vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
-vmux_setting = { version = "=0.0.35", path = "../feature/vmux_setting" }
-vmux_session = { version = "=0.0.35", path = "../feature/vmux_session", default-features = false }
-vmux_space = { version = "=0.0.35", path = "../feature/vmux_space" }
-vmux_start = { version = "=0.0.35", path = "../feature/vmux_start" }
-vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal" }
-vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, features = ["product"] }
+vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["filesystem"], optional = true }
+vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", optional = true }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", optional = true }
+vmux_history = { version = "=0.0.35", path = "../feature/vmux_history", optional = true }
+vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", default-features = false, features = ["client"], optional = true }
+vmux_input = { version = "=0.0.35", path = "../feature/vmux_input", optional = true }
+vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }
+vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"], optional = true }
+vmux_tool = { version = "=0.0.35", path = "../feature/vmux_tool", optional = true }
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
+vmux_setting = { version = "=0.0.35", path = "../feature/vmux_setting", optional = true }
+vmux_session = { version = "=0.0.35", path = "../feature/vmux_session", default-features = false, optional = true }
+vmux_space = { version = "=0.0.35", path = "../feature/vmux_space", optional = true }
+vmux_start = { version = "=0.0.35", path = "../feature/vmux_start", optional = true }
+vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, features = ["product"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -52,14 +92,14 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSResponder",
     "NSView",
     "NSWindow",
-] }
+], optional = true }
 objc2-quartz-core = { version = "0.3", default-features = false, features = [
     "std",
     "CALayer",
-] }
-raw-window-handle = "0.6"
-vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", features = ["webview"] }
-wry = { version = "0.53", features = ["transparent"] }
+], optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", features = ["webview"], optional = true }
+wry = { version = "0.53", features = ["transparent"], optional = true }
 
 [dev-dependencies]
 async-channel = "2"

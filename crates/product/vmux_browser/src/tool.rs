@@ -1,17 +1,88 @@
-use bevy::ecs::system::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::{App, Plugin, Startup, Update};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
 use serde::Deserialize;
 use vmux_api::protocol::AgentRequest;
 use vmux_ecs::ProcessAnchor;
 use vmux_feature::manifest::FeaturePlugin;
 
-use crate::host::{
-    AgentBrowserClick, AgentBrowserFill, AgentBrowserGoBack, AgentBrowserGoForward,
-    AgentBrowserHistorySearch, AgentBrowserNavigate, AgentBrowserReadPage, AgentBrowserScroll,
-    AgentBrowserSnapshot,
-};
-
 use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet, ToolQuery};
+
+#[vmux_api::agent]
+pub(crate) struct AgentBrowserNavigate {
+    pub url: String,
+    pub pane: Option<String>,
+}
+
+#[vmux_api::agent]
+pub(crate) struct AgentBrowserGoBack {
+    pub pane: Option<String>,
+}
+
+#[vmux_api::agent]
+pub(crate) struct AgentBrowserGoForward {
+    pub pane: Option<String>,
+}
+
+#[vmux_api::agent]
+pub(crate) struct AgentBrowserHistorySearch {
+    pub query: String,
+    pub limit: u32,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserSnapshot {
+    pub pane: Option<String>,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserReadPage {
+    pub pane: Option<String>,
+    pub max_steps: u8,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserScroll {
+    pub pane: Option<String>,
+    pub to: Option<String>,
+    pub delta: Option<i32>,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserClick {
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserFill {
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub value: String,
+    pub submit: bool,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+pub(crate) struct NavigationUrlPolicy<'a>(pub(crate) &'a str);
+
+impl NavigationUrlPolicy<'_> {
+    pub(crate) fn is_allowed(&self) -> bool {
+        let trimmed = self.0.trim();
+        if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+            return false;
+        }
+        if trimmed.eq_ignore_ascii_case("about:blank") {
+            return true;
+        }
+        let Ok(parsed) = url::Url::parse(trimmed) else {
+            return false;
+        };
+        matches!(parsed.scheme(), "http" | "https" | "file" | "vmux" | "git")
+    }
+}
 
 pub struct BrowserToolPlugin;
 
@@ -155,7 +226,7 @@ fn navigate(
         let trimmed = args.url.trim();
         let command = if trimmed.is_empty() {
             Err("browser_navigate.url is empty".to_string())
-        } else if !crate::page::attach::NavigationUrlPolicy(trimmed).is_allowed() {
+        } else if !NavigationUrlPolicy(trimmed).is_allowed() {
             Err("browser_navigate.url scheme is not allowed".to_string())
         } else {
             AgentRequest::encode(&AgentBrowserNavigate {

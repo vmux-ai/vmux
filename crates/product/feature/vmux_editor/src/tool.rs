@@ -75,13 +75,11 @@ fn open_file(
                 commands
                     .entity(entity)
                     .insert(McpExecution::new(async move {
-                        let canonical = FileToolExecution::scoped_path(
-                            Some(anchor),
-                            &requested,
-                            "open_file",
-                            profile.as_deref(),
-                        )
-                        .await?;
+                        let execution = FileToolExecution {
+                            anchor: Some(anchor),
+                            profile: profile.as_deref(),
+                        };
+                        let canonical = execution.scoped_path(&requested, "open_file").await?;
                         let url = OpenFileTarget::file_url(&canonical)?;
                         let command = AgentRequest::encode(&AgentOpenBeside {
                             anchor,
@@ -89,7 +87,7 @@ fn open_file(
                             url,
                             focus,
                         })?;
-                        FileToolExecution::send(command, Some(anchor), profile.as_deref()).await
+                        execution.send(command).await
                     }));
             }
             Ok((anchor, requested)) => {
@@ -138,11 +136,21 @@ impl OpenFileTarget<'_> {
         Ok(path)
     }
 
+    fn resolve_path(scope: &Path, requested: &Path) -> Option<PathBuf> {
+        let path = if requested.is_absolute() {
+            requested.to_path_buf()
+        } else {
+            scope.join(requested)
+        };
+        let path = path.canonicalize().ok()?;
+        path.starts_with(scope).then_some(path)
+    }
+
     fn scoped_cwd_path(requested: &Path) -> Result<PathBuf, String> {
         let scope = std::env::current_dir()
             .and_then(|path| path.canonicalize())
             .map_err(|error| format!("cannot resolve current directory: {error}"))?;
-        FileToolExecution::resolve_path(&scope, requested).ok_or_else(|| {
+        Self::resolve_path(&scope, requested).ok_or_else(|| {
             "open_file: path is outside the selected project; run `vmux project select` and wait for user approval first".to_string()
         })
     }
@@ -154,19 +162,19 @@ impl OpenFileTarget<'_> {
     }
 }
 
-struct FileToolExecution;
+struct FileToolExecution<'a> {
+    anchor: Option<ProcessId>,
+    profile: Option<&'a str>,
+}
 
-impl FileToolExecution {
-    async fn working_directory(
-        anchor: Option<ProcessId>,
-        profile: Option<&str>,
-    ) -> Result<PathBuf, String> {
-        let Some(anchor) = anchor else {
+impl FileToolExecution<'_> {
+    async fn working_directory(&self) -> Result<PathBuf, String> {
+        let Some(anchor) = self.anchor else {
             return std::env::current_dir()
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         };
-        let connection = ServiceConnection::connect_for_profile(profile)
+        let connection = ServiceConnection::connect_for_profile(self.profile)
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         let request_id = AgentRequestId::new();
@@ -202,43 +210,24 @@ impl FileToolExecution {
         }
     }
 
-    fn resolve_path(scope: &Path, requested: &Path) -> Option<PathBuf> {
-        let path = if requested.is_absolute() {
-            requested.to_path_buf()
-        } else {
-            scope.join(requested)
-        };
-        let path = path.canonicalize().ok()?;
-        path.starts_with(scope).then_some(path)
-    }
-
-    async fn scoped_path(
-        anchor: Option<ProcessId>,
-        requested: &Path,
-        tool: &str,
-        profile: Option<&str>,
-    ) -> Result<PathBuf, String> {
-        let scope = Self::working_directory(anchor, profile).await?;
-        Self::resolve_path(&scope, requested).ok_or_else(|| {
+    async fn scoped_path(&self, requested: &Path, tool: &str) -> Result<PathBuf, String> {
+        let scope = self.working_directory().await?;
+        OpenFileTarget::resolve_path(&scope, requested).ok_or_else(|| {
             format!(
                 "{tool}: path is outside the selected project; run `vmux project select` and wait for user approval first"
             )
         })
     }
 
-    async fn send(
-        request: AgentRequest,
-        anchor: Option<ProcessId>,
-        profile: Option<&str>,
-    ) -> Result<Value, String> {
+    async fn send(&self, request: AgentRequest) -> Result<Value, String> {
         let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect_for_profile(profile)
+        let connection = ServiceConnection::connect_for_profile(self.profile)
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         connection
             .send(&ClientMessage::AgentRequest {
                 request_id,
-                anchor,
+                anchor: self.anchor,
                 request,
             })
             .await

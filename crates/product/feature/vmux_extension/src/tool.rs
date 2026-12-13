@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
 use vmux_api::protocol::AgentRequest;
 use vmux_feature::manifest::FeaturePlugin;
@@ -14,8 +15,8 @@ impl Plugin for ExtensionToolPlugin {
 }
 
 #[vmux_api::agent]
-pub(super) struct AgentBrowserInstallExtension {
-    pub(super) source: String,
+pub(crate) struct AgentBrowserInstallExtension {
+    pub(crate) source: String,
 }
 
 #[vmux_tool::input]

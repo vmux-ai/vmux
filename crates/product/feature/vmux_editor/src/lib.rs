@@ -1,24 +1,31 @@
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub use host::{
-    ContractPlugin, EditorPlugin, FileToolPlugin, FileView, FileViewModeRequest,
-    GlobalSearchRequest, LspPlugin, StackExplorerVisibility, contract, edit, encoding, fold,
-    keymap, lsp, markdown, shape, tool,
+    ContractPlugin, EditorPlugin, FileView, FileViewModeRequest, GlobalSearchRequest, LspPlugin,
+    StackExplorerVisibility, contract, edit, encoding, fold, keymap, lsp, markdown, shape,
 };
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub use project::ProjectRoute;
+#[cfg(all(host, any(feature = "tool", feature = "host")))]
+pub use tool::FileToolPlugin;
 
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 pub(crate) mod event;
+#[cfg(feature = "host")]
 mod picker;
+#[cfg(feature = "host")]
 pub(crate) mod project;
+#[cfg(feature = "host")]
 mod text;
 
-#[cfg(ui)]
+#[cfg(all(ui, feature = "host"))]
 pub mod ui;
 
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub(crate) mod driver;
-#[cfg(host)]
+#[cfg(all(host, feature = "host"))]
 pub mod host;
+#[cfg(all(host, any(feature = "tool", feature = "host")))]
+pub mod tool;

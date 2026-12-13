@@ -1,34 +1,52 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+#[cfg(feature = "host")]
 use vmux_ecs::page::PageManifestOps;
 
+#[cfg(feature = "host")]
 use bevy::{ecs::relationship::Relationship, ecs::system::Commands, prelude::*};
+#[cfg(feature = "host")]
 use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
+#[cfg(feature = "host")]
 use bevy_cef::prelude::*;
+#[cfg(feature = "host")]
 pub use command::{
     NavigationOperation, NavigationRequest, OpenRequest, ShowDevToolsRequest, ZoomChange,
     ZoomRequest,
 };
+#[cfg(feature = "host")]
 pub use host::AgentBrowserResolve;
+#[cfg(feature = "host")]
 pub use host::WebviewLoadCompleted;
+#[cfg(feature = "host")]
 pub use host_focus::{HostFocusIntent, HostFocusIntentOps, HostFocusTarget};
+#[cfg(feature = "host")]
 pub use infrastructure::{
     InfrastructureWebview, PopupWebview, RetiredInfrastructureWebview,
     RetiredInfrastructureWebviewOps,
 };
+#[cfg(feature = "host")]
 pub use input::WindowPointerRegions;
+#[cfg(feature = "host")]
 pub use native_bridge::NativeBridge;
+#[cfg(feature = "host")]
 pub use navigation::OpenHistoryRequest;
+#[cfg(feature = "host")]
 pub use popup::{
     PopupBounds, PopupHideRequest, PopupPresented, PopupScriptRequest, PopupWebviewsPlugin,
 };
+#[cfg(feature = "tool")]
 pub use tool::BrowserToolPlugin;
+#[cfg(feature = "host")]
 use vmux_command::{PendingCommandBarReveal, ReadCommandRequests};
+#[cfg(feature = "host")]
 use vmux_ecs::{
     PageOpenSet, UiIpcEventPlugin, UiIpcSet,
     page::{PageManifest, PageReady},
 };
+#[cfg(feature = "host")]
 use vmux_layout::PendingWebviewReveal;
+#[cfg(feature = "host")]
 use vmux_layout::event::{
     HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
     HeaderPrivacyMaskToggleRequest, HeaderReloadRequest, HeaderStopRequest, RemoteCopyEvent,
@@ -37,50 +55,80 @@ use vmux_layout::event::{
     SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,
     SideSheetStackCreateRequest, WindowDragRegionEvent,
 };
+#[cfg(feature = "host")]
 pub use vmux_layout::{Browser, Loading};
+#[cfg(feature = "host")]
 pub use window_drag::{WindowDragRegion, WindowDragRegions};
 
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
+#[cfg(feature = "host")]
 mod appearance;
+#[cfg(feature = "host")]
 mod cef_bridge;
+#[cfg(feature = "host")]
 mod command;
+#[cfg(feature = "host")]
 mod cookie_consent;
+#[cfg(feature = "host")]
 mod dom_snapshot;
+#[cfg(feature = "host")]
 mod driver;
+#[cfg(feature = "host")]
 mod frame_rate;
+#[cfg(feature = "host")]
 mod history_swipe;
+#[cfg(feature = "host")]
 mod host;
+#[cfg(feature = "host")]
 mod host_focus;
+#[cfg(feature = "host")]
 mod infrastructure;
+#[cfg(feature = "host")]
 mod input;
+#[cfg(feature = "host")]
 mod layout_placement;
+#[cfg(feature = "host")]
 mod native_bridge;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(all(feature = "host", any(target_os = "macos", test)))]
 mod native_focus;
+#[cfg(feature = "host")]
 mod navigation;
+#[cfg(feature = "host")]
 mod page;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "host", target_os = "macos"))]
 mod page_discovery;
+#[cfg(feature = "host")]
 mod page_life;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "host", target_os = "macos"))]
 mod page_lifecycle;
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "host", target_os = "macos"))]
 mod page_mailbox;
+#[cfg(feature = "host")]
 mod page_read;
+#[cfg(feature = "host")]
 mod platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(feature = "host", not(target_os = "macos")))]
 mod platform_fallback;
+#[cfg(feature = "host")]
 mod popup;
+#[cfg(feature = "host")]
 mod present;
+#[cfg(feature = "host")]
 mod scroll;
+#[cfg(feature = "host")]
 mod snapshot;
+#[cfg(feature = "host")]
 mod state;
+#[cfg(feature = "tool")]
 mod tool;
+#[cfg(feature = "host")]
 mod viewport;
+#[cfg(feature = "host")]
 mod window_drag;
 
+#[cfg(feature = "host")]
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub(crate) enum BrowserSystemSet {
     ApplyPendingNavigation,
@@ -96,12 +144,15 @@ pub(crate) enum BrowserSystemSet {
     SyncWindowedFrames,
 }
 
+#[cfg(feature = "host")]
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct BrowserLoadSet;
 
+#[cfg(feature = "host")]
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct BrowserOverlaySet;
 
+#[cfg(feature = "host")]
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostedPageLifecycle {
     pub mount_revision: u64,
@@ -119,8 +170,10 @@ pub struct HostedPageLifecycle {
     pub measurements: usize,
 }
 
+#[cfg(feature = "host")]
 pub struct HostedPageLifecycleOps<'a>(pub &'a HostedPageLifecycle);
 
+#[cfg(feature = "host")]
 impl HostedPageLifecycleOps<'_> {
     pub fn painted_after(&self, navigation_revision: u64) -> bool {
         self.0.navigation_revision > navigation_revision
@@ -128,9 +181,11 @@ impl HostedPageLifecycleOps<'_> {
     }
 }
 
+#[cfg(feature = "host")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BridgeOrigin(pub &'static str);
 
+#[cfg(feature = "host")]
 impl BridgeOrigin {
     const BUILTIN: &[&'static str] = &[
         "vmux.ai",
@@ -140,8 +195,10 @@ impl BridgeOrigin {
     ];
 }
 
+#[cfg(feature = "host")]
 pub struct BrowserPlugin;
 
+#[cfg(feature = "host")]
 impl BrowserPlugin {
     fn scheme_routes(embedded_scheme: &str, manifests: &[PageManifest]) -> Vec<CefSchemeRoute> {
         let mut routes = Vec::new();
@@ -195,6 +252,7 @@ impl BrowserPlugin {
     }
 }
 
+#[cfg(feature = "host")]
 impl bevy::prelude::Plugin for BrowserPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         let startup_appearance = vmux_setting::AppearanceSettings::from_disk();
@@ -295,6 +353,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
     }
 }
 
+#[cfg(feature = "host")]
 fn sync_embedded_page_config(
     manifests: Query<&PageManifest>,
     origins: Query<&BridgeOrigin>,
@@ -324,6 +383,7 @@ fn sync_embedded_page_config(
     bevy_cef::core::prelude::try_set_cef_embedded_page_config(next);
 }
 
+#[cfg(feature = "host")]
 fn sync_cef_backend(
     browser_entities: Query<Entity, With<Browser>>,
     webviews: Query<
@@ -387,5 +447,5 @@ fn sync_cef_backend(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests;

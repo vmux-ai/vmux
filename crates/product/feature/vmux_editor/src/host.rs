@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 
+pub use crate::tool::FileToolPlugin;
 pub use contract::ContractPlugin;
 pub use editor::FileView;
 pub use explorer::{GlobalSearchRequest, StackExplorerVisibility};
 pub use lsp::LspPlugin;
 pub use status::FileViewModeRequest;
-pub use tool::FileToolPlugin;
 
 #[vmux_page::page]
 pub struct EditorPlugin;
@@ -92,7 +92,6 @@ pub mod keymap;
 pub mod lsp;
 pub mod markdown;
 pub mod shape;
-pub mod tool;
 
 mod address;
 pub(crate) mod app_key;
