@@ -14,7 +14,8 @@ use crate::execution::Failure;
 use crate::host_steps::{NativeReady, NativeRunner};
 use crate::{Completion, ExecutionSet, Mailbox, NativeSubmitted};
 
-use super::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
+use super::batch::ScreenshotBatch;
+use super::spec::{DemoSpec, ScenarioCatalog};
 use super::sync::RecordedDemo;
 use super::{DemoOptions, DemoRecordStep};
 
@@ -98,7 +99,7 @@ struct DemoTask {
 }
 
 #[derive(Component, Clone, Debug)]
-struct DemoTaskShot(ScreenshotSpec);
+struct DemoTaskShot(ScreenshotBatch);
 
 #[derive(Component, Clone, Debug)]
 struct DemoTaskVideo(DemoSpec);
@@ -234,22 +235,24 @@ fn collect_load(
         let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
         let wanted = |slug: &str| selected.is_empty() || selected.contains(slug);
         if run.options.screenshots {
-            for shot in loaded
+            let selected_shots: Vec<_> = loaded
                 .catalog
                 .screenshots
                 .iter()
                 .filter(|s| wanted(&s.slug))
-            {
+                .cloned()
+                .collect();
+            for batch in ScreenshotBatch::group_all(&selected_shots) {
                 finisher.commands.spawn((
                     OperationBundle::named("demo.shot").retained(),
-                    Name::new(format!("demo-shot-{}", shot.slug)),
+                    Name::new(format!("demo-batch-{}", batch.id)),
                     ChildOf(run_entity),
                     DemoTask {
-                        slug: shot.slug.clone(),
-                        exclusive: shot._kind == "simulator",
+                        slug: batch.id.clone(),
+                        exclusive: batch.exclusive,
                     },
                     DemoTaskPhase::Queued,
-                    DemoTaskShot(shot.clone()),
+                    DemoTaskShot(batch),
                 ));
             }
         } else {
@@ -384,11 +387,12 @@ fn dispatch(
             running += 1;
             exclusive_running = task.exclusive;
             *phase = DemoTaskPhase::Running;
-            if let Some(shot) = shot {
+            if let Some(batch) = shot {
                 commands.entity(task_entity).insert((
                     OperationState::Running,
                     JobRequest(DemoCaptureShotJob {
-                        shot: shot.0.clone(),
+                        batch_id: batch.0.id.clone(),
+                        shots: batch.0.shots.clone(),
                         catalog: catalog_res.catalog.clone(),
                         root: run.root.clone(),
                         wallpaper: catalog_res.wallpaper.clone(),

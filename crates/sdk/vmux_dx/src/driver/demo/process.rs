@@ -14,6 +14,27 @@ use crate::Result;
 pub(crate) struct ProcessDriver;
 
 impl ProcessDriver {
+    pub(crate) fn ensure_display_unlocked() -> Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(output) = Command::new("ioreg")
+                .args(["-n", "Root", "-d1", "-a"])
+                .output()
+            {
+                let text = String::from_utf8_lossy(&output.stdout);
+                if let Some((_, after)) = text.split_once("<key>IOConsoleLocked</key>")
+                    && after.trim_start().starts_with("<true/>")
+                {
+                    return Err(
+                        "macOS screen is locked (IOConsoleLocked=true); unlock display before running vmux dx demo"
+                            .into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn spawn_app_in(
         app_bin: &Path,
         env_map: &BTreeMap<String, String>,

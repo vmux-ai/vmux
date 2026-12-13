@@ -93,7 +93,7 @@ impl DemoSession {
                     return Some(snap);
                 }
             }
-            thread::sleep(Duration::from_millis(400));
+            thread::sleep(Duration::from_millis(150));
         }
         None
     }
@@ -152,11 +152,11 @@ impl DemoPageActions<'_> {
         }
     }
 
-    pub(crate) fn wait_pane_painted(
+    pub(crate) fn wait_pane_painted_frame(
         &mut self,
         region: (f32, f32, f32, f32),
         timeout_sec: f64,
-    ) -> Result<()> {
+    ) -> Result<(Vec<u8>, PngSurface)> {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
         let deadline = std::time::Instant::now().checked_add(timeout);
@@ -167,16 +167,25 @@ impl DemoPageActions<'_> {
             {
                 last_ratio = surface.blank_ratio(region);
                 if !surface.is_blank_pane(region) {
-                    return Ok(());
+                    return Ok((bytes, surface));
                 }
             }
-            thread::sleep(Duration::from_millis(600));
+            thread::sleep(Duration::from_millis(200));
         }
         Err(format!(
             "content pane remained blank ({:.0}% uniform) after {timeout_sec:.1}s",
             last_ratio * 100.0
         )
         .into())
+    }
+
+    pub(crate) fn wait_pane_painted(
+        &mut self,
+        region: (f32, f32, f32, f32),
+        timeout_sec: f64,
+    ) -> Result<()> {
+        self.wait_pane_painted_frame(region, timeout_sec)
+            .map(|_| ())
     }
 
     pub(crate) fn open_internal_url(&mut self, url: &str, kind: &str) -> Result<()> {
@@ -208,9 +217,9 @@ impl SinglePaneNav<'_> {
             if err {
                 return Ok(());
             }
-            thread::sleep(Duration::from_millis(900));
+            thread::sleep(Duration::from_millis(450));
         } else {
-            thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(250));
         }
         let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
             return Ok(());
@@ -232,17 +241,31 @@ impl SinglePaneNav<'_> {
             .get("pane")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        if let Some(root) = tabs.get_mut(target_idx).and_then(|tab| tab.get_mut("root"))
-            && let Some(sid) = StageLayoutMut(root)
+        if let Some(root) = tabs.get_mut(target_idx).and_then(|tab| tab.get_mut("root")) {
+            let mut changed = false;
+            if root.get("kind").and_then(Value::as_str) == Some("split")
+                && let Some(pane) = focused_pane
+                    .as_deref()
+                    .and_then(|pid| StageLayout(root).find_pane(pid))
+            {
+                *root = pane;
+                changed = true;
+            }
+            if let Some(sid) = StageLayoutMut(root)
                 .prune_to_active_stack(focused_pane.as_deref(), Some(url))
                 .or_else(|| StageLayoutMut(root).prune_to_active_stack(None, Some(url)))
-        {
-            if !sid.is_empty() {
-                focused["stack"] = json!(sid);
+            {
+                if !sid.is_empty() {
+                    focused["stack"] = json!(sid);
+                }
+                changed = true;
             }
-            let _ = self
-                .0
-                .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
+            if changed {
+                let _ = self
+                    .0
+                    .call("update_layout", json!({ "tabs": tabs, "focused": focused }));
+                thread::sleep(Duration::from_millis(250));
+            }
         }
         Ok(())
     }
@@ -259,38 +282,14 @@ impl ScreenshotStager<'_> {
         }
     }
 
-    pub(crate) fn split_beside_url(&mut self, url: &str, kind: &str) {
-        let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
-            return;
-        };
-        let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
-            return;
-        };
-        let Some(pane_id) = snap.pointer("/focused/pane").and_then(Value::as_str) else {
-            return;
-        };
-        let Some(mut tabs) = snap.get("tabs").and_then(Value::as_array).cloned() else {
-            return;
-        };
-        let idx = tabs
-            .iter()
-            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
-            .unwrap_or(0);
-        let Some(mut anchor) = tabs
-            .get(idx)
-            .and_then(|tab| tab.get("root"))
-            .and_then(|root| StageLayout(root).find_pane(pane_id))
-        else {
-            return;
-        };
-        anchor["is_zoomed"] = json!(false);
-        let rhs =
-            json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
-        tabs[idx]["root"] = json!({ "kind": "split", "direction": "row", "flex_weights": [1.0, 1.0], "children": [anchor, rhs] });
-        let _ = self.0.call(
-            "update_layout",
-            json!({ "tabs": tabs, "focused": snap["focused"] }),
-        );
+    pub(crate) fn split_beside_url(
+        &mut self,
+        url: &str,
+        kind: &str,
+        direction: Option<&str>,
+        weights: &[f64],
+    ) {
+        super::batch::SplitLayoutStager(self.0).split_beside(url, kind, direction, weights);
     }
 }
 

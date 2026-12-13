@@ -1,20 +1,17 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::thread;
-use std::time::Duration;
 
 pub(crate) use self::jobs::{
     DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob,
 };
-use self::mcp::DemoMcp;
 use self::media::{EncodeJob, MediaDriver};
 use self::process::ProcessDriver;
 use self::publish::PublishDriver;
 use self::seed::SeedDriver;
 use crate::Result;
 use crate::demo::DemoOptions;
-use crate::demo::session::DemoSession;
+use crate::demo::batch::DemoSessionConnector;
 use crate::demo::spec::{DemoSpec, ManifestSummary, ScenarioCatalog};
 use crate::demo::stage::{DemoAgentConfig, DemoPaths, LayoutBuilder};
 use crate::demo::steps::DemoRecorder;
@@ -234,6 +231,7 @@ impl DemoDriver {
         wallpaper: &Path,
         raw_dir: &Path,
     ) -> Result<EncodeJob> {
+        ProcessDriver::ensure_display_unlocked()?;
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-run-{}", demo.slug));
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
@@ -266,7 +264,6 @@ impl DemoDriver {
                 None
             };
             let app = ProcessDriver::spawn_app_in(&app_bin, &env_map, app_cwd)?;
-            thread::sleep(Duration::from_secs(5));
             let _ = fs::remove_file(&raw_mp4);
 
             let builder = LayoutBuilder {
@@ -274,9 +271,9 @@ impl DemoDriver {
                 workspace: workspace_dir,
                 docker_sock: &docker_sock,
             };
-            let outcome =
-                DemoMcp::connect(&cli_bin, &catalog.defaults.profile, &env_map).and_then(|wire| {
-                    let mut session = DemoSession::new(wire);
+            let outcome = DemoSessionConnector(catalog)
+                .connect_until_ready(&cli_bin, &env_map, 96)
+                .and_then(|mut session| {
                     DemoRecorder {
                         session: &mut session,
                         builder: &builder,

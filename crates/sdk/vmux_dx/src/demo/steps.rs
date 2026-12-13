@@ -57,19 +57,19 @@ impl DemoTerminalRunner<'_> {
                 json!({ "tabs": snap["tabs"], "focused": focused }),
             );
         }
+        let _ = self.wait_for_prompt(pid.as_deref());
+        let _ = super::batch::TerminalLineRunner(self).send(
+            pid.as_deref(),
+            "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }; clear",
+        );
+        thread::sleep(Duration::from_millis(350));
         let baseline_lines = self.wait_for_prompt(pid.as_deref());
-        let full_cmd = format!("clear; {command}");
-        let send_args = match pid.as_deref() {
-            Some(id) => json!({ "terminal": id, "text": full_cmd, "enter": true }),
-            None => json!({ "text": full_cmd, "enter": true }),
-        };
-        let (serr, stxt) = self.session.call("terminal_send", send_args)?;
-        if serr {
-            return Err(format!("terminal_send failed: {stxt}").into());
-        }
-        if let Some(id) = pid.as_deref() {
-            self.wait_for_output(id, baseline_lines);
-        } else {
+        super::batch::TerminalLineRunner(self).run_lines(
+            pid.as_deref(),
+            command,
+            baseline_lines,
+        )?;
+        if pid.is_none() {
             thread::sleep(Duration::from_millis(1600));
             let _ = self.session.call(
                 "update_layout",
@@ -79,7 +79,7 @@ impl DemoTerminalRunner<'_> {
         Ok(())
     }
 
-    fn wait_for_prompt(&mut self, pid: Option<&str>) -> usize {
+    pub(super) fn wait_for_prompt(&mut self, pid: Option<&str>) -> usize {
         let Some(id) = pid else {
             thread::sleep(Duration::from_millis(1800));
             return 0;
@@ -100,7 +100,7 @@ impl DemoTerminalRunner<'_> {
         lines
     }
 
-    fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
+    pub(super) fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
         let (mut prev, mut stable) = (String::new(), 0u8);
         for _ in 0..45 {
             if let Ok((false, out)) = self
