@@ -5,7 +5,7 @@ use bevy_time::Time;
 use vmux_ecs::UiEvent;
 use vmux_setting::AcpAgentConfig;
 
-use super::transition::TransitionProjection;
+use super::transition::{TransitionProjection, TransitionTarget};
 use super::*;
 use crate::host::acp::registry::{Distribution, RegistryAgent};
 use crate::host::page_opener::{PageOpener, RetryRequested};
@@ -129,7 +129,7 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
 #[test]
 fn manager_target_preserves_requested_agent() {
     let url = Route::manager_for_agent(&AgentId("codex".into()));
-    let target = TransitionProjection::target_metadata(&Route::parse(&url).unwrap(), &url);
+    let target = TransitionTarget(&Route::parse(&url).unwrap(), &url).metadata();
 
     assert_eq!(target.url, url);
 }

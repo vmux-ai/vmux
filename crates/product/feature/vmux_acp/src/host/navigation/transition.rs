@@ -115,7 +115,7 @@ impl TransitionProjection<'_, '_> {
                 session_view && !session_manager_view && !transition_view && !hosts_launcher
             },
         );
-        let metadata = Self::target_metadata(route, &task.url);
+        let metadata = TransitionTarget(route, &task.url).metadata();
         let mut target = commands.entity(view);
         target
             .insert((metadata, SessionView, PreparingAgentChatView))
@@ -134,16 +134,20 @@ impl TransitionProjection<'_, '_> {
         });
         vmux_ecs::JobWakeOps::wake_if(wake);
     }
+}
 
-    pub(super) fn target_metadata(route: &Route, url: &str) -> PageMetadata {
-        match route {
+pub(super) struct TransitionTarget<'a>(pub(super) &'a Route, pub(super) &'a str);
+
+impl TransitionTarget<'_> {
+    pub(super) fn metadata(self) -> PageMetadata {
+        match self.0 {
             Route::Setup => PageMetadata {
                 url: Route::Setup.url(),
                 title: translate("onboarding-setup"),
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
-                url: Route::manager_url(url).unwrap_or_else(|| Route::Manager.url()),
+                url: Route::manager_url(self.1).unwrap_or_else(|| Route::Manager.url()),
                 title: translate("sessions-title"),
                 ..Default::default()
             },
@@ -153,7 +157,7 @@ impl TransitionProjection<'_, '_> {
                 ..Default::default()
             },
             Route::Provider { .. } => PageMetadata {
-                url: url.to_string(),
+                url: self.1.to_string(),
                 title: translate("sessions-title"),
                 ..Default::default()
             },
