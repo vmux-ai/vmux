@@ -26,8 +26,17 @@ impl HighlightCache {
 
     pub fn new_with_scheme(path: &std::path::Path, dark: bool) -> Self {
         let syntax = Highlighter::syntax(path);
+        let language = if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ron"))
+        {
+            "RON".to_string()
+        } else {
+            syntax.name.clone()
+        };
         Self {
-            language: syntax.name.clone(),
+            language,
             syntax,
             theme: Highlighter::theme(dark),
             dark,

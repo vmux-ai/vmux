@@ -136,7 +136,14 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
             continue;
         };
         let next_request_id = existing.map_or(1, |state| state.request_id.saturating_add(1));
-        let is_safe_auto = auto_run && connection == ":memory:";
+        let query_upper = query.trim_start().to_ascii_uppercase();
+        let readonly_query = query_upper.starts_with("SELECT") || query_upper.starts_with("WITH");
+        let safe_sqlite_file = !connection.contains("..")
+            && !connection.starts_with("postgres://")
+            && !connection.starts_with("postgresql://")
+            && (connection.ends_with(".sqlite") || connection.ends_with(".db"));
+        let is_safe_auto =
+            auto_run && (connection == ":memory:" || (readonly_query && safe_sqlite_file));
         commands.entity(page).insert((
             ExplorerQuerySource(meta.url.clone()),
             SqlExplorerState {
@@ -151,7 +158,7 @@ fn init_sql_from_url(pages: SqlExplorerPages, wake: Option<Res<JobWake>>, mut co
         if is_safe_auto {
             let waker = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
             let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-                let result = ExplorerDriver::run_sql(&connection, &query);
+                let result = ExplorerDriver::run_sql_readonly(&connection, &query);
                 if let Some(waker) = waker {
                     waker.wake();
                 }
@@ -210,5 +217,68 @@ mod tests {
         let state = app.world().get::<SqlExplorerState>(page).unwrap();
         assert_eq!(state.columns, vec!["ok"]);
         assert_eq!(state.rows, vec![vec!["1"]]);
+    }
+
+    #[test]
+    fn sql_query_url_auto_executes_readonly_select_on_sqlite_file_and_blocks_writes() {
+        let _ = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
+        let dir = std::env::temp_dir().join(format!("vmux-sql-ro-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let db = dir.join("metrics.sqlite");
+        let _ = std::fs::remove_file(&db);
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute("CREATE TABLE t (name TEXT, ms INTEGER)", [])
+            .unwrap();
+        conn.execute("INSERT INTO t VALUES ('pulse-api', 18)", [])
+            .unwrap();
+        drop(conn);
+
+        let mut app = App::new();
+        app.add_plugins(ExplorerPlugin);
+        let encoded_db = db.display().to_string();
+        let read_page = app
+            .world_mut()
+            .spawn((
+                HostsPage,
+                PageMetadata {
+                    url: format!(
+                        "vmux://sql/?connection={encoded_db}&query=SELECT%20name%2C%20ms%20FROM%20t&run=1"
+                    ),
+                    title: "SQL Explorer".to_string(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        let write_page = app
+            .world_mut()
+            .spawn((
+                HostsPage,
+                PageMetadata {
+                    url: format!(
+                        "vmux://sql/?connection={encoded_db}&query=DELETE%20FROM%20t&run=1"
+                    ),
+                    title: "SQL Explorer".to_string(),
+                    ..Default::default()
+                },
+            ))
+            .id();
+        for _ in 0..40 {
+            app.update();
+            if app
+                .world()
+                .get::<SqlExplorerState>(read_page)
+                .is_some_and(|s| !s.columns.is_empty())
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let read_state = app.world().get::<SqlExplorerState>(read_page).unwrap();
+        assert_eq!(read_state.columns, vec!["name", "ms"]);
+        assert_eq!(read_state.rows, vec![vec!["pulse-api", "18"]]);
+        let write_state = app.world().get::<SqlExplorerState>(write_page).unwrap();
+        assert!(!write_state.loading);
+        assert!(write_state.columns.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

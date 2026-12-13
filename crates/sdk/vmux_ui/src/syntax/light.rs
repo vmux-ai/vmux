@@ -15,7 +15,7 @@ pub const GITHUB_LIGHT: Palette = Palette {
         PaletteColour::hex(0x4d2d00),
         PaletteColour::hex(0x0969da),
         PaletteColour::hex(0x8250df),
-        PaletteColour::hex(0x1b7c83),
+        PaletteColour::hex(0x0f766e),
         PaletteColour::hex(0x6e7781),
         PaletteColour::hex(0x57606a),
         PaletteColour::hex(0xa40e26),
@@ -23,7 +23,7 @@ pub const GITHUB_LIGHT: Palette = Palette {
         PaletteColour::hex(0x633c01),
         PaletteColour::hex(0x218bff),
         PaletteColour::hex(0xa475f9),
-        PaletteColour::hex(0x3192aa),
+        PaletteColour::hex(0x0e7490),
         PaletteColour::hex(0x8c959f),
     ],
     tokens: &[
