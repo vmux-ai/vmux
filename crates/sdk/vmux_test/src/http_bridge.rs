@@ -22,7 +22,7 @@ impl TestHttpApp<'_> {
         permissions: &'static [&'static str],
     ) -> TestHttpBridge {
         if !self.0.app.is_plugin_added::<UiHttpBridgePlugin>() {
-            self.0.app.add_plugins(UiHttpBridgePlugin);
+            self.0.app.add_plugins(UiHttpBridgePlugin::default());
         }
         let world = self.0.app.world_mut();
         let page = world

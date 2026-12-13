@@ -90,7 +90,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        UiHttpBridgePlugin,
+        UiHttpBridgePlugin::default(),
     ))
     .init_resource::<Total>()
     .add_observer(on_bump);
@@ -258,7 +258,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        UiHttpBridgePlugin,
+        UiHttpBridgePlugin::default(),
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -324,7 +324,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        UiHttpBridgePlugin,
+        UiHttpBridgePlugin::default(),
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -408,4 +408,52 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         Vec::new(),
     );
     assert_eq!(cors_denied.status(), StatusCode::FORBIDDEN);
+}
+
+#[test]
+fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
+    let mut app = App::new();
+    app.init_resource::<Total>()
+        .add_plugins((
+            UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
+            UiHttpBridgePlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
+        ))
+        .add_observer(on_bump);
+    app.update();
+
+    let token = {
+        let mut q = app.world_mut().query::<&super::UiHttpBridge>();
+        q.single(app.world())
+            .expect("bridge spawned by plugin")
+            .token
+            .clone()
+    };
+
+    let post_body = serde_json::to_vec(&serde_json::json!({
+        "id": BridgeBumpEvent::ID,
+        "payload": { "delta": 5 }
+    }))
+    .unwrap();
+    let resp = send_http(
+        &mut app,
+        Method::POST,
+        "/__vmux/ui/event",
+        authed_headers(&token, None),
+        post_body,
+    );
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(app.world().resource::<Total>().0, 5);
+
+    let poll_resp = send_http(
+        &mut app,
+        Method::GET,
+        "/__vmux/ui/poll?since=0",
+        authed_headers(&token, None),
+        Vec::new(),
+    );
+    assert_eq!(poll_resp.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(poll_resp.body()).unwrap();
+    let frames = body["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0]["payload"]["value"], 5);
 }

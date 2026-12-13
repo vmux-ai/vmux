@@ -80,15 +80,17 @@ pub use vmux_ecs::{
 };
 #[cfg(any(feature = "ui", feature = "page-host", feature = "ui-bridge"))]
 pub use vmux_ecs::{
-    UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin,
-    UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin, UiStateWrite,
-    UiStateWriter, UiSurface,
+    RegisteredUiPermissions, UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin,
+    UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageActivated,
+    UiPageReady, UiPlugin, UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin,
+    UiStateWrite, UiStateWriter,
 };
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
 #[cfg(feature = "ui-bridge")]
-pub use vmux_http::{HttpServer, UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox};
+pub use vmux_http::{
+    HttpServer, UiHttpBridge, UiHttpBridgeConfig, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox,
+};
 #[cfg(feature = "web")]
 pub use vmux_http::{
     WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,

@@ -32,37 +32,15 @@ pub struct CounterPlugin;
 impl Plugin for CounterPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<CounterUiState, (IncrementCounter, ToggleLock)>::default())
-            .add_systems(Startup, setup_host)
+            .add_systems(Startup, setup)
             .add_observer(on_increment)
             .add_observer(on_toggle_lock)
             .add_systems(Update, project_counter_state.after(UiIpcSet::Dispatch));
     }
 }
 
-fn setup_host(mut commands: Commands) {
-    let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
+fn setup(mut commands: Commands) {
     commands.spawn((Counter, Count(0)));
-    let page = commands
-        .spawn(
-            UiSurface::new(
-                "http://127.0.0.1/",
-                "Vmux Counter",
-                &[
-                    CounterUiState::PERMISSION,
-                    IncrementCounter::PERMISSION,
-                    ToggleLock::PERMISSION,
-                ],
-            )
-            .json(),
-        )
-        .id();
-    let bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1/");
-    commands.spawn((
-        Name::new("Counter HTTP Bridge"),
-        HttpServer::bind(addr),
-        bridge,
-        UiHttpOutbox::default(),
-    ));
 }
 
 type UnlockedCounter = (With<Counter>, Without<Locked>);
@@ -107,7 +85,12 @@ fn project_counter_state(
 }
 
 pub fn main() {
+    let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
     App::new()
-        .add_plugins((ServerPlugins, UiHttpBridgePlugin, CounterPlugin))
+        .add_plugins((
+            ServerPlugins,
+            UiHttpBridgePlugin::bind(addr).title("Vmux Counter"),
+            CounterPlugin,
+        ))
         .run();
 }

@@ -25,6 +25,9 @@ pub enum UiIpcSet {
 #[derive(Resource, Default)]
 struct UiReceiveCursor(MessageCursor<UiReceiveRaw>);
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct RegisteredUiPermissions(pub Vec<&'static [&'static str]>);
+
 #[derive(Resource, Default)]
 pub(super) struct UiEventDispatchers(
     pub(super) HashMap<&'static str, SystemId<In<UiReceiveRaw>, ()>>,
@@ -36,6 +39,7 @@ impl Plugin for UiIpcPlugin {
     fn build(&self, app: &mut App) {
         app.register_type::<UiEmitEvent>()
             .register_type::<UiWireFormat>()
+            .init_resource::<RegisteredUiPermissions>()
             .init_resource::<UiReceiveCursor>()
             .init_resource::<UiEventDispatchers>()
             .add_message::<UiReceiveRaw>()

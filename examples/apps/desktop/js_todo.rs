@@ -1,12 +1,10 @@
 use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
-use vmux_api::{BinEvent, PageReady};
-use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter, UiSurface};
+use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServer,
-    HttpServerBound, HttpServerPlugin, HttpServerSet, Method, StatusCode, UiHttpBridge,
-    UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox,
+    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerBound,
+    HttpServerSet, Method, StatusCode, UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin,
 };
 use vmux_sdk::prelude::*;
 
@@ -32,11 +30,9 @@ fn main() {
 
     App::new()
         .insert_resource(HeadlessMode(headless))
-        .insert_resource(BindAddress(addr))
         .add_plugins((
             ServerPlugins.set(runner),
-            HttpServerPlugin,
-            UiHttpBridgePlugin,
+            UiHttpBridgePlugin::bind(addr).title("Vmux JS Todo"),
             TodoHostPlugin,
         ))
         .add_systems(Update, log_or_exit_on_bind)
@@ -97,9 +93,6 @@ impl Default for TodoFilter {
 #[derive(Resource, Clone, Copy)]
 struct HeadlessMode(bool);
 
-#[derive(Resource, Clone, Copy)]
-struct BindAddress(SocketAddr);
-
 #[vmux_api::contract(Default, Eq)]
 struct TodoItemView {
     id: u64,
@@ -138,32 +131,7 @@ struct SetFilterEvent {
 #[vmux_api::ui_event(Eq)]
 struct ClearCompletedEvent;
 
-fn setup_host(addr: Res<BindAddress>, mut sequence: ResMut<TodoSequence>, mut commands: Commands) {
-    let page = commands
-        .spawn(
-            UiSurface::new(
-                "http://127.0.0.1/",
-                "Vmux JS Todo",
-                &[
-                    TodoUiState::PERMISSION,
-                    AddTodoEvent::PERMISSION,
-                    ToggleTodoEvent::PERMISSION,
-                    DeleteTodoEvent::PERMISSION,
-                    SetFilterEvent::PERMISSION,
-                    ClearCompletedEvent::PERMISSION,
-                    PageReady::PERMISSION,
-                ],
-            )
-            .json(),
-        )
-        .id();
-    let bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1/");
-    commands.spawn((
-        Name::new("JS Todo HTTP Bridge"),
-        HttpServer::bind(addr.0),
-        bridge,
-        UiHttpOutbox::default(),
-    ));
+fn setup_host(mut sequence: ResMut<TodoSequence>, mut commands: Commands) {
     for (title, done) in [
         ("Explore Bevy ECS canonical state", true),
         ("Connect JS UI with @vmux/sdk", false),

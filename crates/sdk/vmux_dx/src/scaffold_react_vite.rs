@@ -9,11 +9,21 @@ use vmux_sdk::prelude::*;
 
 fn main() {
     let addr: SocketAddr = "127.0.0.1:3030".parse().unwrap();
+    let mut bridge = UiHttpBridgePlugin::bind(addr)
+        .title("__NAME__")
+        .page_url("http://127.0.0.1:3030/")
+        .allowed_origin("http://127.0.0.1:5173")
+        .allowed_origin("http://localhost:5173");
+    if let Ok(custom) = std::env::var("VMUX_BRIDGE_TOKEN")
+        && !custom.is_empty()
+    {
+        bridge = bridge.token(custom);
+    }
     App::new()
         .add_plugins((
             ServerPlugins,
             UiPlugin::<CounterUiState, IncrementEvent>::default(),
-            UiHttpBridgePlugin,
+            bridge,
             HostPlugin { addr },
         ))
         .run();
@@ -27,30 +37,13 @@ impl Plugin for HostPlugin {
     fn build(&self, app: &mut App) {
         let addr = self.addr;
         app.insert_resource(Counter(0))
-            .add_systems(Startup, move |mut commands: Commands| {
-                let page = commands
-                    .spawn(
-                        UiSurface::new(
-                            "http://127.0.0.1:3030/",
-                            "__NAME__",
-                            &[CounterUiState::PERMISSION, IncrementEvent::PERMISSION],
-                        )
-                        .json(),
-                    )
-                    .id();
-                let mut bridge = UiHttpBridgeOps::new(page, "http://127.0.0.1:3030/");
-                if let Ok(custom) = std::env::var("VMUX_BRIDGE_TOKEN")
-                    && !custom.is_empty()
-                {
-                    bridge.token = custom;
+            .add_observer(move |trigger: On<Add<UiHttpBridge>>, bridges: Query<&UiHttpBridge>| {
+                if let Ok(bridge) = bridges.get(trigger.event_target()) {
+                    println!(
+                        "__NAME__ Rust ECS host listening on http://{addr} (open http://127.0.0.1:5173/?token={})",
+                        bridge.token
+                    );
                 }
-                bridge.allowed_origins.push("http://127.0.0.1:5173".into());
-                bridge.allowed_origins.push("http://localhost:5173".into());
-                let token = bridge.token.clone();
-                commands.spawn((HttpServer::bind(addr), bridge, UiHttpOutbox::default()));
-                println!(
-                    "__NAME__ Rust ECS host listening on http://{addr} (open http://127.0.0.1:5173/?token={token})"
-                );
             })
             .add_observer(on_ready)
             .add_observer(on_increment);

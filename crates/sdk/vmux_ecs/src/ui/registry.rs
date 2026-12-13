@@ -9,8 +9,8 @@ use vmux_api::{
 };
 
 use super::{
-    UiEvent, UiEventDispatchers, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcPlugin, UiReceiveRaw,
+    RegisteredUiPermissions, UiEvent, UiEventDispatchers, UiIpcBlocked, UiIpcEpoch,
+    UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiReceiveRaw,
 };
 
 #[crate::phantom_default]
@@ -52,6 +52,18 @@ impl UiEventRegistrar for EventAppRegistrar<'_> {
                 .resource_mut::<UiEventDispatchers>()
                 .0
                 .insert(E::id(), system);
+            let permission: &'static [&'static str] = &[E::PERMISSION];
+            let mut registered = self
+                .0
+                .world_mut()
+                .get_resource_or_init::<RegisteredUiPermissions>();
+            if !registered
+                .0
+                .iter()
+                .any(|slice| slice.contains(&E::PERMISSION))
+            {
+                registered.0.push(permission);
+            }
         }
     }
 }
