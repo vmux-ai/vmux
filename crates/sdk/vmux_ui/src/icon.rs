@@ -106,6 +106,7 @@ pub enum LineIcon {
     Shield,
     ShieldCheck,
     Square,
+    SquareMousePointer,
     Tag,
     Terminal,
     Trash,

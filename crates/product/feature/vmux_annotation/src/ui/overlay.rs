@@ -5,17 +5,18 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use vmux_api::annotation::{
-    AnnotationAnchor, AnnotationDraft, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
-    AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragPreview,
-    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationHoverTarget, AnnotationItem,
+    AnnotationAnchor, AnnotationDispatchSessionRequest, AnnotationDraft,
+    AnnotationDraftBodyRequest, AnnotationDraftCancelRequest, AnnotationDraftCommitRequest,
+    AnnotationDragEndRequest, AnnotationDragPreview, AnnotationDragStartRequest,
+    AnnotationHoverClearRequest, AnnotationHoverTarget, AnnotationItem,
     AnnotationModeToggleRequest, AnnotationPointerMoveRequest, AnnotationStatus, AnnotationTool,
-    AnnotationUiState, VisualRegion,
+    AnnotationTrayToggleRequest, AnnotationUiState, VisualRegion,
 };
 use vmux_ui::hooks::{send, use_ui_state};
-use vmux_ui::i18n::translate;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-const POINTER_MOVE_THRESHOLD_BP: u16 = 35;
+const POINTER_MOVE_THRESHOLD_BP: u16 = 12;
 
 #[component]
 pub fn AnnotationOverlay(
@@ -50,6 +51,7 @@ pub fn AnnotationOverlay(
         .filter(|item| item.status != AnnotationStatus::Resolved)
         .filter(|item| AnchorMatchesUrl(&item.anchor).matches(&active_url))
         .collect();
+    let size_mount = Rc::clone(&canvas_size);
     let size_resize = Rc::clone(&canvas_size);
     let size_down = Rc::clone(&canvas_size);
     let size_move = Rc::clone(&canvas_size);
@@ -62,6 +64,7 @@ pub fn AnnotationOverlay(
     let up_title = active_title.clone();
     let up_kind = page_kind.clone();
     let current_tool = state.tool;
+    let open_count = state.open_count;
     let has_draft = state.draft.is_some();
     let drag_preview = state.drag_preview.clone();
     let hover_target = state
@@ -75,6 +78,19 @@ pub fn AnnotationOverlay(
             tabindex: 0,
             class: "pointer-events-auto fixed z-40 cursor-crosshair select-none overflow-hidden rounded-b-[var(--radius)] bg-primary/[0.03] ring-1 ring-inset ring-primary/35 outline-none",
             style: "{overlay_style}",
+            onmounted: move |event: MountedEvent| {
+                let node = event.data();
+                let size_mount = Rc::clone(&size_mount);
+                spawn(async move {
+                    if let Ok(rect) = node.get_client_rect().await
+                        && rect.size.width > 1.0
+                        && rect.size.height > 1.0
+                    {
+                        size_mount.set((rect.size.width, rect.size.height));
+                    }
+                    let _ = node.set_focus(true).await;
+                });
+            },
             onresize: move |event: ResizeEvent| {
                 if let Ok(box_size) = event.get_content_box_size()
                     && box_size.width > 1.0
@@ -144,7 +160,7 @@ pub fn AnnotationOverlay(
                     page_kind: up_kind.clone(),
                 });
             },
-            AnnotationToolbar { tool: current_tool }
+            AnnotationToolbar { tool: current_tool, open_count }
             if let Some(target) = hover_target {
                 HoverTargetOverlay { target }
             }
@@ -234,12 +250,17 @@ fn HoverTargetOverlay(target: AnnotationHoverTarget) -> Element {
     } else {
         format!("{} · {}", target.role, target.accessible_name)
     };
+    let chip_pos = if top_pct < 4.5 {
+        "top-1 left-1"
+    } else {
+        "-top-5 left-0"
+    };
     rsx! {
         div {
             "data-vmux-annotation-hover-target": "true",
-            class: "pointer-events-none absolute rounded-md border-2 border-primary/85 bg-primary/[0.08] ring-2 ring-primary/20 transition-all duration-75",
+            class: "pointer-events-none absolute rounded-md border-2 border-primary/85 bg-primary/[0.12] ring-2 ring-primary/25 transition-all duration-75",
             style: "{style}",
-            span { class: "absolute -top-5 left-0 max-w-60 truncate rounded bg-popover/95 px-1.5 py-px font-mono text-[10px] font-medium text-foreground shadow ring-1 ring-border/70",
+            span { class: "absolute {chip_pos} max-w-60 truncate rounded bg-popover/95 px-1.5 py-px font-mono text-[10px] font-medium text-foreground shadow ring-1 ring-border/70",
                 "{chip}"
             }
         }
@@ -247,14 +268,14 @@ fn HoverTargetOverlay(target: AnnotationHoverTarget) -> Element {
 }
 
 #[component]
-fn AnnotationToolbar(tool: AnnotationTool) -> Element {
+fn AnnotationToolbar(tool: AnnotationTool, open_count: u32) -> Element {
     rsx! {
         div {
             class: "pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/70 bg-popover/95 px-2.5 py-1 shadow-lg backdrop-blur-md",
             onmousedown: move |event: MouseEvent| event.stop_propagation(),
             onmouseup: move |event: MouseEvent| event.stop_propagation(),
             onmousemove: move |event: MouseEvent| event.stop_propagation(),
-            LineIconView { icon: LineIcon::Pencil, class: "size-3 text-primary".to_string() }
+            LineIconView { icon: LineIcon::SquareMousePointer, class: "size-3.5 text-primary".to_string() }
             span { class: "text-[11px] font-medium text-foreground",
                 "{translate(\"annotate-overlay-hint\")}"
             }
@@ -279,6 +300,29 @@ fn AnnotationToolbar(tool: AnnotationTool) -> Element {
                         });
                     },
                     "{translate(label_key)}"
+                }
+            }
+            if open_count > 0 {
+                div { class: "mx-1 h-3.5 w-px bg-border/70" }
+                button {
+                    r#type: "button",
+                    class: "cursor-pointer rounded-full bg-foreground/[0.08] px-2 py-0.5 font-mono text-[10px] font-medium text-foreground transition-colors hover:bg-foreground/[0.14]",
+                    onclick: move |_| {
+                        let _ = send(&AnnotationTrayToggleRequest { open: Some(true) });
+                    },
+                    "{open_count}"
+                }
+                button {
+                    r#type: "button",
+                    class: "vmux-primary-action inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-medium",
+                    onclick: move |_| {
+                        let _ = send(&AnnotationDispatchSessionRequest {
+                            ids: Vec::new(),
+                            extra_instruction: None,
+                        });
+                    },
+                    LineIconView { icon: LineIcon::Play, class: "size-2.5".to_string() }
+                    "{translate_with(\"annotate-send-session\", &[(\"count\", TranslationValue::Number(i64::from(open_count)))])}"
                 }
             }
             button {
