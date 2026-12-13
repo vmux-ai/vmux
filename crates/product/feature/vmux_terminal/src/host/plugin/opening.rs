@@ -171,10 +171,17 @@ fn handle_page_open(
                 continue;
             }
         };
-        let title = cwd
-            .as_ref()
-            .map(|cwd| format!("Terminal ({})", cwd.display()))
-            .unwrap_or_else(|| "Terminal".to_string());
+        let title = match cwd.as_deref() {
+            Some(dir) => match dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+            {
+                Some(name) => format!("Terminal ({name})"),
+                None => format!("Terminal ({})", vmux_path::DisplayPath::project(dir)),
+            },
+            None => "Terminal".to_string(),
+        };
         let previous = children
             .get(task.stack)
             .map(|children| children.iter().collect::<Vec<_>>())

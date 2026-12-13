@@ -140,7 +140,7 @@ pub(super) fn WorkspaceTextPane(
                     on_pick: move |row: u32| ws.vp.dom.center_row(row, ch),
                 }
             }
-            div { class: "relative", style: "height:{spacer}px;",
+            div { class: "group/editor relative", style: "height:{spacer}px;",
                 if source_ready {
                     EditorLines {
                         lines: ws.vp.lines,
@@ -240,7 +240,7 @@ pub(super) fn WorkspaceTextPane(
                     if !preedit.owns_caret() {
                         div {
                             key: "{cursor_key}",
-                            class: "pointer-events-none absolute z-20 rounded-[1px]",
+                            class: "pointer-events-none absolute z-20 rounded-[1px] opacity-0 group-focus-within/editor:opacity-100",
                             style: "{cursor_style}",
                         }
                     }
@@ -254,7 +254,7 @@ pub(super) fn WorkspaceTextPane(
                             rsx! {
                                 div {
                                     key: "caret{extra.row}:{extra.col}",
-                                    class: "pointer-events-none absolute z-20 rounded-[1px]",
+                                    class: "pointer-events-none absolute z-20 rounded-[1px] opacity-0 group-focus-within/editor:opacity-100",
                                     style: "{style}",
                                 }
                             }

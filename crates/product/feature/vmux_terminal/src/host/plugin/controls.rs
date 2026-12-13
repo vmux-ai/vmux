@@ -205,15 +205,27 @@ fn apply_osc_title(
         let Ok((current, surface_ready)) = terminals.get(entity) else {
             continue;
         };
-        if ev.title.is_empty() {
+        let normalized_title = if ev.title.starts_with('/') && !ev.title.contains(' ') {
+            let trimmed = ev.title.trim_end_matches('/');
+            let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
+            if segments.len() > 2 {
+                segments[segments.len() - 2..].join("/")
+            } else {
+                ev.title.clone()
+            }
+        } else {
+            ev.title.clone()
+        };
+        if normalized_title.is_empty() {
             if current.is_some() {
                 commands.entity(entity).remove::<PageIdentity>();
             }
-        } else if current.and_then(|identity| identity.title.as_deref()) != Some(ev.title.as_str())
+        } else if current.and_then(|identity| identity.title.as_deref())
+            != Some(normalized_title.as_str())
         {
             commands
                 .entity(entity)
-                .insert(PageIdentity::from(ev.title.clone()));
+                .insert(PageIdentity::from(normalized_title.clone()));
         }
         let can_emit = surface_ready
             || browsers
@@ -223,7 +235,7 @@ fn apply_osc_title(
             commands.trigger(UiStateWrite::<TerminalUiState>::from_event(
                 entity,
                 &TermTitleEvent {
-                    title: ev.title.clone(),
+                    title: normalized_title,
                 },
             ));
         }

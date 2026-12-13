@@ -175,7 +175,15 @@ fn respond_stack_spawn(
         let title = request
             .cwd
             .as_ref()
-            .map(|cwd| format!("Terminal ({})", cwd.display()))
+            .map(|cwd| {
+                let label = cwd
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| vmux_path::DisplayPath::project(cwd));
+                format!("Terminal ({label})")
+            })
             .unwrap_or_else(|| "Terminal".to_string());
         spawn.commands.entity(stack).insert(PageMetadata {
             url: TerminalPlugin::url().to_string(),
