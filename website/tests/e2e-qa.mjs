@@ -240,14 +240,20 @@ async function main() {
           assert.notEqual(beforeSwitch, afterSwitch, "[/features#ui-gallery] Switch must toggle aria-checked");
         }
 
-        const stepBtn = page.locator('#code-editor button[aria-pressed="false"]').first();
-        if ((await stepBtn.count()) > 0) {
-          const stepLabel = (await stepBtn.innerText()).trim();
-          await stepBtn.click();
+        const allSteps = page.locator("#code-editor button[aria-pressed]");
+        const stepCount = await allSteps.count();
+        let targetIdx = -1;
+        for (let i = 0; i < stepCount; i++) {
+          if ((await allSteps.nth(i).getAttribute("aria-pressed")) === "false") {
+            targetIdx = i;
+            break;
+          }
+        }
+        if (targetIdx >= 0) {
+          await allSteps.nth(targetIdx).click();
           await page.waitForTimeout(150);
-          const clickedStep = page.locator("#code-editor button[aria-pressed]", { hasText: stepLabel }).first();
           assert.equal(
-            await clickedStep.getAttribute("aria-pressed"),
+            await allSteps.nth(targetIdx).getAttribute("aria-pressed"),
             "true",
             "[/features#code-editor] clicking inactive step must activate it"
           );
