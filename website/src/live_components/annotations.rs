@@ -112,7 +112,12 @@ impl PageHost for AnnotationPreviewHost {
             if let Ok(req) =
                 rkyv::from_bytes::<AnnotationModeToggleRequest, rkyv::rancor::Error>(bytes)
             {
-                state.mode_active = req.active.unwrap_or(!state.mode_active);
+                if let Some(tool) = req.tool {
+                    state.tool = tool;
+                }
+                let next = req.active.unwrap_or(!state.mode_active);
+                state.mode_active = next;
+                state.tray_open = !next;
             }
         } else if id == AnnotationQuickNoteBodyRequest::ID {
             if let Ok(req) =
@@ -374,7 +379,15 @@ mod tests {
             trigger_id,
         );
         dom.render_immediate_to_vec();
-        assert!(!dioxus_ssr::render(&dom).contains("data-vmux-dropdown-popup"));
+        let after_activate = dioxus_ssr::render(&dom);
+        assert!(
+            !after_activate.contains("data-vmux-dropdown-popup"),
+            "dropdown popup should close when annotation mode activates: {after_activate}"
+        );
+        assert!(
+            after_activate.contains("aria-pressed"),
+            "trigger should reflect active annotation mode: {after_activate}"
+        );
 
         dom.runtime().handle_event(
             "click",
@@ -385,6 +398,10 @@ mod tests {
             trigger_id,
         );
         dom.render_immediate_to_vec();
-        assert!(dioxus_ssr::render(&dom).contains("data-vmux-dropdown-popup"));
+        let after_deactivate = dioxus_ssr::render(&dom);
+        assert!(
+            after_deactivate.contains("data-vmux-dropdown-popup"),
+            "dropdown popup should reopen when annotation mode deactivates: {after_deactivate}"
+        );
     }
 }
