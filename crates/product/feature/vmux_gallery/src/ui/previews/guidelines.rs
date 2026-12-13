@@ -16,7 +16,7 @@ pub(crate) fn GuidelinesPreview(state: GalleryUiState) -> Element {
                         Badge { tone: BadgeTone::Success, dot: true, "Lighter = Forward" }
                     }
                     p { class: "mt-1.5 text-xs leading-relaxed text-muted-foreground",
-                        "Lighter surfaces step forward in both Light and Dark; darker tones indent into recessed chrome and tracks."
+                        "Lighter surfaces step forward in both Light and Dark; darker tones indent into recessed shell surfaces and tracks."
                     }
                     div { class: "mt-3 grid gap-2 sm:grid-cols-2",
                         for (scheme, label) in [("light", "Light"), ("dark", "Dark")] {
@@ -38,7 +38,7 @@ pub(crate) fn GuidelinesPreview(state: GalleryUiState) -> Element {
                     div { class: "mt-3 grid grid-cols-2 gap-2 text-[11px]",
                         div { class: "rounded-lg border border-success-border bg-success-bg p-2",
                             div { class: "font-semibold text-success", "Do" }
-                            p { class: "mt-0.5 text-muted-foreground", "Elevate active rows and pins onto bg-card on recessed Side Sheet chrome." }
+                            p { class: "mt-0.5 text-muted-foreground", "Elevate active rows and pins onto bg-card on recessed Side Sheet shells." }
                         }
                         div { class: "rounded-lg border border-destructive-border bg-destructive-bg p-2",
                             div { class: "font-semibold text-destructive", "Don't" }
