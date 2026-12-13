@@ -9,6 +9,7 @@ use crate::site::SectionAnchorButton;
 
 #[component]
 pub(super) fn DesignSystemGuidesSections() -> Element {
+    let mut polarity_scheme = use_signal(|| "light".to_string());
     let mut matrix_scheme = use_signal(|| "light".to_string());
     let presets = [
         ("default", "Default", "255° · Neutral Obsidian"),
@@ -85,121 +86,119 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
         ),
     ];
 
+    let elevation_steps = [
+        (
+            "01",
+            "Recessed Shell",
+            "--shell-surface",
+            "bg-shell-surface",
+            "Side Sheet & window frame",
+            "L 0.925",
+            "L 0.155",
+        ),
+        (
+            "02",
+            "Page Canvas",
+            "--background",
+            "bg-background",
+            "Primary workspace surface",
+            "L 0.958",
+            "L 0.175",
+        ),
+        (
+            "03",
+            "Elevated Card",
+            "--card",
+            "bg-card shadow-xs",
+            "Active items, panels & cards",
+            "L 0.992",
+            "L 0.215",
+        ),
+        (
+            "04",
+            "Floating Overlay",
+            "--popover",
+            "bg-popover shadow-sm",
+            "Menus, popovers & dialogs",
+            "L 1.000",
+            "L 0.245",
+        ),
+    ];
+
     rsx! {
         section { id: "design-principles", "data-ui-section": "design-principles", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
-            h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                span { "Design Principles" }
-                SectionAnchorButton { id: "design-principles".to_string() }
+            div { class: "flex flex-wrap items-end justify-between gap-4",
+                div { class: "min-w-0 flex-1",
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
+                    h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
+                        span { "Elevation & Surface Polarity" }
+                        SectionAnchorButton { id: "design-principles".to_string() }
+                    }
+                    p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
+                        InlineText { text: "Both Light and Dark share one depth rule: darker tones recede behind content, and lighter surfaces step forward as elevation increases.".to_string() }
+                    }
+                }
+                SegmentedControl {
+                    active: polarity_scheme(),
+                    items: vec![
+                        SegmentedControlItem::new("light", "Light"),
+                        SegmentedControlItem::new("dark", "Dark"),
+                    ],
+                    onselect: move |next| polarity_scheme.set(next),
+                }
             }
-            p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: "Visual rules shared across Desktop, TUI, Mobile, and Web: lighter surfaces sit forward, darker tones indent into recessed wells, and spatial chrome stays subordinate to live work.".to_string() }
-            }
-            div { class: "mt-6 grid gap-4 lg:grid-cols-2",
-                div { class: "rounded-2xl border border-border bg-card p-5",
-                    div { class: "flex items-center justify-between gap-2",
-                        span { class: "text-sm font-semibold text-foreground", "1. Elevation & Light Polarity" }
-                        span { class: "font-mono text-[10px] text-muted-foreground", "Lighter = Forward · Darker = Indented" }
-                    }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-muted-foreground",
-                        InlineText { text: "Both Light and Dark share one depth model: `--shell-surface` recesses chrome, `--muted` indents tracks/wells, `--background` holds the page canvas, `--card` lifts active cards forward, and `--popover` floats above.".to_string() }
-                    }
-                    div { class: "mt-4 grid gap-2 sm:grid-cols-2",
-                        for (scheme, label) in [("light", "Light Polarity"), ("dark", "Dark Polarity")] {
-                            div {
-                                key: "elev-{scheme}",
-                                class: "vmux-theme-scope rounded-xl border border-border bg-shell-surface p-3 text-foreground",
-                                "data-theme": "{scheme}",
-                                div { class: "font-mono text-[10px] text-muted-foreground", "{label} · Shell" }
-                                div { class: "mt-2 rounded-lg border border-border-subtle bg-background p-2.5",
-                                    div { class: "font-mono text-[9px] text-muted-foreground", "Canvas (--background)" }
-                                    div { class: "mt-1.5 flex items-center gap-1.5",
-                                        div { class: "flex-1 rounded-md bg-muted px-2 py-1 font-mono text-[9px] text-muted-foreground", "Indented (--muted)" }
-                                        div { class: "flex-1 rounded-md border border-border-subtle bg-card px-2 py-1 font-mono text-[9px] font-medium text-foreground shadow-xs", "Forward (--card)" }
-                                    }
-                                    div { class: "mt-1.5 rounded-md border border-border bg-popover px-2 py-1 font-mono text-[9px] font-medium text-foreground shadow-sm", "Overlay (--popover)" }
-                                }
+
+            div {
+                class: "vmux-theme-scope mt-5 rounded-2xl border border-border bg-shell-surface p-4 text-foreground sm:p-5",
+                "data-theme": "{polarity_scheme()}",
+                div { class: "grid gap-3 sm:grid-cols-2 lg:grid-cols-4",
+                    for (step, title, token, bg_class, usage, light_l, dark_l) in elevation_steps {
+                        div {
+                            key: "elev-step-{step}",
+                            class: "flex flex-col justify-between rounded-xl border border-border p-4 {bg_class}",
+                            div { class: "flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground",
+                                span { "{step}" }
+                                span { if polarity_scheme() == "dark" { "{dark_l}" } else { "{light_l}" } }
                             }
-                        }
-                    }
-                    div { class: "mt-3 grid grid-cols-2 gap-2 text-[11px]",
-                        div { class: "rounded-lg border border-success-border bg-success-bg p-2.5",
-                            div { class: "font-semibold text-success", "Do" }
-                            p { class: "mt-0.5 text-muted-foreground",
-                                InlineText { text: "Lift active tabs, pins, and cards onto brighter `--card` on recessed chrome.".to_string() }
+                            div { class: "mt-6",
+                                div { class: "text-sm font-semibold text-foreground", "{title}" }
+                                div { class: "mt-0.5 font-mono text-[11px] text-muted-foreground", "{token}" }
+                                p { class: "mt-2 text-xs leading-relaxed text-muted-foreground", "{usage}" }
                             }
-                        }
-                        div { class: "rounded-lg border border-destructive-border bg-destructive-bg p-2.5",
-                            div { class: "font-semibold text-destructive", "Don't" }
-                            p { class: "mt-0.5 text-muted-foreground", "Darken active items on Light shells—it reads as sunken or disabled." }
                         }
                     }
                 }
+            }
 
-                div { class: "rounded-2xl border border-border bg-card p-5",
-                    div { class: "flex items-center justify-between gap-2",
-                        span { class: "text-sm font-semibold text-foreground", "2. Spatial Workspace Anatomy" }
-                        span { class: "font-mono text-[10px] text-muted-foreground", "Window → Side Sheet → Pane → Stack" }
+            div { class: "mt-4 grid gap-3 sm:grid-cols-2",
+                div { class: "rounded-xl border border-success-border bg-success-bg/70 p-4",
+                    div { class: "flex items-center gap-2 text-xs font-semibold text-success",
+                        span { "Do" }
+                        span { class: "font-normal text-muted-foreground", "— Lighter = forward" }
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-muted-foreground",
-                        InlineText { text: "Default engineering review uses two panes—Session beside `vmux://git/`—with full files opening as Stacks on top of Git only when deeper context is needed.".to_string() }
+                    div {
+                        class: "vmux-theme-scope mt-3 flex items-center gap-2 rounded-lg border border-border bg-shell-surface p-2 text-xs text-foreground",
+                        "data-theme": "{polarity_scheme()}",
+                        span { class: "rounded-md bg-card px-3 py-1.5 font-medium text-foreground shadow-xs ring-1 ring-inset ring-border-subtle", "Active item" }
+                        span { class: "px-3 py-1.5 text-muted-foreground", "Inactive item" }
                     }
-                    div { class: "mt-4 rounded-xl border border-border bg-shell-surface p-3",
-                        div { class: "mb-2 flex items-center gap-1.5",
-                            span { class: "size-2 rounded-full bg-destructive/70" }
-                            span { class: "size-2 rounded-full bg-warning/70" }
-                            span { class: "size-2 rounded-full bg-success/70" }
-                            span { class: "ml-2 rounded bg-card px-2 py-0.5 font-mono text-[9px] font-medium text-foreground shadow-xs", "PR Review" }
-                            span { class: "rounded px-2 py-0.5 font-mono text-[9px] text-muted-foreground", "Start" }
-                        }
-                        div { class: "grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-2",
-                            div { class: "flex flex-col gap-1 rounded-lg bg-background/70 p-1.5",
-                                span { class: "font-mono text-[8px] uppercase text-muted-foreground", "Sheet" }
-                                div { class: "rounded bg-card px-1.5 py-1 font-mono text-[8px] font-medium text-foreground shadow-xs", "Git" }
-                                div { class: "rounded px-1.5 py-1 font-mono text-[8px] text-muted-foreground", "router.rs" }
-                            }
-                            div { class: "rounded-lg border border-border-subtle bg-background p-2",
-                                span { class: "font-mono text-[9px] font-semibold text-foreground", "Pane 1 · Session" }
-                                div { class: "mt-1.5 space-y-1",
-                                    div { class: "h-2 w-4/5 rounded bg-muted" }
-                                    div { class: "rounded bg-card p-1.5 font-mono text-[8px] text-muted-foreground shadow-xs", "Fixed #1 + 14 tests pass" }
-                                }
-                            }
-                            div { class: "rounded-lg border border-border-subtle bg-background p-2",
-                                div { class: "flex items-center justify-between",
-                                    span { class: "font-mono text-[9px] font-semibold text-foreground", "Pane 2 · Git" }
-                                    span { class: "rounded bg-card px-1 font-mono text-[8px] text-muted-foreground shadow-xs", "+Stack" }
-                                }
-                                div { class: "mt-1.5 space-y-1 font-mono text-[8px]",
-                                    div { class: "rounded bg-git-added px-1.5 py-0.5 text-git-added-foreground", "+ delay.min(max)" }
-                                    div { class: "rounded bg-primary-bg px-1.5 py-0.5 text-foreground", "#1 Inline note" }
-                                }
-                            }
-                        }
+                    p { class: "mt-2.5 text-xs leading-relaxed text-muted-foreground",
+                        InlineText { text: "Place active tabs, pins, and stack rows on elevated `--card` so selection pops cleanly off recessed `--shell-surface`.".to_string() }
                     }
-                    div { class: "mt-4 grid grid-cols-2 gap-2",
-                        div { class: "rounded-lg border border-border-subtle bg-background p-2.5",
-                            div { class: "font-mono text-[10px] font-medium text-foreground", "Motion Curve" }
-                            svg {
-                                view_box: "0 0 120 44",
-                                class: "mt-1.5 h-10 w-full text-foreground",
-                                fill: "none",
-                                path { d: "M6 38 L114 38", stroke: "currentColor", stroke_opacity: "0.18", stroke_width: "1" }
-                                path { d: "M6 38 C 30 38, 42 6, 114 6", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round" }
-                                circle { cx: "6", cy: "38", r: "2.5", fill: "currentColor" }
-                                circle { cx: "114", cy: "6", r: "2.5", fill: "currentColor" }
-                            }
-                            div { class: "font-mono text-[9px] text-muted-foreground", "cubic-bezier(0.22, 1, 0.36, 1)" }
-                        }
-                        div { class: "rounded-lg border border-border-subtle bg-background p-2.5",
-                            div { class: "font-mono text-[10px] font-medium text-foreground", "Focus & Density" }
-                            div { class: "mt-2 flex items-center gap-2",
-                                span { class: "inline-flex h-8 items-center rounded-md border border-control-border bg-control-bg px-2.5 text-[11px] font-medium text-foreground ring-2 ring-ring ring-offset-2 ring-offset-background",
-                                    "32px · :focus-visible"
-                                }
-                            }
-                            div { class: "mt-1.5 font-mono text-[9px] text-muted-foreground", "--control-height: 2rem" }
-                        }
+                }
+                div { class: "rounded-xl border border-destructive-border bg-destructive-bg/70 p-4",
+                    div { class: "flex items-center gap-2 text-xs font-semibold text-destructive",
+                        span { "Don't" }
+                        span { class: "font-normal text-muted-foreground", "— Darker = indented" }
+                    }
+                    div {
+                        class: "vmux-theme-scope mt-3 flex items-center gap-2 rounded-lg border border-border bg-card p-2 text-xs text-foreground",
+                        "data-theme": "{polarity_scheme()}",
+                        span { class: "rounded-md bg-foreground/[0.11] px-3 py-1.5 font-medium text-foreground", "Active item" }
+                        span { class: "px-3 py-1.5 text-muted-foreground", "Inactive item" }
+                    }
+                    p { class: "mt-2.5 text-xs leading-relaxed text-muted-foreground",
+                        "Avoid darkening selected rows on light surfaces—darker fills read as recessed wells or pressed/disabled controls."
                     }
                 }
             }
