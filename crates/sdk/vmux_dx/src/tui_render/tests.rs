@@ -490,4 +490,31 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     assert!(narrow.contains("PAUSED"));
     assert!(narrow.contains("PID 4242: cargo"));
     assert_eq!(narrow.lines().count(), 20);
+
+    let bootstrap_wide = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 2,
+        command: "run",
+        branch: Some("qa-main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(45),
+        completed: 0,
+        total: 0,
+        compiled_crates: 6,
+        active_banner: Some((
+            "Updating development CLI",
+            Some("Compiling vmux_cli v0.0.35"),
+            Duration::from_secs(45),
+        )),
+        steps: &[],
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    assert!(bootstrap_wide.contains("Compiling · 6 crates"));
+    assert!(!bootstrap_wide.contains("Preparing..."));
 }

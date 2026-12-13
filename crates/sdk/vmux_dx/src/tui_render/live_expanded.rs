@@ -167,7 +167,13 @@ impl ExpandedSidebar<'_> {
                 format!(" {pct:>3}% · {completed}/{total} · {compiled_crates} crates · {elapsed}")
             }
             Some(pct) => format!(" {pct:>3}% · {completed}/{total} · {elapsed}"),
-            None => format!(" Preparing... · {elapsed}"),
+            None if compiled_crates > 0 => {
+                format!(" Compiling · {compiled_crates} crates · {elapsed}")
+            }
+            None => match self.steps.first().map(|(label, _, _, _)| label.as_str()) {
+                Some(label) => format!(" {label} · {elapsed}"),
+                None => format!(" Preparing... · {elapsed}"),
+            },
         };
         rows.push(theme.muted(&stats));
         rows.push(String::new());
@@ -299,7 +305,13 @@ impl ExpandedPageView<'_> {
         let bar = super::BarRenderer(self.mode).gradient_bar(completed, total, 16, frame);
         let summary_text = match (completed * 100).checked_div(total) {
             Some(pct) => format!("{pct}% {completed}/{total}"),
-            None => "Preparing...".to_owned(),
+            None => match active_banner {
+                Some((_, Some(detail), _)) if detail.starts_with("Compiling ") => {
+                    "Compiling...".to_owned()
+                }
+                Some((label, _, _)) => label.to_owned(),
+                None => "Preparing...".to_owned(),
+            },
         };
         let head = theme.canvas_row(
             &format!(

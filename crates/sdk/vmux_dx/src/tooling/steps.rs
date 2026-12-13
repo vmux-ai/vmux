@@ -327,6 +327,8 @@ fn handoff(
     mut requests: AdvanceRequests,
     scope: Scope,
     headers: Query<(), With<crate::tui::HeaderShown>>,
+    mut hud: Option<ResMut<crate::tui::Hud>>,
+    mut terminal: Option<ResMut<crate::driver::tui::TerminalSession>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -348,6 +350,13 @@ fn handoff(
                 wake.0.wake_by_ref();
             }
             Phase::Handoff => {
+                let expanded = hud.as_deref().is_some_and(|hud| hud.expanded);
+                if let (Some(hud), Some(terminal)) = (hud.as_deref_mut(), terminal.as_deref_mut())
+                    && hud.live_session_active
+                {
+                    crate::driver::tui::TerminalSessionMut(terminal).deactivate();
+                    hud.live_session_active = false;
+                }
                 commands.spawn((
                     Io,
                     Owner(entity),
@@ -355,6 +364,7 @@ fn handoff(
                         binary: checkout.target.join("debug/vmux"),
                         arguments: arguments.0.clone(),
                         header_shown: !headers.is_empty(),
+                        expanded,
                     },
                     Operation::bundle("dx.bootstrap.io").unwrap(),
                     ChildOf(entity),

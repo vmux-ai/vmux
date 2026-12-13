@@ -92,6 +92,7 @@ pub(crate) struct Handoff {
     pub binary: PathBuf,
     pub arguments: Vec<OsString>,
     pub header_shown: bool,
+    pub expanded: bool,
 }
 
 impl StorageJob for Handoff {
@@ -115,6 +116,9 @@ impl Job for Handoff {
         command.args(self.arguments).env("VMUX_DX_HANDOFF", "1");
         if self.header_shown {
             command.env("VMUX_DX_HUD_HEADER", "1");
+        }
+        if self.expanded {
+            command.env("VMUX_DX_TUI_EXPANDED", "1");
         }
         let error = command.exec();
         Err(Failure::message(error.to_string()))
