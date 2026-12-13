@@ -698,6 +698,10 @@
                 label: "Toggle Layout",
                 group: "Layout > Layout",
                 shortcuts: [(shortcut: Direct("Super+Shift+S"), when: None)],
+                mcp: Some((
+                    description: "Toggle Vmux workspace chrome (Side Sheet, tab bar, and header) for distraction-free focus.",
+                    allow_agent: true,
+                )),
             ),
             (id: "toggle_url_bar", label: "Toggle URL Bar", group: "Layout > Layout"),
             (

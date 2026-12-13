@@ -12,9 +12,9 @@ pub(crate) const GIF_FPS: u32 = 12;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const GIF_MAX_EDGE: u32 = 800;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) const RECORDING_MAX_EDGE: u32 = 1280;
+pub(crate) const RECORDING_MAX_EDGE: u32 = 1920;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) const RECORDING_BITRATE_BPS: i32 = 800_000;
+pub(crate) const RECORDING_BITRATE_BPS: i32 = 12_000_000;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
 

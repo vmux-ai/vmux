@@ -150,13 +150,16 @@ fn CurrentPagePath(url: String) -> Element {
     ) {
         return rsx! {};
     }
-    let path_label = vmux_path::FileUrl::parse(&url)
+    let label = if let Some(path) = vmux_path::FileUrl::parse(&url)
         .and_then(|file| file.path())
         .or_else(|| vmux_git::GitUrl::parse(&url))
-        .map(vmux_path::DisplayPath::project);
-    let label = match path_label {
-        Some(path) => {
-            let trimmed = path.trim_end_matches('/');
+    {
+        let normalized = path.to_string_lossy();
+        if let Some((_, relative)) = normalized.split_once("/config/knowledge/") {
+            format!("vmux://knowledge/{relative}")
+        } else {
+            let display = vmux_path::DisplayPath::project(path);
+            let trimmed = display.trim_end_matches('/');
             let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
             if segments.len() > 3 {
                 format!("…/{}", segments[segments.len() - 3..].join("/"))
@@ -164,14 +167,14 @@ fn CurrentPagePath(url: String) -> Element {
                 trimmed.to_string()
             }
         }
-        None if url.starts_with("vmux://") => {
-            url.split(['?', '#']).next().unwrap_or(&url).to_string()
-        }
-        None => url.clone(),
+    } else if url.starts_with("vmux://") {
+        url.split(['?', '#']).next().unwrap_or(&url).to_string()
+    } else {
+        url.clone()
     };
     rsx! {
         div { class: "min-w-0 overflow-hidden pl-10 pr-2 pb-1 @max-[12rem]:pl-8 @max-[12rem]:pr-1",
-            div { class: "inline-flex max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: url,
+            div { class: "inline-flex max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: label.clone(),
                 span { class: "min-w-0 truncate whitespace-nowrap font-mono",
                     "{label}"
                 }

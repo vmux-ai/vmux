@@ -125,17 +125,16 @@ pub fn MdxBlocks(blocks: Vec<MdxBlock>) -> Element {
         for block in blocks {
             match block {
                 MdxBlock::Heading { level, text } => {
-                    let resolved = resolve_text(&text);
                     if level == 2 {
                         rsx! {
                             h3 { class: "mt-7 font-mono text-xs uppercase tracking-[0.12em] text-text-faint",
-                                "{resolved}"
+                                InlineText { text }
                             }
                         }
                     } else {
                         rsx! {
                             h3 { class: "mt-8 text-lg font-semibold tracking-[-0.01em] text-text",
-                                "{resolved}"
+                                InlineText { text }
                             }
                         }
                     }

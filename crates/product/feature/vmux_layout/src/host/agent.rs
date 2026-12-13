@@ -56,6 +56,11 @@ pub(super) struct AgentReadLayout {
     pub anchor: Option<ProcessId>,
 }
 
+#[vmux_api::agent(Copy, Eq)]
+pub(super) struct AgentSelectTab {
+    pub index: u8,
+}
+
 pub(super) struct LayoutAgentPlugin;
 
 impl Plugin for LayoutAgentPlugin {
@@ -63,12 +68,14 @@ impl Plugin for LayoutAgentPlugin {
         app.add_agent_request::<AgentFocusPane>()
             .add_agent_request::<AgentUpdateLayout>()
             .add_agent_request::<AgentOpenBeside>()
+            .add_agent_request::<AgentSelectTab>()
             .add_message::<FocusPaneRequest>()
             .add_systems(
                 Update,
                 (
                     request_focus,
                     focus_pane,
+                    select_tab,
                     update.before(crate::apply::Accept),
                 )
                     .chain()
@@ -195,6 +202,25 @@ fn focus_pane(
             continue;
         }
         commands.trigger(vmux_ecs::ActivateRequest { entity });
+    }
+}
+
+fn select_tab(
+    mut requests: MessageReader<AgentRequestMessage<AgentSelectTab>>,
+    mut focus: MessageWriter<crate::tab::FocusRequest>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for request in requests.read() {
+        let index = request.payload.index;
+        let result = if (1..=8).contains(&index) {
+            focus.write(crate::tab::FocusRequest::index(usize::from(index - 1)));
+            AgentCommandResult::Ok
+        } else {
+            AgentCommandResult::Error(format!(
+                "select_tab.index must be between 1 and 8, got {index}"
+            ))
+        };
+        responses.write(request.reply.response(result));
     }
 }
 
@@ -342,5 +368,42 @@ mod tests {
         app.update();
 
         assert_eq!(app.world().resource::<Activated>().0, vec![valid_pane]);
+    }
+
+    #[test]
+    fn select_tab_routes_valid_indices_and_rejects_out_of_range() {
+        let mut app = App::new();
+        app.add_message::<AgentRequestMessage<AgentSelectTab>>()
+            .add_message::<crate::tab::FocusRequest>()
+            .add_message::<AgentCommandResponse>()
+            .add_systems(Update, select_tab);
+        let ok_id = vmux_api::protocol::AgentRequestId::new();
+        let bad_id = vmux_api::protocol::AgentRequestId::new();
+        for (request_id, index) in [(ok_id, 2), (bad_id, 0)] {
+            app.world_mut().write_message(AgentRequestMessage {
+                reply: AgentReply::new(request_id),
+                origin: CommandOrigin::Agent {
+                    sid: None,
+                    anchor: None,
+                },
+                payload: AgentSelectTab { index },
+            });
+        }
+        app.update();
+
+        let requests: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<crate::tab::FocusRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(requests, vec![crate::tab::FocusRequest::index(1)]);
+        let responses: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<AgentCommandResponse>>()
+            .drain()
+            .collect();
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses[0].result, AgentCommandResult::Ok);
+        assert!(matches!(responses[1].result, AgentCommandResult::Error(_)));
     }
 }

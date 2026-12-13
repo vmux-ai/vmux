@@ -224,7 +224,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "drawer",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "Drawer",
             description: "Four-side slide-in modal overlay with `use_presence` enter/exit transitions, Tab `FocusTrap`, and scroll locking.",
             code: CODE_DRAWER,
@@ -263,7 +263,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "combobox",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "Combobox",
             description: "Searchable single and multi-select combobox with removable chips, keyboard stepping, and Backspace tag removal.",
             code: CODE_COMBOBOX,
@@ -285,7 +285,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "number-field",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "NumberField",
             description: "Bounded numeric stepper with `-`/`+` buttons, precision rounding, tabular numerals, and Arrow/PageUp/PageDown/Home/End keyboard support.",
             code: CODE_NUMBER_FIELD,
@@ -308,7 +308,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "toggle-group",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "Toggle & ToggleGroup",
             description: "Pressable toolbar toggle buttons in Single or Multiple selection modes with `aria-pressed` semantics.",
             code: CODE_TOGGLE_GROUP,
@@ -356,7 +356,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "hover-card",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "HoverCard",
             description: "Delayed hover preview card with close grace period so pointers can move onto the card content without dismissal.",
             code: CODE_HOVER_CARD,
@@ -382,7 +382,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "scroll-area",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "ScrollArea",
             description: "Cross-platform hover-reveal translucent scrollbar container powered by `--scrollbar-thumb` tokens.",
             code: CODE_SCROLL_AREA,
@@ -404,7 +404,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "tag",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "Tag",
             description: "Removable semantic chips across all 6 tone ramps for filters, labels, and multi-select values.",
             code: CODE_TAG,
@@ -444,7 +444,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "meter",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "Meter & Spinner",
             description: "Threshold-aware `role=\"meter\"` capacity gauge alongside accessible `Spinner` sizes.",
             code: CODE_METER,
@@ -483,7 +483,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "context-menu",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "ContextMenu",
             description: "Right-click contextual action menu with roving keyboard navigation and viewport-aware placement.",
             code: CODE_CONTEXT_MENU,
@@ -507,7 +507,7 @@ pub(super) fn ParityAdvancedSections() -> Element {
 
         ShowcaseSection {
             slug: "markdown-view",
-            category: "Parity & Advanced",
+            category: "Controls",
             title: "MarkdownView",
             description: "Theme-aware prose, code fence, table, and blockquote renderer powered by `vmux_markdown`.",
             code: CODE_MARKDOWN_VIEW,

@@ -13,87 +13,150 @@ body_key: fw-ecs-body
   <Card title_key="fw-ecs-layer-driver-title" body_key="fw-ecs-layer-driver-body" mono="true" />
 </Cards>
 
-```rust label="src/todo.rs" toast="toast-code-copied"
-#[derive(Component, Clone)]
-pub struct TodoItem {
-    pub title: String,
-    pub done: bool,
-}
+```rust label="src/counter.rs" toast="toast-code-copied"
+use bevy_ecs::prelude::*;
+use vmux_sdk::prelude::*;
+
+#[derive(Component)]
+pub struct Counter;
+
+#[derive(Component)]
+pub struct Count(pub i32);
+
+#[derive(Component)]
+pub struct Locked;
+
+#[derive(Resource, Default)]
+pub struct TotalCount(pub i32);
 
 #[derive(Message, Clone)]
-pub struct SyncTodos {
+pub struct CreateCounter {
+    pub name: String,
+}
+
+#[derive(Message, Clone, Copy)]
+pub struct UpdateCount {
     pub entity: Entity,
-    pub endpoint: String,
-    pub items: Vec<TodoItem>,
+    pub delta: i32,
+}
+
+#[derive(Message, Clone, Copy)]
+pub struct DeleteCounter {
+    pub entity: Entity,
 }
 
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-enum TodoPhase {
-    Intake,
-    Sync,
+enum CounterPhase {
+    Handle,
     Project,
 }
 
-pub struct TodoPlugin;
+pub struct CounterPlugin;
 
-impl Plugin for TodoPlugin {
+impl Plugin for CounterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SyncTodos>()
-            .add_plugins(IoTaskPlugin::<TodosSynced>::default())
+        app.init_resource::<TotalCount>()
+            .add_message::<CreateCounter>()
+            .add_message::<UpdateCount>()
+            .add_message::<DeleteCounter>()
             .configure_sets(
                 Update,
-                (TodoPhase::Intake, TodoPhase::Sync, TodoPhase::Project).chain(),
+                (CounterPhase::Handle, CounterPhase::Project).chain(),
             )
-            .add_systems(Update, spawn_sync_tasks.in_set(TodoPhase::Intake))
-            .add_systems(Update, apply_sync_results.in_set(TodoPhase::Sync))
-            .add_systems(Update, project_todo_state.in_set(TodoPhase::Project));
+            .add_systems(
+                Update,
+                (create_counter, update_count, delete_counter).in_set(CounterPhase::Handle),
+            )
+            .add_systems(Update, project_total.in_set(CounterPhase::Project));
     }
 }
 
-fn spawn_sync_tasks(
-    mut requests: MessageReader<SyncTodos>,
-    runtime: Res<TokioRuntime>,
+fn create_counter(mut requests: MessageReader<CreateCounter>, mut commands: Commands) {
+    for req in requests.read() {
+        commands.spawn((Counter, Name::new(req.name.clone()), Count(0)));
+    }
+}
+
+type UnlockedCounter = (With<Counter>, Without<Locked>);
+
+fn update_count(
+    mut requests: MessageReader<UpdateCount>,
+    mut counters: Query<&mut Count, UnlockedCounter>,
+) {
+    for req in requests.read() {
+        if let Ok(mut count) = counters.get_mut(req.entity) {
+            count.0 += req.delta;
+        }
+    }
+}
+
+fn delete_counter(
+    mut requests: MessageReader<DeleteCounter>,
+    counters: Query<(), With<Counter>>,
     mut commands: Commands,
 ) {
     for req in requests.read() {
-        let (endpoint, items) = (req.endpoint.clone(), req.items.clone());
-        let task = runtime.spawn(async move {
-            let resp = reqwest::Client::new()
-                .post(&endpoint)
-                .json(&items)
-                .send()
-                .await
-                .map_err(|e| e.to_string())?;
-            resp.error_for_status()
-                .map(|r| r.status().as_u16() as u64)
-                .map_err(|e| e.to_string())
-        });
-        commands.entity(req.entity).insert(IoTask::new(task));
+        if counters.contains(req.entity) {
+            commands.entity(req.entity).despawn();
+        }
     }
+}
+
+fn project_total(counters: Query<&Count, With<Counter>>, mut total: ResMut<TotalCount>) {
+    total.0 = counters.iter().map(|count| count.0).sum();
 }
 ```
 
 <Callout kind="note" title="t:fw-ecs-rule-title">t:fw-ecs-rule-body</Callout>
 
-```rust label="src/todo/params.rs" toast="toast-code-copied"
-#[derive(SystemParam)]
-struct TodoList<'w, 's> {
-    items: Query<'w, 's, (Entity, &'static mut TodoItem)>,
+```rust label="src/counter_locks.rs" toast="toast-code-copied"
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use vmux_sdk::prelude::*;
+
+#[derive(Component)]
+pub struct Counter;
+
+#[derive(Component)]
+pub struct Locked;
+
+#[derive(Message, Clone, Copy)]
+pub struct ToggleLock {
+    pub entity: Entity,
 }
 
-impl TodoList<'_, '_> {
+#[derive(SystemParam)]
+struct CounterLocks<'w, 's> {
+    counters: Query<'w, 's, Has<Locked>, With<Counter>>,
+    commands: Commands<'w, 's>,
+}
+
+impl CounterLocks<'_, '_> {
     fn toggle(&mut self, target: Entity) -> bool {
-        if let Ok((_, mut item)) = self.items.get_mut(target) {
-            item.done = !item.done;
-            return true;
+        let Ok(is_locked) = self.counters.get(target) else {
+            return false;
+        };
+        if is_locked {
+            self.commands.entity(target).remove::<Locked>();
+        } else {
+            self.commands.entity(target).insert(Locked);
         }
-        false
+        true
     }
 }
 
-fn toggle_todos(mut events: MessageReader<ToggleTodo>, mut todos: TodoList) {
+pub struct CounterLockPlugin;
+
+impl Plugin for CounterLockPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<ToggleLock>()
+            .add_systems(Update, toggle_locks);
+    }
+}
+
+fn toggle_locks(mut events: MessageReader<ToggleLock>, mut locks: CounterLocks) {
     for ev in events.read() {
-        todos.toggle(ev.entity);
+        locks.toggle(ev.entity);
     }
 }
 ```

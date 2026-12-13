@@ -18,24 +18,8 @@ struct CuratedExample {
     code: &'static str,
 }
 
-const SHARED_EXAMPLE_CORE: &str = r#"#[vmux_api::ui_state(Default, Eq)]
-pub struct TodoUiState {
-    pub items: Vec<String>,
-}
-
-#[vmux_api::ui_event(Eq)]
-pub struct AddTodo {
-    pub title: String,
-}
-
-pub struct TodoPlugin;
-
-impl Plugin for TodoPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
-            .add_observer(on_add_todo);
-    }
-}"#;
+pub(super) const SHARED_EXAMPLE_CORE: &str =
+    include_str!("../../../examples/tests/sdk_docs/todo.rs");
 
 const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
@@ -43,42 +27,42 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
         name: "desktop_counter",
         release_cmd: "vmux release --platform macos",
         summary_key: "dx-ex-desktop",
-        code: "let config = WindowHostConfig::new(\"Todo Desktop\")\n    .size(480, 320)\n    .page_of::<TodoPageView>();\nApp::new()\n    .add_plugins((\n        DefaultPlugins.set(WindowHostPlugin::new(config)),\n        TodoPlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_desktop.rs"),
     },
     CuratedExample {
         target: "Web",
         name: "web",
         release_cmd: "vmux release --platform web",
         summary_key: "dx-ex-web",
-        code: "App::new()\n    .add_plugins((\n        ServerPlugins,\n        WebPagePlugin::bind(addr).title(\"Todo Web\"),\n        TodoPlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_web.rs"),
     },
     CuratedExample {
         target: "TUI",
         name: "tui",
         release_cmd: "vmux release --platform tui",
         summary_key: "dx-ex-tui",
-        code: "let config = TuiHostConfig::new(\"Todo TUI\").size(80, 18);\nApp::new()\n    .add_plugins((\n        MinimalPlugins,\n        FlexPlugin,\n        TuiFrameworkPlugin::new(config),\n        TodoPlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_tui.rs"),
     },
     CuratedExample {
         target: "Mobile",
         name: "mobile",
         release_cmd: "vmux bundle --platform ios",
         summary_key: "dx-ex-mobile",
-        code: "let config = MobileHostConfig::new(\"Todo Mobile\")\n    .page_of::<TodoPageView>();\nApp::new()\n    .add_plugins((\n        MobilePlugins.set(MobileHostPlugin::new(config)),\n        TodoPlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_mobile.rs"),
     },
     CuratedExample {
         target: "Service",
         name: "service",
         release_cmd: "vmux release --platform service",
         summary_key: "dx-ex-service",
-        code: "App::new()\n    .add_plugins((\n        ServerPlugins.set(HeadlessRunnerPlugin::default()),\n        HttpServerPlugin,\n        TodoPlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_service.rs"),
     },
     CuratedExample {
         target: "JS/TS",
         name: "js_todo",
         release_cmd: "vmux bundle",
         summary_key: "dx-ex-js",
-        code: "App::new()\n    .add_plugins((\n        ServerPlugins,\n        HttpServerPlugin,\n        TodoPlugin,\n        UiHttpBridgePlugin,\n    ))\n    .run();",
+        code: include_str!("../../../examples/tests/sdk_docs/client_js.rs"),
     },
 ];
 
@@ -328,31 +312,8 @@ pub fn ExtendWorkflowSteps() -> Element {
     let step = &WORKFLOW_STEPS[current];
 
     rsx! {
-        div { class: "mt-6 space-y-4",
-            div { role: "tablist", class: "flex flex-wrap items-center gap-1.5",
-                for (idx, item) in WORKFLOW_STEPS.iter().enumerate() {
-                    button {
-                        key: "{item.head_key}",
-                        r#type: "button",
-                        role: "tab",
-                        aria_selected: if idx == current { "true" } else { "false" },
-                        class: if idx == current {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-text shadow-xs"
-                        } else {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
-                        },
-                        onclick: move |_| active_step.set(idx),
-                        span { class: "font-mono text-[10px] text-text-faint", "0{idx + 1}" }
-                        span { InlineText { text: t(item.head_key).to_string() } }
-                    }
-                }
-            }
-
-            p { class: "max-w-2xl text-sm leading-relaxed text-text-muted",
-                InlineText { text: t(step.detail_key).to_string() }
-            }
-
-            div { class: "code-surface group group/try overflow-hidden rounded-xl border",
+        div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+            div { class: "code-surface group group/try min-w-0 overflow-hidden rounded-xl border",
                 div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
                     div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
                         span { class: "select-none text-white/40", "$" }
@@ -372,6 +333,56 @@ pub fn ExtendWorkflowSteps() -> Element {
                         class: "animate-panel-reveal block font-mono text-xs leading-6 sm:text-[13px]",
                         for line in step.preview_lines {
                             TerminalOutputLine { line }
+                        }
+                    }
+                }
+            }
+            ol {
+                role: "tablist",
+                aria_label: "Workflow steps",
+                class: "m-0 flex list-none flex-col border-l border-border",
+                for (idx, item) in WORKFLOW_STEPS.iter().enumerate() {
+                    li { key: "{item.head_key}",
+                        button {
+                            r#type: "button",
+                            role: "tab",
+                            aria_selected: if idx == current { "true" } else { "false" },
+                            class: if idx == current {
+                                "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                            } else {
+                                "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                            },
+                            onclick: move |_| active_step.set(idx),
+                            span {
+                                class: if idx == current {
+                                    "shrink-0 font-mono text-[11px] text-text"
+                                } else {
+                                    "shrink-0 font-mono text-[11px] text-text-faint"
+                                },
+                                "0{idx + 1}"
+                            }
+                            div { class: "min-w-0 flex-1",
+                                p {
+                                    class: if idx == current {
+                                        "text-sm font-medium text-text"
+                                    } else {
+                                        "text-sm font-medium text-text-muted"
+                                    },
+                                    InlineText { text: t(item.head_key).to_string() }
+                                }
+                                div {
+                                    class: if idx == current {
+                                        "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    } else {
+                                        "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                    },
+                                    div { class: "overflow-hidden",
+                                        p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                            InlineText { text: t(item.detail_key).to_string() }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -515,7 +526,7 @@ pub fn ExamplesGrid() -> Element {
     let mut active_idx = use_signal(|| 0usize);
     let current = active_idx().min(CURATED_EXAMPLES.len().saturating_sub(1));
     let labels: Vec<&'static str> = CURATED_EXAMPLES.iter().map(|e| e.target).collect();
-    let shared_html = markdown::highlight_code("rust", SHARED_EXAMPLE_CORE);
+    let shared_html = markdown::highlight_code("rust", SHARED_EXAMPLE_CORE.trim_end());
 
     rsx! {
         div { class: "mt-6 space-y-4",
@@ -523,7 +534,7 @@ pub fn ExamplesGrid() -> Element {
                 div { class: "flex items-center justify-between border-b border-white/10 bg-white/[0.04] px-4 py-2 font-mono text-[11px] text-[#9ca3af]",
                     span { "src/todo.rs · Shared ECS domain (reused unchanged across every client)" }
                     CopyButton {
-                        text: SHARED_EXAMPLE_CORE.to_string(),
+                        text: SHARED_EXAMPLE_CORE.trim_end().to_string(),
                         toast_message: t("toast-code-copied").to_string(),
                         dark_surface: true,
                     }
@@ -557,14 +568,14 @@ fn ExampleCard(example: &'static CuratedExample) -> Element {
         "js_todo" => "examples/apps/desktop/js_todo.rs".to_string(),
         other => format!("examples/apps/{other}.rs"),
     };
-    let highlighted = markdown::highlight_code("rust", example.code);
+    let highlighted = markdown::highlight_code("rust", example.code.trim_end());
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
             div { class: "code-surface group border-b border-border/80 px-4 py-3.5",
                 div { class: "mb-2 flex items-center justify-between font-mono text-[11px] text-[#9ca3af]",
                     span { "{source_path}" }
                     CopyButton {
-                        text: example.code.to_string(),
+                        text: example.code.trim_end().to_string(),
                         toast_message: t("toast-code-copied").to_string(),
                         dark_surface: true,
                     }

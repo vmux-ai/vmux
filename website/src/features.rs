@@ -313,9 +313,11 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                 } else {
                     None
                 };
+                let use_right_step_rail =
+                    item.steps.len() > 1 && !is_chapter_video && step_video_entry.is_none();
                 rsx! {
             div { class: "mt-6 space-y-3",
-                if item.steps.len() > 1 && !is_chapter_video {
+                if item.steps.len() > 1 && !is_chapter_video && !use_right_step_rail {
                     div { class: "flex flex-wrap items-center gap-1.5",
                         for (idx, step) in item.steps.iter().enumerate() {
                             {
@@ -349,119 +351,199 @@ fn FeatureSection(item: &'static FeatureItem) -> Element {
                     }
                 }
 
-                if let FeatureStage::LiveComponent(name) = &item.stage {
-                    LiveFeatureComponent {
-                        name: name.clone(),
-                        active_step: current,
-                    }
-                } else if let Some(entry) = step_video_entry {
-                    ChapterVideoPlayer {
-                        key: "{entry.slug}",
-                        entry,
-                        media_base_url: demos::catalog().effective_media_base_url().to_string(),
-                        always_mounted: false,
-                        side_chapters: entry.chapters.len() > 1,
-                    }
-                } else if let FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } = &item.stage {
-                    {
-                        let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
-                        let starts = feature_video_starts(demo_slug);
-                        let shortcuts: Vec<&'static str> = item
-                            .steps
-                            .iter()
-                            .enumerate()
-                            .map(|(idx, step)| {
-                                step.shortcut
-                                    .as_deref()
-                                    .filter(|s| !s.is_empty())
-                                    .unwrap_or_else(|| step_shortcut(&item.slug, idx))
-                            })
-                            .collect();
-                        rsx! {
-                            FeatureChapterVideo {
-                                item,
-                                video_id: video_id.clone(),
-                                src,
-                                poster: resolved_poster,
-                                alt: alt.clone(),
-                                stage_tone,
-                                starts,
-                                shortcuts,
-                                active_step,
-                                step_progress,
+                div {
+                    class: if use_right_step_rail {
+                        "grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start"
+                    } else {
+                        ""
+                    },
+                    div { class: "min-w-0",
+                        if let FeatureStage::LiveComponent(name) = &item.stage {
+                            LiveFeatureComponent {
+                                name: name.clone(),
+                                active_step: current,
                             }
-                        }
-                    }
-                } else {
-                div { class: "{stage_tone} relative",
-                    div { class: "media-window group relative",
-                        match &item.stage {
-                            FeatureStage::LiveComponent(_) | FeatureStage::ChapterVideo { .. } => rsx! {},
-                            FeatureStage::StepMedia => {
-                                match item.steps.get(current).and_then(|s| s.media.as_ref()) {
-                                    Some(StepMedia::Video { demo_slug, poster, alt }) => {
-                                        let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
-                                        let video_id = format!("features-{}-step-{}", item.slug, current + 1);
-                                        let click_id = video_id.clone();
-                                        rsx! {
-                                            video {
-                                                key: "{video_id}",
-                                                id: "{video_id}",
-                                                class: "media-blur-reveal block h-full w-full cursor-pointer object-cover",
-                                                src: "{src}",
-                                                poster: "{resolved_poster}",
-                                                autoplay: true,
-                                                muted: true,
-                                                r#loop: true,
-                                                playsinline: true,
-                                                preload: "metadata",
-                                                aria_label: "{alt}",
-                                                onclick: move |_| crate::video_hooks::toggle_play(&click_id),
-                                            }
-                                            ExpandVideoButton {
-                                                src: src.clone(),
-                                                poster: resolved_poster.clone(),
-                                                alt: alt.clone(),
-                                                video_id: Some(video_id.clone()),
-                                            }
-                                        }
-                                    }
-                                    Some(StepMedia::Screenshot { src, alt }) => {
-                                        rsx! {
-                                            ExpandableImage {
-                                                key: "{src}",
-                                                src: src.clone(),
-                                                alt: alt.clone(),
-                                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
-                                            }
-                                        }
-                                    }
-                                    None => rsx! {},
-                                }
+                        } else if let Some(entry) = step_video_entry {
+                            ChapterVideoPlayer {
+                                key: "{entry.slug}",
+                                entry,
+                                media_base_url: demos::catalog().effective_media_base_url().to_string(),
+                                always_mounted: false,
+                                side_chapters: entry.chapters.len() > 1,
                             }
-                            FeatureStage::StepScreenshots(frames) => {
-                                let (src, alt) = frames
-                                    .get(current)
-                                    .or_else(|| frames.first())
-                                    .map(|(s, a)| (s.as_str(), a.as_str()))
-                                    .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
+                        } else if let FeatureStage::ChapterVideo { video_id, demo_slug, poster, alt } = &item.stage {
+                            {
+                                let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                                let starts = feature_video_starts(demo_slug);
+                                let shortcuts: Vec<&'static str> = item
+                                    .steps
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(idx, step)| {
+                                        step.shortcut
+                                            .as_deref()
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or_else(|| step_shortcut(&item.slug, idx))
+                                    })
+                                    .collect();
                                 rsx! {
-                                    ExpandableImage {
-                                        src: src.to_string(),
-                                        alt: alt.to_string(),
-                                        class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                    FeatureChapterVideo {
+                                        item,
+                                        video_id: video_id.clone(),
+                                        src,
+                                        poster: resolved_poster,
+                                        alt: alt.clone(),
+                                        stage_tone,
+                                        starts,
+                                        shortcuts,
+                                        active_step,
+                                        step_progress,
+                                    }
+                                }
+                            }
+                        } else {
+                            div { class: "{stage_tone} relative",
+                                div { class: "media-window group relative",
+                                    match &item.stage {
+                                        FeatureStage::LiveComponent(_) | FeatureStage::ChapterVideo { .. } => rsx! {},
+                                        FeatureStage::StepMedia => {
+                                            match item.steps.get(current).and_then(|s| s.media.as_ref()) {
+                                                Some(StepMedia::Video { demo_slug, poster, alt }) => {
+                                                    let (src, resolved_poster) = feature_video_urls(demo_slug, poster);
+                                                    let video_id = format!("features-{}-step-{}", item.slug, current + 1);
+                                                    let click_id = video_id.clone();
+                                                    rsx! {
+                                                        video {
+                                                            key: "{video_id}",
+                                                            id: "{video_id}",
+                                                            class: "media-blur-reveal block h-full w-full cursor-pointer object-cover",
+                                                            src: "{src}",
+                                                            poster: "{resolved_poster}",
+                                                            autoplay: true,
+                                                            muted: true,
+                                                            r#loop: true,
+                                                            playsinline: true,
+                                                            preload: "metadata",
+                                                            aria_label: "{alt}",
+                                                            onclick: move |_| crate::video_hooks::toggle_play(&click_id),
+                                                        }
+                                                        ExpandVideoButton {
+                                                            src: src.clone(),
+                                                            poster: resolved_poster.clone(),
+                                                            alt: alt.clone(),
+                                                            video_id: Some(video_id.clone()),
+                                                        }
+                                                    }
+                                                }
+                                                Some(StepMedia::Screenshot { src, alt }) => {
+                                                    rsx! {
+                                                        ExpandableImage {
+                                                            key: "{src}",
+                                                            src: src.clone(),
+                                                            alt: alt.clone(),
+                                                            class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                                        }
+                                                    }
+                                                }
+                                                None => rsx! {},
+                                            }
+                                        }
+                                        FeatureStage::StepScreenshots(frames) => {
+                                            let (src, alt) = frames
+                                                .get(current)
+                                                .or_else(|| frames.first())
+                                                .map(|(s, a)| (s.as_str(), a.as_str()))
+                                                .unwrap_or(("/screenshots/workspace-overview.png", "Vmux workspace"));
+                                            rsx! {
+                                                ExpandableImage {
+                                                    src: src.to_string(),
+                                                    alt: alt.to_string(),
+                                                    class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
+
+                    if use_right_step_rail {
+                        ol {
+                            role: "group",
+                            aria_label: "Feature steps",
+                            class: "m-0 flex list-none flex-col border-l border-border",
+                            for (idx, step) in item.steps.iter().enumerate() {
+                                {
+                                    let shortcut = step
+                                        .shortcut
+                                        .as_deref()
+                                        .filter(|s| !s.is_empty())
+                                        .unwrap_or_else(|| step_shortcut(&item.slug, idx));
+                                    let head = t_or(&format!("feat-{}-s{}-head", item.slug, idx + 1), &step.head);
+                                    let detail = t_or(&format!("feat-{}-s{}-detail", item.slug, idx + 1), &step.detail);
+                                    rsx! {
+                                        li {
+                                            button {
+                                                r#type: "button",
+                                                aria_pressed: if idx == current { "true" } else { "false" },
+                                                class: if idx == current {
+                                                    "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                                } else {
+                                                    "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                                },
+                                                onclick: move |_| active_step.set(idx),
+                                                span {
+                                                    class: if idx == current {
+                                                        "shrink-0 font-mono text-[11px] text-text"
+                                                    } else {
+                                                        "shrink-0 font-mono text-[11px] text-text-faint"
+                                                    },
+                                                    "0{idx + 1}"
+                                                }
+                                                div { class: "min-w-0 flex-1",
+                                                    div { class: "flex flex-wrap items-baseline gap-2",
+                                                        p {
+                                                            class: if idx == current {
+                                                                "text-sm font-medium text-text"
+                                                            } else {
+                                                                "text-sm font-medium text-text-muted"
+                                                            },
+                                                            InlineText { text: head }
+                                                        }
+                                                        if !shortcut.is_empty() {
+                                                            kbd { class: "rounded border border-border bg-code-bg px-1 py-0.5 font-mono text-[10px] text-text-faint",
+                                                                "{shortcut}"
+                                                            }
+                                                        }
+                                                    }
+                                                    div {
+                                                        class: if idx == current {
+                                                            "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                                        } else {
+                                                            "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                                        },
+                                                        div { class: "overflow-hidden",
+                                                            p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                                                InlineText { text: detail }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if item.slug == "layout" {
                     LayoutLayerGuide { active_step: current }
                 } else if item.steps.len() > 1
                     && !is_chapter_video
+                    && !use_right_step_rail
                     && let Some(step) = item.steps.get(current)
                 {
                     p { class: "max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",

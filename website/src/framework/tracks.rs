@@ -7,56 +7,14 @@ use super::sections::ClientSwitcherBar;
 
 const RUST_QS_CMD: &str = "vmux new todo_app --template desktop\ncd todo_app\nvmux serve";
 
-const RUST_QS_HOST: &str = r#"use bevy_ecs::prelude::*;
-use vmux_sdk::prelude::*;
-
-fn main() {
-    App::new()
-        .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(
-                WindowHostConfig::new("Todo")
-                    .size(960, 640)
-                    .page_of::<TodoCounter>(),
-            )),
-            UiPlugin::<TodoUiState, AddTodo>::default(),
-        ))
-        .add_observer(on_add_todo)
-        .run();
-}"#;
-
-const RUST_QS_UI: &str = r#"use dioxus::prelude::*;
-use vmux_sdk::prelude::*;
-
-#[page(url = "app://todo/", title = "Todo", states = [TodoUiState], events = [AddTodo])]
-#[component]
-pub fn TodoCounter() -> Element {
-    let state = use_ui_state::<TodoUiState>().state;
-    rsx! {
-        button {
-            onclick: move |_| {
-                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
-            },
-            "Remaining: {state.read().remaining}"
-        }
-    }
-}"#;
+pub(super) const RUST_QS_HOST: &str =
+    include_str!("../../../examples/tests/sdk_docs/quickstart_desktop.rs");
 
 const JS_QS_CMD: &str =
     "vmux init --js\nvmux serve\n# Or try the built-in JS Todo example:\nvmux example js_todo";
 
-const JS_QS_HOST: &str = r#"use vmux_sdk::ecs::{UiPlugin, UiSurface};
-use vmux_sdk::http::{HttpServerPlugin, UiHttpBridgePlugin};
-use vmux_sdk::prelude::*;
-
-App::new()
-    .add_plugins((
-        ServerPlugins,
-        HttpServerPlugin,
-        UiPlugin::<TodoUiState, AddTodo>::default(),
-        UiHttpBridgePlugin,
-    ))
-    .add_observer(on_add_todo)
-    .run();"#;
+pub(super) const JS_QS_HOST: &str =
+    include_str!("../../../examples/tests/sdk_docs/quickstart_js.rs");
 
 const JS_QS_UI: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
@@ -87,24 +45,8 @@ export function App() {
   );
 }"#;
 
-const HOST_UI_DIOXUS: &str = r#"#[component]
-fn TodoPageView() -> Element {
-    let binding = use_ui_state::<TodoUiState>();
-    let state = binding.state.read();
-    rsx! {
-        ul {
-            for row in &state.items {
-                li { "{row.title}" }
-            }
-        }
-        button {
-            onclick: move |_| {
-                let _ = send_ui_event(&AddTodo { title: "Ship v1".into() });
-            },
-            "Add task"
-        }
-    }
-}"#;
+pub(super) const HOST_UI_DIOXUS: &str =
+    include_str!("../../../examples/tests/sdk_docs/state_and_events_ui.rs");
 
 const HOST_UI_REACT: &str = r#"import { createVmuxClient, defineUiEvent, defineUiState } from "@vmux/sdk";
 import { VmuxProvider, useSendUiEvent, useUiState } from "@vmux/sdk/react";
@@ -175,15 +117,9 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     toast: t("toast-command-copied").to_string(),
                 }
                 CodeBlock {
-                    label: "src/main.rs (Rust Bevy ECS Host · Binary rkyv)".to_string(),
+                    label: "src/main.rs (Complete Rust ECS Host + Dioxus UI · Binary rkyv)".to_string(),
                     lang: "rust".to_string(),
-                    code: RUST_QS_HOST.to_string(),
-                    toast: t("toast-code-copied").to_string(),
-                }
-                CodeBlock {
-                    label: "src/view.rs (Dioxus Rust UI)".to_string(),
-                    lang: "rust".to_string(),
-                    code: RUST_QS_UI.to_string(),
+                    code: RUST_QS_HOST.trim_end().to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
             }
@@ -195,9 +131,9 @@ pub fn QuickstartTrackSwitcher() -> Element {
                     toast: t("toast-command-copied").to_string(),
                 }
                 CodeBlock {
-                    label: "src/host.rs (Rust Bevy ECS Host · JSON surface)".to_string(),
+                    label: "src/main.rs (Complete Rust ECS Host · JSON HTTP Bridge)".to_string(),
                     lang: "rust".to_string(),
-                    code: JS_QS_HOST.to_string(),
+                    code: JS_QS_HOST.trim_end().to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
                 CodeBlock {
@@ -225,9 +161,9 @@ pub fn HostUiTrackSwitcher() -> Element {
             }
             div { class: if current == 0 { "block" } else { "hidden" },
                 CodeBlock {
-                    label: "src/todo/view.rs (Binary rkyv wire)".to_string(),
+                    label: "src/todo_view.rs (Binary rkyv wire)".to_string(),
                     lang: "rust".to_string(),
-                    code: HOST_UI_DIOXUS.to_string(),
+                    code: HOST_UI_DIOXUS.trim_end().to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
             }

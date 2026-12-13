@@ -19,6 +19,7 @@ use self::parity::ParityAdvancedSections;
 use self::playground::InteractivePlaygroundSection;
 use self::primitives::PrimitivesSections;
 
+mod agent_logos;
 mod data;
 mod desktop;
 mod extended;
@@ -111,16 +112,17 @@ pub(super) fn ShowcaseSection(
 
 const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
     (
-        "Guides & Tokens",
+        "Guides",
         &[
             ("quickstart", "Quickstart"),
-            ("theming", "Theming & Tokens"),
-            ("stories", "Stories & Gallery"),
-            ("design-principles", "Design Principles"),
-            ("preset-matrix", "6-Preset Matrix"),
-            ("typography-elevation", "Typography & Elevation"),
-            ("accessibility", "Accessibility & ECS"),
-            ("playground", "Props Playground"),
+            ("theming", "Tokens"),
+            ("stories", "Stories"),
+            ("design-principles", "Principles"),
+            ("preset-matrix", "Presets"),
+            ("typography", "Typography"),
+            ("elevation", "Elevation"),
+            ("accessibility", "Accessibility"),
+            ("playground", "Playground"),
         ],
     ),
     (
@@ -133,7 +135,7 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("card", "Card"),
             ("section-card", "SectionCard"),
             ("separator", "Separator"),
-            ("kbd", "Kbd & KeySequence"),
+            ("kbd", "Kbd"),
             ("progress", "Progress"),
             ("task-steps", "TaskSteps"),
             ("skeleton", "Skeleton"),
@@ -156,7 +158,7 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Overlays & Feedback",
+        "Overlays",
         &[
             ("accordion", "Accordion"),
             ("popover", "Popover"),
@@ -164,6 +166,11 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("dialog", "Dialog"),
             ("alert-dialog", "AlertDialog"),
             ("action-menu", "ActionMenu"),
+        ],
+    ),
+    (
+        "Feedback",
+        &[
             ("toast", "ToastStack"),
             ("notice", "Notice"),
             ("empty-state", "EmptyState"),
@@ -171,7 +178,7 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Navigation & Layout",
+        "Navigation",
         &[
             ("breadcrumbs", "Breadcrumbs"),
             ("tabs", "Tabs"),
@@ -182,26 +189,26 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Parity & Advanced",
+        "Controls",
         &[
             ("drawer", "Drawer"),
             ("combobox", "Combobox"),
             ("number-field", "NumberField"),
-            ("toggle-group", "Toggle & ToggleGroup"),
+            ("toggle-group", "ToggleGroup"),
             ("hover-card", "HoverCard"),
             ("scroll-area", "ScrollArea"),
             ("tag", "Tag"),
-            ("meter", "Meter & Spinner"),
+            ("meter", "Meter"),
             ("context-menu", "ContextMenu"),
             ("markdown-view", "MarkdownView"),
             ("date-picker", "DatePicker"),
             ("otp-input", "OtpInput"),
             ("range-slider", "RangeSlider"),
-            ("menu-items", "Menu Submenu & Items"),
+            ("menu-items", "Menus"),
         ],
     ),
     (
-        "Data & Viewers",
+        "Data",
         &[
             ("data-table", "DataTable"),
             ("property-grid", "PropertyGrid"),
@@ -209,8 +216,11 @@ const SIDEBAR_SECTIONS: &[(&str, &[(&str, &str)])] = &[
             ("log-viewer", "LogViewer"),
             ("kanban", "KanbanBoard"),
             ("timeline", "Timeline"),
-            ("icons", "Line Icons"),
         ],
+    ),
+    (
+        "Icons",
+        &[("icons", "Line Icons"), ("agent-logos", "ACP Agent Logos")],
     ),
 ];
 
@@ -299,9 +309,9 @@ fn GettingStartedSections() -> Element {
         }
 
         section { id: "theming", "data-ui-section": "theming", class: "scroll-mt-24 py-12",
-            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
+            p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
             h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                span { "Theming & Semantic Tokens" }
+                span { "Semantic Tokens" }
                 SectionAnchorButton { id: "theming".to_string() }
             }
             p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",
@@ -408,9 +418,9 @@ fn GettingStartedSections() -> Element {
         section { id: "stories", "data-ui-section": "stories", class: "group/try scroll-mt-24 py-12",
             div { class: "flex flex-wrap items-start justify-between gap-4",
                 div { class: "min-w-0 flex-1",
-                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Quickstart" }
+                    p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint", "Guides" }
                     h2 { class: "group/heading mt-1 flex items-center gap-2 text-2xl font-semibold tracking-[-0.02em] text-text",
-                        span { "Stories & Built-in Gallery" }
+                        span { "Component Stories" }
                         SectionAnchorButton { id: "stories".to_string() }
                     }
                     p { class: "mt-2 max-w-2xl text-sm leading-relaxed text-text-muted",

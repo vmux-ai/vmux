@@ -198,82 +198,111 @@ fn QuickstartSection() -> Element {
                 }
             }
 
-            div { role: "tablist", class: "mt-5 flex flex-wrap items-center gap-1.5",
-                for (idx, label) in step_heads.iter().enumerate() {
-                    button {
-                        key: "qs-{idx}",
-                        r#type: "button",
-                        role: "tab",
-                        aria_selected: if idx == current { "true" } else { "false" },
-                        class: if idx == current {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-text shadow-xs"
-                        } else {
-                            "action-spring inline-flex cursor-pointer items-center gap-2 rounded-full border border-border bg-bg px-3.5 py-1.5 text-xs font-medium text-text-muted hover:border-border-strong hover:text-text"
-                        },
-                        onclick: move |_| step.set(idx),
-                        span { class: "font-mono text-[10px] text-text-faint", "0{idx + 1}" }
-                        span { "{label}" }
+            div { class: "mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:items-start",
+                div { class: "min-w-0",
+                    if current == 0 {
+                        div { class: "code-surface group overflow-hidden rounded-xl border",
+                            div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
+                                div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
+                                    span { class: "select-none text-white/40", "$" }
+                                    code { class: "min-w-0 truncate text-[#f0f3f7]", "{INSTALL_CMD}" }
+                                }
+                                CopyButton {
+                                    text: INSTALL_CMD.to_string(),
+                                    toast_message: t("toast-install-copied").to_string(),
+                                    dark_surface: true,
+                                }
+                            }
+                            pre { class: "m-0 overflow-x-auto px-4 py-4",
+                                code { class: "block font-mono text-xs leading-6 text-[#cbd5e1] sm:text-[13px]",
+                                    span { class: "block",
+                                        span { class: "select-none text-white/40", "$ " }
+                                        span { class: "text-[#f0f3f7]", "vmux desktop" }
+                                        span { class: "text-[#9ca3af]", "    # launch Vmux Desktop (macOS Apple Silicon)" }
+                                    }
+                                    span { class: "block",
+                                        span { class: "select-none text-white/40", "$ " }
+                                        span { class: "text-[#f0f3f7]", "vmux tui" }
+                                        span { class: "text-[#9ca3af]", "        # launch keyboard-first terminal workspace" }
+                                    }
+                                    span { class: "block",
+                                        span { class: "select-none text-white/40", "$ " }
+                                        span { class: "text-[#f0f3f7]", "vmux start" }
+                                        span { class: "text-[#9ca3af]", "      # start or resume an ACP agent session" }
+                                    }
+                                }
+                            }
+                        }
+                    } else if current == 1 {
+                        div { class: "media-stage media-stage-agents",
+                            div { class: "media-window",
+                                ExpandableImage {
+                                    key: "qs-onboarding",
+                                    src: "/screenshots/feature-onboarding.png".to_string(),
+                                    alt: "Conversational Agent Onboarding authenticating Claude Code, Codex, Gemini CLI, or Mistral Vibe".to_string(),
+                                    class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                }
+                            }
+                        }
+                    } else {
+                        div { class: "media-stage media-stage-workspace",
+                            div { class: "media-window",
+                                ExpandableImage {
+                                    key: "qs-start",
+                                    src: "/screenshots/feature-start-page.png".to_string(),
+                                    alt: "Prompt-first Vmux Start page for opening URLs, attaching @ files, and starting ACP Sessions".to_string(),
+                                    class: "media-blur-reveal block h-full w-full object-cover".to_string(),
+                                }
+                            }
+                        }
                     }
                 }
-            }
-
-            p { class: "mt-3 max-w-2xl text-xs leading-relaxed text-text-muted sm:text-sm",
-                "{step_details[current]}"
-            }
-
-            div { class: "mt-5",
-                if current == 0 {
-                    div { class: "code-surface group overflow-hidden rounded-xl border",
-                        div { class: "flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.04] px-4 py-2.5",
-                            div { class: "flex min-w-0 flex-1 items-center gap-2 font-mono text-xs sm:text-sm",
-                                span { class: "select-none text-white/40", "$" }
-                                code { class: "min-w-0 truncate text-[#f0f3f7]", "{INSTALL_CMD}" }
-                            }
-                            CopyButton {
-                                text: INSTALL_CMD.to_string(),
-                                toast_message: t("toast-install-copied").to_string(),
-                                dark_surface: true,
-                            }
-                        }
-                        pre { class: "m-0 overflow-x-auto px-4 py-4",
-                            code { class: "block font-mono text-xs leading-6 text-[#cbd5e1] sm:text-[13px]",
-                                span { class: "block",
-                                    span { class: "select-none text-white/40", "$ " }
-                                    span { class: "text-[#f0f3f7]", "vmux desktop" }
-                                    span { class: "text-[#9ca3af]", "    # launch Vmux Desktop (macOS Apple Silicon)" }
+                ol {
+                    role: "tablist",
+                    aria_label: "Quickstart steps",
+                    class: "m-0 flex list-none flex-col border-l border-border",
+                    for (idx, label) in step_heads.iter().enumerate() {
+                        li { key: "qs-{idx}",
+                            button {
+                                r#type: "button",
+                                role: "tab",
+                                aria_selected: if idx == current { "true" } else { "false" },
+                                class: if idx == current {
+                                    "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-text py-2.5 pl-4 pr-2 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                } else {
+                                    "-ml-px relative flex w-full cursor-pointer items-baseline gap-3 border-l-2 border-transparent py-2.5 pl-4 pr-2 text-left transition-colors duration-150 hover:border-border-strong focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                                },
+                                onclick: move |_| step.set(idx),
+                                span {
+                                    class: if idx == current {
+                                        "shrink-0 font-mono text-[11px] text-text"
+                                    } else {
+                                        "shrink-0 font-mono text-[11px] text-text-faint"
+                                    },
+                                    "0{idx + 1}"
                                 }
-                                span { class: "block",
-                                    span { class: "select-none text-white/40", "$ " }
-                                    span { class: "text-[#f0f3f7]", "vmux tui" }
-                                    span { class: "text-[#9ca3af]", "        # launch keyboard-first terminal workspace" }
+                                div { class: "min-w-0 flex-1",
+                                    p {
+                                        class: if idx == current {
+                                            "text-sm font-medium text-text"
+                                        } else {
+                                            "text-sm font-medium text-text-muted"
+                                        },
+                                        "{label}"
+                                    }
+                                    div {
+                                        class: if idx == current {
+                                            "grid grid-rows-[1fr] opacity-100 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                        } else {
+                                            "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-300 ease-out"
+                                        },
+                                        div { class: "overflow-hidden",
+                                            p { class: "pt-1 text-xs leading-relaxed text-text-muted",
+                                                "{step_details[idx]}"
+                                            }
+                                        }
+                                    }
                                 }
-                                span { class: "block",
-                                    span { class: "select-none text-white/40", "$ " }
-                                    span { class: "text-[#f0f3f7]", "vmux start" }
-                                    span { class: "text-[#9ca3af]", "      # start or resume an ACP agent session" }
-                                }
-                            }
-                        }
-                    }
-                } else if current == 1 {
-                    div { class: "media-stage media-stage-agents",
-                        div { class: "media-window",
-                            ExpandableImage {
-                                key: "qs-onboarding",
-                                src: "/screenshots/feature-onboarding.png".to_string(),
-                                alt: "Conversational Agent Onboarding authenticating Claude Code, Codex, Gemini CLI, or Mistral Vibe".to_string(),
-                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
-                            }
-                        }
-                    }
-                } else {
-                    div { class: "media-stage media-stage-workspace",
-                        div { class: "media-window",
-                            ExpandableImage {
-                                key: "qs-start",
-                                src: "/screenshots/feature-start-page.png".to_string(),
-                                alt: "Prompt-first Vmux Start page for opening URLs, attaching @ files, and starting ACP Sessions".to_string(),
-                                class: "media-blur-reveal block h-full w-full object-cover".to_string(),
                             }
                         }
                     }

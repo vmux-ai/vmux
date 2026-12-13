@@ -206,7 +206,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
     rsx! {
         ShowcaseSection {
             slug: "breadcrumbs",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "Breadcrumbs",
             description: "Interactive Space › Surface › Page header breadcrumb trail with inline dropdown selectors.",
             code: CODE_BREADCRUMBS,
@@ -217,7 +217,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
 
         ShowcaseSection {
             slug: "tabs",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "Tabs",
             description: "Scrollable document tabs with variable-width sliding active pill, Arrow/Home/End keyboard navigation, dirty indicators, and close buttons.",
             code: CODE_TABS,
@@ -249,7 +249,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
 
         ShowcaseSection {
             slug: "tree-view",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "TreeView",
             description: "Virtualized hierarchical tree for repositories, Knowledge folders, and Bookmarks.",
             code: CODE_TREE_VIEW,
@@ -277,7 +277,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
 
         ShowcaseSection {
             slug: "pagination",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "Pagination",
             description: "Windowed page controls for tables, commit histories, and query results.",
             code: CODE_PAGINATION,
@@ -295,7 +295,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
 
         ShowcaseSection {
             slug: "split-pane",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "SplitPane",
             description: "Keyboard-resizable split container backed by `vmux_ecs::SplitPlugin` (focus the divider and press ArrowLeft/ArrowRight or double-click to reset).",
             code: CODE_SPLIT_PANE,
@@ -327,7 +327,7 @@ pub(super) fn NavigationLayoutSections() -> Element {
 
         ShowcaseSection {
             slug: "command-palette",
-            category: "Navigation & Layout",
+            category: "Navigation",
             title: "CommandPalette",
             description: "Keyboard-first fuzzy command bar with highlighted match spans, section labels, and shortcut hints.",
             code: CODE_COMMAND_PALETTE,

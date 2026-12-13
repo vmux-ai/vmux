@@ -474,24 +474,4 @@ pub fn CodeBlock(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_framework_mdx_sections_parse_and_render_blocks() {
-        assert_eq!(FRAMEWORK_DOCS.len(), 12);
-        for section in FRAMEWORK_DOCS.iter() {
-            assert!(!section.slug.is_empty());
-            let nav_key = format!("fw-nav-{}", section.slug);
-            assert!(
-                !crate::i18n::Locale::EnUs.lookup(&nav_key).is_empty(),
-                "missing sidebar/section heading key {nav_key}"
-            );
-            assert!(
-                !section.doc.blocks.is_empty(),
-                "{} has empty MDX body",
-                section.slug
-            );
-        }
-    }
-}
+mod tests;
