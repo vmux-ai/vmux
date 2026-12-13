@@ -25,6 +25,53 @@ pub(crate) struct EncodeJob {
 pub(crate) struct MediaDriver;
 
 impl MediaDriver {
+    pub(crate) fn resolve_demo_wallpaper(
+        explicit: Option<&Path>,
+        out_dir: &Path,
+    ) -> Result<PathBuf> {
+        if let Some(path) = explicit {
+            if !fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+                return Err(format!("wallpaper file not found: {}", path.display()).into());
+            }
+            return Ok(path.to_path_buf());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(output) = Command::new("swift")
+                .args([
+                    "-e",
+                    "import AppKit; if let s = NSScreen.main, let u = NSWorkspace.shared.desktopImageURL(for: s) { print(u.path) }",
+                ])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .output()
+                && output.status.success()
+            {
+                let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if !raw.is_empty() {
+                    let candidate = PathBuf::from(raw);
+                    if fs::metadata(&candidate).is_ok_and(|meta| meta.is_file()) {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            for fallback in [
+                "/System/Library/CoreServices/DefaultDesktop.heic",
+                "/System/Library/Desktop Pictures/Sonoma.heic",
+                "/System/Library/Desktop Pictures/Mac Blue.heic",
+                "/System/Library/Desktop Pictures/Radial Sky Blue.heic",
+            ] {
+                let candidate = PathBuf::from(fallback);
+                if fs::metadata(&candidate).is_ok_and(|meta| meta.is_file()) {
+                    return Ok(candidate);
+                }
+            }
+        }
+        let fallback = out_dir.join("frosted_wallpaper_light.png");
+        Self::ensure_frosted_wallpaper(&fallback)?;
+        Ok(fallback)
+    }
+
     pub(crate) fn ensure_frosted_wallpaper(path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

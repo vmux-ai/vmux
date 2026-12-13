@@ -91,7 +91,10 @@ impl ScreenshotDriver {
             .settings
             .iter()
             .any(|(key, value)| key == "appearance.mode" && value == "dark");
-        let shot_wallpaper = if is_dark {
+        let is_synthetic_light = wallpaper
+            .file_name()
+            .is_some_and(|name| name == "frosted_wallpaper_light.png");
+        let shot_wallpaper = if is_dark && is_synthetic_light {
             let dark_path = wallpaper.with_file_name("frosted_wallpaper_dark.png");
             MediaDriver::ensure_dark_wallpaper(&dark_path)?;
             dark_path
