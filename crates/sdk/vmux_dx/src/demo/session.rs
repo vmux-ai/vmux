@@ -15,11 +15,19 @@ use super::stage::{StageLayout, StageLayoutMut};
 
 pub(crate) struct DemoSession {
     wire: Option<McpWire>,
+    settle_ms: Vec<u64>,
 }
 
 impl DemoSession {
     pub(crate) fn new(wire: McpWire) -> Self {
-        Self { wire: Some(wire) }
+        Self {
+            wire: Some(wire),
+            settle_ms: Vec::new(),
+        }
+    }
+
+    pub(crate) fn take_settle_samples(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.settle_ms)
     }
 
     pub(crate) fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -77,8 +85,15 @@ impl DemoSession {
     pub(crate) fn wait_settled(&mut self, timeout_sec: f64) -> Option<Value> {
         let timeout = Duration::try_from_secs_f64(timeout_sec.clamp(0.0, 3600.0))
             .unwrap_or(Duration::from_secs(60));
-        let deadline = std::time::Instant::now().checked_add(timeout);
-        while deadline.is_none_or(|deadline| std::time::Instant::now() < deadline) {
+        let started = std::time::Instant::now();
+        let deadline = started.checked_add(timeout);
+        loop {
+            let now = std::time::Instant::now();
+            if deadline.is_some_and(|deadline| now >= deadline) {
+                self.settle_ms
+                    .push(now.saturating_duration_since(started).as_millis() as u64);
+                return None;
+            }
             if let Ok((false, text)) = self.call("read_layout", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&text)
                 && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
@@ -90,12 +105,13 @@ impl DemoSession {
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
                     && !StageLayout(root).is_loading()
                 {
+                    self.settle_ms
+                        .push(now.saturating_duration_since(started).as_millis() as u64);
                     return Some(snap);
                 }
             }
             thread::sleep(Duration::from_millis(150));
         }
-        None
     }
 }
 

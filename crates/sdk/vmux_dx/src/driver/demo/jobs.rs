@@ -237,6 +237,11 @@ impl Job for DemoFinalizeManifestJob {
         let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
         vmux_path::AtomicFile::write_with_mode(&manifest_path, json.as_bytes(), 0o644)
             .map_err(|e| e.to_string())?;
+        for item in &list {
+            if let Some(telemetry) = &item.telemetry {
+                println!("{}", telemetry.summary_line(&item.slug));
+            }
+        }
         println!(
             "Done. Inspect every audit_*.png contact sheet before publishing! Manifest: {}",
             manifest_path.display()

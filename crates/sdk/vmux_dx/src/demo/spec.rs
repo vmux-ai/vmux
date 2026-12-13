@@ -6,6 +6,7 @@ use crate::Result;
 
 use super::quality::StepExpect;
 pub(crate) use super::sync::ManifestSummary;
+use super::telemetry::ResourceBudget;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct ScenarioCatalog {
@@ -35,6 +36,8 @@ pub(crate) struct ScenarioDefaults {
     pub forbidden_url_patterns: Vec<String>,
     #[serde(default)]
     pub watch_paths: Vec<String>,
+    #[serde(default)]
+    pub resource_budget: Option<ResourceBudget>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -154,6 +157,8 @@ pub(crate) struct DemoSpec {
     pub bookmarks: Vec<BookmarkSeed>,
     #[serde(default)]
     pub watch_paths: Vec<String>,
+    #[serde(default)]
+    pub resource_budget: Option<ResourceBudget>,
     pub steps: Vec<StepSpec>,
 }
 
@@ -536,6 +541,7 @@ mod tests {
                 internal_scheme: "vmux://".into(),
                 forbidden_url_patterns: vec![],
                 watch_paths: vec![],
+                resource_budget: None,
             },
             agents: vec![
                 AgentSpec {
@@ -562,6 +568,7 @@ mod tests {
                 seed_note: None,
                 bookmarks: vec![],
                 watch_paths: vec![],
+                resource_budget: None,
                 steps,
             }],
             screenshots: vec![],

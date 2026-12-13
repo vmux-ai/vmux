@@ -12,6 +12,7 @@ use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
 use super::stage::{LayoutBuilder, StageLayout};
+use super::telemetry::{SamplePhase, StepLatency};
 
 pub(crate) struct DemoTerminalRunner<'a> {
     pub session: &'a mut DemoSession,
@@ -298,12 +299,7 @@ pub(crate) struct DemoStepExecutor<'a> {
 
 impl DemoStepExecutor<'_> {
     pub(crate) fn execute(&mut self, demo: &DemoSpec, step: &StepSpec) -> Result<SegmentKind> {
-        let hold = if step.hold_sec.is_finite() && step.hold_sec > 0.0 {
-            Duration::try_from_secs_f64(step.hold_sec.min(3600.0))
-                .unwrap_or_else(|_| Duration::from_secs_f64(2.8))
-        } else {
-            Duration::from_secs_f64(2.8)
-        };
+        let hold = SamplePhase::hold_duration(step.hold_sec);
         match step.action.as_str() {
             "hold" => {
                 thread::sleep(hold);
@@ -427,16 +423,18 @@ impl DemoRecorder<'_> {
         &mut self,
         demo: &DemoSpec,
         raw_dir: &Path,
-    ) -> Result<(Vec<f64>, Vec<RawSegment>)> {
+        sampler: &mut dyn FnMut(SamplePhase),
+    ) -> Result<(Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)> {
         if self.session.wait_settled(24.0).is_none() {
             return Err(format!("[{}] desktop never became ready", demo.slug).into());
         }
+        let _ = self.session.take_settle_samples();
         SpaceRenamer(self.session).rename_active(demo.space_name.as_deref());
         DemoPageActions {
             session: self.session,
         }
         .seed_bookmarks(&demo.bookmarks);
-        thread::sleep(Duration::from_secs(1));
+        SamplePhase::Setup.sleep_sampled(Duration::from_secs(1), sampler);
         let (rerr, rtxt) = self.session.call(
             "record_start",
             json!({ "max_secs": 240, "show_cursor": false }),
@@ -445,38 +443,27 @@ impl DemoRecorder<'_> {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }
         let t0 = Instant::now();
-        let mut marks = vec![0.0];
-        let mut segments = Vec::new();
-        thread::sleep(Duration::from_secs(1));
+        let (mut marks, mut segments, mut latencies) = (vec![0.0], Vec::new(), Vec::new());
+        SamplePhase::Idle.sleep_sampled(Duration::from_secs(1), sampler);
         for step in &demo.steps {
             let seg_start = t0.elapsed().as_secs_f64();
             if step.mark {
                 marks.push(seg_start.max(0.1));
             }
-            let kind = DemoStepExecutor {
-                session: self.session,
-                builder: self.builder,
-                internal_scheme: self.internal_scheme,
-            }
-            .execute(demo, step)?;
-            if let Some(expect) = &step.expect {
-                let label = format!("{}:{}", demo.slug, step.action);
-                let layout_txt = self.session.call_checked("read_layout", json!({}))?;
-                let snap: Value = serde_json::from_str(&layout_txt)?;
-                expect.verify_layout(&snap, &label)?;
-                if expect.needs_snapshot() {
-                    let dom_txt = self.session.call_checked("browser_snapshot", json!({}))?;
-                    let dom_snap: Value = serde_json::from_str(&dom_txt)?;
-                    expect.verify_snapshot(&dom_snap, &label)?;
-                }
-            }
+            let kind = self.run_step(demo, step, sampler)?;
+            let seg_end = t0.elapsed().as_secs_f64();
+            latencies.push(StepLatency {
+                action: step.action.clone(),
+                duration_ms: ((seg_end - seg_start).max(0.0) * 1000.0).round() as u64,
+                settle_ms: self.session.take_settle_samples(),
+            });
             segments.push(RawSegment {
                 start_sec: seg_start,
-                end_sec: t0.elapsed().as_secs_f64(),
+                end_sec: seg_end,
                 kind,
             });
         }
-        thread::sleep(Duration::from_millis(1500));
+        SamplePhase::Idle.sleep_sampled(Duration::from_millis(1500), sampler);
         let (serr, stxt) = self.session.call(
             "record_stop",
             json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
@@ -484,7 +471,46 @@ impl DemoRecorder<'_> {
         if serr {
             return Err(format!("[{}] record_stop failed: {stxt}", demo.slug).into());
         }
+        sampler(SamplePhase::Teardown);
         thread::sleep(Duration::from_millis(500));
-        Ok((marks, segments))
+        Ok((marks, segments, latencies))
+    }
+
+    fn run_step(
+        &mut self,
+        demo: &DemoSpec,
+        step: &StepSpec,
+        sampler: &mut dyn FnMut(SamplePhase),
+    ) -> Result<SegmentKind> {
+        sampler(SamplePhase::Action);
+        let kind = if step.action == "hold" {
+            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+            SegmentKind::Hold
+        } else {
+            DemoStepExecutor {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .execute(demo, step)?
+        };
+        sampler(if matches!(kind, SegmentKind::Hold) {
+            SamplePhase::Idle
+        } else {
+            SamplePhase::Action
+        });
+        if let Some(expect) = &step.expect {
+            let label = format!("{}:{}", demo.slug, step.action);
+            let snap: Value =
+                serde_json::from_str(&self.session.call_checked("read_layout", json!({}))?)?;
+            expect.verify_layout(&snap, &label)?;
+            if expect.needs_snapshot() {
+                let dom_snap: Value = serde_json::from_str(
+                    &self.session.call_checked("browser_snapshot", json!({}))?,
+                )?;
+                expect.verify_snapshot(&dom_snap, &label)?;
+            }
+        }
+        Ok(kind)
     }
 }

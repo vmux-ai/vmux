@@ -8,6 +8,7 @@ use crate::Result;
 use crate::demo::quality::{ChapterMarkScaler, PacingPlan, PngSurface, RawSegment};
 use crate::demo::stage::WallpaperSpec;
 use crate::demo::sync::RecordedDemo;
+use crate::demo::telemetry::DemoTelemetry;
 
 pub(crate) struct EncodeJob {
     pub slug: String,
@@ -18,6 +19,7 @@ pub(crate) struct EncodeJob {
     pub max_width: u32,
     pub agent_id: Option<String>,
     pub agent_label: Option<String>,
+    pub telemetry: Option<DemoTelemetry>,
 }
 
 pub(crate) struct MediaDriver;
@@ -139,6 +141,7 @@ impl MediaDriver {
             agent_id: job.agent_id.clone(),
             agent_label: job.agent_label.clone(),
             ui_fingerprint: None,
+            telemetry: job.telemetry.clone(),
         })
     }
 

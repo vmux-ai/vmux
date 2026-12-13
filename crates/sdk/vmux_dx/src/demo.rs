@@ -17,6 +17,7 @@ pub(crate) mod stage;
 pub(crate) mod stale;
 pub(crate) mod steps;
 pub(crate) mod sync;
+pub(crate) mod telemetry;
 
 pub(crate) struct DemoPlugin;
 
