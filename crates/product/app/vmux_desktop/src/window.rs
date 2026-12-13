@@ -40,6 +40,7 @@ impl DesktopWindow {
         }
     }
 
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) fn background_enabled_for(value: Option<&str>) -> bool {
         matches!(value, Some("1") | Some("true") | Some("yes"))
     }

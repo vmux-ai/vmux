@@ -15,7 +15,7 @@ use crate::event::{
 };
 
 use super::LayoutDropdown;
-use super::stack::{StackIcon, StackTitle};
+use super::stack::StackIcon;
 use super::state::LayoutUi;
 
 #[component]
@@ -150,16 +150,29 @@ fn CurrentPagePath(url: String) -> Element {
     ) {
         return rsx! {};
     }
-    let label = vmux_path::FileUrl::parse(&url)
+    let path_label = vmux_path::FileUrl::parse(&url)
         .and_then(|file| file.path())
         .or_else(|| vmux_git::GitUrl::parse(&url))
-        .map(vmux_path::DisplayPath::project)
-        .unwrap_or_else(|| url.clone());
-    let truncate_class = StackTitle::truncate_class(&label);
+        .map(vmux_path::DisplayPath::project);
+    let label = match path_label {
+        Some(path) => {
+            let trimmed = path.trim_end_matches('/');
+            let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
+            if segments.len() > 3 {
+                format!("…/{}", segments[segments.len() - 3..].join("/"))
+            } else {
+                trimmed.to_string()
+            }
+        }
+        None if url.starts_with("vmux://") => {
+            url.split(['?', '#']).next().unwrap_or(&url).to_string()
+        }
+        None => url.clone(),
+    };
     rsx! {
         div { class: "min-w-0 overflow-hidden pl-10 pr-2 pb-1 @max-[12rem]:pl-8 @max-[12rem]:pr-1",
             div { class: "inline-flex max-w-full min-w-0 rounded-md bg-foreground/[0.035] px-1.5 py-0.5 text-[10px] text-muted-foreground", title: url,
-                span { class: "min-w-0 {truncate_class} font-mono",
+                span { class: "min-w-0 truncate whitespace-nowrap font-mono",
                     "{label}"
                 }
             }
@@ -473,19 +486,34 @@ mod tests {
     }
 
     #[test]
-    fn current_page_path_uses_start_fade_for_file_and_git_paths() {
-        let mut dom = VirtualDom::new_with_props(
+    fn current_page_path_renders_clean_ltr_labels_and_strips_vmux_query() {
+        let mut file_dom = VirtualDom::new_with_props(
             Controls,
             ControlsProps {
-                url: "file:///tmp/vmux-demo-shot/pulse-api/src/router.rs".into(),
+                url: "file:///tmp/vmux-demo-shot/projects/pulse-api/src/router.rs".into(),
             },
         );
-        dom.provide_root_context(HostBinding(Rc::new(Host)));
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+        file_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        file_dom.rebuild_in_place();
+        let file_html = dioxus_ssr::render(&file_dom);
         assert!(
-            html.contains("truncate-fade-start"),
-            "deep file paths should preserve trailing filename via truncate-fade-start: {html}"
+            file_html.contains(">…/pulse-api/src/router.rs<")
+                && !file_html.contains("truncate-fade-start"),
+            "deep file path pill should show tail segments cleanly without RTL fade or temp prefix: {file_html}"
+        );
+
+        let mut vmux_dom = VirtualDom::new_with_props(
+            Controls,
+            ControlsProps {
+                url: "vmux://sql/?query=SELECT%201&run=1".into(),
+            },
+        );
+        vmux_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        vmux_dom.rebuild_in_place();
+        let vmux_html = dioxus_ssr::render(&vmux_dom);
+        assert!(
+            vmux_html.contains(">vmux://sql/<") && !vmux_html.contains("truncate-fade-start"),
+            "vmux:// pill should strip query params and stay LTR: {vmux_html}"
         );
     }
 }

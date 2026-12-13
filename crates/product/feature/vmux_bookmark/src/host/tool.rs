@@ -92,6 +92,7 @@ enum BookmarkPinTool {
 #[serde(deny_unknown_fields)]
 struct BookmarkFolderCreateTool {
     name: String,
+    parent: Option<String>,
 }
 
 #[derive(Message)]
@@ -229,7 +230,16 @@ fn create_folder(
         let command = if args.name.trim().is_empty() {
             Err("bookmark_folder_create.name is required".to_string())
         } else {
-            AgentRequest::encode(&CreateFolderRequest::root(args.name.clone()))
+            let request = match args
+                .parent
+                .as_deref()
+                .map(str::trim)
+                .filter(|parent| !parent.is_empty())
+            {
+                Some(parent) => CreateFolderRequest::child(args.name.clone(), parent),
+                None => CreateFolderRequest::root(args.name.clone()),
+            };
+            AgentRequest::encode(&request)
         };
         commands.entity(entity).insert(ToolCommand(command));
     }

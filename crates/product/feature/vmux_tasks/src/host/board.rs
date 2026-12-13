@@ -71,7 +71,15 @@ fn on_add(trigger: On<Add<TasksBoard>>, mut boards: Query<&mut TasksBoard>) {
         return;
     };
     board.tasks = TasksIo::list(&board.root);
-    board.selected_id = board.tasks.first().map(|task| task.id.clone());
+    board.selected_id = [
+        TaskStatus::InProgress,
+        TaskStatus::InReview,
+        TaskStatus::Backlog,
+    ]
+    .into_iter()
+    .find_map(|status| board.tasks.iter().find(|task| task.status == status))
+    .or_else(|| board.tasks.first())
+    .map(|task| task.id.clone());
     board.dirty = true;
 }
 
@@ -90,7 +98,15 @@ fn on_refresh(trigger: On<UiEvent<TasksRefreshRequest>>, mut boards: Query<&mut 
         .as_ref()
         .is_some_and(|id| board.tasks.iter().any(|task| &task.id == id))
     {
-        board.selected_id = board.tasks.first().map(|task| task.id.clone());
+        board.selected_id = [
+            TaskStatus::InProgress,
+            TaskStatus::InReview,
+            TaskStatus::Backlog,
+        ]
+        .into_iter()
+        .find_map(|status| board.tasks.iter().find(|task| task.status == status))
+        .or_else(|| board.tasks.first())
+        .map(|task| task.id.clone());
     }
     board.error = None;
     board.dirty = true;
@@ -449,5 +465,42 @@ mod tests {
             .expect("falls back to safe id");
         assert_eq!(parsed.id, "TSK-7");
         assert!(TaskItem::try_from(("../escape", "body")).is_err());
+    }
+
+    #[test]
+    fn initial_selection_prefers_active_task_over_done() {
+        let dir = tempfile::tempdir().unwrap();
+        TasksIo::write(
+            dir.path(),
+            &TaskItem {
+                id: "VMX-398".into(),
+                title: "Completed task".into(),
+                status: TaskStatus::Done,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        TasksIo::write(
+            dir.path(),
+            &TaskItem {
+                id: "VMX-401".into(),
+                title: "Active task".into(),
+                status: TaskStatus::InProgress,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut app = App::new();
+        app.add_plugins((bevy::prelude::MinimalPlugins, BoardPlugin));
+        let entity = app
+            .world_mut()
+            .spawn(TasksBoard {
+                root: dir.path().to_path_buf(),
+                ..Default::default()
+            })
+            .id();
+        app.update();
+        let board = app.world().get::<TasksBoard>(entity).unwrap();
+        assert_eq!(board.selected_id.as_deref(), Some("VMX-401"));
     }
 }
