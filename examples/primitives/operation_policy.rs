@@ -8,7 +8,7 @@ use vmux_app::prelude::*;
 // Solves overlapping async mutations on the same target: FIFO queuing for writes
 // (SerializePerTarget) and automatic cancellation of superseded fetches (SupersedePrevious).
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: OperationPolicy")
+    let mut config = DesktopConfig::new("ECS Primitive: OperationPolicy")
         .size(760, 520)
         .page(&POLICY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -17,7 +17,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             PolicyExamplePlugin,
         ))
         .run();

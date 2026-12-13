@@ -2,7 +2,7 @@ use vmux_examples::counter::{COUNTER_PAGE, CounterPlugin};
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("Vmux Counter")
+    let mut config = DesktopConfig::new("Vmux Counter")
         .size(480, 320)
         .page(&COUNTER_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -11,7 +11,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             CounterPlugin,
         ))
         .run();

@@ -6,7 +6,7 @@ use vmux_app::prelude::*;
 // Solves FIFO reader/writer coordination on a shared resource key with automatic release
 // when the holder entity is despawned.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: LeasePlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: LeasePlugin")
         .size(720, 500)
         .page(&LEASE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             LeasePlugin::<FileKey>::default(),
             LeaseExamplePlugin,
         ))

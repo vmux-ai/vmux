@@ -1,13 +1,13 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, UiIpcSet};
-use vmux_app::manifest::hosting::{Contract, HostedApplication, Package, WebHostPlugin};
+use vmux_app::manifest::hosting::{Contract, FeatureHostPlugin, HostedApplication, Package};
 use vmux_app::manifest::{FeatureManifestOwner, FeatureManifestSource, FeaturePlugin};
 use vmux_app::prelude::*;
 
 fn main() {
     // Host a manifest-validated web application alongside a native ping feature.
-    let mut config = WindowHostConfig::new("Vmux Web Host")
+    let mut config = DesktopConfig::new("Vmux Web Host")
         .size(960, 640)
         .page(&WEB_HOST_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -19,9 +19,9 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             NativePingPlugin,
-            WebHostPlugin::new(contract, package),
+            FeatureHostPlugin::new(contract, package),
         ))
         .run();
 }

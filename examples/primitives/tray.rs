@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("SDK Primitive: TrayPlugin")
+    let mut config = DesktopConfig::new("SDK Primitive: TrayPlugin")
         .size(640, 440)
         .page(&TRAY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -13,7 +13,7 @@ fn main() {
     let icon = TrayIconData::from_rgba([244, 244, 245, 255].repeat(16 * 16), 16, 16);
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             TrayPlugin::new(TrayConfig::new("Vmux SDK Tray Demo").with_icon(icon, true)),
             TrayExamplePlugin,
         ))

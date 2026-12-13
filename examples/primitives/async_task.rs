@@ -12,7 +12,7 @@ use vmux_app::prelude::*;
 // that automatically discards stale results.
 fn main() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let mut config = WindowHostConfig::new("ECS Primitive: TaskPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: TaskPlugin")
         .size(720, 520)
         .page(&TASK_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -21,7 +21,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             TaskPlugin::<String>::default(),
             AsyncTaskExamplePlugin,
         ))

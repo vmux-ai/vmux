@@ -40,7 +40,7 @@ impl PluginGroup for DefaultPlugins {
             .add(vmux_flex::FlexPlugin);
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
-        builder.add(vmux_window::WindowHostPlugin::default())
+        builder.add(vmux_window::DesktopPlugin::default())
     }
 }
 
@@ -56,7 +56,7 @@ impl PluginGroup for MobilePlugins {
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
             .add(vmux_ecs::ShutdownPlugin)
-            .add(vmux_window::MobileHostPlugin::default())
+            .add(vmux_window::MobilePlugin::default())
     }
 }
 
@@ -91,7 +91,7 @@ mod tests {
     #[cfg(feature = "ecs")]
     use bevy_app::{App, PluginGroup};
     #[cfg(feature = "window")]
-    use vmux_window::{WindowHostConfig, WindowHostPlugin};
+    use vmux_window::{DesktopConfig, DesktopPlugin};
 
     #[cfg(feature = "window")]
     use super::DefaultPlugins;
@@ -136,14 +136,14 @@ mod tests {
     #[test]
     fn default_plugins_support_headless_window_override() {
         let mut app = App::new();
-        app.add_plugins(DefaultPlugins.set(WindowHostPlugin::headless("SDK Test")));
+        app.add_plugins(DefaultPlugins.set(DesktopPlugin::headless("SDK Test")));
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
-        assert!(app.is_plugin_added::<WindowHostPlugin>());
+        assert!(app.is_plugin_added::<DesktopPlugin>());
         #[cfg(feature = "window-diagnostics")]
         assert!(app.is_plugin_added::<vmux_window::DiagnosticsPlugin>());
-        assert_eq!(app.world().resource::<WindowHostConfig>().title, "SDK Test");
+        assert_eq!(app.world().resource::<DesktopConfig>().title, "SDK Test");
     }
 
     #[cfg(feature = "window-diagnostics")]
@@ -156,7 +156,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(
             DefaultPlugins
-                .set(WindowHostPlugin::headless("SDK Diagnostics"))
+                .set(DesktopPlugin::headless("SDK Diagnostics"))
                 .set(vmux_window::DiagnosticsPlugin::new(config.clone())),
         );
         app.update();
@@ -169,7 +169,7 @@ mod tests {
         let mut disabled = App::new();
         disabled.add_plugins(
             DefaultPlugins
-                .set(WindowHostPlugin::headless("SDK No Diagnostics"))
+                .set(DesktopPlugin::headless("SDK No Diagnostics"))
                 .disable::<vmux_window::DiagnosticsPlugin>(),
         );
         disabled.update();

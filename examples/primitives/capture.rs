@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("SDK Primitive: Capture")
+    let mut config = DesktopConfig::new("SDK Primitive: Capture")
         .size(680, 460)
         .page(&CAPTURE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -12,7 +12,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             ScreenshotPlugin,
             RecordingPlugin,
             CaptureExamplePlugin,

@@ -19,7 +19,7 @@ pub use display::DisplayRelocationPlugin;
 #[cfg(feature = "relaunch")]
 pub use driver::relaunch;
 #[cfg(feature = "mobile")]
-pub use mobile::{MobileHostConfig, MobileHostPlugin, MobileRuntime};
+pub use mobile::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(all(feature = "winit", not(target_os = "ios")))]
@@ -61,7 +61,7 @@ pub mod macos_glass {
 }
 
 #[derive(Resource, Clone)]
-pub struct WindowHostConfig {
+pub struct DesktopConfig {
     pub title: String,
     pub width: u32,
     pub height: u32,
@@ -75,7 +75,7 @@ pub struct WindowHostConfig {
     pub headless: bool,
 }
 
-impl Default for WindowHostConfig {
+impl Default for DesktopConfig {
     fn default() -> Self {
         Self {
             title: String::from("Vmux App"),
@@ -93,7 +93,7 @@ impl Default for WindowHostConfig {
     }
 }
 
-impl WindowHostConfig {
+impl DesktopConfig {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -147,7 +147,7 @@ impl WindowHostConfig {
     }
 }
 
-pub struct WindowSpec<'a>(pub &'a WindowHostConfig);
+pub struct WindowSpec<'a>(pub &'a DesktopConfig);
 
 impl WindowSpec<'_> {
     pub fn primary_window(&self) -> Window {
@@ -178,19 +178,65 @@ impl WindowSpec<'_> {
 }
 
 #[derive(Default)]
-pub struct WindowHostPlugin {
-    config: WindowHostConfig,
+pub struct DesktopPlugin {
+    config: DesktopConfig,
 }
 
-impl WindowHostPlugin {
-    pub fn new(config: WindowHostConfig) -> Self {
+impl DesktopPlugin {
+    pub fn new(config: DesktopConfig) -> Self {
         Self { config }
+    }
+
+    pub fn titled(title: impl Into<String>) -> Self {
+        Self {
+            config: DesktopConfig::new(title),
+        }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: WindowHostConfig::new(title).headless(),
+            config: DesktopConfig::new(title).headless(),
         }
+    }
+
+    pub fn size(mut self, width: u32, height: u32) -> Self {
+        self.config = self.config.size(width, height);
+        self
+    }
+
+    pub fn transparent(mut self, transparent: bool) -> Self {
+        self.config = self.config.transparent(transparent);
+        self
+    }
+
+    pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
+        self.config = self.config.exit_on_last_window_close(exit);
+        self
+    }
+
+    pub fn page(mut self, page: &'static Page) -> Self {
+        self.config = self.config.page(page);
+        self
+    }
+
+    pub fn page_of<P: vmux_page::StaticPage>(mut self) -> Self {
+        self.config = self.config.page_of::<P>();
+        self
+    }
+
+    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+        self.config = self.config.appearance(appearance);
+        self
+    }
+
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.config = self.config.stylesheet(css);
+        self
+    }
+
+    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
+        self.config = self.config.asset_directory(directory);
+        self
     }
 
     fn window_plugin(&self) -> WindowPlugin {
@@ -207,7 +253,7 @@ impl WindowHostPlugin {
     }
 }
 
-impl Plugin for WindowHostPlugin {
+impl Plugin for DesktopPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<ShutdownPlugin>() {
             app.add_plugins(ShutdownPlugin);
@@ -297,7 +343,7 @@ pub struct HideAllWindowsRequest;
 pub struct ShowAllWindowsRequest;
 
 fn attach_startup_page(
-    config: Res<WindowHostConfig>,
+    config: Res<DesktopConfig>,
     primary: Query<Entity, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
@@ -327,7 +373,7 @@ struct ClosedWindowsThisFrame(bool);
 
 fn open(
     mut requests: MessageReader<OpenWindowRequest>,
-    config: Res<WindowHostConfig>,
+    config: Res<DesktopConfig>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -375,7 +421,7 @@ fn close(
 fn check_exit(
     mut closed_this_frame: ResMut<ClosedWindowsThisFrame>,
     windows: Query<Entity, With<Window>>,
-    config: Res<WindowHostConfig>,
+    config: Res<DesktopConfig>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     if !closed_this_frame.0 {
@@ -462,8 +508,8 @@ mod tests {
     #[test]
     fn startup_page_mounts_as_child_of_primary_window_with_bounds() {
         let mut app = App::new();
-        app.add_plugins(WindowHostPlugin::new(
-            WindowHostConfig::new("Demo App")
+        app.add_plugins(DesktopPlugin::new(
+            DesktopConfig::new("Demo App")
                 .size(1024, 720)
                 .page(&DEMO_PAGE)
                 .headless(),
@@ -485,7 +531,7 @@ mod tests {
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins(WindowHostPlugin::headless("Main"));
+        app.add_plugins(DesktopPlugin::headless("Main"));
         app.update();
 
         app.world_mut()
@@ -520,8 +566,8 @@ mod tests {
     #[test]
     fn open_applies_optional_dimensions_independently() {
         let mut app = App::new();
-        app.add_plugins(WindowHostPlugin::new(
-            WindowHostConfig::new("Main").size(1280, 800).headless(),
+        app.add_plugins(DesktopPlugin::new(
+            DesktopConfig::new("Main").size(1280, 800).headless(),
         ));
         app.update();
 
@@ -559,7 +605,7 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins(WindowHostPlugin::headless("First"));
+        app.add_plugins(DesktopPlugin::headless("First"));
         app.update();
 
         let first = app

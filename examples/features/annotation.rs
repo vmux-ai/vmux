@@ -6,7 +6,7 @@ use vmux_api::annotation::{
 use vmux_app::prelude::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("Vmux Annotations")
+    let mut config = DesktopConfig::new("Vmux Annotations")
         .size(920, 620)
         .page(&ANNOTATION_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -17,7 +17,7 @@ fn main() {
     App::new()
         .insert_resource(AnnotationDemoStore::seeded())
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             AnnotationDemoPlugin,
         ))
         .run();

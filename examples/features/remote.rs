@@ -13,7 +13,7 @@ use vmux_app::remote::RemoteDomainPlugin;
 
 fn main() {
     // Launch a live feature-flag evaluator for `remote.live` cloud snapshots and dev overrides.
-    let mut config = WindowHostConfig::new("Vmux Remote Admission")
+    let mut config = DesktopConfig::new("Vmux Remote Admission")
         .size(760, 440)
         .page(&REMOTE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -23,7 +23,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             RemoteDemoPlugin,
         ))
         .run();

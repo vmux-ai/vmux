@@ -24,7 +24,7 @@ fn main() {
         state.status = error;
     }
 
-    let mut config = WindowHostConfig::new("Vmux Service Pairing & Auth")
+    let mut config = DesktopConfig::new("Vmux Service Pairing & Auth")
         .size(800, 520)
         .page(&SERVICE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -35,7 +35,7 @@ fn main() {
     App::new()
         .insert_resource(state)
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             ServiceDemoPlugin,
         ))
         .run();

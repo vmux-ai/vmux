@@ -64,12 +64,13 @@ pub fn TodoPageView() -> Element {
 }
 
 pub fn run_local_desktop() {
-    let config = WindowHostConfig::new("Todo")
-        .size(960, 640)
-        .page_of::<TodoPageView>();
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(
+                DesktopPlugin::titled("Todo")
+                    .size(960, 640)
+                    .page_of::<TodoPageView>(),
+            ),
             TodoPlugin,
         ))
         .run();

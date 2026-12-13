@@ -26,7 +26,7 @@ fn main() {
     .unwrap();
     let initial_snapshot = Some(RawSnapshot::capture(&root).unwrap());
 
-    let mut config = WindowHostConfig::new("Vmux Knowledge")
+    let mut config = DesktopConfig::new("Vmux Knowledge")
         .size(760, 520)
         .page(&KNOWLEDGE_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -43,7 +43,7 @@ fn main() {
             initial_snapshot,
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             KnowledgeGraphPlugin,
             KnowledgeDemoPlugin,
         ))

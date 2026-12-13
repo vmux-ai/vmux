@@ -5,7 +5,7 @@ use vmux_app::prelude::*;
 
 fn main() {
     // Launch a searchable browser over the static vmux_gallery story catalog.
-    let mut config = WindowHostConfig::new("Vmux Gallery Catalog")
+    let mut config = DesktopConfig::new("Vmux Gallery Catalog")
         .size(900, 580)
         .page(&GALLERY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             GalleryDemoPlugin,
         ))
         .run();

@@ -18,11 +18,15 @@ use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let config = WindowHostConfig::new("__NAME__")
-        .size(960, 640)
-        .page(&HOME_PAGE);
     App::new()
-        .add_plugins((DefaultPlugins.set(WindowHostPlugin::new(config)), HomePlugin))
+        .add_plugins((
+            DefaultPlugins.set(
+                DesktopPlugin::titled("__NAME__")
+                    .size(960, 640)
+                    .page(&HOME_PAGE),
+            ),
+            HomePlugin,
+        ))
         .run();
 }
 
@@ -81,7 +85,7 @@ fn main() {
     App::new()
         .add_plugins((
             ServerPlugins,
-            WebPagePlugin::bind(addr).title("__NAME__"),
+            WebPlugin::bind(addr).title("__NAME__"),
             WebAppPlugin,
         ))
         .run();
@@ -139,9 +143,11 @@ use dioxus::prelude::{component, *};
 use vmux_sdk::prelude::*;
 
 fn main() {
-    let config = MobileHostConfig::new("__NAME__").page(&HOME_PAGE);
     App::new()
-        .add_plugins((MobilePlugins.set(MobileHostPlugin::new(config)), HomePlugin))
+        .add_plugins((
+            MobilePlugins.set(MobilePlugin::titled("__NAME__").page(&HOME_PAGE)),
+            HomePlugin,
+        ))
         .run();
 }
 
@@ -500,7 +506,7 @@ mod tests {
                 assert!(cargo.contains("dioxus = \"0.7.9\""), "{cargo}");
                 assert!(!cargo.contains("rkyv"), "{cargo}");
                 assert!(!cargo.contains("serde"), "{cargo}");
-                assert!(main_rs.contains("WebPagePlugin::bind(addr)"), "{main_rs}");
+                assert!(main_rs.contains("WebPlugin::bind(addr)"), "{main_rs}");
                 assert!(main_rs.contains("On<WebRequest>"), "{main_rs}");
                 assert!(
                     main_rs.contains("web.page(req.entity, rsx! { HomePage {} })"),
@@ -585,7 +591,7 @@ mod tests {
         let pkg_json = fs::read_to_string(plan.root.join("web/package.json")).unwrap();
         assert!(pkg_json.contains("vmux dx codegen --from-rust"));
         let main_rs = fs::read_to_string(plan.root.join("src/main.rs")).unwrap();
-        assert!(main_rs.contains("UiHttpBridgePlugin::bind(addr)"));
+        assert!(main_rs.contains("HttpBridgePlugin::bind(addr)"));
     }
 
     #[test]
@@ -614,7 +620,7 @@ mod tests {
             assert!(
                 !main_rs.contents.contains("On<Add,")
                     && !main_rs.contents.contains("On<Remove,")
-                    && !main_rs.contents.contains("UiHttpBridgeConfig"),
+                    && !main_rs.contents.contains("HttpBridgeConfig"),
                 "template {} uses invalid legacy observer or removed bridge API",
                 template.label()
             );

@@ -3,8 +3,8 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerBound,
-    HttpServerSet, Method, StatusCode, UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin,
+    HeaderName, HeaderValue, HttpBridge, HttpBridgeOps, HttpBridgePlugin, HttpReply, HttpRequest,
+    HttpResponder, HttpResponse, HttpServerBound, HttpServerSet, Method, StatusCode,
 };
 use vmux_sdk::prelude::*;
 
@@ -32,7 +32,7 @@ fn main() {
         .insert_resource(HeadlessMode(headless))
         .add_plugins((
             ServerPlugins.set(runner),
-            UiHttpBridgePlugin::bind(addr).title("Vmux JS Todo"),
+            HttpBridgePlugin::bind(addr).title("Vmux JS Todo"),
             TodoHostPlugin,
         ))
         .add_systems(Update, log_or_exit_on_bind)
@@ -239,7 +239,7 @@ fn publish_state(
 }
 
 fn serve_assets(
-    bridges: Query<&UiHttpBridge>,
+    bridges: Query<&HttpBridge>,
     mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
     let bridge = bridges.iter().next();
@@ -250,7 +250,7 @@ fn serve_assets(
         if request.uri.path().starts_with("/__vmux/ui/") {
             continue;
         }
-        if bridge.is_some_and(|bridge| !UiHttpBridgeOps(bridge).is_allowed_host(request)) {
+        if bridge.is_some_and(|bridge| !HttpBridgeOps(bridge).is_allowed_host(request)) {
             HttpReply(&mut responder).respond(
                 HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
                     HeaderName::from_static("x-content-type-options"),

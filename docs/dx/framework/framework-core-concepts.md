@@ -20,7 +20,7 @@ Vmux Framework models an entire application—state, async work, UI projections,
 Select capabilities at compile time via `vmux_app` Cargo features, and install plugins at startup via `VmuxPlugin::builder()` or directly on `App`:
 
 - **Headless / Daemon / CLI / MCP**: enable `ecs`, `jobs`, `store`, `runner`, `http-server`, `quic-server`, `manifest`, or domain cores (`layout`, `flex`, `project`, `lsp`, `extension-core`). Zero windowing or WebView dependencies are linked.
-- **Desktop Window (CEF-free)**: enable `window-native` and `ui`. `WindowHostPlugin` (`vmux_window`) provides reactive `winit` windowing, `PageHostPlugin` (`vmux_page/native` Wry + Dioxus), and `FlexPlugin`.
+- **Desktop Window (CEF-free)**: enable `window-native` and `ui`. `DesktopPlugin` (`vmux_window`) provides reactive `winit` windowing, `PageHostPlugin` (`vmux_page/native` Wry + Dioxus), and `FlexPlugin`.
 - **Full Browser**: add `browser` (`vmux_browser`) only when your application embeds Chromium web tabs.
 
 ## Shared entity vocabulary

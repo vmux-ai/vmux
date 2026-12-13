@@ -45,7 +45,7 @@ pub use vmux_history as history;
 pub use vmux_http as http;
 #[cfg(feature = "web")]
 pub use vmux_http::{
-    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
 };
 #[cfg(feature = "inspect")]
 pub use vmux_inspect as inspect;

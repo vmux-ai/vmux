@@ -22,23 +22,49 @@ use vmux_ui::transport::HostBinding;
 use vmux_ui::transport::{BytesListener, PageHost, TypedListener};
 
 #[derive(Default)]
-pub struct MobileHostPlugin {
-    config: MobileHostConfig,
+pub struct MobilePlugin {
+    config: MobileConfig,
 }
 
-impl MobileHostPlugin {
-    pub fn new(config: MobileHostConfig) -> Self {
+impl MobilePlugin {
+    pub fn new(config: MobileConfig) -> Self {
         Self { config }
+    }
+
+    pub fn titled(title: impl Into<String>) -> Self {
+        Self {
+            config: MobileConfig::new(title),
+        }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: MobileHostConfig::new(title).headless(),
+            config: MobileConfig::new(title).headless(),
         }
+    }
+
+    pub fn page(mut self, page: &'static Page) -> Self {
+        self.config = self.config.page(page);
+        self
+    }
+
+    pub fn page_of<P: StaticPage>(mut self) -> Self {
+        self.config = self.config.page_of::<P>();
+        self
+    }
+
+    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
+        self.config = self.config.appearance(appearance);
+        self
+    }
+
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.config = self.config.stylesheet(css);
+        self
     }
 }
 
-impl Plugin for MobileHostPlugin {
+impl Plugin for MobilePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<ShutdownPlugin>() {
             app.add_plugins(ShutdownPlugin);
@@ -47,7 +73,7 @@ impl Plugin for MobileHostPlugin {
             app.add_plugins(UiIpcPlugin);
         }
         app.add_message::<AppLifecycle>()
-            .insert_resource(ActiveMobileHostConfig(self.config.clone()))
+            .insert_resource(ActiveMobileConfig(self.config.clone()))
             .init_resource::<MobilePageSlot>()
             .init_resource::<MobileEmitQueue>()
             .add_systems(Startup, spawn_mobile_page)
@@ -61,7 +87,7 @@ impl Plugin for MobileHostPlugin {
 }
 
 #[derive(Clone)]
-pub struct MobileHostConfig {
+pub struct MobileConfig {
     pub title: String,
     pub startup_page: Option<&'static Page>,
     pub appearance: PageAppearance,
@@ -69,7 +95,7 @@ pub struct MobileHostConfig {
     pub headless: bool,
 }
 
-impl Default for MobileHostConfig {
+impl Default for MobileConfig {
     fn default() -> Self {
         Self {
             title: String::from("Vmux Mobile"),
@@ -81,7 +107,7 @@ impl Default for MobileHostConfig {
     }
 }
 
-impl MobileHostConfig {
+impl MobileConfig {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -126,7 +152,7 @@ impl MobileRuntime {
         app.cleanup();
         let config = app
             .world()
-            .get_resource::<ActiveMobileHostConfig>()
+            .get_resource::<ActiveMobileConfig>()
             .map(|res| res.0.clone())
             .unwrap_or_default();
         let runtime = Self(Rc::new(MobileRuntimeInner {
@@ -237,13 +263,13 @@ impl PageHost for MobileRuntime {
 
 struct MobileRuntimeInner {
     app: RefCell<App>,
-    config: MobileHostConfig,
+    config: MobileConfig,
     listeners: RefCell<ListenerRegistry>,
     lifecycle: RefCell<AppLifecycle>,
 }
 
 #[derive(Resource)]
-struct ActiveMobileHostConfig(MobileHostConfig);
+struct ActiveMobileConfig(MobileConfig);
 
 #[derive(Clone)]
 struct MobilePageHandle {
@@ -301,7 +327,7 @@ impl ListenerRegistry {
 }
 
 fn spawn_mobile_page(
-    config: Res<ActiveMobileHostConfig>,
+    config: Res<ActiveMobileConfig>,
     mut slot: ResMut<MobilePageSlot>,
     mut commands: Commands,
 ) {

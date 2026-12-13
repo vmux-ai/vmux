@@ -10,7 +10,7 @@ use vmux_app::session::{
 
 fn main() {
     // Launch a session lifecycle and prompt-queue demo using SessionDomainPlugin + QueuePlugin.
-    let mut config = WindowHostConfig::new("Vmux Sessions")
+    let mut config = DesktopConfig::new("Vmux Sessions")
         .size(760, 520)
         .page(&SESSIONS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -20,7 +20,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             SessionDomainPlugin,
             QueuePlugin,
             SessionDemoPlugin,

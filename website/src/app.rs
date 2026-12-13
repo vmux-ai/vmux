@@ -818,9 +818,9 @@ mod tests {
         assert!(!framework_html.contains("dx build --platform web --release"));
         assert!(!framework_html.contains("cargo run --release --bin service"));
         assert!(framework_html.contains("/screenshots/feature-ui-gallery.png"));
-        assert!(framework_html.contains("WindowHostPlugin"));
-        assert!(framework_html.contains("WebPagePlugin"));
-        assert!(framework_html.contains("TuiFrameworkPlugin"));
+        assert!(framework_html.contains("DesktopPlugin"));
+        assert!(framework_html.contains("WebPlugin"));
+        assert!(framework_html.contains("TuiHostPlugin"));
         assert!(framework_html.contains("TodoPlugin"));
         assert!(framework_html.contains("src/todo.rs"));
         assert!(framework_html.contains("SystemParam"));
@@ -888,7 +888,7 @@ mod tests {
                 && framework_html.contains(">Service<")
                 && framework_html.contains(">JS/TS<")
                 && framework_html.contains("@vmux/sdk")
-                && framework_html.contains("UiHttpBridgePlugin")
+                && framework_html.contains("HttpBridgePlugin")
                 && framework_html.contains("QueryPlugin")
                 && framework_html.contains("vmux release --platform tui"),
             "/framework must render 2-track Full Rust / JS SDK switchers, vmux_query, and JS/TS target"

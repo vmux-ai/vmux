@@ -9,7 +9,7 @@ use vmux_app::prelude::*;
 // Solves feature boilerplate by reusing shared rename, ordering, pin toggle, and mutually
 // exclusive status markers across every domain entity.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: Shared Vocabulary")
+    let mut config = DesktopConfig::new("ECS Primitive: Shared Vocabulary")
         .size(720, 520)
         .page(&VOCAB_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             RenamePlugin,
             OrderPlugin,
             TogglesPlugin,

@@ -7,7 +7,7 @@ use vmux_app::prelude::*;
 // Solves blocking CPU/IO work without stalling frame updates by offloading JobRequest<J>
 // to JobsPlugin and driving OperationState completion.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: JobPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: JobPlugin")
         .size(740, 520)
         .page(&JOBS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -16,7 +16,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             JobsPlugin,
             JobPlugin::<WordCount>::default(),
             JobsExamplePlugin,

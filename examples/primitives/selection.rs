@@ -6,7 +6,7 @@ use vmux_app::prelude::*;
 // Solves mutually-exclusive item selection per UI scope (e.g. sidebar files vs open tabs)
 // without manual deselection bugs.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: SelectionPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: SelectionPlugin")
         .size(680, 480)
         .page(&SELECTION_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             SelectionPlugin::<FileList>::default(),
             SelectionExamplePlugin,
         ))

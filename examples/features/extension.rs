@@ -9,7 +9,7 @@ use vmux_app::prelude::*;
 
 fn main() {
     // Launch a browser-extension catalog demo powered by ExtensionPlugin.
-    let mut config = WindowHostConfig::new("Vmux Extensions")
+    let mut config = DesktopConfig::new("Vmux Extensions")
         .size(720, 440)
         .page(&EXTENSIONS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -19,7 +19,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             ExtensionPlugin,
             ExtensionDemoPlugin,
         ))

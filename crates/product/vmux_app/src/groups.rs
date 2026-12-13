@@ -36,7 +36,7 @@ impl PluginGroup for DefaultPlugins {
         let builder = builder.add(vmux_layout::LayoutPlugin);
         #[cfg(feature = "menu")]
         let builder = builder.add(vmux_menu::MenuPlugin);
-        builder.add(vmux_window::WindowHostPlugin::default())
+        builder.add(vmux_window::DesktopPlugin::default())
     }
 }
 
@@ -72,7 +72,7 @@ mod tests {
     #[cfg(any(feature = "ecs", feature = "window"))]
     use bevy_app::PluginGroup;
     #[cfg(feature = "window")]
-    use vmux_window::{WindowHostConfig, WindowHostPlugin};
+    use vmux_window::{DesktopConfig, DesktopPlugin};
 
     #[cfg(feature = "window")]
     use super::DefaultPlugins;
@@ -108,22 +108,22 @@ mod tests {
     #[test]
     fn default_plugins_support_headless_window_override_and_disable() {
         let mut app = App::new();
-        app.add_plugins(DefaultPlugins.set(WindowHostPlugin::headless("Bootstrap Test")));
+        app.add_plugins(DefaultPlugins.set(DesktopPlugin::headless("Bootstrap Test")));
         app.update();
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
-        assert!(app.is_plugin_added::<WindowHostPlugin>());
+        assert!(app.is_plugin_added::<DesktopPlugin>());
         assert_eq!(
-            app.world().resource::<WindowHostConfig>().title,
+            app.world().resource::<DesktopConfig>().title,
             "Bootstrap Test"
         );
-        assert!(app.world().resource::<WindowHostConfig>().headless);
+        assert!(app.world().resource::<DesktopConfig>().headless);
 
         let mut no_window = App::new();
-        no_window.add_plugins(DefaultPlugins.build().disable::<WindowHostPlugin>());
+        no_window.add_plugins(DefaultPlugins.build().disable::<DesktopPlugin>());
         no_window.update();
         assert!(no_window.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
-        assert!(!no_window.is_plugin_added::<WindowHostPlugin>());
+        assert!(!no_window.is_plugin_added::<DesktopPlugin>());
     }
 
     #[cfg(any(feature = "http-server", feature = "quic-server"))]

@@ -31,7 +31,7 @@ pub use vmux_git as git;
 pub use vmux_http as http;
 #[cfg(feature = "web")]
 pub use vmux_http::{
-    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
+    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
 };
 #[cfg(feature = "jobs")]
 pub use vmux_job as job;
@@ -107,3 +107,5 @@ pub mod __private {
 
 mod groups;
 pub mod prelude;
+#[cfg(feature = "ecs")]
+pub mod widgets;

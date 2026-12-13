@@ -9,7 +9,7 @@ use vmux_app::prelude::*;
 // Solves bridging background threads into ECS via bounded messages, entity spawns,
 // and per-entity streams with automatic close detection.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: AsyncChannelPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: AsyncChannelPlugin")
         .size(820, 560)
         .page(&CHANNEL_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             AsyncChannelPlugin::message::<LogLine>().bounded(8),
             AsyncChannelPlugin::spawn::<IncomingJob>(),
             AsyncChannelPlugin::<String>::default(),

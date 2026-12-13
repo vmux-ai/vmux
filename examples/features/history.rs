@@ -6,7 +6,7 @@ use vmux_app::prelude::*;
 
 fn main() {
     // Launch a browsing history demo backed by HistoryCorePlugin.
-    let mut config = WindowHostConfig::new("Vmux History")
+    let mut config = DesktopConfig::new("Vmux History")
         .size(760, 520)
         .page(&HISTORY_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -16,7 +16,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             HistoryCorePlugin,
             HistoryDemoPlugin,
         ))

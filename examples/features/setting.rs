@@ -12,7 +12,7 @@ fn main() {
     let paths = ProfilePaths::at(Profile::named("demo"), temp.path().to_path_buf());
     let config_path = paths.settings().display().to_string();
 
-    let mut config = WindowHostConfig::new("Vmux Settings Studio")
+    let mut config = DesktopConfig::new("Vmux Settings Studio")
         .size(800, 560)
         .page(&SETTINGS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -27,7 +27,7 @@ fn main() {
             status: String::from("Loaded defaults; edits persist to temp settings.ron"),
         })
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             SettingsDemoPlugin,
         ))
         .run();

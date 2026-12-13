@@ -10,14 +10,14 @@ use vmux_ecs::{
 
 use crate::{HttpRequest, HttpResponse, HttpServer, StatusCode};
 
-use super::UiHttpOutbox;
+use super::HttpBridgeOutbox;
 
 pub(super) const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
 pub(super) const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
 pub(super) const TOKEN_HEADER: &str = "x-vmux-token";
 
 #[derive(Resource, Clone, Debug)]
-pub struct UiHttpBridgeConfig {
+pub struct HttpBridgeConfig {
     pub addr: SocketAddr,
     pub title: String,
     pub page_url: &'static str,
@@ -28,7 +28,7 @@ pub struct UiHttpBridgeConfig {
     pub max_event_bytes: usize,
 }
 
-impl Default for UiHttpBridgeConfig {
+impl Default for HttpBridgeConfig {
     fn default() -> Self {
         Self {
             addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
@@ -82,7 +82,7 @@ impl EventBodyDecoder<'_> {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct UiHttpBridge {
+pub struct HttpBridge {
     pub page: Entity,
     pub page_url: String,
     pub token: String,
@@ -123,9 +123,9 @@ impl LoopbackHost<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub struct UiHttpBridgeOps<'a>(pub &'a UiHttpBridge);
+pub struct HttpBridgeOps<'a>(pub &'a HttpBridge);
 
-impl UiHttpBridgeOps<'_> {
+impl HttpBridgeOps<'_> {
     pub fn generate_token() -> String {
         let first = uuid::Uuid::new_v4().simple();
         let second = uuid::Uuid::new_v4().simple();
@@ -133,8 +133,8 @@ impl UiHttpBridgeOps<'_> {
     }
 
     #[allow(clippy::new_ret_no_self)]
-    pub fn new(page: Entity, page_url: impl Into<String>) -> UiHttpBridge {
-        UiHttpBridge {
+    pub fn new(page: Entity, page_url: impl Into<String>) -> HttpBridge {
+        HttpBridge {
             page,
             page_url: page_url.into(),
             token: Self::generate_token(),
@@ -220,7 +220,7 @@ impl UiHttpBridgeOps<'_> {
 }
 
 pub(super) fn bind_bridge(
-    config: Res<UiHttpBridgeConfig>,
+    config: Res<HttpBridgeConfig>,
     registered: Option<Res<RegisteredUiPermissions>>,
     mut commands: Commands,
 ) {
@@ -266,7 +266,7 @@ pub(super) fn bind_bridge(
             ));
         }
     }
-    let mut bridge = UiHttpBridgeOps::new(page, config.page_url);
+    let mut bridge = HttpBridgeOps::new(page, config.page_url);
     if let Some(token) = &config.token
         && !token.is_empty()
     {
@@ -279,6 +279,6 @@ pub(super) fn bind_bridge(
         Name::new(format!("{} HTTP Bridge", config.title)),
         HttpServer::bind(config.addr),
         bridge,
-        UiHttpOutbox::default(),
+        HttpBridgeOutbox::default(),
     ));
 }

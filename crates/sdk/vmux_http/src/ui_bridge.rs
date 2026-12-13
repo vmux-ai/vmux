@@ -21,8 +21,8 @@ use crate::{
 };
 
 use ops::{EventBodyDecoder, bind_bridge};
-pub use ops::{UiHttpBridge, UiHttpBridgeConfig, UiHttpBridgeOps};
-pub use poll::UiHttpOutbox;
+pub use ops::{HttpBridge, HttpBridgeConfig, HttpBridgeOps};
+pub use poll::HttpBridgeOutbox;
 use poll::{MAX_OUTBOX_FRAMES, PollPayload};
 
 mod ops;
@@ -42,21 +42,21 @@ struct PendingUiPoll {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct UiHttpBridgePlugin {
-    config: Option<UiHttpBridgeConfig>,
+pub struct HttpBridgePlugin {
+    config: Option<HttpBridgeConfig>,
 }
 
-impl UiHttpBridgePlugin {
+impl HttpBridgePlugin {
     pub fn bind(addr: SocketAddr) -> Self {
         Self {
-            config: Some(UiHttpBridgeConfig {
+            config: Some(HttpBridgeConfig {
                 addr,
-                ..UiHttpBridgeConfig::default()
+                ..HttpBridgeConfig::default()
             }),
         }
     }
 
-    pub fn new(config: UiHttpBridgeConfig) -> Self {
+    pub fn new(config: HttpBridgeConfig) -> Self {
         Self {
             config: Some(config),
         }
@@ -64,35 +64,35 @@ impl UiHttpBridgePlugin {
 
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .title = title.into();
         self
     }
 
     pub fn page_url(mut self, url: &'static str) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .page_url = url;
         self
     }
 
     pub fn permissions(mut self, permissions: &'static [&'static str]) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .permissions = permissions;
         self
     }
 
     pub fn token(mut self, token: impl Into<String>) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .token = Some(token.into());
         self
     }
 
     pub fn allowed_origin(mut self, origin: impl Into<String>) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .allowed_origins
             .push(origin.into());
         self
@@ -100,20 +100,20 @@ impl UiHttpBridgePlugin {
 
     pub fn allow_remote(mut self, allow: bool) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .allow_remote = allow;
         self
     }
 
     pub fn max_event_bytes(mut self, max_event_bytes: usize) -> Self {
         self.config
-            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .get_or_insert_with(HttpBridgeConfig::default)
             .max_event_bytes = max_event_bytes;
         self
     }
 }
 
-impl Plugin for UiHttpBridgePlugin {
+impl Plugin for HttpBridgePlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TokioRuntimePlugin>() {
             app.add_plugins(TokioRuntimePlugin::default());
@@ -197,7 +197,7 @@ impl BridgeResponder<'_, '_> {
         entity: Entity,
         origin: Option<&str>,
         since: u64,
-        outbox: &UiHttpOutbox,
+        outbox: &HttpBridgeOutbox,
     ) {
         let payload = PollPayload(outbox).encode_since(since);
         let body = HttpResponse::json(StatusCode::OK, &payload)
@@ -212,7 +212,7 @@ impl BridgeResponder<'_, '_> {
         bridge_entity: Entity,
         origin: Option<String>,
         request: &HttpRequest,
-        outbox: &UiHttpOutbox,
+        outbox: &HttpBridgeOutbox,
         clock: &Clock,
         active_polls: &mut HashMap<Entity, usize>,
         commands: &mut Commands,
@@ -246,7 +246,7 @@ impl BridgeResponder<'_, '_> {
 
 fn capture_emit(
     trigger: On<UiEmitJsonEvent>,
-    mut bridges: Query<(Entity, &UiHttpBridge, &mut UiHttpOutbox)>,
+    mut bridges: Query<(Entity, &HttpBridge, &mut HttpBridgeOutbox)>,
     polls: Query<(Entity, &PendingUiPoll)>,
     mut responder: BridgeResponder,
     mut commands: Commands,
@@ -293,7 +293,7 @@ type PendingBridgeRequests<'w, 's> = Query<
     (Entity, Option<&'static ChildOf>, &'static HttpRequest),
     (
         With<HttpResponder>,
-        Without<UiHttpBridge>,
+        Without<HttpBridge>,
         Without<PendingUiPoll>,
     ),
 >;
@@ -302,7 +302,7 @@ type PendingBridgeRequests<'w, 's> = Query<
 fn serve(
     requests: PendingBridgeRequests,
     pending_polls: Query<&PendingUiPoll>,
-    bridges: Query<(Entity, &UiHttpBridge, &UiHttpOutbox)>,
+    bridges: Query<(Entity, &HttpBridge, &HttpBridgeOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
     clock: Res<Clock>,
     mut incoming: MessageWriter<UiReceiveRaw>,
@@ -325,7 +325,7 @@ fn serve(
         let Some((bridge_entity, bridge, outbox)) = target_bridge else {
             continue;
         };
-        let ops = UiHttpBridgeOps(bridge);
+        let ops = HttpBridgeOps(bridge);
         if !ops.is_allowed_host(request) {
             responder.reply(
                 entity,
@@ -409,7 +409,7 @@ fn serve(
 
 fn flush_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
-    bridges: Query<&UiHttpOutbox, With<UiHttpBridge>>,
+    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {
@@ -438,7 +438,7 @@ fn flush_pending_polls(
 
 fn drain_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
-    bridges: Query<&UiHttpOutbox, With<UiHttpBridge>>,
+    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {
@@ -463,7 +463,7 @@ fn drain_pending_polls(
 fn on_poll_timeout(
     trigger: On<DeadlineReached<PollTimeout>>,
     polls: Query<&PendingUiPoll>,
-    bridges: Query<&UiHttpOutbox, With<UiHttpBridge>>,
+    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {

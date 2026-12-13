@@ -6,7 +6,7 @@ use vmux_app::prelude::*;
 // Solves split-pane workspace modeling with scoped pane selection, LastActivatedAt tracking,
 // and directional neighbor queries via the PaneHierarchy SystemParam.
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitive: Panes & Hierarchy")
+    let mut config = DesktopConfig::new("ECS Primitive: Panes & Hierarchy")
         .size(760, 520)
         .page(&PANES_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -15,7 +15,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             PanesExamplePlugin,
         ))
         .run();

@@ -6,7 +6,7 @@ use vmux_app::team::{Members, RosterPlugin, Team};
 
 fn main() {
     // Launch a team roster demo powered by RosterPlugin.
-    let mut config = WindowHostConfig::new("Vmux Team Roster")
+    let mut config = DesktopConfig::new("Vmux Team Roster")
         .size(780, 520)
         .page(&TEAM_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -16,7 +16,7 @@ fn main() {
 
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             TeamDemoPlugin,
         ))
         .run();

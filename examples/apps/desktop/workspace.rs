@@ -8,7 +8,7 @@ use vmux_app::prelude::*;
 fn main() {
     // Launch a split-pane window styled with the shared Tailwind stylesheet.
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
-    let mut config = WindowHostConfig::new("Vmux Split Workspace")
+    let mut config = DesktopConfig::new("Vmux Split Workspace")
         .size(1024, 640)
         .stylesheet(vmux_examples::STYLESHEET);
     if headless {
@@ -16,7 +16,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             WorkspaceDemoPlugin { headless },
         ))
         .run();

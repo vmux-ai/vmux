@@ -2,9 +2,10 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
+use vmux_sdk::widgets::*;
 
 fn main() {
-    let mut config = WindowHostConfig::new("ECS Primitives: Toast & Tabs")
+    let mut config = DesktopConfig::new("ECS Primitives: Toast & Tabs")
         .size(760, 520)
         .page(&PLUGINS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -13,7 +14,7 @@ fn main() {
     }
     App::new()
         .add_plugins((
-            DefaultPlugins.set(WindowHostPlugin::new(config)),
+            DefaultPlugins.set(DesktopPlugin::new(config)),
             ToastPlugin,
             TabsPlugin,
             UiStatePluginsExamplePlugin,

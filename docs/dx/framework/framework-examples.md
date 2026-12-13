@@ -26,18 +26,18 @@ Examples are organized under [`examples/`](https://github.com/vmux-ai/vmux/tree/
 
 | Example | File | What it demonstrates | Command |
 |---|---|---|---|
-| Counter App | [`examples/apps/desktop/counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/counter.rs) | Minimal desktop app with `DefaultPlugins.set(WindowHostPlugin::new(...))`, `#[ui_state]`, `#[ui_event]`, and a Dioxus `Page`. | `vmux example desktop_counter` |
+| Counter App | [`examples/apps/desktop/counter.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/counter.rs) | Minimal desktop app with `DefaultPlugins.set(DesktopPlugin::new(...))`, `#[ui_state]`, `#[ui_event]`, and a Dioxus `Page`. | `vmux example desktop_counter` |
 | Notes App | [`examples/apps/desktop/notes.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/notes.rs) | Persistent multi-note desktop app combining `DefaultPlugins`, `IdentityIndexPlugin`, and `AutoSavePlugin`. | `vmux example desktop_notes` |
 | Split Workspace | [`examples/apps/desktop/workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/workspace.rs) | Multi-pane desktop workspace combining `LayoutPlugin`, `FlexPlugin`, `MenuPlugin`, and declarative `#[app_menu]`. | `vmux example desktop_workspace` |
-| Web Host App | [`examples/apps/desktop/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/web_host.rs) | `DefaultPlugins` + `WebHostPlugin` + linked Rust native plugin (`PingRequest`). | `vmux example desktop_web_host` |
-| JS Todo App | [`examples/apps/desktop/js_todo.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/js_todo.rs) | Tauri-style JS frontend (`@vmux/sdk`) paired with a Bevy ECS Host via `UiPlugin` + `UiHttpBridgePlugin`. | `vmux example js_todo` |
+| Web Host App | [`examples/apps/desktop/web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/web_host.rs) | `DefaultPlugins` + `FeatureHostPlugin` + linked Rust native plugin (`PingRequest`). | `vmux example desktop_web_host` |
+| JS Todo App | [`examples/apps/desktop/js_todo.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/js_todo.rs) | Tauri-style JS frontend (`@vmux/sdk`) paired with a Bevy ECS Host via `UiPlugin` + `HttpBridgePlugin`. | `vmux example js_todo` |
 
 ### Web, TUI, Mobile, and Service
 
 | Target | Example | File | What it demonstrates | Command |
 |---|---|---|---|---|
 | Web | Web Client | [`examples/apps/web.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/web.rs) | Server-rendered Dioxus web app + JSON API backed by canonical ECS state via `ServerPlugins` + `HttpServerPlugin`. | `vmux example web` |
-| TUI | TUI Workspace | [`examples/apps/tui.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/tui.rs) | Interactive multi-pane terminal UI built on `TuiFrameworkPlugin` (15 themes) with `FlexPlugin` and `LayoutPlugin`. | `vmux example tui` |
+| TUI | TUI Workspace | [`examples/apps/tui.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/tui.rs) | Interactive multi-pane terminal UI built on `TuiHostPlugin` (15 themes) with `FlexPlugin` and `LayoutPlugin`. | `vmux example tui` |
 | TUI | TUI DOM Workspace | [`examples/apps/tui/workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/tui/workspace.rs) | Declarative `vmux_tui_dom` multi-pane workspace with sidebar tabs, split panes, status bar, and headless SVG capture. | `vmux example tui_workspace` |
 | TUI | TUI Approval Modal | [`examples/apps/tui/approval_modal.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/tui/approval_modal.rs) | Interactive `Modal` + `Popover` agent tool-approval confirmation dialog with keyboard selection and SVG output. | `vmux example tui_approval_modal` |
 | TUI | TUI Diff Table | [`examples/apps/tui/diff_table.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/tui/diff_table.rs) | Scrollable file diff viewer and structured review table with syntax-tinted rows and headless SVG capture. | `vmux example tui_diff_table` |
@@ -103,7 +103,7 @@ Run any primitive visualizer with `vmux example <name>`.
 | `workspace_overlays` | [`examples/primitives/workspace_overlays.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/workspace_overlays.rs) | Renderer-free workspace tabs, resizable side panels, and modals via `LayoutPlugin`. |
 | `declarative_menu` | [`examples/primitives/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/declarative_menu.rs) | Typed application menus with `#[vmux_app::menu::menu]` and `MenuActionPlugin`. |
 | `external_feature` | [`examples/primitives/external_feature.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/external_feature.rs) | RON feature manifests and dependency/permission validation via `FeaturePlugin` and `CompositionPlugin`. |
-| `manifest_web_host` | [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs) | Pinned web application envelope validation and `HostedApplicationReady` via `WebHostPlugin`. |
+| `manifest_web_host` | [`examples/primitives/manifest_web_host.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/manifest_web_host.rs) | Pinned web application envelope validation and `HostedApplicationReady` via `FeatureHostPlugin`. |
 | `tray` | [`examples/primitives/tray.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/tray.rs) | System tray items and live updates via `vmux_tray::TrayPlugin`, `TrayItem`, `TrayItemUpdate`, and `TrayItemSelected`. |
 | `updater` | [`examples/primitives/updater.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/updater.rs) | Release-channel switching and manual update checks via `vmux_update::UpdatePlugin`, `UpdatePolicy`, and `UpdateStatus`. |
 | `capture` | [`examples/primitives/capture.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/capture.rs) | Window screenshot and recording plugins plus `CaptureSize`/`CropRect` geometry via `vmux_capture`. |

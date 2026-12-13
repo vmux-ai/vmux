@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 #[cfg(feature = "ui-bridge")]
 pub use ui_bridge::{
-    UiHttpBridge, UiHttpBridgeConfig, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox,
+    HttpBridge, HttpBridgeConfig, HttpBridgeOps, HttpBridgeOutbox, HttpBridgePlugin,
 };
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 use vmux_ecs::{
@@ -25,9 +25,7 @@ use vmux_ecs::{
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "web")]
-pub use web::{
-    WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
-};
+pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
 
 mod driver;
 mod message;
