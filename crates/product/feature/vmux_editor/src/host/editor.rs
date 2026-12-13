@@ -123,9 +123,15 @@ impl FileViewOps<'_> {
     }
 
     pub(crate) fn document_kind(self) -> vmux_ecs::event::FileDocumentKind {
-        match ParsedNote::supports(&self.0.path) {
-            true => vmux_ecs::event::FileDocumentKind::Markdown,
-            false => vmux_ecs::event::FileDocumentKind::Text,
+        if ParsedNote::supports(&self.0.path) {
+            vmux_ecs::event::FileDocumentKind::Markdown
+        } else if crate::host::config_form::ConfigPath(&self.0.path)
+            .format()
+            .is_some()
+        {
+            vmux_ecs::event::FileDocumentKind::Config
+        } else {
+            vmux_ecs::event::FileDocumentKind::Text
         }
     }
 }

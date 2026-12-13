@@ -40,6 +40,7 @@ pub(super) struct DocumentSignals {
     pub(super) file_view_mode: Memo<FileViewMode>,
     pub(super) view_mode_revision: Signal<u64>,
     pub(super) is_markdown: Memo<bool>,
+    pub(super) config: Memo<Option<FileConfigEvent>>,
     pub(super) reading_note: Memo<bool>,
     pub(super) edit_notice: Memo<Option<FileEditNotice>>,
     pub(super) kanban: Memo<Option<vmux_api::knowledge::KnowledgeKanbanState>>,
@@ -51,12 +52,8 @@ impl DocumentSignals {
         let handled_revision = use_signal(|| 0u64);
         let meta_state = ui.use_value(|state| state.document.meta.as_ref());
         let checkout_state = ui.use_value(|state| state.document.checkout.as_ref());
-        let read_only = use_memo(move || {
-            checkout_state
-                .read()
-                .as_ref()
-                .is_some_and(|state| state.read_only)
-        });
+        let read_only =
+            use_memo(move || checkout_state.read().as_ref().is_some_and(|s| s.read_only));
         let (path, git_path, mode, media, dir_entries, parent_entries, selected, doc_title) =
             use_document_identity(ui, meta_state);
         let error_state = ui.use_value(|state| state.document.error.as_ref());
@@ -64,20 +61,17 @@ impl DocumentSignals {
             error_state
                 .read()
                 .as_ref()
-                .map(|error| error.message.clone())
+                .map(|e| e.message.clone())
                 .unwrap_or_default()
         });
-        let error_undecodable = use_memo(move || {
-            error_state
-                .read()
-                .as_ref()
-                .is_some_and(|error| error.undecodable)
-        });
+        let error_undecodable =
+            use_memo(move || error_state.read().as_ref().is_some_and(|e| e.undecodable));
         let (document_kind, language, indent, line_ending, encoding) =
             use_document_format(ui, meta_state);
         let (preview, thumbs, theme_style, file_view_mode, view_mode_revision, edit_notice) =
             use_document_presentation(ui);
         let is_markdown = use_memo(move || document_kind() == FileDocumentKind::Markdown);
+        let config = ui.use_value(|state| state.document.config.as_ref());
         let reading_note =
             use_memo(move || file_view_mode() == FileViewMode::Note && is_markdown());
         let kanban = ui.use_value(|state| state.document.kanban.as_ref());
@@ -106,6 +100,7 @@ impl DocumentSignals {
             file_view_mode,
             view_mode_revision,
             is_markdown,
+            config,
             reading_note,
             edit_notice,
             kanban,
@@ -135,26 +130,30 @@ fn use_document_identity(
         directory_state
             .read()
             .as_ref()
-            .map(|directory| directory.path.clone())
-            .or_else(|| meta_state.read().as_ref().map(|meta| meta.path.clone()))
+            .map(|d| d.path.clone())
+            .or_else(|| meta_state.read().as_ref().map(|m| m.path.clone()))
             .unwrap_or_default()
     });
     let git_path = use_memo(move || {
         directory_state
             .read()
             .as_ref()
-            .map(|directory| directory.abs_path.clone())
-            .or_else(|| meta_state.read().as_ref().map(|meta| meta.abs_path.clone()))
+            .map(|d| d.abs_path.clone())
+            .or_else(|| meta_state.read().as_ref().map(|m| m.abs_path.clone()))
             .unwrap_or_default()
     });
     let mode = use_memo(move || {
-        if let Some(media) = media_state.read().as_ref() {
-            Mode::Media(media.kind)
-        } else if directory_state.read().is_some() {
-            Mode::Dir
-        } else {
-            Mode::Text
-        }
+        media_state
+            .read()
+            .as_ref()
+            .map(|media| Mode::Media(media.kind))
+            .unwrap_or_else(|| {
+                if directory_state.read().is_some() {
+                    Mode::Dir
+                } else {
+                    Mode::Text
+                }
+            })
     });
     let media = use_memo(move || media_state.read().as_ref().cloned());
     let dir_entries = use_memo(move || {

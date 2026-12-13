@@ -199,7 +199,9 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         .center_row((ws.cn.cursor)().row, (ws.vp.cell_dims)().height);
                     EditorFocus::file();
                 }
-                FileViewMode::Note | FileViewMode::Diff => EditorFocus::container(),
+                FileViewMode::Note | FileViewMode::Form | FileViewMode::Diff => {
+                    EditorFocus::container()
+                }
             }
         })
     });
