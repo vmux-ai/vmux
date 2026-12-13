@@ -140,7 +140,7 @@ pub fn CounterPageView() -> Element {
 
 | t:fw-ipc-col-transport | t:fw-ipc-col-where | t:fw-ipc-col-wire |
 | --- | --- | --- |
-| `window.vmux` | Native Vmux WebViews (`WindowHostPlugin`) | Binary `rkyv` (Dioxus) · JSON (`UiSurface::json()`) |
+| `window.vmux` | Native Vmux WebViews (`WindowHostPlugin`) | Binary `rkyv` (Dioxus) · JSON (`UiWireFormat::Json`) |
 | `window.cef` | Vmux Desktop Chromium panes | JSON envelopes (`UiEmitJsonEvent`) |
 | `UiHttpBridgePlugin` | Vite / Next.js dev servers & standalone browsers | `/__vmux/ui/{ready,event,poll}` + per-session token & CORS allowlist |
 

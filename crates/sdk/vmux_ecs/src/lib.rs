@@ -209,9 +209,10 @@ pub use tree::{
 };
 #[cfg(feature = "ui")]
 pub use ui::{
-    UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent, UiIpcBlocked, UiIpcEpoch,
-    UiIpcEventPlugin, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiIpcSet,
-    UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface, UiWireFormat,
+    RegisteredUiPermissions, UiEmitEvent, UiEmitEventOps, UiEmitJsonEvent, UiEmitReceipt, UiEvent,
+    UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcPlugin, UiIpcReady, UiIpcSet, UiPageActivated, UiPageReady, UiReceiveRaw, UiSurface,
+    UiWireFormat,
 };
 #[cfg(feature = "ui")]
 pub use ui_state::{

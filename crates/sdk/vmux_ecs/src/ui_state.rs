@@ -19,8 +19,8 @@ pub use state::{UiState, UiStateOps, UiStateWrite, UiStateWriteOps};
 use state::{UiStateCache, UiStateDelivery, UiStateDirty, UiStateMut};
 
 use crate::ui::{
-    UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
-    UiPageActivated, UiPageReady, UiWireFormat,
+    RegisteredUiPermissions, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcPlugin, UiIpcReady, UiPageActivated, UiPageReady, UiWireFormat,
 };
 
 mod bundle;
@@ -95,6 +95,18 @@ impl UiStateRegistrar for StateAppRegistrar<'_> {
                 .add_observer(retry_permission::<S>)
                 .add_observer(cache_removed::<S>)
                 .add_systems(Last, emit::<S>.in_set(UiStateEmitSet));
+            let permission: &'static [&'static str] = &[S::PERMISSION];
+            let mut registered = self
+                .app
+                .world_mut()
+                .get_resource_or_init::<RegisteredUiPermissions>();
+            if !registered
+                .0
+                .iter()
+                .any(|slice| slice.contains(&S::PERMISSION))
+            {
+                registered.0.push(permission);
+            }
         }
         if self.post_update
             && !self

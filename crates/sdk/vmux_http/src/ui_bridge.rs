@@ -1,13 +1,13 @@
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Query, Res, With,
     Without,
 };
 use bevy_ecs::system::SystemParam;
-use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
@@ -17,10 +17,11 @@ use vmux_ecs::{
 
 use crate::{
     HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerPlugin,
-    HttpServerSet, Method, StatusCode,
+    HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
 };
 
-pub use ops::{UiHttpBridge, UiHttpBridgeOps};
+use ops::{EventBodyDecoder, bind_bridge};
+pub use ops::{UiHttpBridge, UiHttpBridgeConfig, UiHttpBridgeOps};
 pub use poll::UiHttpOutbox;
 use poll::{MAX_OUTBOX_FRAMES, PollPayload};
 
@@ -40,10 +41,83 @@ struct PendingUiPoll {
     origin: Option<String>,
 }
 
-pub struct UiHttpBridgePlugin;
+#[derive(Clone, Debug, Default)]
+pub struct UiHttpBridgePlugin {
+    config: Option<UiHttpBridgeConfig>,
+}
+
+impl UiHttpBridgePlugin {
+    pub fn bind(addr: SocketAddr) -> Self {
+        Self {
+            config: Some(UiHttpBridgeConfig {
+                addr,
+                ..UiHttpBridgeConfig::default()
+            }),
+        }
+    }
+
+    pub fn new(config: UiHttpBridgeConfig) -> Self {
+        Self {
+            config: Some(config),
+        }
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .title = title.into();
+        self
+    }
+
+    pub fn page_url(mut self, url: &'static str) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .page_url = url;
+        self
+    }
+
+    pub fn permissions(mut self, permissions: &'static [&'static str]) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .permissions = permissions;
+        self
+    }
+
+    pub fn token(mut self, token: impl Into<String>) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .token = Some(token.into());
+        self
+    }
+
+    pub fn allowed_origin(mut self, origin: impl Into<String>) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .allowed_origins
+            .push(origin.into());
+        self
+    }
+
+    pub fn allow_remote(mut self, allow: bool) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .allow_remote = allow;
+        self
+    }
+
+    pub fn max_event_bytes(mut self, max_event_bytes: usize) -> Self {
+        self.config
+            .get_or_insert_with(UiHttpBridgeConfig::default)
+            .max_event_bytes = max_event_bytes;
+        self
+    }
+}
 
 impl Plugin for UiHttpBridgePlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TokioRuntimePlugin>() {
+            app.add_plugins(TokioRuntimePlugin::default());
+        }
         if !app.is_plugin_added::<HttpServerPlugin>() {
             app.add_plugins(HttpServerPlugin);
         }
@@ -65,36 +139,10 @@ impl Plugin for UiHttpBridgePlugin {
                 ),
             )
             .add_systems(Shutdown, drain_pending_polls.in_set(ShutdownSet::Drain));
-    }
-}
-
-#[derive(Deserialize)]
-struct IncomingUiEventBody {
-    id: String,
-    #[serde(default)]
-    payload: serde_json::Value,
-}
-
-struct EventBodyDecoder<'a>(&'a HttpRequest);
-
-impl EventBodyDecoder<'_> {
-    fn decode(self, max_bytes: usize) -> Result<(String, Vec<u8>), HttpResponse> {
-        if self.0.body.len() > max_bytes {
-            return Err(HttpResponse::text(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "event body too large",
-            ));
+        if let Some(config) = self.config.clone() {
+            app.insert_resource(config)
+                .add_systems(Startup, bind_bridge);
         }
-        let parsed = serde_json::from_slice::<IncomingUiEventBody>(&self.0.body)
-            .map_err(|_| HttpResponse::text(StatusCode::BAD_REQUEST, "invalid event json"))?;
-        let value = if parsed.payload.is_null() {
-            serde_json::json!({})
-        } else {
-            parsed.payload
-        };
-        let payload = serde_json::to_vec(&value)
-            .map_err(|_| HttpResponse::text(StatusCode::BAD_REQUEST, "invalid payload"))?;
-        Ok((parsed.id, payload))
     }
 }
 
@@ -337,7 +385,7 @@ fn serve(
                         ));
                         responder.reply_ok(entity, origin.as_deref());
                     }
-                    Err(err_response) => responder.reply(entity, origin.as_deref(), err_response),
+                    Err(err_response) => responder.reply(entity, origin.as_deref(), *err_response),
                 }
             }
             (Method::GET, "/__vmux/ui/poll") => {

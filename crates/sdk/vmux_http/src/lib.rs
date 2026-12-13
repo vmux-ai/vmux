@@ -14,7 +14,9 @@ pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 #[cfg(feature = "ui-bridge")]
-pub use ui_bridge::{UiHttpBridge, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox};
+pub use ui_bridge::{
+    UiHttpBridge, UiHttpBridgeConfig, UiHttpBridgeOps, UiHttpBridgePlugin, UiHttpOutbox,
+};
 use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 use vmux_ecs::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownSet,

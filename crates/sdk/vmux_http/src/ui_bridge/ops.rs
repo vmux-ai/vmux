@@ -1,9 +1,85 @@
-use bevy_ecs::prelude::{Component, Entity};
+use std::net::SocketAddr;
 
-use crate::HttpRequest;
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, Res, Resource};
+use serde::Deserialize;
+use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+use vmux_ecs::{
+    PageMetadata, RegisteredUiPermissions, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
+    UiIpcReady, UiWireFormat,
+};
+
+use crate::{HttpRequest, HttpResponse, HttpServer, StatusCode};
+
+use super::UiHttpOutbox;
 
 pub(super) const DEFAULT_MAX_EVENT_BYTES: usize = 256 * 1024;
+pub(super) const DEFAULT_PAGE_URL: &str = "http://127.0.0.1/";
 pub(super) const TOKEN_HEADER: &str = "x-vmux-token";
+
+#[derive(Resource, Clone, Debug)]
+pub struct UiHttpBridgeConfig {
+    pub addr: SocketAddr,
+    pub title: String,
+    pub page_url: &'static str,
+    pub permissions: &'static [&'static str],
+    pub token: Option<String>,
+    pub allowed_origins: Vec<String>,
+    pub allow_remote: bool,
+    pub max_event_bytes: usize,
+}
+
+impl Default for UiHttpBridgeConfig {
+    fn default() -> Self {
+        Self {
+            addr: SocketAddr::from(([127, 0, 0, 1], 3030)),
+            title: String::from("Vmux App"),
+            page_url: DEFAULT_PAGE_URL,
+            permissions: &[],
+            token: None,
+            allowed_origins: Vec::new(),
+            allow_remote: false,
+            max_event_bytes: DEFAULT_MAX_EVENT_BYTES,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct IncomingUiEventBody {
+    id: String,
+    #[serde(default)]
+    payload: serde_json::Value,
+}
+
+pub(super) struct EventBodyDecoder<'a>(pub(super) &'a HttpRequest);
+
+impl EventBodyDecoder<'_> {
+    pub(super) fn decode(self, max_bytes: usize) -> Result<(String, Vec<u8>), Box<HttpResponse>> {
+        if self.0.body.len() > max_bytes {
+            return Err(Box::new(HttpResponse::text(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "event body too large",
+            )));
+        }
+        let parsed = serde_json::from_slice::<IncomingUiEventBody>(&self.0.body).map_err(|_| {
+            Box::new(HttpResponse::text(
+                StatusCode::BAD_REQUEST,
+                "invalid event json",
+            ))
+        })?;
+        let value = if parsed.payload.is_null() {
+            serde_json::json!({})
+        } else {
+            parsed.payload
+        };
+        let payload = serde_json::to_vec(&value).map_err(|_| {
+            Box::new(HttpResponse::text(
+                StatusCode::BAD_REQUEST,
+                "invalid payload",
+            ))
+        })?;
+        Ok((parsed.id, payload))
+    }
+}
 
 #[derive(Component, Clone, Debug)]
 pub struct UiHttpBridge {
@@ -18,7 +94,7 @@ pub struct UiHttpBridge {
 struct LoopbackHost<'a>(&'a str);
 
 impl LoopbackHost<'_> {
-    fn is_valid(self) -> bool {
+    fn is_valid(&self) -> bool {
         let host_header = self.0.trim();
         let (host, port) = if let Some(rest) = host_header.strip_prefix('[') {
             let Some((ipv6, trailing)) = rest.split_once(']') else {
@@ -141,4 +217,68 @@ impl UiHttpBridgeOps<'_> {
         }
         Err(())
     }
+}
+
+pub(super) fn bind_bridge(
+    config: Res<UiHttpBridgeConfig>,
+    registered: Option<Res<RegisteredUiPermissions>>,
+    mut commands: Commands,
+) {
+    let page = commands
+        .spawn((
+            PageMetadata {
+                title: config.title.clone(),
+                url: config.page_url.to_string(),
+                icon: vmux_api::PageIcon::None,
+                bg_color: None,
+            },
+            UiEventPermissions {
+                url: config.page_url,
+                owns_subtree: false,
+                permissions: &[PageReady::PERMISSION],
+            },
+            UiIpcReady,
+            UiWireFormat::Json,
+            UiIpcGeneration(1),
+            UiIpcNavigationRevision(1),
+            UiIpcEpoch(1),
+        ))
+        .id();
+    if !config.permissions.is_empty() {
+        commands.spawn((
+            ChildOf(page),
+            UiEventPermissions {
+                url: config.page_url,
+                owns_subtree: false,
+                permissions: config.permissions,
+            },
+        ));
+    }
+    if let Some(registered) = registered {
+        for &permissions in &registered.0 {
+            commands.spawn((
+                ChildOf(page),
+                UiEventPermissions {
+                    url: config.page_url,
+                    owns_subtree: false,
+                    permissions,
+                },
+            ));
+        }
+    }
+    let mut bridge = UiHttpBridgeOps::new(page, config.page_url);
+    if let Some(token) = &config.token
+        && !token.is_empty()
+    {
+        bridge.token = token.clone();
+    }
+    bridge.allowed_origins = config.allowed_origins.clone();
+    bridge.allow_remote = config.allow_remote;
+    bridge.max_event_bytes = config.max_event_bytes;
+    commands.spawn((
+        Name::new(format!("{} HTTP Bridge", config.title)),
+        HttpServer::bind(config.addr),
+        bridge,
+        UiHttpOutbox::default(),
+    ));
 }
