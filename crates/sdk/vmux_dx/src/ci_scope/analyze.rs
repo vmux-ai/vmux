@@ -179,7 +179,9 @@ impl ScopeAnalyzer<'_> {
                             .packages
                             .iter()
                             .any(|package| package.directory.starts_with("packages/vmux-js")));
-            let consumer = file.starts_with("tests/sdk/core") || file.starts_with("tests/sdk/host");
+            let consumer = file.starts_with("tests/sdk/core")
+                || file.starts_with("tests/sdk/host")
+                || file.starts_with("tests/sdk/pure");
             if Scope::policy(file)
                 || independent
                 || consumer
