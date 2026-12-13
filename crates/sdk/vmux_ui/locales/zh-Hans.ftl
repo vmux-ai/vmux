@@ -1439,6 +1439,7 @@ inspector-view-in-ecs = 在 ECS 中查看
 inspector-agent-explain = 解释
 inspector-agent-diagnose = 诊断
 inspector-dependencies = 依赖
+inspector-dependents = 被依赖项
 inspector-pages = 页面
 inspector-tools = 工具
 inspector-targets = 目标

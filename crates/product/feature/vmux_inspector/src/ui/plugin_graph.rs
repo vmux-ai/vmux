@@ -8,11 +8,11 @@ use vmux_ui::hooks::send;
 
 use crate::InspectorSelectPluginRequest;
 
-pub(super) const NODE_W: f64 = 196.0;
-pub(super) const NODE_H: f64 = 66.0;
-const COL_GAP: f64 = 68.0;
-const ROW_GAP: f64 = 14.0;
-const CANVAS_PAD: f64 = 20.0;
+pub(super) const NODE_W: f64 = 142.0;
+pub(super) const NODE_H: f64 = 54.0;
+const COL_GAP: f64 = 30.0;
+const ROW_GAP: f64 = 10.0;
+const CANVAS_PAD: f64 = 14.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NodeHighlight {
@@ -416,7 +416,7 @@ fn PluginGraphNodeCard(node: GraphNode) -> Element {
                 span { class: "pointer-events-none absolute top-1/2 -right-1 h-2 w-2 -translate-y-1/2 rounded-full border border-background bg-foreground/45" }
             }
             span { class: "h-full w-1 shrink-0 {accent_bar}" }
-            div { class: "flex min-w-0 flex-1 flex-col justify-between px-2.5 py-2",
+            div { class: "flex min-w-0 flex-1 flex-col justify-between px-2 py-1.5",
                 div { class: "flex items-center justify-between gap-1.5",
                     span { class: "truncate text-[11px] font-semibold text-foreground", "{node.plugin.name}" }
                     span {

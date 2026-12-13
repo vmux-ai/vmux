@@ -265,6 +265,12 @@ fn EntityDetailPanel(
     let diagnose_name = detail.name.clone();
     let entity_bits = detail.entity;
     let entity_name = detail.name.clone();
+    let mut components = detail.components;
+    components.sort_by(|a, b| {
+        b.reflected
+            .cmp(&a.reflected)
+            .then_with(|| a.short_name.cmp(&b.short_name))
+    });
     rsx! {
         div { class: "space-y-3 rounded-xl bg-foreground/[0.025] p-4 text-xs",
             header { class: "space-y-1",
@@ -286,7 +292,7 @@ fn EntityDetailPanel(
                     }
                 }
                 Button {
-                    variant: ButtonVariant::Ghost,
+                    variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
                         let _ = send(&InspectorAgentActionRequest {
@@ -297,7 +303,7 @@ fn EntityDetailPanel(
                     {translate("inspector-agent-explain")}
                 }
                 Button {
-                    variant: ButtonVariant::Ghost,
+                    variant: ButtonVariant::Secondary,
                     size: ButtonSize::Xs,
                     onclick: move |_| {
                         let _ = send(&InspectorAgentActionRequest {
@@ -306,6 +312,18 @@ fn EntityDetailPanel(
                         });
                     },
                     {translate("inspector-agent-diagnose")}
+                }
+            }
+            div { class: "space-y-1.5",
+                for comp in components {
+                    ComponentCard {
+                        key: "{entity_bits}-{comp.id}",
+                        comp,
+                        runtime_label: runtime_label.clone(),
+                        entity_bits,
+                        entity_name: entity_name.clone(),
+                        mutation_unlocked,
+                    }
                 }
             }
             if !detail.relationships.is_empty() {
@@ -327,18 +345,6 @@ fn EntityDetailPanel(
                                 "{link.relation}: {link.target_name}"
                             }
                         }
-                    }
-                }
-            }
-            div { class: "space-y-1.5",
-                for comp in detail.components {
-                    ComponentCard {
-                        key: "{entity_bits}-{comp.id}",
-                        comp,
-                        runtime_label: runtime_label.clone(),
-                        entity_bits,
-                        entity_name: entity_name.clone(),
-                        mutation_unlocked,
                     }
                 }
             }

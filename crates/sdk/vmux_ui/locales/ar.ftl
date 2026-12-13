@@ -1442,6 +1442,7 @@ inspector-view-in-ecs = عرض في ECS
 inspector-agent-explain = شرح
 inspector-agent-diagnose = تشخيص
 inspector-dependencies = التبعيات
+inspector-dependents = مستخدم من قِبل
 inspector-pages = الصفحات
 inspector-tools = الأدوات
 inspector-targets = الأهداف

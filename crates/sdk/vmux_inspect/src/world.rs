@@ -132,16 +132,28 @@ impl WorldPageReader<'_> {
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
 
-        let (total_entities, observer_count, component_counts, mut matched_entities) =
-            ArchetypeScanner {
-                world: self.world,
-                search: &search,
-                component_filter: component_filter.as_deref(),
-                plugin_owner: plugin_owner.as_deref(),
-            }
-            .scan();
+        let (
+            total_entities,
+            archetype_count,
+            observer_count,
+            component_counts,
+            mut matched_entities,
+        ) = ArchetypeScanner {
+            world: self.world,
+            search: &search,
+            component_filter: component_filter.as_deref(),
+            plugin_owner: plugin_owner.as_deref(),
+        }
+        .scan();
 
-        matched_entities.sort_by_key(|entity| entity.to_bits());
+        matched_entities.sort_by_cached_key(|&entity| {
+            let name = self
+                .world
+                .get::<Name>(entity)
+                .map(|name| name.as_str())
+                .filter(|name| !name.is_empty());
+            (name.is_none(), name.unwrap_or(""), entity.to_bits())
+        });
         let total_matching = matched_entities.len() as u64;
         let offset = query.offset as usize;
         let limit = query.effective_limit();
@@ -166,7 +178,7 @@ impl WorldPageReader<'_> {
 
         let summary = WorldSummary {
             entity_count: total_entities,
-            archetype_count: self.world.archetypes().len() as u64,
+            archetype_count,
             component_type_count: component_counts.len() as u64,
             resource_count: resources.len() as u64,
             schedule_count: schedules.len() as u32,
@@ -200,6 +212,7 @@ impl ArchetypeScanner<'_> {
         &self,
     ) -> (
         u64,
+        u64,
         u32,
         HashMap<bevy_ecs::component::ComponentId, u64>,
         Vec<Entity>,
@@ -215,6 +228,7 @@ impl ArchetypeScanner<'_> {
 
         let mut component_counts: HashMap<bevy_ecs::component::ComponentId, u64> = HashMap::new();
         let mut total_entities: u64 = 0;
+        let mut archetype_count: u64 = 0;
         let mut matched_entities: Vec<Entity> = Vec::new();
         let mut observer_count: u32 = 0;
 
@@ -237,6 +251,7 @@ impl ArchetypeScanner<'_> {
                 continue;
             }
             total_entities += non_resource;
+            archetype_count += 1;
             for &comp_id in archetype.components() {
                 *component_counts.entry(comp_id).or_insert(0) += non_resource;
             }
@@ -255,6 +270,7 @@ impl ArchetypeScanner<'_> {
         }
         (
             total_entities,
+            archetype_count,
             observer_count,
             component_counts,
             matched_entities,
@@ -262,15 +278,24 @@ impl ArchetypeScanner<'_> {
     }
 
     fn matches_filters(&self, components: &[bevy_ecs::component::ComponentId]) -> bool {
-        for needle in [self.component_filter, self.plugin_owner]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(needle) = self.component_filter {
+            let matched = components.iter().any(|&id| {
+                self.world.components().get_info(id).is_some_and(|info| {
+                    let full = info.name().to_string();
+                    TypeName(&full).short().eq_ignore_ascii_case(needle)
+                        || full.eq_ignore_ascii_case(needle)
+                })
+            });
+            if !matched {
+                return false;
+            }
+        }
+        if let Some(owner) = self.plugin_owner {
             let matched = components.iter().any(|&id| {
                 self.world
                     .components()
                     .get_info(id)
-                    .is_some_and(|info| info.name().to_ascii_lowercase().contains(needle))
+                    .is_some_and(|info| info.name().to_ascii_lowercase().contains(owner))
             });
             if !matched {
                 return false;
@@ -335,9 +360,9 @@ impl EntityReader<'_> {
                 components.push(TypeName(&info.name()).short());
             }
         }
-        components.sort();
         let component_count = components.len() as u32;
-        components.truncate(8);
+        components.sort();
+        components.dedup();
         EntitySummaryRow {
             entity: entity.to_bits(),
             name,

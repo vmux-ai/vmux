@@ -1439,6 +1439,7 @@ inspector-view-in-ecs = 在 ECS 中檢視
 inspector-agent-explain = 說明
 inspector-agent-diagnose = 診斷
 inspector-dependencies = 相依項目
+inspector-dependents = 被相依項目
 inspector-pages = 頁面
 inspector-tools = 工具
 inspector-targets = 目標

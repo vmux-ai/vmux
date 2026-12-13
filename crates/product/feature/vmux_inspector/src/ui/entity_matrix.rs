@@ -75,7 +75,7 @@ pub(super) fn EntityMatrixTable(
             table { class: "w-max min-w-full border-collapse text-left text-xs",
                 thead { class: "sticky top-0 z-20 bg-card/95 backdrop-blur-sm",
                     tr { class: "border-b border-border/60",
-                        th { class: "sticky left-0 z-30 min-w-[11rem] max-w-[14rem] border-r border-border/50 bg-card/95 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                        th { class: "sticky left-0 z-30 min-w-[8.5rem] max-w-[11rem] border-r border-border/50 bg-card/95 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
                             div { class: "flex items-center justify-between gap-2",
                                 span { {translate("inspector-mutation-entity")} }
                                 span { class: "font-mono tabular-nums text-muted-foreground/70",
@@ -94,9 +94,9 @@ pub(super) fn EntityMatrixTable(
                                 let s = search.clone();
                                 let owner = plugin_owner.clone();
                                 let btn_class = if col.filtered {
-                                    "inline-flex max-w-[9rem] items-center gap-1 rounded bg-foreground px-1.5 py-0.5 font-mono text-[10px] font-medium text-background"
+                                    "inline-flex max-w-[8.5rem] items-center gap-1 rounded bg-foreground px-1.5 py-0.5 font-mono text-[10px] font-medium text-background"
                                 } else {
-                                    "inline-flex max-w-[9rem] items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
+                                    "inline-flex max-w-[8.5rem] items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"
                                 };
                                 rsx! {
                                     th {
@@ -185,10 +185,10 @@ fn EntityMatrixRow(
                     entity: Some(entity_bits),
                 });
             },
-            td { class: "sticky left-0 z-10 min-w-[11rem] max-w-[14rem] border-r border-border/50 px-3 py-1.5 {sticky_bg}",
+            td { class: "sticky left-0 z-10 min-w-[8.5rem] max-w-[11rem] border-r border-border/50 px-3 py-1.5 {sticky_bg}",
                 div { class: "flex items-center justify-between gap-2",
                     span { class: "truncate text-xs font-medium text-foreground", "{row.name}" }
-                    span { class: "shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground",
+                    span { class: "shrink-0 rounded bg-foreground/[0.05] px-1 py-0.5 font-mono text-[9px] tabular-nums text-muted-foreground",
                         "{row.component_count}"
                     }
                 }

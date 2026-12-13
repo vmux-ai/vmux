@@ -1430,6 +1430,7 @@ inspector-view-in-ecs = View in ECS
 inspector-agent-explain = Explain
 inspector-agent-diagnose = Diagnose
 inspector-dependencies = Dependencies
+inspector-dependents = Used by
 inspector-pages = Pages
 inspector-tools = Tools
 inspector-targets = Targets
