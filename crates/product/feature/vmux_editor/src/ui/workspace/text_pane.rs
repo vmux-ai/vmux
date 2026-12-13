@@ -28,6 +28,7 @@ pub(super) fn WorkspaceTextPane(
     let mut editor_dragging = ws.vp.editor_dragging;
     let mut editor_drag_origin = ws.vp.editor_drag_origin;
     let mut last_scroll_req = ws.vp.last_scroll_req;
+    let mut pane_focused = use_signal(|| false);
     let cell = (ws.vp.cell_dims)();
     let (cw, ch) = (cell.narrow, cell.height);
     let overlay_lines = (ws.vp.lines)();
@@ -237,25 +238,27 @@ pub(super) fn WorkspaceTextPane(
                             }
                         }
                     }
-                    if !preedit.owns_caret() {
+                    if pane_focused() && !preedit.owns_caret() {
                         div {
                             key: "{cursor_key}",
                             class: "pointer-events-none absolute z-20 rounded-[1px]",
                             style: "{cursor_style}",
                         }
                     }
-                    for extra in (ws.cn.carets)().iter().filter(|c| **c != cur) {
-                        {
-                            let ex = gutter + ruler.x_of(extra.row, extra.col);
-                            let ey = extra.row as f64 * ch;
-                            let style = format!(
-                                "left:{ex}px;top:{ey}px;height:{ch}px;width:2px;background-color:currentColor;"
-                            );
-                            rsx! {
-                                div {
-                                    key: "caret{extra.row}:{extra.col}",
-                                    class: "pointer-events-none absolute z-20 rounded-[1px]",
-                                    style: "{style}",
+                    if pane_focused() {
+                        for extra in (ws.cn.carets)().iter().filter(|c| **c != cur) {
+                            {
+                                let ex = gutter + ruler.x_of(extra.row, extra.col);
+                                let ey = extra.row as f64 * ch;
+                                let style = format!(
+                                    "left:{ex}px;top:{ey}px;height:{ch}px;width:2px;background-color:currentColor;"
+                                );
+                                rsx! {
+                                    div {
+                                        key: "caret{extra.row}:{extra.col}",
+                                        class: "pointer-events-none absolute z-20 rounded-[1px]",
+                                        style: "{style}",
+                                    }
                                 }
                             }
                         }
@@ -264,6 +267,8 @@ pub(super) fn WorkspaceTextPane(
                         id: EditorFocus::FILE_INPUT_ID,
                         value: "{ws.typed}",
                         readonly: (ws.doc.read_only)(),
+                        onfocus: move |_| pane_focused.set(true),
+                        onblur: move |_| pane_focused.set(false),
                         onmounted: move |event: Event<MountedData>| {
                             ws.vp.dom.field_mounted(event.data());
                             if (ws.doc.file_view_mode)() != FileViewMode::Note || !(ws.doc.is_markdown)() {

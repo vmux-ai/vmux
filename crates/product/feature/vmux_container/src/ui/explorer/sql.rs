@@ -52,6 +52,22 @@ pub fn SqlExplorerView() -> Element {
     let key_query = query.clone();
     let query_connection = connection.clone();
     let clear_connection = connection.clone();
+    let elapsed_label = if state.elapsed_ms == 0 {
+        "< 1 ms".to_string()
+    } else {
+        format!("{} ms", state.elapsed_ms)
+    };
+    let numeric_columns: Vec<bool> = (0..state.columns.len())
+        .map(|col_idx| {
+            !state.rows.is_empty()
+                && state.rows.iter().all(|row| {
+                    row.get(col_idx).is_some_and(|cell| {
+                        let trimmed = cell.trim().trim_end_matches('%');
+                        !trimmed.is_empty() && trimmed.parse::<f64>().is_ok()
+                    })
+                })
+        })
+        .collect();
 
     rsx! {
         PageShell {
@@ -148,7 +164,7 @@ pub fn SqlExplorerView() -> Element {
                                         "{state.row_count} rows"
                                     }
                                     span { class: "rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground",
-                                        "{state.elapsed_ms} ms"
+                                        "{elapsed_label}"
                                     }
                                 }
                             }
@@ -166,8 +182,15 @@ pub fn SqlExplorerView() -> Element {
                                     thead { class: "sticky top-0 border-b border-border/70 bg-card text-muted-foreground",
                                         tr {
                                             th { class: "w-10 px-3 py-2 text-right text-[10px] font-medium text-muted-foreground/60", "#" }
-                                            for column in state.columns.iter() {
-                                                th { class: "px-3 py-2 text-[11px] font-semibold text-foreground/85", "{column}" }
+                                            for (col_idx, column) in state.columns.iter().enumerate() {
+                                                th {
+                                                    class: if numeric_columns.get(col_idx).copied().unwrap_or(false) {
+                                                        "px-3 py-2 text-right text-[11px] font-semibold text-foreground/85"
+                                                    } else {
+                                                        "px-3 py-2 text-[11px] font-semibold text-foreground/85"
+                                                    },
+                                                    "{column}"
+                                                }
                                             }
                                         }
                                     }
@@ -178,7 +201,15 @@ pub fn SqlExplorerView() -> Element {
                                                     "{row_idx + 1}"
                                                 }
                                                 for (col_idx, cell) in row.iter().enumerate() {
-                                                    td { key: "{col_idx}", class: "px-3 py-1.5 text-foreground", "{cell}" }
+                                                    td {
+                                                        key: "{col_idx}",
+                                                        class: if numeric_columns.get(col_idx).copied().unwrap_or(false) {
+                                                            "px-3 py-1.5 text-right tabular-nums text-foreground"
+                                                        } else {
+                                                            "px-3 py-1.5 text-foreground"
+                                                        },
+                                                        "{cell}"
+                                                    }
                                                 }
                                             }
                                         }

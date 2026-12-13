@@ -126,28 +126,44 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
             div {
                 class: "flex min-w-0 items-center justify-between gap-1.5 border-t border-border/40 pt-2",
                 onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-                button {
-                    r#type: "button",
-                    class: "inline-flex min-w-0 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        let _ = send(&TasksLaunchSessionRequest { task_id: launch_id.clone() });
-                    },
-                    LineIconView { icon: LineIcon::Play, class: "size-3 shrink-0".to_string() }
-                    span { class: "truncate", {translate("tasks-start-session")} }
-                }
-                button {
-                    r#type: "button",
-                    class: "inline-flex min-w-0 shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
-                    onclick: move |event| {
-                        event.stop_propagation();
-                        let _ = send(&TasksUpdateStatusRequest {
-                            task_id: advance_id.clone(),
-                            status: next_status,
-                        });
-                    },
-                    span { class: "truncate", {translate(next_status.label_id())} }
-                    LineIconView { icon: LineIcon::ChevronRight, class: "size-3 shrink-0".to_string() }
+                if task.status == TaskStatus::Done {
+                    button {
+                        r#type: "button",
+                        class: "inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            let _ = send(&TasksUpdateStatusRequest {
+                                task_id: advance_id.clone(),
+                                status: TaskStatus::Backlog,
+                            });
+                        },
+                        LineIconView { icon: LineIcon::RotateCcw, class: "size-3 shrink-0".to_string() }
+                        span { class: "truncate", {translate(TaskStatus::Backlog.label_id())} }
+                    }
+                } else {
+                    button {
+                        r#type: "button",
+                        class: "inline-flex min-w-0 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium text-foreground hover:bg-foreground/[0.06]",
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            let _ = send(&TasksLaunchSessionRequest { task_id: launch_id.clone() });
+                        },
+                        LineIconView { icon: LineIcon::Play, class: "size-3 shrink-0".to_string() }
+                        span { class: "truncate", {translate("tasks-start-session")} }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "inline-flex min-w-0 shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground",
+                        onclick: move |event| {
+                            event.stop_propagation();
+                            let _ = send(&TasksUpdateStatusRequest {
+                                task_id: advance_id.clone(),
+                                status: next_status,
+                            });
+                        },
+                        span { class: "truncate", {translate(next_status.label_id())} }
+                        LineIconView { icon: LineIcon::ChevronRight, class: "size-3 shrink-0".to_string() }
+                    }
                 }
             }
         }

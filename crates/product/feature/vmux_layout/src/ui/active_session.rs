@@ -150,10 +150,9 @@ fn CurrentPagePath(url: String) -> Element {
     ) {
         return rsx! {};
     }
-    let label = if let Some(path) = vmux_path::FileUrl::parse(&url)
-        .and_then(|file| file.path())
-        .or_else(|| vmux_git::GitUrl::parse(&url))
-    {
+    let file_path = vmux_path::FileUrl::parse(&url).and_then(|file| file.path());
+    let git_path = vmux_git::GitUrl::parse(&url);
+    let label = if let Some(path) = file_path {
         let normalized = path.to_string_lossy();
         if let Some((_, relative)) = normalized.split_once("/config/knowledge/") {
             format!("vmux://knowledge/{relative}")
@@ -166,6 +165,15 @@ fn CurrentPagePath(url: String) -> Element {
             } else {
                 trimmed.to_string()
             }
+        }
+    } else if let Some(path) = git_path {
+        let display = vmux_path::DisplayPath::project(path);
+        let trimmed = display.trim_end_matches('/');
+        let segments: Vec<&str> = trimmed.split('/').filter(|part| !part.is_empty()).collect();
+        if segments.len() > 2 {
+            format!("…/{}", segments[segments.len() - 2..].join("/"))
+        } else {
+            trimmed.to_string()
         }
     } else if url.starts_with("vmux://") {
         url.split(['?', '#']).next().unwrap_or(&url).to_string()
@@ -517,6 +525,22 @@ mod tests {
         assert!(
             vmux_html.contains(">vmux://sql/<") && !vmux_html.contains("truncate-fade-start"),
             "vmux:// pill should strip query params and stay LTR: {vmux_html}"
+        );
+
+        let mut git_dom = VirtualDom::new_with_props(
+            Controls,
+            ControlsProps {
+                url: "git:///private/tmp/vmux-demo-shot/projects/pulse-api?view=branch-changes"
+                    .into(),
+            },
+        );
+        git_dom.provide_root_context(HostBinding(Rc::new(Host)));
+        git_dom.rebuild_in_place();
+        let git_html = dioxus_ssr::render(&git_dom);
+        assert!(
+            git_html.contains(">…/projects/pulse-api<")
+                && !git_html.contains("truncate-fade-start"),
+            "git:// repo pill should show last two segments cleanly: {git_html}"
         );
     }
 }
