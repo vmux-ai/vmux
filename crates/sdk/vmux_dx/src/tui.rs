@@ -102,7 +102,7 @@ pub(super) enum PresentSet {
 }
 
 #[derive(Resource)]
-pub(super) struct Hud {
+pub(crate) struct Hud {
     pub(super) writer: LiveWriter,
     pub(super) frame: usize,
     pub(super) last_tick: Instant,
@@ -110,7 +110,7 @@ pub(super) struct Hud {
     pub(super) active_passthrough: bool,
     pub(super) active_lock: Option<(Entity, PathBuf, Instant)>,
     pub(super) bootstrap_compile: Option<(Entity, Instant)>,
-    pub(super) expanded: bool,
+    pub(crate) expanded: bool,
     pub(super) embedded_page: bool,
     pub(super) sidebar_open: bool,
     pub(super) zoomed: bool,
@@ -118,13 +118,14 @@ pub(super) struct Hud {
     pub(super) step_scroll: usize,
     pub(super) log_scroll: usize,
     pub(super) follow_logs: bool,
-    pub(super) live_session_active: bool,
+    pub(crate) live_session_active: bool,
     saved_theme: ThemePreset,
 }
 
 impl Hud {
     pub(super) fn new() -> Self {
         let embedded_page = Terminal::in_vmux_layout();
+        let expanded = std::env::var_os("VMUX_DX_TUI_EXPANDED").is_some_and(|v| v == "1");
         Self {
             writer: LiveWriter::new(),
             frame: 0,
@@ -133,7 +134,7 @@ impl Hud {
             active_passthrough: false,
             active_lock: None,
             bootstrap_compile: None,
-            expanded: false,
+            expanded,
             embedded_page,
             sidebar_open: !embedded_page,
             zoomed: false,

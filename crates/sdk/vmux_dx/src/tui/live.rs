@@ -87,7 +87,10 @@ fn poll_input(
         .map(|(_, _, p, _)| p.parent())
         .or_else(|| pending_steps.iter().next().map(ChildOf::parent));
     let has_live = !hud.active_passthrough
-        && (hud.active_lock.is_some() || hud.bootstrap_compile.is_some() || active_root.is_some());
+        && (hud.active_lock.is_some()
+            || hud.bootstrap_compile.is_some()
+            || active_root.is_some()
+            || (hud.expanded && !sessions.is_empty()));
     let silent = active_root
         .and_then(|root| sessions.get(root).ok())
         .or_else(|| sessions.iter().next())
@@ -345,6 +348,9 @@ impl LiveTargetResolver<'_> {
             );
         }
         let Some(root) = first_active_root else {
+            if hud.expanded && first_session.is_some() {
+                return (first_session, None);
+            }
             if !hud.live_session_active {
                 if pending_locks_empty {
                     LiveWriterMut(&mut hud.writer).stop_ticker();
