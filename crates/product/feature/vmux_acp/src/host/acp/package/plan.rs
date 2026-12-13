@@ -173,9 +173,9 @@ fn node(
         let Some(distribution) = &request.agent.distribution.npx else {
             continue;
         };
-        let dirname = format!("node-v22.11.0-{target}");
+        let dirname = format!("node-v22.24.0-{target}");
         let filename = format!("{dirname}.tar.gz");
-        let url = format!("https://nodejs.org/dist/v22.11.0/{filename}");
+        let url = format!("https://nodejs.org/dist/v22.24.0/{filename}");
         let name = PackageName::parse("node").unwrap();
         let directory = request.store.package_dir(&name).join(&dirname);
         let npmrc = request.store.path().join("npmrc");
@@ -193,7 +193,7 @@ fn node(
             Plan {
                 name: name.clone(),
                 url: url.clone(),
-                checksum_url: Some("https://nodejs.org/dist/v22.11.0/SHASUMS256.txt".into()),
+                checksum_url: Some("https://nodejs.org/dist/v22.24.0/SHASUMS256.txt".into()),
                 digest: None,
                 filename,
                 kind: ArchiveKind::TarGz,
@@ -205,7 +205,7 @@ fn node(
                 ],
                 receipt: Receipt {
                     name,
-                    version: Some("22.11.0".into()),
+                    version: Some("22.24.0".into()),
                     source_id: url,
                     bin: Default::default(),
                 },

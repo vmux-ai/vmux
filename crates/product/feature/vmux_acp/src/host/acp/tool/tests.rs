@@ -137,7 +137,7 @@ impl Fixture {
         };
         let node = agents
             .join("packages/node")
-            .join(format!("node-v22.11.0-{target}"));
+            .join(format!("node-v22.24.0-{target}"));
         std::fs::create_dir_all(node.join("bin")).unwrap();
         std::fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
         std::fs::write(node.join("bin/node"), b"fixture node").unwrap();
