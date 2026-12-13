@@ -30,14 +30,14 @@ pub struct CounterPlugin;
 impl Plugin for CounterPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<CounterUiState, (IncrementCounter, ToggleLock)>::default())
-            .add_systems(Startup, seed_counter)
+            .add_systems(Startup, seed)
             .add_observer(on_increment)
             .add_observer(on_toggle_lock)
-            .add_systems(Update, project_counter_state.after(UiIpcSet::Dispatch));
+            .add_systems(Update, project_state.after(UiIpcSet::Dispatch));
     }
 }
 
-fn seed_counter(mut commands: Commands) {
+fn seed(mut commands: Commands) {
     commands.spawn((Counter, Count(0)));
 }
 
@@ -66,7 +66,7 @@ fn on_toggle_lock(
     }
 }
 
-fn project_counter_state(
+fn project_state(
     counters: Query<(&Count, Has<Locked>), With<Counter>>,
     pages: Query<Entity, With<UiIpcReady>>,
     mut writer: UiStateWriter<CounterUiState>,

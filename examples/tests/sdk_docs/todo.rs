@@ -30,12 +30,12 @@ pub struct TodoPlugin;
 impl Plugin for TodoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiPlugin::<TodoUiState, AddTodo>::default())
-            .add_observer(on_add_todo)
-            .add_systems(Update, project_todo_state.after(UiIpcSet::Dispatch));
+            .add_observer(on_add)
+            .add_systems(Update, project_state.after(UiIpcSet::Dispatch));
     }
 }
 
-fn on_add_todo(trigger: On<UiEvent<AddTodo>>, all: Query<(), With<Todo>>, mut commands: Commands) {
+fn on_add(trigger: On<UiEvent<AddTodo>>, all: Query<(), With<Todo>>, mut commands: Commands) {
     let title = trigger.event().title.trim();
     if title.is_empty() {
         return;
@@ -48,7 +48,7 @@ fn on_add_todo(trigger: On<UiEvent<AddTodo>>, all: Query<(), With<Todo>>, mut co
     ));
 }
 
-fn project_todo_state(
+fn project_state(
     todos: Query<(&Name, &Order, Has<Done>), With<Todo>>,
     pages: Query<Entity, With<UiIpcReady>>,
     mut writer: UiStateWriter<TodoUiState>,
