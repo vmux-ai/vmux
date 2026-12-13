@@ -307,12 +307,6 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_artifact"
-dir = "crates/sdk/vmux_artifact"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_runner"
 dir = "crates/sdk/vmux_runner"
 tier = "sdk"
@@ -321,6 +315,12 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_http"
 dir = "crates/sdk/vmux_http"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_artifact"
+dir = "crates/sdk/vmux_artifact"
 tier = "sdk"
 in_sdk_closure = true
 

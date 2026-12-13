@@ -26,7 +26,6 @@ bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 flate2 = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
@@ -34,6 +33,7 @@ tar = "0.4"
 tempfile = "3"
 url = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 zip = { version = "2", default-features = false, features = ["deflate"] }

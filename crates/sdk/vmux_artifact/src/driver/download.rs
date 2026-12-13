@@ -1,8 +1,10 @@
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 
 use crate::package_path::Sha256Digest;
 
@@ -18,13 +20,15 @@ impl Sha256Digest {
     pub fn from_manifest(url: &str, filename: &str, max_bytes: u64) -> Result<Self, String> {
         let url = RemoteArtifact::checked_url(url)?;
         let response = RemoteArtifact::client()?
-            .get(url)
-            .send()
+            .send(HttpClientRequest::get(url))
             .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             return Err(format!("http {}", response.status()));
         }
-        let bytes = RemoteArtifact::read_bounded(response, max_bytes, "checksum manifest")?;
+        let bytes = response.read_bounded(
+            usize::try_from(max_bytes).unwrap_or(usize::MAX),
+            "checksum manifest",
+        )?;
         let text = std::str::from_utf8(&bytes).map_err(|error| error.to_string())?;
         for line in text.lines() {
             let mut fields = line.split_whitespace();
@@ -105,8 +109,7 @@ impl RemoteArtifact {
         }
         let url = Self::checked_url(url)?;
         let mut response = Self::client()?
-            .get(url)
-            .send()
+            .send(HttpClientRequest::get(url))
             .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             return Err(format!("http {}", response.status()));
@@ -173,47 +176,25 @@ impl RemoteArtifact {
         Ok(())
     }
 
-    fn read_bounded(
-        response: reqwest::blocking::Response,
-        max_bytes: u64,
-        subject: &str,
-    ) -> Result<Vec<u8>, String> {
-        if response
-            .content_length()
-            .is_some_and(|length| length > max_bytes)
-        {
-            return Err(format!("{subject} exceeds {max_bytes} bytes"));
-        }
-        let mut bytes = Vec::new();
-        response
-            .take(max_bytes.saturating_add(1))
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(format!("{subject} exceeds {max_bytes} bytes"));
-        }
-        Ok(bytes)
-    }
-
-    fn client() -> Result<reqwest::blocking::Client, String> {
-        reqwest::blocking::Client::builder()
-            .connect_timeout(Duration::from_secs(15))
-            .timeout(Duration::from_secs(600))
-            .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 5 {
-                    return attempt.error("too many redirects");
+    fn client() -> Result<HttpClient, String> {
+        HttpClient::new(HttpClientConfig {
+            connect_timeout: Duration::from_secs(15),
+            timeout: Duration::from_secs(600),
+            user_agent: Some(concat!("vmux/", env!("CARGO_PKG_VERSION")).into()),
+            redirect: RedirectPolicy::Custom(Arc::new(|previous, next| {
+                if previous.len() >= 5 {
+                    return Err("too many redirects".into());
                 }
                 let allow_loopback = cfg!(any(test, feature = "test-loopback"))
-                    && !attempt.previous().iter().any(|url| url.scheme() == "https");
-                if Self::trusted_url_for(attempt.url(), allow_loopback) {
-                    attempt.follow()
+                    && !previous.iter().any(|url| url.scheme() == "https");
+                if Self::trusted_url_for(next, allow_loopback) {
+                    Ok(true)
                 } else {
-                    attempt.error("redirect URL must use HTTPS")
+                    Err("redirect URL must use HTTPS".into())
                 }
-            }))
-            .user_agent(concat!("vmux/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|error| error.to_string())
+            })),
+            extra_root_certs_der: Vec::new(),
+        })
     }
 
     fn checked_url(url: &str) -> Result<url::Url, String> {
@@ -306,12 +287,12 @@ mod tests {
 
     #[test]
     fn bounded_responses_reject_declared_overflow() {
+        let url = url::Url::parse(&RemoteArtifact::serve_once(b"oversized")).unwrap();
         let declared = RemoteArtifact::client()
             .unwrap()
-            .get(RemoteArtifact::serve_once(b"oversized"))
-            .send()
+            .send(HttpClientRequest::get(url))
             .unwrap();
-        assert!(RemoteArtifact::read_bounded(declared, 3, "response").is_err());
+        assert!(declared.read_bounded(3, "response").is_err());
     }
 
     #[test]

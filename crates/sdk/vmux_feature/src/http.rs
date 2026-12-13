@@ -1,14 +1,15 @@
-use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_io::Timer;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use reqwest::Url;
+use url::Url;
 use uuid::Uuid;
 use vmux_api::control::{ControlLease, ControlToken};
 use vmux_ecs::Revision;
+use vmux_http::HeaderValue;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::{Job, JobPlugin};
 use zeroize::Zeroizing;
 
@@ -243,40 +244,34 @@ impl Fetch {
             .0
             .query_pairs_mut()
             .append_pair("environment", &self.environment);
-        let client = reqwest::blocking::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|error| error.to_string())?;
-        let mut request = client.get(self.endpoint.0);
+        let client = HttpClient::new(HttpClientConfig {
+            redirect: RedirectPolicy::None,
+            connect_timeout: Duration::from_secs(3),
+            timeout: Duration::from_secs(5),
+            ..Default::default()
+        })?;
+        let mut request = HttpClientRequest::get(self.endpoint.0);
         if let Some(credential) = self.credential {
-            let mut header = reqwest::header::HeaderValue::from_str(credential.as_str())
+            let mut header = HeaderValue::from_str(credential.as_str())
                 .map_err(|_| "invalid Control credential header")?;
             header.set_sensitive(true);
-            request = request.header(reqwest::header::AUTHORIZATION, header);
+            request = request.header(vmux_http::HeaderName::from_static("authorization"), header);
         }
         if let Some(etag) = self.etag {
-            request = request.header(reqwest::header::IF_NONE_MATCH, etag);
+            let header = HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
+            request = request.header(vmux_http::HeaderName::from_static("if-none-match"), header);
         }
-        let response = request.send().map_err(|error| error.to_string())?;
+        let response = client.send(request)?;
         let status = response.status().as_u16();
         let mut etag = None;
-        if let Some(header) = response.headers().get(reqwest::header::ETAG) {
+        if let Some(header) = response.headers().get("etag") {
             let header = header.to_str().map_err(|error| error.to_string())?;
             if header.len() > 128 {
                 return Err("feature ETag exceeds 128 bytes".into());
             }
             etag = Some(header.to_string());
         }
-        let mut bytes = Vec::new();
-        response
-            .take(65537)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        if bytes.len() > 65536 {
-            return Err("feature response exceeds 64 KiB".into());
-        }
+        let bytes = response.read_bounded(65536, "feature response")?;
         Ok(Response {
             status,
             etag,

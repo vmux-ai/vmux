@@ -29,6 +29,8 @@ pub use web::{
     WebDocument, WebPagePlugin, WebPageSet, WebRequest, WebResponder, WebServer, WebServerConfig,
 };
 
+#[cfg(feature = "client")]
+pub mod client;
 mod driver;
 mod message;
 #[cfg(test)]
