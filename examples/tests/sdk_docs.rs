@@ -6,6 +6,7 @@ mod sdk_docs {
     pub mod client_desktop;
     #[cfg(feature = "js-sdk")]
     pub mod client_js;
+    #[cfg(feature = "mobile")]
     pub mod client_mobile;
     pub mod client_service;
     pub mod client_tui;

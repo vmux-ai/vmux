@@ -75,13 +75,6 @@ pub fn run_local_desktop() {
         .run();
 }
 
-pub fn run_mobile() {
-    let config = MobileHostConfig::new("Todo").page_of::<TodoPageView>();
-    App::new()
-        .add_plugins((MobilePlugins.set(MobileHostPlugin::new(config)), TodoPlugin))
-        .run();
-}
-
 pub fn run_cloud_host() {
     App::new().add_plugins((ServerPlugins, TodoPlugin)).run();
 }
