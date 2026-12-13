@@ -80,7 +80,7 @@ mod tests {
         fn opened(name: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let mut app = App::new();
-            app.add_plugins(bevy_time::TimePlugin)
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .add_plugins(vmux_ecs::page::PagePlugin)
                 .add_plugins(PrimitivesPlugin)
                 .add_plugins(NavigationPlugin)

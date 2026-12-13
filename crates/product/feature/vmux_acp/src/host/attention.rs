@@ -217,7 +217,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                bevy_time::TimePlugin,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 vmux_layout::LayoutContractPlugin,
                 AttentionPlugin,
             ))

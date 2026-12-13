@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn promptless_setup_retains_recovery_until_the_agent_is_ready() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(IngressPlugin);
         let session = app
             .world_mut()
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn cancelled_setup_rejects_late_status_until_explicit_reattachment() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(IngressPlugin);
         let session = app
             .world_mut()
@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn routes_agent_requests_without_terminal_ownership() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(super::IngressPlugin);
         let request_id = AgentRequestId([7; 16]);
         app.world_mut()
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn message_snapshot_finishes_transcript_loading() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(super::IngressPlugin);
         let session = app
             .world_mut()
@@ -537,7 +537,7 @@ mod tests {
     #[test]
     fn empty_snapshot_preserves_persisted_transcript() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(super::IngressPlugin);
         let session_id = SessionId("session-1".into());
         let session = app
@@ -582,7 +582,7 @@ mod tests {
     #[test]
     fn failed_resume_releases_loading_and_reports_the_error() {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin);
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
         app.add_plugins(super::IngressPlugin);
         let session = app
             .world_mut()

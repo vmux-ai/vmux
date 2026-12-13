@@ -16,7 +16,7 @@ use vmux_layout::tab::Tab;
 fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
     let mut app = App::new();
     app.add_plugins((
-        bevy_time::TimePlugin,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_space::SpacePlugin,
         super::super::command::CommandPlugin,
         FollowPlugin,
@@ -52,13 +52,16 @@ fn file_touch_url_builds_goto_fragment() {
 
 pub(crate) fn file_touch_test_app() -> App {
     let mut app = App::new();
-    app.add_plugins((bevy_time::TimePlugin, LayoutContractPlugin))
-        .add_message::<FileViewModeRequest>()
-        .add_message::<GlobalSearchRequest>()
-        .add_message::<AgentRequestInput>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(FollowPlugin);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .add_message::<FileViewModeRequest>()
+    .add_message::<GlobalSearchRequest>()
+    .add_message::<AgentRequestInput>()
+    .add_message::<PageOpenRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(FollowPlugin);
     app
 }
 
@@ -215,7 +218,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
 #[test]
 fn file_search_forwards_results_to_editor() {
     let mut app = App::new();
-    app.add_plugins(bevy_time::TimePlugin)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<FileViewModeRequest>()
         .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
@@ -388,13 +391,16 @@ fn file_read_does_not_reload_matching_dirty_page() {
 #[test]
 fn skill_file_read_does_not_open_follow_pane() {
     let mut app = App::new();
-    app.add_plugins((bevy_time::TimePlugin, LayoutContractPlugin))
-        .add_message::<FileViewModeRequest>()
-        .add_message::<GlobalSearchRequest>()
-        .add_message::<AgentRequestInput>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(test_settings())
-        .add_plugins(FollowPlugin);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .add_message::<FileViewModeRequest>()
+    .add_message::<GlobalSearchRequest>()
+    .add_message::<AgentRequestInput>()
+    .add_message::<PageOpenRequest>()
+    .insert_resource(test_settings())
+    .add_plugins(FollowPlugin);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -436,13 +442,16 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     let mut settings = test_settings();
     settings.agent.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((bevy_time::TimePlugin, LayoutContractPlugin))
-        .add_message::<FileViewModeRequest>()
-        .add_message::<GlobalSearchRequest>()
-        .add_message::<AgentRequestInput>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(settings)
-        .add_plugins(FollowPlugin);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .add_message::<FileViewModeRequest>()
+    .add_message::<GlobalSearchRequest>()
+    .add_message::<AgentRequestInput>()
+    .add_message::<PageOpenRequest>()
+    .insert_resource(settings)
+    .add_plugins(FollowPlugin);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -497,13 +506,16 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     let mut settings = test_settings();
     settings.agent.follow_files = false;
     let mut app = App::new();
-    app.add_plugins((bevy_time::TimePlugin, LayoutContractPlugin))
-        .add_message::<FileViewModeRequest>()
-        .add_message::<GlobalSearchRequest>()
-        .add_message::<AgentRequestInput>()
-        .add_message::<PageOpenRequest>()
-        .insert_resource(settings)
-        .add_plugins(FollowPlugin);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .add_message::<FileViewModeRequest>()
+    .add_message::<GlobalSearchRequest>()
+    .add_message::<AgentRequestInput>()
+    .add_message::<PageOpenRequest>()
+    .insert_resource(settings)
+    .add_plugins(FollowPlugin);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
@@ -570,7 +582,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     settings.agent.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
-        bevy_time::TimePlugin,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_layout::worktree::WorktreePlugin,
         LayoutContractPlugin,
     ))

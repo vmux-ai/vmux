@@ -501,9 +501,12 @@ mod tests {
         let path_str = path.to_string_lossy().into_owned();
 
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, AttachmentsPlugin))
-            .init_resource::<RecordedCommandBarAttachments>()
-            .add_observer(capture_command_bar);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AttachmentsPlugin,
+        ))
+        .init_resource::<RecordedCommandBarAttachments>()
+        .add_observer(capture_command_bar);
         let webview = app.world_mut().spawn_empty().id();
         app.update();
 

@@ -14,7 +14,10 @@ impl ManagerFixture {
     pub fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ManagerFixturePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ManagerFixturePlugin,
+        ));
         let profile = vmux_ecs::profile::Profile::named("manager-fixture");
         app.world_mut().spawn((
             vmux_ecs::profile::ActiveProfile(profile.clone()),

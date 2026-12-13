@@ -13,9 +13,12 @@ struct StartFixture(App);
 impl StartFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ChatHostPlugin))
-            .add_message::<CreateRequest>()
-            .add_message::<PageOpenRequest>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ChatHostPlugin,
+        ))
+        .add_message::<CreateRequest>()
+        .add_message::<PageOpenRequest>();
         Self(app)
     }
 
@@ -395,7 +398,7 @@ impl Published {
 fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
-        bevy_time::TimePlugin,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         crate::history::HistoryPlugin,
         crate::QueuePlugin,
         vmux_ecs::OperationPlugin,

@@ -185,10 +185,13 @@ mod tests {
     impl OutlinePage {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((bevy_time::TimePlugin, OutlinePlugin))
-                .init_non_send::<Browsers>()
-                .init_resource::<Published>()
-                .add_observer(Published::capture);
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                OutlinePlugin,
+            ))
+            .init_non_send::<Browsers>()
+            .init_resource::<Published>()
+            .add_observer(Published::capture);
             let path = std::path::PathBuf::from("/repo/one.md");
             let editor = Self::editor(path.clone(), "# One\nbody\n## Child\ntext\n");
             let page = app

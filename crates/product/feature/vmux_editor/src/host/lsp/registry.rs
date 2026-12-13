@@ -184,7 +184,7 @@ mod tests {
     fn load_ignores_other_feature_policies() {
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::<crate::Feature>::default(),
             FeaturePlugin::<ForeignFeature>::default(),
         ));

@@ -630,8 +630,11 @@ mod tests {
                 crate::host::fold::FoldState::default(),
             );
             let mut app = App::new();
-            app.add_plugins((bevy_time::TimePlugin, ViewportPlugin))
-                .insert_non_send(Browsers::default());
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ViewportPlugin,
+            ))
+            .insert_non_send(Browsers::default());
             let entity = app
                 .world_mut()
                 .spawn((

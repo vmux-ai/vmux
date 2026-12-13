@@ -198,7 +198,10 @@ mod tests {
     #[test]
     fn reactive_deadlines_expire_edit_failure_and_explorer_notice() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, FeedbackPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            FeedbackPlugin,
+        ));
         let clock = Clock::fake(1_000);
         app.insert_resource(clock.clone());
         let target = app.world_mut().spawn_empty().id();

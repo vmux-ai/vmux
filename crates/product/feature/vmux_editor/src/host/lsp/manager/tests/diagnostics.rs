@@ -444,7 +444,7 @@ fn drain_empties_outbox() {
     let mut app = App::new();
     let (outbox, inbox) = LspDiagnosticsSender::channel();
     let probe = inbox.0.clone();
-    app.add_plugins(bevy_time::TimePlugin);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app.world_mut().spawn(inbox);
     outbox.send(PathDiagnostics {
         path: PathBuf::from("/x.rs"),
@@ -477,7 +477,7 @@ fn diagnostics_map_through_editor() {
     let mut app = App::new();
     let (outbox, inbox) = LspDiagnosticsSender::channel();
     app.add_plugins((
-        bevy_time::TimePlugin,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_lsp::LspPlugin,
         DiagnosticsPlugin,
     ))
@@ -587,7 +587,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let (_outbox, inbox) = LspDiagnosticsSender::channel();
     let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
     app.add_plugins((
-        bevy_time::TimePlugin,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_lsp::LspPlugin,
         DiagnosticsPlugin,
     ))

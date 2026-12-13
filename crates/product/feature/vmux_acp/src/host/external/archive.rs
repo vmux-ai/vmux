@@ -98,7 +98,7 @@ mod tests {
         connection.execute_batch("CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER, archived_at INTEGER, updated_at INTEGER); INSERT INTO threads VALUES ('busy', 0, NULL, 1); BEGIN EXCLUSIVE;").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -172,7 +172,7 @@ mod tests {
     fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -244,7 +244,7 @@ mod tests {
     fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::provider::ProviderPlugin,
             ArchivePlugin,
         ));
@@ -304,7 +304,7 @@ mod tests {
         ] {
             let mut app = App::new();
             app.add_plugins((
-                bevy_time::TimePlugin,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 vmux_session::provider::ProviderPlugin,
                 ArchivePlugin,
             ));

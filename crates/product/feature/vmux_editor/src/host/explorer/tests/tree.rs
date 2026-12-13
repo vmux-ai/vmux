@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+#[cfg(ui)]
 use bevy_app::PreStartup;
 use vmux_ecs::UiEvent;
 

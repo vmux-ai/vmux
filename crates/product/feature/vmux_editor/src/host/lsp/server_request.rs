@@ -244,7 +244,10 @@ mod tests {
     impl Harness {
         fn start() -> Self {
             let mut app = App::new();
-            app.add_plugins((bevy_time::TimePlugin, ServerRequestPlugin));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                ServerRequestPlugin,
+            ));
             app.update();
             let inputs = {
                 let world = app.world_mut();

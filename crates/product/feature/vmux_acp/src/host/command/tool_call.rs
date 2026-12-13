@@ -187,7 +187,7 @@ mod tests {
     fn agent_tools_dispatch_through_the_owning_world() {
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::<TestFeature>::default(),
             ToolRegistryPlugin,
         ))

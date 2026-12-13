@@ -105,9 +105,12 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let (sender, wake) = mpsc::channel();
             let mut app = App::new();
-            app.add_plugins((bevy_time::TimePlugin, FileLifecyclePlugin))
-                .insert_non_send(Browsers::default())
-                .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                FileLifecyclePlugin,
+            ))
+            .insert_non_send(Browsers::default())
+            .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
             Self {
                 app,
                 directory,

@@ -78,7 +78,10 @@ mod tests {
     #[test]
     fn an_active_writer_refusal_does_not_emit_an_error_toast() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("busy".into()),
@@ -113,7 +116,10 @@ mod tests {
     #[test]
     fn errored_transition_fires_toast() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("abc".into()),
@@ -135,7 +141,10 @@ mod tests {
     #[test]
     fn acp_errored_transition_fires_toast() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("acp1".into()),
@@ -156,7 +165,10 @@ mod tests {
     #[test]
     fn no_op_when_state_kind_unchanged() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, ToastPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ToastPlugin,
+        ));
         app.world_mut().spawn((
             Session,
             SessionId("abc".into()),

@@ -169,7 +169,7 @@ fn provider_association_survives_a_changed_acp_resume_identity() {
 fn acp_history_loading_waits_for_protocol_replay() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins(bevy_time::TimePlugin)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<ServiceRequest>()
         .add_message::<SnapshotReceived>()
         .add_message::<ConversationAppendReceived>()

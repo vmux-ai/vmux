@@ -209,7 +209,7 @@ mod input_lifecycle_tests {
             let mut settings = AppSettings::default();
             settings.editor.keymap = KeymapKind::Vim;
             let mut app = App::new();
-            app.add_plugins(bevy_time::TimePlugin)
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .insert_resource(settings)
                 .add_plugins((
                     FileLifecyclePlugin,

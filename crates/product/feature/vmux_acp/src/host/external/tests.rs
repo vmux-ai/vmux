@@ -89,8 +89,11 @@ impl QueuedCatalogFixture {
             version: None,
         }];
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, CatalogPlugin))
-            .insert_resource(settings);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            CatalogPlugin,
+        ))
+        .insert_resource(settings);
         app.world_mut().spawn((SessionManagerView, PageReady));
         app.world_mut().spawn(ServiceConnected);
         let profile = app
@@ -232,7 +235,7 @@ impl ImportFixture {
     fn new(cwd: PathBuf) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_session::DomainPlugin,
             ImportPlugin,
         ));
@@ -323,7 +326,7 @@ struct CatalogFixture {
 impl CatalogFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(bevy_time::TimePlugin)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<ArchiveRequest>()
             .init_resource::<ProviderSessionTombstones>()
             .add_plugins(ExternalPlugin);

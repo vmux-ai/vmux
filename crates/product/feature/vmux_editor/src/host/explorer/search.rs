@@ -180,7 +180,11 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ContractPlugin,
+            SearchPlugin,
+        ));
         app.world_mut().insert_non_send(Browsers::default());
         let first_stack = app
             .world_mut()
@@ -254,7 +258,11 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ContractPlugin,
+            SearchPlugin,
+        ));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/later.rs");
         app.world_mut()
@@ -307,7 +315,11 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ContractPlugin,
+            SearchPlugin,
+        ));
         app.world_mut().insert_non_send(Browsers::default());
         let view = app
             .world_mut()
@@ -355,8 +367,11 @@ mod tests {
     #[test]
     fn explorer_goto_writes_lsp_goto_message() {
         let mut app = App::new();
-        app.add_plugins((bevy_time::TimePlugin, SearchPlugin))
-            .add_message::<LspGoto>();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            SearchPlugin,
+        ))
+        .add_message::<LspGoto>();
         let entity = app
             .world_mut()
             .spawn(FileView {
@@ -385,7 +400,11 @@ mod tests {
             width: 240,
             loaded: true,
         });
-        app.add_plugins((bevy_time::TimePlugin, ContractPlugin, SearchPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            ContractPlugin,
+            SearchPlugin,
+        ));
         app.world_mut().insert_non_send(Browsers::default());
         let target = PathBuf::from("/project/a.rs");
         let view = app

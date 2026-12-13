@@ -147,7 +147,7 @@ mod tests {
         std::fs::write(&path, "one two three\n").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FileLifecyclePlugin,
             EditExecutionPlugin,
             WorkspaceEditPlugin,
@@ -298,7 +298,7 @@ mod tests {
         std::fs::write(&path, "original\n").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FileLifecyclePlugin,
             EditExecutionPlugin,
         ))

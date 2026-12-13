@@ -395,7 +395,7 @@ mod tests {
             let find_sink = find.clone();
             let panel_sink = panel.clone();
             let mut app = App::new();
-            app.add_plugins(bevy_time::TimePlugin)
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .add_plugins(KeyPlugin)
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<FileFindOpenRequest>| {
@@ -449,7 +449,7 @@ mod tests {
             let reopened = Arc::new(Mutex::new(Vec::new()));
             let sink = reopened.clone();
             let mut app = App::new();
-            app.add_plugins(bevy_time::TimePlugin)
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .add_plugins(KeyPlugin)
                 .add_message::<FileStatusPicked>()
                 .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {

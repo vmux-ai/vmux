@@ -277,7 +277,7 @@ mod tests {
         fn at(root: &std::path::Path, url: &str) -> Self {
             let mut app = App::new();
             app.add_plugins((
-                bevy_time::TimePlugin,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))

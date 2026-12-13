@@ -329,8 +329,11 @@ mod tests {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
             let mut app = App::new();
-            app.add_plugins((bevy_time::TimePlugin, HandoffPlugin))
-                .add_message::<crate::host::event::AcpSessionCreated>();
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                HandoffPlugin,
+            ))
+            .add_message::<crate::host::event::AcpSessionCreated>();
             app.world_mut()
                 .spawn(HandoffRoot(directory.path().to_path_buf()));
             app.update();

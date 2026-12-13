@@ -264,7 +264,7 @@ mod tests {
             let emitted = Arc::new(Mutex::new(Vec::new()));
             let sink = emitted.clone();
             let mut app = App::new();
-            app.add_plugins(bevy_time::TimePlugin)
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .add_message::<crate::lsp::manager::LspGoto>()
                 .add_plugins((
                     NavigationPlugin,

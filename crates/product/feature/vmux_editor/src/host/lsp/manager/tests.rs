@@ -180,7 +180,7 @@ impl RestartFixture {
         })).unwrap());
         let mut app = App::new();
         app.add_plugins((
-            bevy_time::TimePlugin,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::lsp::server_request::ServerRequestPlugin,
             vmux_lsp::LspPlugin,
