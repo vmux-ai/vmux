@@ -66,10 +66,18 @@ impl Job for DemoLoadJob {
         } else {
             ManifestSummary::default()
         };
-        let ui_hash = DemoDriver::hash_watched_paths(&self.root, &catalog.defaults.watch_paths)
-            .map_err(|e| e.to_string())?;
+        let mut groups: Vec<(&str, &[String])> =
+            vec![("", catalog.defaults.watch_paths.as_slice())];
+        for demo in &catalog.demos {
+            if !demo.watch_paths.is_empty() {
+                groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+            }
+        }
+        let mut hashes =
+            DemoDriver::hash_watch_groups(&self.root, &groups).map_err(|e| e.to_string())?;
+        let ui_hash = hashes.remove("").unwrap_or_default();
         let stale_slugs = StaleAuditor(&catalog)
-            .audit(&ui_hash, &manifest)
+            .audit(&ui_hash, &hashes, &manifest)
             .stale_slugs();
         Ok(DemoLoadedCatalog {
             catalog,
@@ -173,9 +181,15 @@ impl Job for DemoRecordVideoJob {
                 &raw_dir,
             )?;
             let mut meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
-            let ui_hash =
-                DemoDriver::hash_watched_paths(&self.root, &self.catalog.defaults.watch_paths)?;
-            meta.ui_fingerprint = Some(DemoScenarioHash(&self.demo).compute(&ui_hash));
+            let mut groups: Vec<(&str, &[String])> =
+                vec![("", self.catalog.defaults.watch_paths.as_slice())];
+            if !self.demo.watch_paths.is_empty() {
+                groups.push((self.demo.slug.as_str(), self.demo.watch_paths.as_slice()));
+            }
+            let hashes = DemoDriver::hash_watch_groups(&self.root, &groups)?;
+            let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
+            let demo_ui_hash = hashes.get(&self.demo.slug).map(String::as_str);
+            meta.ui_fingerprint = Some(DemoScenarioHash(&self.demo).compute(ui_hash, demo_ui_hash));
             println!(
                 "  -> {} ({:.1}s, fp={}, audit={})",
                 meta.r2_key,
