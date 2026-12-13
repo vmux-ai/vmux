@@ -10,12 +10,12 @@ npm install @vmux/sdk
 
 ## Architecture
 
-- **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>` with the standard `UiPlugin<States, Events>`. Surfaces opt into JSON wire format via `UiSurface::new(...).json()` (`UiWireFormat::Json`), serializing snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) emitted as `UiEmitJsonEvent` (while Rust Dioxus surfaces stay on `UiWireFormat::Binary` / `UiEmitEvent`).
+- **Host → UI (`UiState`)**: Rust systems push canonical state through `UiStateWriter<S>` with the standard `UiPlugin<States, Events>`. `WebPlugin` hosts surfaces on JSON wire format (`UiWireFormat::Json`), serializing snapshots and incremental updates to JSON envelopes (`{ id, version, kind: "snapshot" | "updates", payload }`) emitted as `UiEmitJsonEvent` (while Rust Dioxus surfaces stay on `UiWireFormat::Binary` / `UiEmitEvent`).
 - **UI → Host (`UiEvent`)**: JS calls `client.send(EventDef, payload)`. Transports deliver `UiReceiveRaw::from_json(...)` directly into `UiIpcPlugin` so all existing `UiEventPermissions`, `UiIpcBlocked`, and `(generation, revision, epoch)` authority checks apply identically to Rust and JS surfaces.
 - **Pluggable Transports**: `createVmuxClient()` automatically selects:
   1. `window.vmux` (`vmuxBridgeTransport`) inside native Vmux WebViews
   2. `window.cef` (`cefTransport`) inside Vmux Desktop / Chromium panes
-  3. `httpTransport({ baseUrl, token })` against `UiHttpBridgePlugin` (`/__vmux/ui/{ready,event,poll}` — enforces a per-session `x-vmux-token` / Bearer capability token, explicit `allowed_origins` CORS allowlist, and loopback `Host` validation) for Vite / Next.js dev servers and standalone browsers
+  3. `httpTransport({ baseUrl, token })` against `WebPlugin` (`/__vmux/ui/{ready,event,poll}` — enforces a per-session `x-vmux-token` / Bearer capability token, explicit `allowed_origins` CORS allowlist, and loopback `Host` validation) for Vite / Next.js dev servers and standalone browsers
 
 ## Quickstart (Vanilla JS / TypeScript)
 
