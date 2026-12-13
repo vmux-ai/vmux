@@ -67,7 +67,16 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
 
   try {
-    const routes = ["/", "/ui", "/features", "/use-cases", "/framework", "/ar/ui"];
+    const routes = [
+      "/",
+      "/ui",
+      "/features",
+      "/use-cases",
+      "/framework",
+      "/ja/features",
+      "/ar/ui",
+      "/ar/features",
+    ];
     for (const route of routes) {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       const consoleErrors = [];
@@ -104,8 +113,8 @@ async function main() {
       assert.deepEqual(audit.brokenImages, [], `[${route}] broken images: ${audit.brokenImages.join(", ")}`);
       assert.ok(audit.overflowPx <= 2, `[${route}] horizontal overflow ${audit.overflowPx}px`);
 
-      if (route === "/ar/ui") {
-        assert.equal(audit.dir, "rtl", "[/ar/ui] must set dir=rtl");
+      if (route === "/ar/ui" || route === "/ar/features") {
+        assert.equal(audit.dir, "rtl", `[${route}] must set dir=rtl`);
       }
       if (route === "/ui") {
         assert.ok(audit.sectionCount >= 65, `[/ui] expected >= 65 sections, got ${audit.sectionCount}`);
@@ -123,6 +132,58 @@ async function main() {
         await page.locator('[data-slot="popover-content"]').waitFor({ state: "visible", timeout: 4000 });
         await page.keyboard.press("Escape");
         await page.waitForTimeout(200);
+
+        const dateTrigger = page.locator('#date-picker button[aria-haspopup="dialog"]').first();
+        await dateTrigger.click();
+        await page.locator('#date-picker [data-slot="date-picker"][data-state="open"]').waitFor({ state: "visible", timeout: 4000 });
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+
+        const menuCheck = page.locator('#menu-items [role="menuitemcheckbox"]').first();
+        const beforeCheck = await menuCheck.getAttribute("aria-checked");
+        await menuCheck.click();
+        await page.waitForTimeout(150);
+        const afterCheck = await menuCheck.getAttribute("aria-checked");
+        assert.notEqual(beforeCheck, afterCheck, "[/ui#menu-items] MenuCheckboxItem must toggle aria-checked");
+
+        const inactiveTab = page.locator('#tabs [role="tab"][aria-selected="false"]').first();
+        if ((await inactiveTab.count()) > 0) {
+          await inactiveTab.click();
+          await page.waitForTimeout(150);
+          assert.equal(
+            await inactiveTab.getAttribute("aria-selected"),
+            "true",
+            "[/ui#tabs] clicking inactive tab must select it"
+          );
+        }
+      }
+      if (route === "/features") {
+        const arLocaleBtn = page.locator('#localization button[aria-label="ar"]').first();
+        if ((await arLocaleBtn.count()) > 0) {
+          await arLocaleBtn.click();
+          await page.waitForTimeout(150);
+          await page.locator('#localization [dir="rtl"][lang="ar"]').waitFor({ state: "visible", timeout: 4000 });
+        }
+
+        const gallerySwitch = page.locator('#ui-gallery [role="switch"]').first();
+        if ((await gallerySwitch.count()) > 0) {
+          const beforeSwitch = await gallerySwitch.getAttribute("aria-checked");
+          await gallerySwitch.click();
+          await page.waitForTimeout(150);
+          const afterSwitch = await gallerySwitch.getAttribute("aria-checked");
+          assert.notEqual(beforeSwitch, afterSwitch, "[/features#ui-gallery] Switch must toggle aria-checked");
+        }
+
+        const stepBtn = page.locator('#code-editor button[aria-pressed="false"]').first();
+        if ((await stepBtn.count()) > 0) {
+          await stepBtn.click();
+          await page.waitForTimeout(150);
+          assert.equal(
+            await stepBtn.getAttribute("aria-pressed"),
+            "true",
+            "[/features#code-editor] clicking inactive step must activate it"
+          );
+        }
       }
 
       console.log(`PASS ${route} (sections=${audit.sectionCount}, overflow=${audit.overflowPx}px, dir=${audit.dir})`);
