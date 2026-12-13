@@ -123,6 +123,16 @@ impl McpResolvedServer {
         Some(self.spec.to_managed(&self.id, env_lookup))
     }
 
+    pub fn summary(&self) -> String {
+        let transport = self.spec.transport_label();
+        let target = self.spec.target_summary();
+        if target.is_empty() {
+            transport.to_string()
+        } else {
+            format!("{transport} · {target}")
+        }
+    }
+
     pub fn detail(&self, external_sources: &str, conflict: bool) -> String {
         let transport = self.spec.transport_label();
         let target = self.spec.target_summary();

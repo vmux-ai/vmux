@@ -116,10 +116,12 @@ pub fn Page() -> Element {
                                         .runtimes
                                         .iter()
                                         .map(|rt| {
-                                            SegmentedControlItem::new(
-                                                rt.id.clone(),
-                                                format!("{} ({})", rt.label, rt.target_profile),
-                                            )
+                                            let label = if rt.label.eq_ignore_ascii_case(&rt.target_profile) {
+                                                rt.label.clone()
+                                            } else {
+                                                format!("{} ({})", rt.label, rt.target_profile)
+                                            };
+                                            SegmentedControlItem::new(rt.id.clone(), label)
                                         })
                                         .collect(),
                                     onselect: move |runtime_id: String| {

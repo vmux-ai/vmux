@@ -279,12 +279,10 @@ fn publish(
     mut commands: Commands,
 ) {
     for (entity, parent, state, global) in &observations {
-        if *state != OperationState::Running {
-            continue;
-        }
-        if sources
-            .iter()
-            .any(|(owner, done)| owner.parent() == entity && !done)
+        if *state != OperationState::Running
+            || sources
+                .iter()
+                .any(|(owner, done)| owner.parent() == entity && !done)
         {
             continue;
         }
@@ -295,10 +293,11 @@ fn publish(
             <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::SOURCE,
         );
         let mut legacy = manifest.desired.mcp.clone();
-        legacy.servers.retain(|name, definition| {
-            !catalog.mcp_servers.iter().any(|server| {
-                server.id == *name && definition == &McpServerManifest::http(&server.url)
-            })
+        legacy.servers.retain(|name, def| {
+            !catalog
+                .mcp_servers
+                .iter()
+                .any(|s| s.id == *name && def == &McpServerManifest::http(&s.url))
         });
         let layer = McpLayerInput {
             legacy: McpConfigFile::from_legacy(&legacy),
@@ -330,41 +329,45 @@ fn publish(
                 paths.push(source.0.to_string_lossy().into_owned());
             }
             let sources_text = paths.join(", ");
-            let (detail, status, operations, managed) =
+            let (subtitle, detail, status, operations, managed) =
                 if let Some(resolved) = managed_servers.get(&name) {
-                    let status = if conflict {
-                        ToolStatus::Conflict
-                    } else if resolved.enabled {
-                        ToolStatus::Installed
-                    } else {
-                        ToolStatus::Available
+                    let status = match (conflict, resolved.enabled) {
+                        (true, _) => ToolStatus::Conflict,
+                        (false, true) => ToolStatus::Installed,
+                        (false, false) => ToolStatus::Available,
                     };
                     (
+                        Some(resolved.summary()),
                         resolved.detail(&sources_text, conflict),
                         status,
                         vec![ToolOperationKind::Forget],
                         true,
                     )
                 } else if let Some(definition) = external {
-                    (
-                        crate::mcp::McpServerManifestOps(definition).description(
-                            &sources_text,
-                            false,
-                            conflict,
-                        ),
-                        if conflict {
-                            ToolStatus::Conflict
-                        } else {
-                            ToolStatus::Installed
-                        },
-                        Vec::new(),
+                    let detail = crate::mcp::McpServerManifestOps(definition).description(
+                        &sources_text,
                         false,
-                    )
+                        conflict,
+                    );
+                    let status = if conflict {
+                        ToolStatus::Conflict
+                    } else {
+                        ToolStatus::Installed
+                    };
+                    (None, detail, status, Vec::new(), false)
                 } else {
                     continue;
                 };
             let mut item = commands.spawn((
-                ObservedTool::new(name.clone(), name, None, None, detail, status, operations),
+                ObservedTool::new(
+                    name.clone(),
+                    name,
+                    subtitle,
+                    None,
+                    detail,
+                    status,
+                    operations,
+                ),
                 ChildOf(entity),
             ));
             if managed {
