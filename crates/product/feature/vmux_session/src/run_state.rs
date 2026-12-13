@@ -68,7 +68,37 @@ pub enum FailureKind {
 }
 
 impl Failure<'_> {
+    pub fn is_model_error(&self) -> bool {
+        let message = self.0.to_ascii_lowercase();
+        message.contains("invalid_model")
+            || message.contains("invalid model")
+            || message.contains("team_model_access_denied")
+            || message.contains("model_not_found")
+            || message.contains("model not found")
+            || message.contains("not available for this api key")
+    }
+
+    pub fn provider_message(&self) -> Option<String> {
+        let start = self.0.find('{')?;
+        let end = self.0.rfind('}')?;
+        if end <= start {
+            return None;
+        }
+        let slice = self.0.get(start..=end)?;
+        let parsed = serde_json::from_str::<serde_json::Value>(slice).ok()?;
+        let text = parsed
+            .get("error")
+            .and_then(|error| error.get("message"))
+            .or_else(|| parsed.get("message"))
+            .and_then(serde_json::Value::as_str)?
+            .trim();
+        (!text.is_empty()).then(|| text.to_string())
+    }
+
     pub fn needs_credentials(&self) -> bool {
+        if self.is_model_error() {
+            return false;
+        }
         let message = self.0.to_ascii_lowercase();
         message.contains("authentication")
             || message.contains("api key")
@@ -79,6 +109,9 @@ impl Failure<'_> {
     pub fn kind(&self) -> FailureKind {
         if self.in_use() {
             return FailureKind::Busy;
+        }
+        if self.is_model_error() {
+            return FailureKind::Other;
         }
         let message = self.0.to_ascii_lowercase();
         if message.contains("no rollout found") || message.contains("thread not found") {
@@ -169,5 +202,24 @@ mod tests {
     fn errored_holds_message() {
         let error = RunError("oops".into());
         assert_eq!(error.0, "oops");
+    }
+
+    #[test]
+    fn model_errors_extract_provider_message_without_misclassifying_as_setup() {
+        let vibe = r#"API error occurred: Status 400. Body: {"object":"error","message":"Invalid model: glm-5-2","type":"invalid_model","code":"1500"}"#;
+        assert!(Failure(vibe).kind() == FailureKind::Other);
+        assert!(!Failure(vibe).needs_credentials());
+        assert_eq!(
+            Failure(vibe).provider_message().as_deref(),
+            Some("Invalid model: glm-5-2")
+        );
+
+        let gemini = r#"{"error":{"message":"The requested model 'gemini-2.5-pro' is not available for this API key.","type":"team_model_access_denied","code":"403"}}"#;
+        assert!(Failure(gemini).kind() == FailureKind::Other);
+        assert!(!Failure(gemini).needs_credentials());
+        assert_eq!(
+            Failure(gemini).provider_message().as_deref(),
+            Some("The requested model 'gemini-2.5-pro' is not available for this API key.")
+        );
     }
 }

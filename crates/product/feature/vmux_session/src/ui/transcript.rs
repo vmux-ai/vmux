@@ -2,6 +2,7 @@ use super::conversation::{Keys, Section, Turn};
 use super::item::UserAttachment;
 use super::state::Chat;
 use crate::event::{ChatCancelQueuedPrompt, ChatClearQueue, ChatResume};
+use crate::{Failure, FailureKind};
 use dioxus::prelude::*;
 use std::{cell::RefCell, rc::Rc};
 use vmux_api::prompt_media::ChatAttachment;
@@ -195,8 +196,12 @@ pub(super) fn ChatTranscript(
                     super::authentication::Authentication { chat }
                 } else if !transcript_loading && chat.status() == "errored" && setup {
                     super::setup::Turn { p { class: "text-sm leading-relaxed", {translate("onboarding-setup-failed")} } }
-                } else if !transcript_loading && chat.setup_busy() {
+                } else if !transcript_loading && setup && chat.setup_busy() {
                     InstallIntro { chat, detail: chat.install_detail() }
+                } else if !transcript_loading && !setup && chat.status() == "preparing" {
+                    StreamingThinkingSkeleton {
+                        agent_name: chat.header_name(),
+                    }
                 } else if !transcript_loading && turns.is_empty() && chat.status() == "idle" {
                     ReadyIntro { chat }
                 }
@@ -218,6 +223,12 @@ pub(super) fn ChatTranscript(
                             if awaiting_first_reply {
                                 StreamingThinkingSkeleton {
                                     agent_name: chat.header_name(),
+                                }
+                            }
+                            if !setup && chat.status() == "errored" && !chat.run.error().is_empty() {
+                                ErrorReply {
+                                    agent_name: chat.header_name(),
+                                    error: chat.run.error(),
                                 }
                             }
                         }
@@ -380,6 +391,34 @@ pub(super) fn HandoffDivider(source: String, truncated: bool) -> Element {
                 span { class: "text-warning/80", {format!("· {}", translate("agent-older-context-omitted"))} }
             }
             span { class: "h-px flex-1 bg-foreground/10" }
+        }
+    }
+}
+
+#[component]
+fn ErrorReply(agent_name: String, error: String) -> Element {
+    let failure = Failure(&error);
+    let summary = failure
+        .provider_message()
+        .unwrap_or_else(|| match failure.kind() {
+            FailureKind::Busy => translate("sessions-busy-detail"),
+            FailureKind::MissingHistory => translate("sessions-history-unavailable"),
+            FailureKind::Connection => translate("sessions-connection-interrupted"),
+            FailureKind::Setup => translate("onboarding-setup-failed"),
+            FailureKind::Other => translate("sessions-operation-failed"),
+        });
+    rsx! {
+        div { class: "flex items-start gap-2.5 rounded-xl border border-destructive/25 bg-destructive/[0.06] px-3.5 py-2.5 text-sm text-foreground",
+            LineIconView {
+                icon: LineIcon::AlertCircle,
+                class: "mt-0.5 size-4 shrink-0 text-destructive".to_string(),
+            }
+            div { class: "min-w-0 flex-1",
+                if !agent_name.is_empty() {
+                    p { class: "text-xs font-medium text-muted-foreground", "{agent_name}" }
+                }
+                p { class: "mt-0.5 break-words text-sm leading-relaxed text-foreground", "{summary}" }
+            }
         }
     }
 }
