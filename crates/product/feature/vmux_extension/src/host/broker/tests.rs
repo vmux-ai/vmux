@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemState;
+use bevy_ecs::system::SystemState;
 use tungstenite::{
     Message, WebSocket, client::IntoClientRequest, connect, http::HeaderValue,
     stream::MaybeTlsStream,

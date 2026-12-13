@@ -1,12 +1,15 @@
+#[cfg(test)]
+use bevy_app::prelude::App;
+use bevy_window::Window;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 
-use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::system::{Command, SystemParam};
-use bevy::ecs::world::DeferredWorld;
-use bevy::prelude::*;
-use bevy::tasks::IoTaskPool;
-use bevy::window::PrimaryWindow;
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Command, SystemParam};
+use bevy_ecs::world::DeferredWorld;
+use bevy_tasks::IoTaskPool;
+use bevy_window::PrimaryWindow;
 use bevy_world_serialization::{DynamicWorldBuilder, WorldFilter};
 use moonshine_save::prelude::*;
 use moonshine_save::save::{EntityFilter, SaveEvent};

@@ -1,6 +1,8 @@
+use bevy_time::{Timer, TimerMode};
 use std::collections::{HashMap, VecDeque};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ProcessId, ProcessInfo};
 use vmux_api::service::{
     ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,

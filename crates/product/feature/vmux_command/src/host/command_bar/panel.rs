@@ -1,6 +1,7 @@
 use crate::CommandBar;
-use bevy::prelude::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::launcher::RendersLauncherPanel;
@@ -68,7 +69,7 @@ mod tests {
     #[test]
     fn active_event_round_trips_the_marker() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PanelPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), PanelPlugin));
         let webview = app.world_mut().spawn(RendersLauncherPanel).id();
 
         app.world_mut()
@@ -94,7 +95,7 @@ mod tests {
     #[test]
     fn inline_launcher_does_not_capture_the_layout() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PanelPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), PanelPlugin));
         let webview = app.world_mut().spawn_empty().id();
 
         app.world_mut()

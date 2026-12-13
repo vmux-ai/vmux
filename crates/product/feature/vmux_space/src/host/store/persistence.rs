@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use moonshine_save::prelude::SaveWorld;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::service::ShutdownSet;
@@ -110,7 +111,7 @@ impl SaveAdmission<'_, '_> {
         }
         for (store, failure) in &self.failures {
             if store.0 == path && failure.backup.is_none() {
-                warn!(
+                tracing::warn!(
                     "Workspace save blocked until the failed restore can be backed up: {:?}",
                     store.0
                 );
@@ -232,7 +233,7 @@ fn write_completed(
     mut commands: Commands,
 ) {
     if let Err(error) = &request.result {
-        warn!("Workspace save failed for {:?}: {error}", request.path);
+        tracing::warn!("Workspace save failed for {:?}: {error}", request.path);
     }
     let Ok((state, pending)) = stores.get(vmux_ecs::EntityTargetOps(request.target).entity())
     else {
@@ -258,7 +259,7 @@ fn direct_completed(request: On<DirectCompleted>, mut commands: Commands) {
         Ok(()) => {
             commands.trigger(Written);
         }
-        Err(error) => warn!("{error}"),
+        Err(error) => tracing::warn!("{error}"),
     }
 }
 

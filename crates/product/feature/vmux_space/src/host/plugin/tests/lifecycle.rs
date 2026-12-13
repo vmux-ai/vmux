@@ -1,6 +1,6 @@
-use bevy::ecs::system::RunSystemOnce;
-use bevy::window::PrimaryWindow;
 use bevy_cef::core::prelude::CefEmbeddedHosts;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_window::PrimaryWindow;
 use vmux_command::{CommandDefinitionOps, CommandShortcutsOps};
 use vmux_ecs::page::PageManifest;
 use vmux_feature::manifest::FeatureManifestOps;
@@ -43,7 +43,10 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
 #[test]
 fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, SpacePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        SpacePlugin,
+    ));
     let mut query = app.world_mut().query::<&PageManifest>();
     let hosts = CefEmbeddedHosts(
         query
@@ -249,7 +252,11 @@ fn main_for_window_walks_through_the_main_column() {
 #[test]
 fn attaching_a_shared_space_creates_a_window_local_view() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, SpaceLifecyclePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+        SpaceLifecyclePlugin,
+    ));
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     app.world_mut().entity_mut(second_window).insert(Active);
@@ -314,7 +321,11 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
 #[test]
 fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin, SpaceLifecyclePlugin));
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+        SpaceLifecyclePlugin,
+    ));
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
     app.world_mut().entity_mut(second_window).insert(Active);
@@ -379,7 +390,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
 fn rename_preserves_space_identity_and_tab_membership() {
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
         RenamePlugin,
         SpaceLifecyclePlugin,

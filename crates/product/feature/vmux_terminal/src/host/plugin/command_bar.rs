@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::{CommandBarDismiss, CommandInvocation, ResolvedLocale};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{
@@ -106,7 +107,7 @@ fn open(
     }
 
     if value.starts_with(TerminalPlugin::url()) {
-        warn!("no terminal pane for {}; spawning new", value);
+        tracing::warn!("no terminal pane for {}; spawning new", value);
     }
     let cwd = if value.is_empty() || value.contains("://") {
         None
@@ -134,7 +135,7 @@ fn open(
             metadata: Some(PageMetadata {
                 url: TerminalPlugin::url().to_string(),
                 title: locale.translate("command-terminal"),
-                ..default()
+                ..Default::default()
             }),
         });
     } else {

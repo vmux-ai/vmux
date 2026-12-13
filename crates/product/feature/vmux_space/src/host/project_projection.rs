@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::UiStateWrite;
 use vmux_git::RepoInfoCache;

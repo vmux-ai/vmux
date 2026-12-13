@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Or, Plugin, Query, Res,
-    ResMut, Resource, Update, With,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Or, Query, Res, ResMut,
+    Resource, With,
 };
+use bevy_ecs::system::SystemParam;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDraft, AnnotationDragOrigin, AnnotationDragPreview,
     AnnotationHoverTarget, AnnotationItem, AnnotationStatus, AnnotationTool, AnnotationUiState,
@@ -407,7 +408,7 @@ mod tests {
 
     fn test_app(root: PathBuf) -> App {
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root = Some(root);
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("space-pr".to_string()));

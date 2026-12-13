@@ -1,7 +1,9 @@
+use bevy_asset::AssetPlugin;
+use bevy_reflect::prelude::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use bevy::reflect::PartialReflect;
+use bevy_reflect::PartialReflect;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
 use vmux_ecs::store::{StoreAppExt, WorkspaceRestoreValidator};
@@ -39,7 +41,7 @@ impl WorkspaceRestoreFixture {
         let home = HomeEnvGuard::use_temp_home(name);
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AssetPlugin::default(),
             (PrimitivesPlugin, SchemaPlugin),
         ))
@@ -324,7 +326,7 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
         std::fs::write(&store, body).unwrap();
         std::fs::write(&version, &newer).unwrap();
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .insert_resource(test_settings())
             .add_plugins(WorkspaceStorePlugin);
         app.update();
@@ -348,10 +350,13 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, (PrimitivesPlugin, SchemaPlugin)))
-        .register_stored::<Space>()
-        .insert_resource(test_settings())
-        .add_plugins(WorkspaceStorePlugin);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (PrimitivesPlugin, SchemaPlugin),
+    ))
+    .register_stored::<Space>()
+    .insert_resource(test_settings())
+    .add_plugins(WorkspaceStorePlugin);
     app.update();
 
     let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0"));
@@ -390,7 +395,7 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
         let original = format!("(resources: {{}}, entities: {{}})\n{sequence}");
         std::fs::write(&store, &original).unwrap();
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .insert_resource(test_settings())
             .add_plugins(WorkspaceStorePlugin);
         app.update();
@@ -431,7 +436,7 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
     std::fs::create_dir(store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0.version")))
         .unwrap();
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .insert_resource(test_settings())
         .add_plugins(WorkspaceStorePlugin);
     app.update();
@@ -454,10 +459,13 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
         std::fs::write(&store, body).unwrap();
         std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .register_type::<Name>()
-            .insert_resource(test_settings())
-            .add_plugins(WorkspaceStorePlugin);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
+        .register_type::<Name>()
+        .insert_resource(test_settings())
+        .add_plugins(WorkspaceStorePlugin);
         app.update();
         let failure = app
             .world_mut()
@@ -487,7 +495,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     let _home = HomeEnvGuard::use_temp_home("bootstrap-layout");
     let mut app = App::new();
     app.add_plugins((
-        MinimalPlugins,
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         AssetPlugin::default(),
         PrimitivesPlugin,
         crate::SpacePlugin,

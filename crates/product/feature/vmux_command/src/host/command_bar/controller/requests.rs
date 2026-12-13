@@ -1,6 +1,7 @@
-use bevy::ecs::{message::MessageReader, system::SystemParam};
-use bevy::prelude::*;
 use bevy_cef::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::{message::MessageReader, system::SystemParam};
+use bevy_window::Window;
 use vmux_api::command_bar::{CommandBarPickRow, CommandBarPicker};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::launcher::RendersLauncherPanel;
@@ -88,7 +89,7 @@ impl CommandBarOpenRequest {
         Self {
             query: Some(query.into()),
             keep_open: true,
-            ..default()
+            ..Default::default()
         }
     }
 
@@ -109,7 +110,7 @@ impl CommandBarOpenRequest {
             picker_typed: typed,
             picker_numbered: numbered,
             keep_open: true,
-            ..default()
+            ..Default::default()
         }
     }
 }

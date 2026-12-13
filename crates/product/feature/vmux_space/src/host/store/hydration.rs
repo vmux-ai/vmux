@@ -1,10 +1,12 @@
+use bevy_asset::AssetServer;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::resource::IsResource;
-use bevy::ecs::system::Command;
-use bevy::prelude::*;
-use bevy::reflect::TypeRegistry;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::resource::IsResource;
+use bevy_ecs::system::Command;
+use bevy_reflect::TypeRegistry;
 use bevy_world_serialization::DynamicWorld;
 use bevy_world_serialization::serde::WorldDeserializer;
 use moonshine_save::load::{LoadCommand, LoadInput};
@@ -233,9 +235,10 @@ fn restore_failed(
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
-    warn!(
+    tracing::warn!(
         "Workspace restore failed for {:?}: {}",
-        request.path, request.error
+        request.path,
+        request.error
     );
     let failure = StoreFiles(&request.path).preserve_restore_failure();
     match &failure.backup {
@@ -290,13 +293,13 @@ impl StoreFiles<'_> {
         let backup = self.0.with_extension(format!("ron.restore-failed-{stamp}"));
         match self.copy_restore_backup(&backup) {
             Ok(()) => {
-                warn!("Preserved failed workspace restore at {backup:?}");
+                tracing::warn!("Preserved failed workspace restore at {backup:?}");
                 RestoreFailure {
                     backup: Some(backup),
                 }
             }
             Err(error) => {
-                warn!(
+                tracing::warn!(
                     "Unable to back up failed workspace restore from {:?}: {error}",
                     self.0
                 );

@@ -1,6 +1,7 @@
-use bevy::ecs::message::{MessageReader, MessageWriter};
-use bevy::prelude::*;
-use bevy::window::{WindowTheme, WindowThemeChanged};
+use bevy_app::prelude::*;
+use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::prelude::*;
+use bevy_window::{WindowTheme, WindowThemeChanged};
 
 use crate::ColorScheme;
 

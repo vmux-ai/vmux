@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};

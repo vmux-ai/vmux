@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply};

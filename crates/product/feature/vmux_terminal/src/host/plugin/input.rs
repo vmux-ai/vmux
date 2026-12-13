@@ -1,6 +1,9 @@
+use bevy_input::keyboard::KeyCode;
 use std::time::{Duration, Instant};
 
-use bevy::{input::keyboard::Key, prelude::*};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_input::keyboard::Key;
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::{CommandInvocation, Keymap, KeymapOps};

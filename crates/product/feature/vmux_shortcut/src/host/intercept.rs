@@ -1,7 +1,9 @@
 use crate::ShortcutProbePress;
-use bevy::ecs::system::SystemParam;
-use bevy::input::keyboard::KeyCode;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_input::keyboard::KeyCode;
+use bevy_window::Window;
 use vmux_ecs::JobWake;
 use vmux_ecs::workspace::ComputeFocusSet;
 use vmux_input::{NativeKeyCapture, NativeKeyInput, NativeKeyInputSet, NativeKeyRelease};

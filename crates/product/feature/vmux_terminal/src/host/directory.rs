@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::address::{
     AddressCrumb, AddressIntent, AddressOption, PageAddress, PageAddressUiState,
     PageAddressUiStatePatch,
@@ -16,7 +17,7 @@ use crate::Terminal;
 
 pub(super) struct DirectoryPlugin;
 
-impl bevy::app::Plugin for DirectoryPlugin {
+impl bevy_app::Plugin for DirectoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_service_message::<Received>()
             .add_service_message::<Entries>()
@@ -133,7 +134,7 @@ fn receive(
         listing.pending = false;
         listing.directories = event.directories.clone();
         if let Some(error) = &event.error {
-            warn!(%error, "terminal directory listing failed");
+            tracing::warn!(%error, "terminal directory listing failed");
         }
     }
 }
@@ -265,7 +266,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_api::protocol::ServiceMessage;
     use vmux_ecs::service::ServiceInbound;
 
@@ -279,7 +280,7 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 super::super::input_queue::InputQueuePlugin,
                 DirectoryPlugin,
             ))

@@ -1,5 +1,6 @@
-use bevy::prelude::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_transform::prelude::Transform;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::*;
 
@@ -57,7 +58,7 @@ fn spawn(mut commands: Commands) {
             left: Val::Px(0.0),
             top: Val::Px(0.0),
             display: Display::None,
-            ..default()
+            ..Default::default()
         },
         Transform::default(),
         Visibility::Hidden,

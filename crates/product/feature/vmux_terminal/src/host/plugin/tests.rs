@@ -1,5 +1,5 @@
-use bevy::input::keyboard::Key;
-use bevy::prelude::KeyCode;
+use bevy_input::keyboard::Key;
+use bevy_input::keyboard::KeyCode;
 use vmux_api::input::{KeyModifiers, KeyStroke};
 use vmux_api::protocol::{CopyModeKey as K, ProcessId};
 use vmux_layout::settings::{

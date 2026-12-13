@@ -5,8 +5,8 @@ use crate::host::snapshot::{
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
     ContributedPages,
 };
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::Query;
+use bevy_ecs::prelude::Query;
+use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarCommandEntry, CommandBarControl, CommandBarOpenEvent,
     CommandBarTab, OpenId,

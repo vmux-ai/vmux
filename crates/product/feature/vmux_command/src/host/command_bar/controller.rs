@@ -3,9 +3,10 @@ use crate::host::command_bar::CommandBarDismiss;
 use crate::host::command_bar::panel::CommandBarPanelActive;
 use crate::host::snapshot::CommandBarWorkspaceSnapshot;
 use crate::{CommandBarOpenProjection, ReadCommandRequests};
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent,
@@ -32,7 +33,7 @@ struct CommandBarRevealTick;
 
 pub(super) struct ControllerPlugin;
 
-impl bevy::app::Plugin for ControllerPlugin {
+impl bevy_app::Plugin for ControllerPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);

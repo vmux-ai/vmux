@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::service::ServiceMessageSet;

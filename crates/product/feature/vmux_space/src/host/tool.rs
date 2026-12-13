@@ -1,6 +1,9 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 #[cfg(test)]
 use bevy_cef::prelude::HostWindow;
+use bevy_ecs::prelude::*;
+#[cfg(test)]
+use bevy_window::Window;
 use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};

@@ -1,7 +1,8 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::event::TerminalUiState;
@@ -248,7 +249,7 @@ fn clear_osc_title_on_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     use super::super::tests::process_id;
     use crate::host::input_queue::InputQueuePlugin;
@@ -327,9 +328,12 @@ mod tests {
     #[test]
     fn apply_osc_title_sets_and_clears() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<OscTitleChanged>()
-            .add_systems(Update, apply_osc_title);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<OscTitleChanged>()
+        .add_systems(Update, apply_osc_title);
         let pid = ProcessId::new();
         let e = app.world_mut().spawn((Terminal, pid)).id();
 
@@ -360,9 +364,12 @@ mod tests {
     #[test]
     fn clear_osc_title_on_exit_removes_override() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_message::<ProcessExitedEvent>()
-            .add_systems(Update, clear_osc_title_on_exit);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_message::<ProcessExitedEvent>()
+        .add_systems(Update, clear_osc_title_on_exit);
         let pid = ProcessId::new();
         let e = app
             .world_mut()

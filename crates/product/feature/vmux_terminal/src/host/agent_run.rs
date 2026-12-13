@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};

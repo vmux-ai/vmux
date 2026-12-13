@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemState;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::agent::{

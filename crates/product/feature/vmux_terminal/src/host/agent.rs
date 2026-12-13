@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
@@ -184,7 +185,7 @@ fn respond_process_stack_spawn(
             url: crate::TerminalPlugin::url().to_string(),
             title,
             bg_color: None,
-            ..default()
+            ..Default::default()
         });
         let launch = crate::launch::TerminalLaunch {
             command: request.command.clone(),

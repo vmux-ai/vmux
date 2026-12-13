@@ -20,9 +20,12 @@ fn effective_startup_url_reflects_active_space_override() {
     );
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
-        .insert_resource(settings)
-        .add_systems(Update, update_effective_startup);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .insert_resource(settings)
+    .add_systems(Update, update_effective_startup);
     let space = app
         .world_mut()
         .spawn((
@@ -58,7 +61,8 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
         },
     );
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).insert_resource(settings);
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
+        .insert_resource(settings);
     let space = app
         .world_mut()
         .spawn((
@@ -116,9 +120,12 @@ fn effective_startup_dir_is_stored_on_each_space() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
-        .insert_resource(settings)
-        .add_systems(Update, update_effective_startup);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .insert_resource(settings)
+    .add_systems(Update, update_effective_startup);
     let inactive = app
         .world_mut()
         .spawn((Space, SpaceId("inactive".into())))
@@ -301,7 +308,7 @@ fn activating_a_project_the_space_does_not_hold_is_ignored() {
 #[test]
 fn missing_startup_dir_remains_unset() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .insert_resource(test_settings())
         .add_systems(Update, update_effective_startup);
     let space = app
@@ -320,7 +327,7 @@ fn missing_startup_dir_remains_unset() {
 #[test]
 fn unset_startup_dir_is_unchanged_without_relevant_updates() {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .insert_resource(test_settings())
         .add_systems(Update, update_effective_startup);
     let space = app
@@ -360,9 +367,12 @@ fn effective_startup_dir_is_unchanged_without_relevant_updates() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
-        .insert_resource(settings)
-        .add_systems(Update, update_effective_startup);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .insert_resource(settings)
+    .add_systems(Update, update_effective_startup);
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))
@@ -406,9 +416,12 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
         },
     );
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, LayoutContractPlugin))
-        .insert_resource(settings)
-        .add_systems(Update, update_effective_startup);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        LayoutContractPlugin,
+    ))
+    .insert_resource(settings)
+    .add_systems(Update, update_effective_startup);
     let space = app
         .world_mut()
         .spawn((Space, SpaceId("work".into()), Active))

@@ -1,10 +1,10 @@
 use std::any::TypeId;
 
-use bevy::ecs::component::Components;
-use bevy::ecs::reflect::ReflectComponent;
-use bevy::ecs::resource::IsResource;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_ecs::component::Components;
+use bevy_ecs::prelude::*;
+use bevy_ecs::reflect::ReflectComponent;
+use bevy_ecs::resource::IsResource;
+use bevy_ecs::system::SystemParam;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
 use vmux_ecs::EntityTarget;

@@ -1,8 +1,9 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowPosition};
+use bevy_app::prelude::*;
 use bevy_cef::prelude::HostWindow;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::SystemParam;
+use bevy_window::{PrimaryWindow, WindowPosition};
 use std::collections::HashMap;
 use vmux_browser::PopupWebview;
 use vmux_ecs::{Order, PageMetadata};
@@ -35,11 +36,7 @@ impl Plugin for ExtensionProjectPlugin {
             .add_systems(Startup, spawn_model)
             .add_systems(
                 Update,
-                (
-                    assign_ids,
-                    bevy::ecs::schedule::ApplyDeferred,
-                    rebuild_model,
-                )
+                (assign_ids, bevy_ecs::schedule::ApplyDeferred, rebuild_model)
                     .chain()
                     .in_set(ExtensionProjectionSet)
                     .after(vmux_layout::LayoutCefStateSet::Apply)
@@ -375,7 +372,7 @@ mod tests {
         CloseExtensionWindowRequest, ExtensionWindowsPlugin, VirtualWindows,
     };
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
-    use bevy::ecs::system::SystemState;
+    use bevy_ecs::system::SystemState;
     use serde_json::json;
     use vmux_layout::active_pane::ActiveStack;
     use vmux_layout::stack::CloseStackRequest;
@@ -389,7 +386,7 @@ mod tests {
             .spawn((
                 Window {
                     focused: false,
-                    ..default()
+                    ..Default::default()
                 },
                 PrimaryWindow,
                 vmux_ecs::Active,
@@ -405,14 +402,14 @@ mod tests {
                 ChildOf(tab),
                 PageMetadata {
                     url: "https://example.com/".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
         app.world_mut().spawn(
             ActiveStack {
                 stack: Some(stack),
-                ..default()
+                ..Default::default()
             }
             .local_bundle(),
         );
@@ -424,7 +421,7 @@ mod tests {
                 Visibility::Visible,
                 PageMetadata {
                     url: "https://github.com/login/device".into(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();
@@ -462,7 +459,7 @@ mod tests {
             .spawn((
                 Window {
                     focused: true,
-                    ..default()
+                    ..Default::default()
                 },
                 PrimaryWindow,
             ))
@@ -475,7 +472,7 @@ mod tests {
                 Stack::default(),
                 PageMetadata {
                     url: "https://accounts.google.com/".into(),
-                    ..default()
+                    ..Default::default()
                 },
                 HostWindow(window),
                 ChildOf(tab),
@@ -484,7 +481,7 @@ mod tests {
         app.world_mut().spawn(
             ActiveStack {
                 stack: Some(stack),
-                ..default()
+                ..Default::default()
             }
             .local_bundle(),
         );
@@ -502,7 +499,7 @@ mod tests {
         };
         let authorization = BridgeAuthorization {
             permissions: ["tabs".to_string()].into(),
-            ..default()
+            ..Default::default()
         };
         let mut windows = SystemState::<VirtualWindows>::new(app.world_mut());
         let (created, _) = windows
@@ -532,7 +529,7 @@ mod tests {
                 ExtensionWindowId(window_id),
                 PageMetadata {
                     url: url.clone(),
-                    ..default()
+                    ..Default::default()
                 },
             ))
             .id();

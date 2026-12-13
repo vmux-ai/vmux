@@ -1,3 +1,4 @@
+use bevy_reflect::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -150,7 +151,10 @@ impl WorkspaceSaveFixture {
         let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
-            .add_plugins((MinimalPlugins, (PrimitivesPlugin, SchemaPlugin)))
+            .add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                (PrimitivesPlugin, SchemaPlugin),
+            ))
             .register_stored::<Space>()
             .insert_resource(test_settings())
             .init_resource::<SaveCount>()
@@ -231,7 +235,7 @@ impl serde::Serialize for BlockingValue {
 
 fn registry_app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((PrimitivesPlugin, SchemaPlugin));
     app
 }

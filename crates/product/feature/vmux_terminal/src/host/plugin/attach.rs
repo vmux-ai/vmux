@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessPresentationRequest};
 use vmux_history::LastActivatedAt;
 use vmux_layout::placement::{
@@ -167,7 +168,10 @@ mod tests {
     #[test]
     fn process_presentation_does_not_take_focus_from_owner() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PresentationPlugin,
+        ));
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
@@ -217,7 +221,10 @@ mod tests {
     #[test]
     fn process_presentation_batches_splits_for_one_session() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PresentationPlugin,
+        ));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
@@ -236,7 +243,7 @@ mod tests {
             .id();
         app.world_mut().entity_mut(owner).insert(PageMetadata {
             url: "https://github.com/vmux-ai/vmux".into(),
-            ..default()
+            ..Default::default()
         });
 
         app.world_mut().trigger(ProcessPresentationRequest {
@@ -287,7 +294,10 @@ mod tests {
     #[test]
     fn process_presentation_refuses_a_retired_session_without_splitting() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, PresentationPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            PresentationPlugin,
+        ));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app

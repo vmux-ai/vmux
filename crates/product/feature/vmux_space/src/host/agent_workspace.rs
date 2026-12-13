@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ProcessId};
 use vmux_command::WriteCommandRequests;
 use vmux_ecs::agent::{
@@ -185,7 +186,7 @@ struct BranchIntent {
 #[derive(Component)]
 struct WorkspaceResult(AgentCommandResult);
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct Actors<'w, 's> {
     terms: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
     parents: Query<'w, 's, &'static ChildOf>,

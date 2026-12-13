@@ -3,7 +3,8 @@ use std::time::Duration;
 use crate::{
     ShortcutProbeClearRequest, ShortcutProbePress, ShortcutProbePressRequest, ShortcutStroke,
 };
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::KeyContext;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{UiEvent, UnixMillis};

@@ -1,7 +1,8 @@
 use std::time::Instant;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, SequenceCounter};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -240,7 +241,7 @@ impl BrokerRecords<'_, '_> {
                 extension_id,
                 BridgeServerMessage::Event(ApiEvent::from(event)),
             ) {
-                bevy::log::warn!("failed to resend extension bridge event: {error}");
+                tracing::warn!("failed to resend extension bridge event: {error}");
                 break;
             }
         }

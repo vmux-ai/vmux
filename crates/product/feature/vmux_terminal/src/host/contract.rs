@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 
 use crate::theme::TerminalFontSizeCommand;
 use crate::{RunShellRequest, TerminalReinputRequest, TerminalSendRequest};

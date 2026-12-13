@@ -1,5 +1,6 @@
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
@@ -181,13 +182,13 @@ fn respond_stack_spawn(
             url: TerminalPlugin::url().to_string(),
             title,
             bg_color: None,
-            ..default()
+            ..Default::default()
         });
         spawn.spawn(stack, request);
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct SpawnTerminals<'w, 's> {
     settings: Res<'w, AppSettings>,
     terminal_inputs: MessageWriter<'w, QueueTerminalInput>,
@@ -319,7 +320,7 @@ fn restart_pty(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
@@ -327,7 +328,7 @@ mod tests {
     #[test]
     fn terminal_stack_spawn_uses_requested_shell() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(InputQueuePlugin)
             .add_message::<TerminalStackSpawnRequest>()
             .insert_resource(test_settings())
@@ -362,8 +363,11 @@ mod tests {
     #[test]
     fn restart_state_clears_shell_output_seen_and_preserves_pending_input() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin))
-            .add_observer(restart);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ))
+        .add_observer(restart);
         let entity = app.world_mut().spawn((Terminal, ShellOutputSeen)).id();
         app.world_mut().write_message(QueueTerminalInput {
             terminal: entity,

@@ -1,7 +1,9 @@
+use bevy_time::{Real, Time};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::ProcessesUiState;
 use vmux_command::ResolvedLocale;

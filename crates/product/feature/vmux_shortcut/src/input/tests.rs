@@ -1,5 +1,6 @@
 use super::*;
-use bevy::ecs::message::Messages;
+use bevy_ecs::message::Messages;
+use bevy_input::ButtonInput;
 use vmux_command::{CommandInvocation, CommandPlugin};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::pane::PaneCommandPlugin;
@@ -17,7 +18,7 @@ impl ShortcutFixture {
     fn app(settings: Option<AppSettings>) -> App {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            bevy_app::TaskPoolPlugin::default(),
             CommandPlugin,
             PaneCommandPlugin,
             TabCommandPlugin,

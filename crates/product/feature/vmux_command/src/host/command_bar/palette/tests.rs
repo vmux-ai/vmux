@@ -87,7 +87,7 @@ impl CapturedPaletteOutputs {
 
     fn app() -> App {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>()
             .add_plugins(PalettePlugin)
             .add_observer(Self::capture_invoke)
@@ -861,7 +861,10 @@ fn palette_history_clamps_stale_cursor_and_resets_on_context_change() {
     assert_eq!(input.history_cursor, None);
 
     let mut prompt_app = App::new();
-    prompt_app.add_plugins((MinimalPlugins, prompt::PalettePromptPlugin));
+    prompt_app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        prompt::PalettePromptPlugin,
+    ));
     let prompt_page = prompt_app
         .world_mut()
         .spawn((

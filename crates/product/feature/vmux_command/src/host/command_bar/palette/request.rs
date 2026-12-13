@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use bevy::prelude::{Component, Entity};
+use bevy_ecs::prelude::{Component, Entity};
 use vmux_api::command_bar::OpenId;
 
 #[derive(Clone, Copy, Default)]

@@ -1,6 +1,7 @@
 pub use crate::core::WriteCommandBarSnapshots;
-use bevy::prelude::Commands;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::Commands;
+use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{
     CommandBarPage, CommandBarRecentFile, CommandBarWorkDir, SearchEngine,
 };
@@ -45,7 +46,7 @@ pub struct CommandBarProjectRoots {
     pub active: Option<String>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct ContributedPages<'w, 's> {
     pages: Query<'w, 's, &'static ContributedPage>,
 }
@@ -74,7 +75,7 @@ impl ContributedPages<'_, '_> {
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 pub struct ClaimedUrls<'w, 's> {
     urls: Query<'w, 's, &'static ClaimedUrl>,
 }
@@ -226,7 +227,7 @@ fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy_ecs::system::RunSystemOnce;
 
     impl ContributedPage {
         fn ranked(url: &str, rank: usize) -> Self {

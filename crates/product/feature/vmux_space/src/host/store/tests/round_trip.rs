@@ -1,9 +1,12 @@
+use bevy_asset::AssetPlugin;
+use bevy_math::{IVec2, Vec2};
+use bevy_window::Window;
 use std::io::Cursor;
 
-use bevy::ecs::system::RunSystemOnce;
-use bevy::reflect::TypePath;
-use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::HostWindow;
+use bevy_ecs::system::RunSystemOnce;
+use bevy_reflect::TypePath;
+use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{
@@ -27,7 +30,7 @@ fn url_and_visit_round_trip() {
 
     let mut app_save = App::new();
     app_save
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Visit>()
         .register_stored::<Url>()
@@ -69,7 +72,10 @@ fn url_and_visit_round_trip() {
 
     let mut app_load = App::new();
     app_load
-        .add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Visit>()
         .register_stored::<Url>()
@@ -125,7 +131,7 @@ fn persisted_git_branch_icon_still_loads() {
 
     let mut app_save = App::new();
     app_save
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .add_observer(save_on_default_event);
     app_save.world_mut().spawn((
@@ -147,7 +153,10 @@ fn persisted_git_branch_icon_still_loads() {
 
     let mut app_load = App::new();
     app_load
-        .add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .add_observer(load_on_default_event);
     app_load.update();
@@ -172,7 +181,7 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
         let path = directory.path().join("store.ron");
         let mut saved = App::new();
         saved
-            .add_plugins(MinimalPlugins)
+            .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(PrimitivesPlugin)
             .register_stored::<Space>()
             .register_stored::<SideSheetSectionsExpanded>()
@@ -189,7 +198,10 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
 
         let mut restored = App::new();
         restored
-            .add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                AssetPlugin::default(),
+            ))
             .add_plugins(PrimitivesPlugin)
             .register_stored::<Space>()
             .register_stored::<SideSheetSectionsExpanded>()
@@ -235,10 +247,13 @@ fn legacy_side_sheet_sections_load_through_store() {
     .expect("write store");
 
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
-        .register_type::<SideSheetSectionsExpanded>()
-        .add_observer(load_on_default_event);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        AssetPlugin::default(),
+    ))
+    .add_plugins((PrimitivesPlugin, SchemaPlugin))
+    .register_type::<SideSheetSectionsExpanded>()
+    .add_observer(load_on_default_event);
     app.update();
     app.world_mut()
         .commands()
@@ -259,7 +274,7 @@ fn window_geometry_round_trips_through_store() {
     let path = dir.path().join("store.ron");
 
     let mut app_save = App::new();
-    app_save.add_plugins(MinimalPlugins);
+    app_save.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app_save.add_plugins((PrimitivesPlugin, SchemaPlugin));
     app_save
         .register_stored::<WindowGeometry>()
@@ -281,7 +296,10 @@ fn window_geometry_round_trips_through_store() {
 
     let mut app_load = App::new();
     app_load
-        .add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
         .add_plugins((PrimitivesPlugin, SchemaPlugin));
     app_load
         .register_type::<WindowGeometry>()
@@ -348,7 +366,7 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
 
     let mut app_save = App::new();
     app_save
-        .add_plugins(MinimalPlugins)
+        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Space>()
         .register_stored::<SpaceId>()
@@ -387,7 +405,7 @@ fn pane_id_and_position_round_trip_through_store() {
     let path = dir.path().join("store.ron");
 
     let mut app_save = App::new();
-    app_save.add_plugins(MinimalPlugins);
+    app_save.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
     app_save.add_plugins((PrimitivesPlugin, SchemaPlugin));
     app_save
         .register_stored::<PaneId>()
@@ -405,7 +423,7 @@ fn pane_id_and_position_round_trip_through_store() {
         Save,
         ArchivedPage {
             url: "https://x".into(),
-            ..default()
+            ..Default::default()
         },
         ArchivedPagePosition {
             leaf_pane_id: "p-1".into(),
@@ -430,7 +448,10 @@ fn pane_id_and_position_round_trip_through_store() {
 
     let mut app_load = App::new();
     app_load
-        .add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_type::<PaneId>()
         .register_type::<ArchivedPage>()
@@ -575,9 +596,12 @@ fn unavailable_persisted_icon_store_loads_after_migration() {
 "#;
     let (normalized, _) = PageIcon::normalize_persisted(body).expect("unknown icon");
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
-        .add_observer(load_on_default_event);
+    app.add_plugins((
+        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        AssetPlugin::default(),
+    ))
+    .add_plugins((PrimitivesPlugin, SchemaPlugin))
+    .add_observer(load_on_default_event);
     app.update();
     app.world_mut()
         .commands()

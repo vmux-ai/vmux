@@ -1,6 +1,7 @@
 use super::{OpenVersion, PaletteContext, PaletteDraftInput, PaletteSnapshot};
-use bevy::prelude::*;
-use bevy::prelude::{Changed, Commands};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::prelude::{Changed, Commands};
 use vmux_api::chat::{PromptHistory, PromptHistoryRequest};
 use vmux_api::command_bar::{CommandBarUiState, CommandBarUiStatePatch};
 use vmux_ecs::UiStateWrite;

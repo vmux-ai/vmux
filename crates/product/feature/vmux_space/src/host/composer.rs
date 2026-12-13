@@ -1,5 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
 use vmux_ecs::UiIpcEventPlugin;
 
 use super::project::SpaceProjects;
@@ -66,7 +67,7 @@ struct ComposerContextInput {
     projects: Vec<ProjectRow>,
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct ComposerProjection<'w, 's> {
     identities: Res<'w, IdentityIndex<SessionId, Session>>,
     sessions: Query<
@@ -473,7 +474,7 @@ mod tests {
         fn waiting() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                MinimalPlugins,
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 SpaceComposerPlugin,
                 vmux_ecs::UiStatePlugin::<vmux_session::state::ChatUiState>::default(),
             ))

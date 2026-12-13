@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::extension::{
     ExtFilterRequest, ExtInstallPhase, ExtInstallProgress, ExtOpenManagerRequest, ExtPinRequest,
     ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
@@ -261,7 +262,7 @@ fn finish(
         if *state == OperationState::Failed
             && let Some(error) = error
         {
-            warn!(
+            tracing::warn!(
                 "extension operation failed: {}",
                 vmux_ecs::OperationErrorOps(error).message()
             );
@@ -338,7 +339,7 @@ fn open_page(
     }
 }
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct PublishSources<'w, 's> {
     roots: Query<
         'w,
@@ -396,7 +397,7 @@ impl PublishSources<'_, '_> {
                 snapshot
             }
             Err(error) => {
-                warn!("extension catalog unavailable: {error}");
+                tracing::warn!("extension catalog unavailable: {error}");
                 ExtensionsUiState {
                     loaded: true,
                     ..Default::default()
@@ -531,7 +532,7 @@ mod tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: vmux_tool::EXTENSIONS_URL.to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
         let layout = app.world_mut().spawn(vmux_layout::LayoutCef).id();
@@ -539,7 +540,7 @@ mod tests {
             .world_mut()
             .spawn(PageMetadata {
                 url: "vmux://settings/".to_string(),
-                ..default()
+                ..Default::default()
             })
             .id();
 

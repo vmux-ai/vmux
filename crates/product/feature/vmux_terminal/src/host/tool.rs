@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_ecs::{HostShell, ProcessAnchor};

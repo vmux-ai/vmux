@@ -1,5 +1,6 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::HostWindow;
+use bevy_ecs::prelude::*;
 use vmux_command::{CommandInvocation, CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -362,7 +363,7 @@ type SpaceListQuery<'w, 's> = Query<
     With<Space>,
 >;
 
-#[derive(bevy::ecs::system::SystemParam)]
+#[derive(bevy_ecs::system::SystemParam)]
 struct SpaceWindow<'w, 's> {
     mains: Query<'w, 's, Entity, With<Main>>,
     host_windows: Query<'w, 's, &'static HostWindow>,

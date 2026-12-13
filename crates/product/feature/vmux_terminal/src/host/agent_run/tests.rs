@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ProcessId};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
@@ -49,7 +50,7 @@ fn spawn_stack_in_pane(app: &mut App, pane: Entity, url: &str) -> Entity {
     let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
     app.world_mut().entity_mut(stack).insert(PageMetadata {
         url: url.to_string(),
-        ..default()
+        ..Default::default()
     });
     stack
 }
@@ -80,12 +81,15 @@ impl PlacementFixture {
             ],
             ..Default::default()
         });
-        app.add_plugins((MinimalPlugins, AgentRunPlugin))
-            .insert_resource(settings)
-            .add_message::<AgentCommandResponse>()
-            .add_message::<TerminalReinputRequest>()
-            .init_resource::<NativeSpawns>()
-            .add_observer(Self::receive);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AgentRunPlugin,
+        ))
+        .insert_resource(settings)
+        .add_message::<AgentCommandResponse>()
+        .add_message::<TerminalReinputRequest>()
+        .init_resource::<NativeSpawns>()
+        .add_observer(Self::receive);
         app.world_mut().spawn(crate::TerminalPlugin::manifest());
         let tab = app
             .world_mut()

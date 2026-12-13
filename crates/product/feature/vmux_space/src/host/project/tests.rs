@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use bevy::ecs::system::RunSystemOnce;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::event::ProjectTreeToggle;

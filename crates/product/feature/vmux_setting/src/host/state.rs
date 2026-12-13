@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
@@ -99,7 +100,7 @@ fn settings_request(
     let value = match serde_json::Value::try_from(&evt.value) {
         Ok(v) => v,
         Err(e) => {
-            bevy::log::warn!("settings: invalid value for path {}: {e}", evt.path);
+            tracing::warn!("settings: invalid value for path {}: {e}", evt.path);
             if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(evt.path.clone(), e.to_string());
             }
@@ -116,7 +117,7 @@ fn settings_request(
             saves.write(SettingsSaveRequest);
         }
         Err(e) => {
-            bevy::log::warn!("settings: update {} rejected: {}", evt.path, e);
+            tracing::warn!("settings: update {} rejected: {}", evt.path, e);
             if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(evt.path.clone(), e);
             }
@@ -230,7 +231,7 @@ fn edit(
             saves.write(SettingsSaveRequest);
         }
         Err(error) => {
-            bevy::log::warn!("settings: update {path} rejected: {error}");
+            tracing::warn!("settings: update {path} rejected: {error}");
             if let Ok((_, mut view, _)) = views.get_mut(event.page) {
                 view.errors.insert(path.clone(), error);
             }
@@ -273,7 +274,7 @@ fn reset(
         .and_then(|root| super::projection::DefaultLookup(&root).get(path).cloned());
     let Some(default_value) = default_value else {
         let error = format!("unknown default setting path: {path}");
-        bevy::log::warn!("settings: reset {path} rejected: {error}");
+        tracing::warn!("settings: reset {path} rejected: {error}");
         if let Ok(mut view) = views.get_mut(event.page) {
             view.errors.insert(path.clone(), error);
         }
@@ -289,7 +290,7 @@ fn reset(
             saves.write(SettingsSaveRequest);
         }
         Err(error) => {
-            bevy::log::warn!("settings: reset {path} rejected: {error}");
+            tracing::warn!("settings: reset {path} rejected: {error}");
             if let Ok(mut view) = views.get_mut(event.page) {
                 view.errors.insert(path.clone(), error);
             }
@@ -335,16 +336,20 @@ mod page_open_tests {
     impl CommandFixture {
         fn new(existing_url: Option<&str>) -> Self {
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, StatePlugin, StackPlugin))
-                .add_message::<vmux_ecs::LauncherDismissRequest>()
-                .add_message::<CloseTabRequest>()
-                .add_message::<SettingsSaveRequest>()
-                .init_resource::<AppSettings>()
-                .init_resource::<vmux_layout::settings::LayoutSettings>()
-                .configure_sets(
-                    Update,
-                    StackCommandSet.in_set(vmux_command::ReadCommandRequests),
-                );
+            app.add_plugins((
+                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                StatePlugin,
+                StackPlugin,
+            ))
+            .add_message::<vmux_ecs::LauncherDismissRequest>()
+            .add_message::<CloseTabRequest>()
+            .add_message::<SettingsSaveRequest>()
+            .init_resource::<AppSettings>()
+            .init_resource::<vmux_layout::settings::LayoutSettings>()
+            .configure_sets(
+                Update,
+                StackCommandSet.in_set(vmux_command::ReadCommandRequests),
+            );
             let space = app.world_mut().spawn((Space, CurrentSpace, Active)).id();
             let tab = app
                 .world_mut()
@@ -457,7 +462,7 @@ mod page_open_tests {
     #[test]
     fn settings_page_open_spawns_marker_and_handles() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(HostedPagePlugin)
             .add_plugins(HostedUiPlugin::<Settings>::new(
                 super::super::SettingsPlugin::manifest(),
@@ -492,7 +497,7 @@ mod page_open_tests {
     #[test]
     fn settings_page_open_dedupes_per_stack() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(HostedPagePlugin)
             .add_plugins(HostedUiPlugin::<Settings>::new(
                 super::super::SettingsPlugin::manifest(),
@@ -516,7 +521,7 @@ mod page_open_tests {
     fn invalid_edit_captures_validation_error_and_reset_restores_default() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             StatePlugin,
             super::super::projection::ProjectionPlugin,
         ))

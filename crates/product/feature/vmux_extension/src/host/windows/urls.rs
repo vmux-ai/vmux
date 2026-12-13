@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 
 use crate::protocol::ExtensionApiError;

@@ -1,5 +1,7 @@
-use bevy::{prelude::*, window::WindowResized};
+use bevy_app::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow};
+use bevy_ecs::prelude::*;
+use bevy_window::WindowResized;
 use vmux_flex::prelude::LayoutSystems;
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};

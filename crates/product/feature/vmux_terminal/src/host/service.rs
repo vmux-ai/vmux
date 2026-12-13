@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ProcessInfo};
 use vmux_api::{TermCursor, TermLine, TermSelectionRange};
 use vmux_ecs::event::TermViewportPatch;
@@ -272,7 +273,7 @@ fn project_modes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
     use vmux_api::protocol::ServiceMessage;
     use vmux_ecs::service::ServiceInbound;
 
@@ -280,7 +281,7 @@ mod tests {
     fn transport_envelopes_become_terminal_messages() {
         let mut app = App::new();
         app.add_plugins((
-            MinimalPlugins,
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             super::super::input_queue::InputQueuePlugin,
             ServiceIngressPlugin,
         ))

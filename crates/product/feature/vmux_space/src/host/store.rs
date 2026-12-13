@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use bevy::ecs::schedule::ApplyDeferred;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use moonshine_save::prelude::*;
 #[cfg(test)]
 use vmux_ecs::profile::ProfilePaths;

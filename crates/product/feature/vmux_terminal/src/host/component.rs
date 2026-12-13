@@ -1,7 +1,7 @@
 pub use vmux_ecs::terminal::{ProcessExited, PtyExited, Terminal, TerminalUiStateUpdates};
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct AgentRunTerminal;
 
-#[derive(bevy::prelude::Component)]
+#[derive(bevy_ecs::prelude::Component)]
 pub struct RetainOnProcessExit;

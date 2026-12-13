@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
-use bevy::ecs::entity::EntityHashMap;
-use bevy::ecs::relationship::Relationship;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashMap;
+use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
 
@@ -23,7 +24,7 @@ impl Plugin for InputQueuePlugin {
             .add_systems(Update, enqueue_reinput.after(ServiceMessageSet))
             .add_systems(
                 PostUpdate,
-                (queue_input, bevy::ecs::schedule::ApplyDeferred, flush_input).chain(),
+                (queue_input, bevy_ecs::schedule::ApplyDeferred, flush_input).chain(),
             );
     }
 }

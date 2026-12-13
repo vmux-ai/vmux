@@ -3,7 +3,7 @@ use std::collections::BinaryHeap;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
@@ -37,7 +37,7 @@ impl WakeSchedulerMut<'_> {
         let deadline = Instant::now() + self.0.delay;
         if self.0.scheduler.is_none() {
             let Some(wake) = wake else {
-                bevy::log::warn!("extension conformance wake has no job wake");
+                tracing::warn!("extension conformance wake has no job wake");
                 return None;
             };
             let (sender, receiver) = crossbeam_channel::unbounded();
@@ -73,9 +73,7 @@ impl WakeSchedulerMut<'_> {
                     self.0.worker = Some(worker);
                 }
                 Err(error) => {
-                    bevy::log::warn!(
-                        "failed to start extension conformance wake scheduler: {error}"
-                    );
+                    tracing::warn!("failed to start extension conformance wake scheduler: {error}");
                     return None;
                 }
             }
@@ -86,7 +84,7 @@ impl WakeSchedulerMut<'_> {
             if let Some(worker) = self.0.worker.take() {
                 let _ = worker.join();
             }
-            bevy::log::warn!("failed to schedule extension conformance wake: {error}");
+            tracing::warn!("failed to schedule extension conformance wake: {error}");
             return None;
         }
         Some(deadline)

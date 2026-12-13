@@ -1,7 +1,11 @@
+use bevy_math::Vec2;
+use bevy_transform::prelude::Transform;
 use std::path::{Path, PathBuf};
 
-use bevy::prelude::*;
+#[cfg(test)]
+use bevy_app::prelude::App;
 use bevy_cef::prelude::{WebviewSize, WebviewWindowed};
+use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId};
 use vmux_ecs::PageMetadata;
@@ -127,7 +131,7 @@ impl TerminalBundle {
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
                 bottom: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             visibility: Visibility::Visible,
         }
@@ -181,7 +185,7 @@ impl ReattachedTerminalBundle {
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
                 bottom: Val::Px(0.0),
-                ..default()
+                ..Default::default()
             },
             visibility: Visibility::Visible,
         }
@@ -247,7 +251,7 @@ pub struct OscTitleChanged {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::message::Messages;
+    use bevy_ecs::message::Messages;
 
     use super::super::tests::process_id;
     use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe, QueueTerminalInput};
@@ -255,7 +259,10 @@ mod tests {
     #[test]
     fn terminal_reinput_preserves_existing_queued_input() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ));
         let pid = process_id(7);
         let terminal = app.world_mut().spawn((Terminal, pid)).id();
         app.world_mut().write_message(QueueTerminalInput {
@@ -277,7 +284,10 @@ mod tests {
     #[test]
     fn terminal_reinput_preserves_multiple_messages_in_order() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, InputQueuePlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            InputQueuePlugin,
+        ));
         let pid = process_id(8);
         let terminal = app.world_mut().spawn((Terminal, pid)).id();
 
@@ -304,7 +314,10 @@ mod tests {
     #[test]
     fn terminal_send_resolves_target_by_process_id_uuid() {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, crate::host::request::TerminalRequestPlugin));
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            crate::host::request::TerminalRequestPlugin,
+        ));
         app.world_mut()
             .spawn(vmux_layout::active_pane::ActiveStack::default().local_bundle());
 

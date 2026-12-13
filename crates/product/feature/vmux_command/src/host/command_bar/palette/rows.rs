@@ -1,5 +1,5 @@
 use super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
-use bevy::prelude::Component;
+use bevy_ecs::prelude::Component;
 use collect::PaletteItemCollector;
 use files::PaletteMergedRows;
 use item_rows::PaletteItemRows;

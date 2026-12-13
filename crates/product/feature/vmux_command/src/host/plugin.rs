@@ -1,5 +1,6 @@
-use bevy::prelude::*;
-use bevy::tasks::{IoTaskPool, Task};
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
@@ -170,7 +171,7 @@ fn log(mut reader: MessageReader<CommandInvocation>, profiles: Query<(&Profile, 
             .get(invocation.caller)
             .map(|(p, is_user)| format!("{} ({})", p.name, if is_user { "user" } else { "agent" }))
             .unwrap_or_else(|_| "unknown".to_string());
-        info!(
+        tracing::info!(
             target: "vmux_command::invocation",
             caller = %who,
             id = %invocation.id,
@@ -181,8 +182,8 @@ fn log(mut reader: MessageReader<CommandInvocation>, profiles: Query<(&Profile, 
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::message::Messages;
-    use bevy::input::keyboard::KeyCode;
+    use bevy_ecs::message::Messages;
+    use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
 
     use super::*;
@@ -288,7 +289,7 @@ mod tests {
             KeymapMut(&mut keymap).register(["command_bar_next", "stack_close"]);
 
             let mut app = App::new();
-            app.add_plugins((MinimalPlugins, CommandPlugin));
+            app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin));
             app.update();
             let mut query = app.world_mut().query::<&mut Keymap>();
             *query.single_mut(app.world_mut()).expect("command keymap") = keymap;

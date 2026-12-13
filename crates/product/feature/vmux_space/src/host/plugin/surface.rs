@@ -1,8 +1,9 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::ui::UiIpcReady;

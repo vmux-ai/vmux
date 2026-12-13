@@ -1,4 +1,5 @@
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::time::Instant;
 use vmux_ecs::{JobWake, TaskPoll};
@@ -132,8 +133,8 @@ mod tests {
 
     #[test]
     fn poll_walks_registers_job_wake_on_pending_task() {
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
         let mut app = App::new();
@@ -145,7 +146,7 @@ mod tests {
             .world_mut()
             .spawn((
                 CompletionRoot(std::path::PathBuf::from("/tmp/vmux-walk-test")),
-                RootWalkTask(bevy::tasks::IoTaskPool::get().spawn(async move {
+                RootWalkTask(bevy_tasks::IoTaskPool::get().spawn(async move {
                     Gate(gate_task).await;
                     RootWalkResult::default()
                 })),
@@ -171,8 +172,8 @@ mod tests {
 
     #[test]
     fn despawning_unwanted_root_with_ready_walk_task_does_not_panic() {
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let mut app = App::new();
         app.add_plugins(IndexPlugin);
@@ -186,7 +187,7 @@ mod tests {
             .spawn((
                 CompletionRoot(std::path::PathBuf::from("/tmp/vmux-unwanted-root")),
                 RootWalkTask(
-                    bevy::tasks::IoTaskPool::get().spawn(async { RootWalkResult::default() }),
+                    bevy_tasks::IoTaskPool::get().spawn(async { RootWalkResult::default() }),
                 ),
             ))
             .id();
@@ -197,8 +198,8 @@ mod tests {
 
     #[test]
     fn sync_roots_deduplicates_duplicate_completion_roots() {
-        bevy::tasks::IoTaskPool::get_or_init(|| {
-            bevy::tasks::TaskPoolBuilder::new().num_threads(2).build()
+        bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_path_buf();

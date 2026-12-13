@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, SequenceCounter};
 
 use crate::protocol::BridgeClientMessage;
@@ -25,9 +26,9 @@ impl Plugin for IngressPlugin {
             Update,
             (
                 revoke_bridge_state,
-                bevy::ecs::schedule::ApplyDeferred,
+                bevy_ecs::schedule::ApplyDeferred,
                 drain_bridge_requests,
-                bevy::ecs::schedule::ApplyDeferred,
+                bevy_ecs::schedule::ApplyDeferred,
             )
                 .chain()
                 .in_set(DrainBridgeSet)

@@ -1,11 +1,12 @@
 use crate::Terminal;
 use crate::launch::TerminalLaunch;
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
 use vmux_command::CommandBarWorkDirectory;
 
 pub struct SnapshotPlugin;
 
-impl bevy::app::Plugin for SnapshotPlugin {
+impl bevy_app::Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,

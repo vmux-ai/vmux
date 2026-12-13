@@ -1,8 +1,9 @@
 use std::time::SystemTime;
 
-use bevy::prelude::{
-    App, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Plugin, Query, Res, ResMut, Update,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
+    Res, ResMut,
 };
 use serde::Deserialize;
 use vmux_api::BinEvent;
@@ -326,7 +327,7 @@ mod tests {
     fn drain_result(app: &mut App, request_id: AgentRequestId) -> Result<String, String> {
         let mut reader = app
             .world_mut()
-            .resource_mut::<bevy::prelude::Messages<ServiceRequest>>();
+            .resource_mut::<bevy_ecs::prelude::Messages<ServiceRequest>>();
         reader
             .drain()
             .find_map(|ServiceRequest(msg)| match msg {
@@ -346,7 +347,7 @@ mod tests {
     fn mcp_add_list_and_resolve_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy::prelude::MinimalPlugins, crate::AnnotationPlugin));
+        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
         app.world_mut().resource_mut::<AnnotationState>().store_root =
             Some(dir.path().to_path_buf());
         app.world_mut()

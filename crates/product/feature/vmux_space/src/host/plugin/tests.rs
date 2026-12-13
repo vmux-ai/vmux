@@ -1,4 +1,5 @@
 use bevy_cef::prelude::Browsers;
+use bevy_window::Window;
 use vmux_ecs::profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::settings::{
@@ -51,11 +52,14 @@ struct IdentityFixture {
 impl IdentityFixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, SpacePlugin))
-            .add_message::<TabLayoutSpawnRequest>()
-            .add_message::<SettingsSaveRequest>()
-            .add_message::<PageOpenRequest>()
-            .insert_resource(test_settings());
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            SpacePlugin,
+        ))
+        .add_message::<TabLayoutSpawnRequest>()
+        .add_message::<SettingsSaveRequest>()
+        .add_message::<PageOpenRequest>()
+        .insert_resource(test_settings());
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app.world_mut().spawn(HostWindow(window)).id();

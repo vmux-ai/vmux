@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use bevy::time::TimeUpdateStrategy;
+use bevy_time::TimeUpdateStrategy;
 use vmux_ecs::store::{State, StoreAppExt};
 use vmux_ecs::{ArchivedPage, CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_history::Visit;
@@ -521,7 +521,7 @@ fn unchanged_saved_names_do_not_restart_autosave() {
     }
     let _home = HomeEnvGuard::use_temp_home("saved-name-autosave");
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins)
+    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .insert_resource(test_settings())
         .add_plugins(WorkspaceStorePlugin);

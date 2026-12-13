@@ -1,8 +1,8 @@
 use std::time::SystemTime;
 
-use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Plugin, Query,
-    Res, ResMut, Update,
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{
+    Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Query, Res, ResMut,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,

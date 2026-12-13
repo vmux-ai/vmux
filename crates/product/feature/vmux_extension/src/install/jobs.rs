@@ -1,6 +1,6 @@
 use std::task::Waker;
 
-use bevy::prelude::*;
+use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 use vmux_job::Job;
 
