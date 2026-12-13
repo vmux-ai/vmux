@@ -774,7 +774,7 @@ fw-about-tracks-title = 동일한 Rust ECS Host — Dioxus Rust UI 또는 React 
 fw-track-rust-title = Dioxus Rust UI
 fw-track-rust-body = 단일 순수 Rust 워크스페이스에서 제로카피 바이너리 `rkyv`와 공통 `vmux_ui`로 Desktop, Web, TUI, Mobile, Service를 모두 빌드합니다.
 fw-track-js-title = React / JS UI (`@vmux/sdk`)
-fw-track-js-body = 도메인 상태, 영속성, I/O, 권한은 Rust Bevy ECS에 두고 UI는 React, Vite, Next.js 또는 Vanilla JS로 JSON(`HttpBridgePlugin`) 통신을 통해 개발합니다.
+fw-track-js-body = 도메인 상태, 영속성, I/O, 권한은 Rust Bevy ECS에 두고 UI는 React, Vite, Next.js 또는 Vanilla JS로 JSON(`WebPlugin`) 통신을 통해 개발합니다.
 fw-ipc-ui-track-title = 동일한 Host에 Dioxus, React, Vanilla JS 모두 연결
 fw-ipc-transports-title = `@vmux/sdk` 자동 선택 트랜스포트
 fw-ipc-col-transport = 트랜스포트
@@ -782,7 +782,7 @@ fw-ipc-col-where = 실행 환경
 fw-ipc-col-wire = 프로토콜 및 보안
 fw-plug-query-title = 데이터 페칭 & SWR 캐시 (`vmux_query`)
 fw-plug-query-body = `vmux_sdk`의 `query` 기능(또는 `vmux_query`)을 켜면 헤드리스 Bevy ECS에서 SWR 캐싱, 커서 페이지네이션, 낙관적 롤백 뮤테이션을 사용할 수 있습니다.
-dx-ex-js = `HttpBridgePlugin`과 `@vmux/sdk`로 Rust Bevy ECS Host에 무의존성 JS/TS Todo 프론트엔드를 연결한 Tauri 스타일 예제.
+dx-ex-js = `WebPlugin`과 `@vmux/sdk`로 Rust Bevy ECS Host에 무의존성 JS/TS Todo 프론트엔드를 연결한 Tauri 스타일 예제.
 
 features-sub-code-git = 코드 & Git
 feat-header-breadcrumb-title = 헤더 브레드크럼

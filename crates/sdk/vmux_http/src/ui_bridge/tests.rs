@@ -9,7 +9,8 @@ use vmux_ecs::time::{Clock, ClockOps};
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
 use super::ops::TOKEN_HEADER;
-use super::{HttpBridgeOps, HttpBridgeOutbox, HttpBridgePlugin};
+use super::{WebSessionOps, WebSessionOutbox};
+use crate::WebPlugin;
 use crate::{
     HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, Method, StatusCode,
 };
@@ -90,7 +91,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        HttpBridgePlugin::default(),
+        WebPlugin::default(),
     ))
     .init_resource::<Total>()
     .add_observer(on_bump);
@@ -109,10 +110,10 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
             .json(),
         )
         .id();
-    let mut bridge = HttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+    let mut bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
     bridge.allowed_origins.push("http://localhost:5173".into());
     let token = bridge.token.clone();
-    app.world_mut().spawn((bridge, HttpBridgeOutbox::default()));
+    app.world_mut().spawn((bridge, WebSessionOutbox::default()));
     app.world_mut()
         .run_system_once(move |mut writer: UiStateWriter<BridgeTestState>| {
             writer.push(page, BridgeTestState { value: 1 });
@@ -258,7 +259,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        HttpBridgePlugin::default(),
+        WebPlugin::default(),
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -272,9 +273,9 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
             .json(),
         )
         .id();
-    let bridge = HttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+    let bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
     let token = bridge.token.clone();
-    app.world_mut().spawn((bridge, HttpBridgeOutbox::default()));
+    app.world_mut().spawn((bridge, WebSessionOutbox::default()));
 
     let mut waiting_rx = spawn_http(
         &mut app,
@@ -324,7 +325,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
     let mut app = App::new();
     app.add_plugins((
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-        HttpBridgePlugin::default(),
+        WebPlugin::default(),
     ))
     .insert_resource(Clock::fake(1_000));
     let page = app
@@ -338,11 +339,11 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
             .json(),
         )
         .id();
-    let bridge = HttpBridgeOps::new(page, "http://127.0.0.1:3030/");
+    let bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
     let token = bridge.token.clone();
     let bridge_entity = app
         .world_mut()
-        .spawn((bridge, HttpBridgeOutbox::default()))
+        .spawn((bridge, WebSessionOutbox::default()))
         .id();
 
     for bad_host in ["[::1].evil.com", "localhost:80@evil.com", "127.0.0.1:99999"] {
@@ -389,7 +390,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
 
     let mut bridge_mut = app
         .world_mut()
-        .get_mut::<super::HttpBridge>(bridge_entity)
+        .get_mut::<super::WebSession>(bridge_entity)
         .unwrap();
     bridge_mut.allow_remote = true;
     bridge_mut
@@ -416,13 +417,13 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
     app.init_resource::<Total>()
         .add_plugins((
             UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
-            HttpBridgePlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
+            WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
         ))
         .add_observer(on_bump);
     app.update();
 
     let token = {
-        let mut q = app.world_mut().query::<&super::HttpBridge>();
+        let mut q = app.world_mut().query::<&super::WebSession>();
         q.single(app.world())
             .expect("bridge spawned by plugin")
             .token

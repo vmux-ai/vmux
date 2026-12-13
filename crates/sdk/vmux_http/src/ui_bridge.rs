@@ -1,8 +1,7 @@
 use std::collections::HashMap;
-use std::net::SocketAddr;
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Query, Res, With,
     Without,
@@ -15,14 +14,16 @@ use vmux_ecs::{
     UiReceiveRaw,
 };
 
+use crate::web::WebSet;
 use crate::{
     HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerPlugin,
     HttpServerSet, Method, StatusCode, TokioRuntimePlugin,
 };
 
-use ops::{EventBodyDecoder, bind_bridge};
-pub use ops::{HttpBridge, HttpBridgeConfig, HttpBridgeOps};
-pub use poll::HttpBridgeOutbox;
+use ops::EventBodyDecoder;
+pub(crate) use ops::attach_session;
+pub use ops::{WebSession, WebSessionOps};
+pub use poll::WebSessionOutbox;
 use poll::{MAX_OUTBOX_FRAMES, PollPayload};
 
 mod ops;
@@ -41,79 +42,10 @@ struct PendingUiPoll {
     origin: Option<String>,
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct HttpBridgePlugin {
-    config: Option<HttpBridgeConfig>,
-}
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct WebSessionPlugin;
 
-impl HttpBridgePlugin {
-    pub fn bind(addr: SocketAddr) -> Self {
-        Self {
-            config: Some(HttpBridgeConfig {
-                addr,
-                ..HttpBridgeConfig::default()
-            }),
-        }
-    }
-
-    pub fn new(config: HttpBridgeConfig) -> Self {
-        Self {
-            config: Some(config),
-        }
-    }
-
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .title = title.into();
-        self
-    }
-
-    pub fn page_url(mut self, url: &'static str) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .page_url = url;
-        self
-    }
-
-    pub fn permissions(mut self, permissions: &'static [&'static str]) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .permissions = permissions;
-        self
-    }
-
-    pub fn token(mut self, token: impl Into<String>) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .token = Some(token.into());
-        self
-    }
-
-    pub fn allowed_origin(mut self, origin: impl Into<String>) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .allowed_origins
-            .push(origin.into());
-        self
-    }
-
-    pub fn allow_remote(mut self, allow: bool) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .allow_remote = allow;
-        self
-    }
-
-    pub fn max_event_bytes(mut self, max_event_bytes: usize) -> Self {
-        self.config
-            .get_or_insert_with(HttpBridgeConfig::default)
-            .max_event_bytes = max_event_bytes;
-        self
-    }
-}
-
-impl Plugin for HttpBridgePlugin {
+impl Plugin for WebSessionPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<TokioRuntimePlugin>() {
             app.add_plugins(TokioRuntimePlugin::default());
@@ -124,6 +56,9 @@ impl Plugin for HttpBridgePlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
+        if !app.is_plugin_added::<vmux_ecs::UiIpcPlugin>() {
+            app.add_plugins(vmux_ecs::UiIpcPlugin);
+        }
         app.add_plugins(DeadlinePlugin::<PollTimeout>::default())
             .add_observer(capture_emit)
             .add_observer(on_poll_timeout)
@@ -132,6 +67,7 @@ impl Plugin for HttpBridgePlugin {
                 (
                     serve
                         .in_set(HttpServerSet::Serve)
+                        .before(WebSet::Dispatch)
                         .before(vmux_ecs::UiIpcSet::Dispatch),
                     flush_pending_polls
                         .after(HttpServerSet::Serve)
@@ -139,10 +75,6 @@ impl Plugin for HttpBridgePlugin {
                 ),
             )
             .add_systems(Shutdown, drain_pending_polls.in_set(ShutdownSet::Drain));
-        if let Some(config) = self.config.clone() {
-            app.insert_resource(config)
-                .add_systems(Startup, bind_bridge);
-        }
     }
 }
 
@@ -197,7 +129,7 @@ impl BridgeResponder<'_, '_> {
         entity: Entity,
         origin: Option<&str>,
         since: u64,
-        outbox: &HttpBridgeOutbox,
+        outbox: &WebSessionOutbox,
     ) {
         let payload = PollPayload(outbox).encode_since(since);
         let body = HttpResponse::json(StatusCode::OK, &payload)
@@ -212,7 +144,7 @@ impl BridgeResponder<'_, '_> {
         bridge_entity: Entity,
         origin: Option<String>,
         request: &HttpRequest,
-        outbox: &HttpBridgeOutbox,
+        outbox: &WebSessionOutbox,
         clock: &Clock,
         active_polls: &mut HashMap<Entity, usize>,
         commands: &mut Commands,
@@ -246,7 +178,7 @@ impl BridgeResponder<'_, '_> {
 
 fn capture_emit(
     trigger: On<UiEmitJsonEvent>,
-    mut bridges: Query<(Entity, &HttpBridge, &mut HttpBridgeOutbox)>,
+    mut bridges: Query<(Entity, &WebSession, &mut WebSessionOutbox)>,
     polls: Query<(Entity, &PendingUiPoll)>,
     mut responder: BridgeResponder,
     mut commands: Commands,
@@ -293,7 +225,7 @@ type PendingBridgeRequests<'w, 's> = Query<
     (Entity, Option<&'static ChildOf>, &'static HttpRequest),
     (
         With<HttpResponder>,
-        Without<HttpBridge>,
+        Without<WebSession>,
         Without<PendingUiPoll>,
     ),
 >;
@@ -302,7 +234,7 @@ type PendingBridgeRequests<'w, 's> = Query<
 fn serve(
     requests: PendingBridgeRequests,
     pending_polls: Query<&PendingUiPoll>,
-    bridges: Query<(Entity, &HttpBridge, &HttpBridgeOutbox)>,
+    bridges: Query<(Entity, &WebSession, &WebSessionOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
     clock: Res<Clock>,
     mut incoming: MessageWriter<UiReceiveRaw>,
@@ -325,7 +257,7 @@ fn serve(
         let Some((bridge_entity, bridge, outbox)) = target_bridge else {
             continue;
         };
-        let ops = HttpBridgeOps(bridge);
+        let ops = WebSessionOps(bridge);
         if !ops.is_allowed_host(request) {
             responder.reply(
                 entity,
@@ -409,7 +341,7 @@ fn serve(
 
 fn flush_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
-    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
+    bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {
@@ -438,7 +370,7 @@ fn flush_pending_polls(
 
 fn drain_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
-    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
+    bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {
@@ -463,7 +395,7 @@ fn drain_pending_polls(
 fn on_poll_timeout(
     trigger: On<DeadlineReached<PollTimeout>>,
     polls: Query<&PendingUiPoll>,
-    bridges: Query<&HttpBridgeOutbox, With<HttpBridge>>,
+    bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
     mut commands: Commands,
 ) {

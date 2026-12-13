@@ -591,7 +591,7 @@ mod tests {
         let pkg_json = fs::read_to_string(plan.root.join("web/package.json")).unwrap();
         assert!(pkg_json.contains("vmux dx codegen --from-rust"));
         let main_rs = fs::read_to_string(plan.root.join("src/main.rs")).unwrap();
-        assert!(main_rs.contains("HttpBridgePlugin::bind(addr)"));
+        assert!(main_rs.contains("WebPlugin::bind(addr)"));
     }
 
     #[test]

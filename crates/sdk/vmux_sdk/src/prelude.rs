@@ -44,13 +44,9 @@ pub use vmux_ecs::{
 #[cfg(feature = "flex")]
 pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, PrimaryViewport};
 #[cfg(feature = "ui-bridge")]
-pub use vmux_http::{
-    HttpBridge, HttpBridgeConfig, HttpBridgeOps, HttpBridgeOutbox, HttpBridgePlugin, HttpServer,
-};
-#[cfg(feature = "web")]
-pub use vmux_http::{
-    WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
-};
+pub use vmux_http::WebSession;
+#[cfg(any(feature = "web", feature = "ui-bridge"))]
+pub use vmux_http::{WebPlugin, WebRequest, WebResponder};
 #[cfg(all(feature = "jobs", unix))]
 pub use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
 #[cfg(feature = "jobs")]
@@ -141,4 +137,4 @@ pub use vmux_window::{
 #[cfg(feature = "window-diagnostics")]
 pub use vmux_window::{DiagnosticsConfig, DiagnosticsPlugin};
 #[cfg(feature = "mobile")]
-pub use vmux_window::{MobileConfig, MobilePlugin, MobileRuntime};
+pub use vmux_window::{MobilePlugin, MobileRuntime};

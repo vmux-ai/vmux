@@ -3,8 +3,8 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpBridge, HttpBridgeOps, HttpBridgePlugin, HttpReply, HttpRequest,
-    HttpResponder, HttpResponse, HttpServerBound, HttpServerSet, Method, StatusCode,
+    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponder, HttpResponse, HttpServerBound,
+    Method, StatusCode, WebSession, WebSessionOps, WebSet,
 };
 use vmux_sdk::prelude::*;
 
@@ -32,7 +32,7 @@ fn main() {
         .insert_resource(HeadlessMode(headless))
         .add_plugins((
             ServerPlugins.set(runner),
-            HttpBridgePlugin::bind(addr).title("Vmux JS Todo"),
+            WebPlugin::bind(addr).title("Vmux JS Todo"),
             TodoHostPlugin,
         ))
         .add_systems(Update, log_or_exit_on_bind)
@@ -64,7 +64,7 @@ impl Plugin for TodoHostPlugin {
             .add_systems(
                 Update,
                 (
-                    serve_assets.in_set(HttpServerSet::Serve),
+                    serve_assets.in_set(WebSet::Route),
                     publish_state.after(UiIpcSet::Dispatch),
                 ),
             );
@@ -239,7 +239,7 @@ fn publish_state(
 }
 
 fn serve_assets(
-    bridges: Query<&HttpBridge>,
+    bridges: Query<&WebSession>,
     mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
     let bridge = bridges.iter().next();
@@ -250,7 +250,7 @@ fn serve_assets(
         if request.uri.path().starts_with("/__vmux/ui/") {
             continue;
         }
-        if bridge.is_some_and(|bridge| !HttpBridgeOps(bridge).is_allowed_host(request)) {
+        if bridge.is_some_and(|bridge| !WebSessionOps(bridge).is_allowed_host(request)) {
             HttpReply(&mut responder).respond(
                 HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
                     HeaderName::from_static("x-content-type-options"),

@@ -142,6 +142,6 @@ pub fn CounterPageView() -> Element {
 | --- | --- | --- |
 | `window.vmux` | Native Vmux WebViews (`DesktopPlugin`) | Binary `rkyv` (Dioxus) · JSON (`UiWireFormat::Json`) |
 | `window.cef` | Vmux Desktop Chromium panes | JSON envelopes (`UiEmitJsonEvent`) |
-| `HttpBridgePlugin` | Vite / Next.js dev servers & standalone browsers | `/__vmux/ui/{ready,event,poll}` + per-session token & CORS allowlist |
+| `WebPlugin` | Vite / Next.js dev servers & standalone browsers | `/__vmux/ui/{ready,event,poll}` + per-session token & CORS allowlist |
 
 <Callout kind="note" title="t:fw-state-rule-title">t:fw-state-rule-body</Callout>
