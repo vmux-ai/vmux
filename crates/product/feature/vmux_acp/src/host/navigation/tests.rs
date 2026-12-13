@@ -727,3 +727,50 @@ fn retry_reopens_the_same_session_and_preserves_its_resume_identity() {
         );
     }
 }
+
+#[test]
+fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
+        vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
+    ));
+    let next_nav = vmux_ecs::PageOpenId::new();
+    let stack = app.world_mut().spawn_empty().id();
+    let view = app
+        .world_mut()
+        .spawn((
+            SessionView,
+            PreparingAgentChatView,
+            vmux_ecs::page::PageReady,
+            ChildOf(stack),
+        ))
+        .id();
+    let route = Route::Session(SessionId("next-session".into()));
+    let task = PageOpenTask {
+        id: next_nav,
+        stack,
+        url: route.url(),
+        request_id: None,
+    };
+
+    app.world_mut()
+        .run_system_once(
+            move |projection: TransitionProjection, mut commands: Commands| {
+                projection.start_transition(&route, &task, view, None, &mut commands);
+            },
+        )
+        .unwrap();
+    app.world_mut().flush();
+
+    assert!(app.world().get::<vmux_ecs::page::PageReady>(view).is_some());
+    assert!(app.world().get::<SessionView>(view).is_some());
+    assert_eq!(
+        app.world()
+            .get::<StartInlineTransition>(stack)
+            .and_then(|t| t.navigation),
+        Some(next_nav)
+    );
+}
