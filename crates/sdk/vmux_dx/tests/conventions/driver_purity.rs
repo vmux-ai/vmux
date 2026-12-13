@@ -456,6 +456,7 @@ fn text_has_external_boundary(text: &str) -> bool {
         "vmux_store",
         "vmux_http",
         "HttpClient",
+        "AsyncHttpClient",
         "vmux_quic",
         "Clipboard",
         "vmux_profile",

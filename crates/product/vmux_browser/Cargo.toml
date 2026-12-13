@@ -17,7 +17,6 @@ async-channel = "2"
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 rkyv = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
@@ -31,6 +30,7 @@ vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor" }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git" }
 vmux_history = { version = "=0.0.35", path = "../feature/vmux_history" }
+vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", default-features = false, features = ["client"] }
 vmux_input = { version = "=0.0.35", path = "../feature/vmux_input" }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_layout = { version = "=0.0.35", path = "../feature/vmux_layout", features = ["host"] }

@@ -1,9 +1,9 @@
-use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::BlockingPool;
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -24,17 +24,14 @@ const TRANSPARENT_PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
-static TILE_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::new(|| {
-    reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(6))
-        .user_agent(concat!(
-            "Vmux/",
-            env!("CARGO_PKG_VERSION"),
-            " (+https://vmux.ai)"
-        ))
-        .build()
-        .ok()
+static TILE_CLIENT: LazyLock<Option<HttpClient>> = LazyLock::new(|| {
+    HttpClient::new(HttpClientConfig {
+        connect_timeout: Duration::from_secs(3),
+        timeout: Duration::from_secs(6),
+        user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION"), " (+https://vmux.ai)").into()),
+        ..Default::default()
+    })
+    .ok()
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,20 +129,19 @@ impl MapTileRequest {
         let Some(client) = TILE_CLIENT.as_ref() else {
             return TRANSPARENT_PNG.to_vec();
         };
-        let Ok(response) = client.get(self.upstream_url()).send() else {
+        let Ok(url) = url::Url::parse(&self.upstream_url()) else {
+            return TRANSPARENT_PNG.to_vec();
+        };
+        let Ok(response) = client.send(HttpClientRequest::get(url)) else {
             return TRANSPARENT_PNG.to_vec();
         };
         if !response.status().is_success() {
             return TRANSPARENT_PNG.to_vec();
         }
-        let mut bytes = Vec::new();
-        if response
-            .take(MAX_TILE_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .is_err()
-            || bytes.len() > MAX_TILE_BYTES
-            || !bytes.starts_with(PNG_MAGIC)
-        {
+        let Ok(bytes) = response.read_bounded(MAX_TILE_BYTES, "map tile") else {
+            return TRANSPARENT_PNG.to_vec();
+        };
+        if !bytes.starts_with(PNG_MAGIC) {
             return TRANSPARENT_PNG.to_vec();
         }
         let _ = AtomicFile::write(&cache, &bytes);

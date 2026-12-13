@@ -4,6 +4,9 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_ecs::profile::McpCredentials;
+use vmux_http::client::{
+    HttpClient, HttpClientConfig, HttpClientRequest, HttpClientResponse, RedirectPolicy,
+};
 
 use crate::ToolStore;
 
@@ -12,7 +15,7 @@ pub(crate) struct ConnectorRemote;
 impl ConnectorRemote {
     pub(crate) fn list_tools(id: &str, credentials: &McpCredentials) -> Result<Value, String> {
         let (client, url, token, mut session, mut sequence): (
-            reqwest::blocking::Client,
+            HttpClient,
             String,
             String,
             Option<String>,
@@ -58,7 +61,7 @@ impl ConnectorRemote {
         arguments: Value,
     ) -> Result<Value, String> {
         let (client, url, token, mut session, mut sequence): (
-            reqwest::blocking::Client,
+            HttpClient,
             String,
             String,
             Option<String>,
@@ -78,22 +81,13 @@ impl ConnectorRemote {
     fn connect(
         id: &str,
         credentials: &McpCredentials,
-    ) -> Result<
-        (
-            reqwest::blocking::Client,
-            String,
-            String,
-            Option<String>,
-            u64,
-        ),
-        String,
-    > {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent("Vmux")
-            .build()
-            .map_err(|error| error.to_string())?;
+    ) -> Result<(HttpClient, String, String, Option<String>, u64), String> {
+        let client = HttpClient::new(HttpClientConfig {
+            timeout: Duration::from_secs(30),
+            redirect: RedirectPolicy::None,
+            user_agent: Some("Vmux".into()),
+            ..Default::default()
+        })?;
         let load_current = || -> Result<
             (
                 String,
@@ -174,7 +168,7 @@ impl ConnectorRemote {
     }
 
     fn refresh_oauth(
-        client: &reqwest::blocking::Client,
+        client: &HttpClient,
         id: &str,
         oauth: &mut vmux_ecs::profile::mcp_credentials::McpOauthCredentials,
     ) -> Result<(), String> {
@@ -194,16 +188,16 @@ impl ConnectorRemote {
         if let Some(secret) = &oauth.client_secret {
             form.push(("client_secret", secret));
         }
-        let response = client
-            .post(endpoint)
-            .header("Accept", "application/json")
-            .form(&form)
-            .send()
-            .map_err(|error| error.to_string())?;
+        let req = HttpClientRequest::post(endpoint)
+            .header_str("Accept", "application/json")?
+            .form(&form);
+        let response = client.send(req)?;
         if !response.status().is_success() {
             return Err(format!("Sign in to {id} again in Connectors"));
         }
-        let token: RefreshToken = response.json().map_err(|error| error.to_string())?;
+        let body = response.read_bounded(1024 * 1024, "OAuth refresh response")?;
+        let token: RefreshToken =
+            serde_json::from_slice(&body).map_err(|error| error.to_string())?;
         if token.access_token.is_empty() {
             return Err("OAuth server returned an empty token".to_string());
         }
@@ -217,26 +211,26 @@ impl ConnectorRemote {
     }
 
     fn post(
-        client: &reqwest::blocking::Client,
+        client: &HttpClient,
         url: &str,
         token: &str,
         session: Option<&str>,
         body: &Value,
-    ) -> Result<reqwest::blocking::Response, String> {
-        let mut request = client
-            .post(url)
-            .bearer_auth(token)
-            .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", "2025-03-26")
-            .json(body);
+    ) -> Result<HttpClientResponse, String> {
+        let parsed = url::Url::parse(url).map_err(|error| error.to_string())?;
+        let mut request = HttpClientRequest::post(parsed)
+            .bearer_auth(token)?
+            .header_str("Accept", "application/json, text/event-stream")?
+            .header_str("MCP-Protocol-Version", "2025-03-26")?
+            .json(body)?;
         if let Some(session) = session {
-            request = request.header("Mcp-Session-Id", session);
+            request = request.header_str("Mcp-Session-Id", session)?;
         }
-        request.send().map_err(|error| error.to_string())
+        client.send(request)
     }
 
     fn request(
-        client: &reqwest::blocking::Client,
+        client: &HttpClient,
         url: &str,
         token: &str,
         session: &mut Option<String>,
@@ -404,10 +398,11 @@ mod tests {
             stream.flush().unwrap();
             wait.recv_timeout(Duration::from_secs(2)).unwrap();
         });
-        let client = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(3))
-            .build()
-            .unwrap();
+        let client = HttpClient::new(HttpClientConfig {
+            timeout: Duration::from_secs(3),
+            ..Default::default()
+        })
+        .unwrap();
         let mut session = None;
         let mut sequence = 0;
         let result = ConnectorRemote::request(

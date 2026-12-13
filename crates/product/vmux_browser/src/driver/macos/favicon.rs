@@ -1,10 +1,10 @@
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::PathBuf;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use vmux_ecs::profile::ProfilePaths;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::BlockingPool;
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_ui::favicon::FaviconSource;
@@ -26,31 +26,26 @@ static FAVICON_POOL: LazyLock<BlockingPool> = LazyLock::new(|| {
 static FAVICON_IN_FLIGHT: LazyLock<Mutex<HashMap<String, Vec<ProxyReply>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-static FAVICON_CLIENT: LazyLock<Option<reqwest::blocking::Client>> = LazyLock::new(|| {
-    let policy = reqwest::redirect::Policy::custom(|attempt| {
-        if attempt.previous().len() >= MAX_REDIRECTS {
-            return attempt.stop();
-        }
-        let next = attempt.url();
-        let allowed = matches!(next.scheme(), "http" | "https")
-            && next.username().is_empty()
-            && next.password().is_none()
-            && next
-                .host_str()
-                .is_some_and(|h| FaviconProxyRequest::is_public_dns_host(&h.to_ascii_lowercase()));
-        if allowed {
-            attempt.follow()
-        } else {
-            attempt.stop()
-        }
-    });
-    reqwest::blocking::Client::builder()
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(5))
-        .redirect(policy)
-        .user_agent(concat!("Vmux/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .ok()
+static FAVICON_CLIENT: LazyLock<Option<HttpClient>> = LazyLock::new(|| {
+    HttpClient::new(HttpClientConfig {
+        connect_timeout: Duration::from_secs(3),
+        timeout: Duration::from_secs(5),
+        user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION")).into()),
+        redirect: RedirectPolicy::Custom(Arc::new(|previous, next| {
+            if previous.len() >= MAX_REDIRECTS {
+                return Ok(false);
+            }
+            let allowed = matches!(next.scheme(), "http" | "https")
+                && next.username().is_empty()
+                && next.password().is_none()
+                && next.host_str().is_some_and(|h| {
+                    FaviconProxyRequest::is_public_dns_host(&h.to_ascii_lowercase())
+                });
+            Ok(allowed)
+        })),
+        ..Default::default()
+    })
+    .ok()
 });
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -184,22 +179,13 @@ impl FaviconProxyRequest {
         is_test && !is_demo
     }
 
-    fn fetch_candidate(
-        client: &reqwest::blocking::Client,
-        url: &str,
-    ) -> Option<(Vec<u8>, &'static str)> {
-        let response = client.get(url).send().ok()?;
+    fn fetch_candidate(client: &HttpClient, url: &str) -> Option<(Vec<u8>, &'static str)> {
+        let parsed = url::Url::parse(url).ok()?;
+        let response = client.send(HttpClientRequest::get(parsed)).ok()?;
         if !response.status().is_success() {
             return None;
         }
-        let mut bytes = Vec::new();
-        response
-            .take(MAX_FAVICON_BYTES as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        if bytes.len() > MAX_FAVICON_BYTES {
-            return None;
-        }
+        let bytes = response.read_bounded(MAX_FAVICON_BYTES, "favicon").ok()?;
         let mime = Self::detect_mime(&bytes)?;
         Some((bytes, mime))
     }

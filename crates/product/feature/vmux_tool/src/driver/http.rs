@@ -1,5 +1,7 @@
 use std::io::Read;
 use std::sync::Arc;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::{HeaderName, HeaderValue};
 use zeroize::Zeroizing;
 
 use vmux_job::{BlockingCancellation, Job};
@@ -40,17 +42,17 @@ impl Authorization {
 
     fn apply(
         &self,
-        request: reqwest::blocking::RequestBuilder,
+        request: HttpClientRequest,
         url: &url::Url,
-    ) -> Result<reqwest::blocking::RequestBuilder, String> {
+    ) -> Result<HttpClientRequest, String> {
         if url.origin() != self.origin {
             return Err("HTTP authorization origin changed".into());
         }
         let encoded = Zeroizing::new(format!("Bearer {}", self.token.as_str()));
-        let mut value = reqwest::header::HeaderValue::from_str(&encoded)
+        let mut value = HeaderValue::from_str(&encoded)
             .map_err(|_| "HTTP authorization header is invalid".to_string())?;
         value.set_sensitive(true);
-        Ok(request.header(reqwest::header::AUTHORIZATION, value))
+        Ok(request.header(HeaderName::from_static("authorization"), value))
     }
 }
 
@@ -62,36 +64,35 @@ pub struct Get {
 }
 
 impl Get {
-    fn client(&self) -> Result<reqwest::blocking::ClientBuilder, String> {
+    fn client_config(&self) -> Result<HttpClientConfig, String> {
         let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
         let origin = self
             .authorization
             .as_ref()
             .map(|authorization| authorization.origin.clone());
-        Ok(reqwest::blocking::Client::builder()
-            .user_agent("vmux")
-            .timeout(std::time::Duration::from_secs(60))
-            .https_only(origin.is_some() || url.scheme() == "https")
-            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    return attempt.error("too many redirects");
+        Ok(HttpClientConfig {
+            user_agent: Some("vmux".into()),
+            timeout: std::time::Duration::from_secs(60),
+            https_only: origin.is_some() || url.scheme() == "https",
+            redirect: RedirectPolicy::Custom(Arc::new(move |previous, next| {
+                if previous.len() >= 5 {
+                    return Err("too many redirects".into());
                 }
                 if origin
                     .as_ref()
-                    .is_some_and(|origin| attempt.url().origin() != *origin)
+                    .is_some_and(|origin| next.origin() != *origin)
                 {
-                    return attempt.error("HTTP authorization origin changed");
+                    return Err("HTTP authorization origin changed".into());
                 }
-                attempt.follow()
-            })))
+                Ok(true)
+            })),
+            ..Default::default()
+        })
     }
 
-    fn request(
-        &self,
-        client: &reqwest::blocking::Client,
-    ) -> Result<reqwest::blocking::RequestBuilder, String> {
+    fn request(&self) -> Result<HttpClientRequest, String> {
         let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let request = client.get(url.clone());
+        let request = HttpClientRequest::get(url.clone());
         match &self.authorization {
             Some(authorization) => authorization.apply(request, &url),
             None => Ok(request),
@@ -110,12 +111,8 @@ impl Job for Get {
         if BlockingCancellation::canceled() {
             return Err("HTTP request canceled".into());
         }
-        let client = self.client()?.build().map_err(|error| error.to_string())?;
-        let mut response = self
-            .request(&client)?
-            .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| error.to_string())?;
+        let client = HttpClient::new(self.client_config()?)?;
+        let mut response = client.send(self.request()?)?.error_for_status()?;
         let limit = self.limit.min(64 * 1024 * 1024);
         if response
             .content_length()
@@ -181,18 +178,15 @@ impl Job for LoopbackGet {
             return Err("HTTP request canceled".into());
         }
         let url = self.validate_url()?;
-        let client = reqwest::blocking::Client::builder()
-            .user_agent("vmux")
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(3))
-            .build()
-            .map_err(|error| error.to_string())?;
+        let client = HttpClient::new(HttpClientConfig {
+            user_agent: Some("vmux".into()),
+            redirect: RedirectPolicy::None,
+            timeout: std::time::Duration::from_secs(3),
+            ..Default::default()
+        })?;
         let mut response = client
-            .get(url)
-            .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| error.to_string())?;
+            .send(HttpClientRequest::get(url))?
+            .error_for_status()?;
         let limit = self.limit.min(64 * 1024 * 1024);
         if response
             .content_length()
@@ -230,7 +224,7 @@ mod tests {
 
     struct TlsFixture {
         url: String,
-        certificate: reqwest::Certificate,
+        certificate_der: Vec<u8>,
         stopped: Arc<AtomicBool>,
         connections: Arc<AtomicUsize>,
         requests: Arc<Mutex<Vec<String>>>,
@@ -240,7 +234,7 @@ mod tests {
     impl TlsFixture {
         fn new(redirect: Option<String>) -> Self {
             let key = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-            let certificate = reqwest::Certificate::from_der(key.cert.der()).unwrap();
+            let certificate_der = key.cert.der().to_vec();
             let config = rustls::ServerConfig::builder_with_provider(Arc::new(
                 rustls::crypto::ring::default_provider(),
             ))
@@ -321,7 +315,7 @@ mod tests {
             });
             Self {
                 url,
-                certificate,
+                certificate_der,
                 stopped,
                 connections,
                 requests,
@@ -355,14 +349,14 @@ mod tests {
     fn credential_redirects_preserve_the_accepted_https_origin() {
         let fixture = TlsFixture::new(None);
         let request = fixture.request();
-        let client = request
-            .client()
-            .unwrap()
-            .add_root_certificate(fixture.certificate.clone())
-            .build()
-            .unwrap();
-        let response = request.request(&client).unwrap().send().unwrap();
-        assert_eq!(response.text().unwrap(), "fixture complete");
+        let mut config = request.client_config().unwrap();
+        config
+            .extra_root_certs_der
+            .push(fixture.certificate_der.clone());
+        let client = HttpClient::new(config).unwrap();
+        let response = client.send(request.request().unwrap()).unwrap();
+        let text = String::from_utf8(response.read_bounded(1024, "fixture").unwrap()).unwrap();
+        assert_eq!(text, "fixture complete");
         let requests = fixture.requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         for request in &*requests {
@@ -383,13 +377,12 @@ mod tests {
             rejected.local_addr().unwrap()
         )));
         let request = fixture.request();
-        let client = request
-            .client()
-            .unwrap()
-            .add_root_certificate(fixture.certificate.clone())
-            .build()
-            .unwrap();
-        assert!(request.request(&client).unwrap().send().is_err());
+        let mut config = request.client_config().unwrap();
+        config
+            .extra_root_certs_der
+            .push(fixture.certificate_der.clone());
+        let client = HttpClient::new(config).unwrap();
+        assert!(client.send(request.request().unwrap()).is_err());
         assert_eq!(fixture.requests.lock().unwrap().len(), 1);
         assert_eq!(
             rejected.accept().unwrap_err().kind(),
@@ -401,13 +394,12 @@ mod tests {
     fn credential_redirects_refuse_plain_http_before_connecting() {
         let fixture = TlsFixture::new(Some("http://127.0.0.1:0/next".into()));
         let request = fixture.request();
-        let client = request
-            .client()
-            .unwrap()
-            .add_root_certificate(fixture.certificate.clone())
-            .build()
-            .unwrap();
-        assert!(request.request(&client).unwrap().send().is_err());
+        let mut config = request.client_config().unwrap();
+        config
+            .extra_root_certs_der
+            .push(fixture.certificate_der.clone());
+        let client = HttpClient::new(config).unwrap();
+        assert!(client.send(request.request().unwrap()).is_err());
         assert_eq!(fixture.connections.load(Ordering::Acquire), 1);
         assert_eq!(fixture.requests.lock().unwrap().len(), 1);
     }
@@ -417,23 +409,17 @@ mod tests {
         let origin = url::Url::parse("https://api.github.com").unwrap();
         let authorization =
             Authorization::new(Zeroizing::new("test-secret".into()), origin).unwrap();
-        let client = reqwest::blocking::Client::new();
         let url = url::Url::parse("https://API.GITHUB.COM:443/repos/example/releases").unwrap();
         let request = Get {
             url: url.to_string(),
             limit: 1024,
             authorization: Some(authorization.clone()),
         }
-        .request(&client)
-        .unwrap()
-        .build()
+        .request()
         .unwrap();
-        let header = request
-            .headers()
-            .get(reqwest::header::AUTHORIZATION)
-            .unwrap();
+        let header = request.headers.get("authorization").unwrap();
         assert_eq!(header.to_str().unwrap(), "Bearer test-secret");
-        assert!(!format!("{:?}", request.headers()).contains("test-secret"));
+        assert!(!format!("{:?}", request.headers).contains("test-secret"));
         for rejected in [
             "https://example.com/releases",
             "http://api.github.com/releases",
@@ -445,7 +431,7 @@ mod tests {
                     limit: 1024,
                     authorization: Some(authorization.clone())
                 }
-                .request(&client)
+                .request()
                 .is_err()
             );
         }
@@ -459,10 +445,9 @@ mod tests {
             origin.clone(),
         )
         .unwrap();
-        let client = reqwest::blocking::Client::new();
         assert!(
             authorization
-                .apply(client.get(origin.clone()), &origin)
+                .apply(HttpClientRequest::get(origin.clone()), &origin)
                 .is_err()
         );
         assert!(
@@ -478,12 +463,10 @@ mod tests {
                 limit: 1024,
                 authorization: None
             }
-            .request(&client)
+            .request()
             .unwrap()
-            .build()
-            .unwrap()
-            .headers()
-            .contains_key(reqwest::header::AUTHORIZATION)
+            .headers
+            .contains_key("authorization")
         );
     }
 

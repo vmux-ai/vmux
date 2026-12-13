@@ -2,9 +2,16 @@ use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(feature = "client-async")]
+use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+#[cfg(feature = "client-async")]
+use http_body_util::BodyExt;
+use serde::Serialize;
 pub use url::Url;
 
+#[cfg(feature = "client-async")]
+use crate::driver::AsyncClientSocket;
 use wire::{ClientWire, HttpBodyReader, TlsStore};
 
 mod codec;
@@ -33,6 +40,7 @@ pub struct HttpClientConfig {
     pub timeout: Duration,
     pub user_agent: Option<String>,
     pub redirect: RedirectPolicy,
+    pub https_only: bool,
     pub extra_root_certs_der: Vec<Vec<u8>>,
 }
 
@@ -43,6 +51,7 @@ impl Default for HttpClientConfig {
             timeout: Duration::from_secs(30),
             user_agent: None,
             redirect: RedirectPolicy::default(),
+            https_only: false,
             extra_root_certs_der: Vec::new(),
         }
     }
@@ -67,6 +76,9 @@ impl HttpClient {
         let mut current_body = request.body;
         let mut history: Vec<Url> = Vec::new();
         loop {
+            if self.config.https_only && current_url.scheme() != "https" {
+                return Err("HTTP client requires HTTPS URL".into());
+            }
             let response = ClientWire(&self.config).execute(
                 &self.tls,
                 &current_method,
@@ -153,9 +165,21 @@ impl HttpClientRequest {
         Self::new(Method::GET, url)
     }
 
+    pub fn post(url: Url) -> Self {
+        Self::new(Method::POST, url)
+    }
+
     pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
         self.headers.insert(name, value);
         self
+    }
+
+    pub fn header_str(self, name: &str, value: &str) -> Result<Self, String> {
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| format!("invalid HTTP header name '{name}'"))?;
+        let header_value = HeaderValue::from_str(value)
+            .map_err(|_| format!("invalid HTTP header value for '{name}'"))?;
+        Ok(self.header(header_name, header_value))
     }
 
     pub fn bearer_auth(self, token: &str) -> Result<Self, String> {
@@ -168,6 +192,29 @@ impl HttpClientRequest {
     pub fn body(mut self, body: Vec<u8>) -> Self {
         self.body = body;
         self
+    }
+
+    pub fn json<T: Serialize + ?Sized>(self, value: &T) -> Result<Self, String> {
+        let body = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+        Ok(self
+            .header(
+                http::header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            )
+            .body(body))
+    }
+
+    pub fn form<K: AsRef<str>, V: AsRef<str>>(self, pairs: &[(K, V)]) -> Self {
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in pairs {
+            serializer.append_pair(key.as_ref(), value.as_ref());
+        }
+        let body = serializer.finish().into_bytes();
+        self.header(
+            http::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        )
+        .body(body)
     }
 }
 
@@ -224,5 +271,69 @@ impl HttpClientResponse {
 impl Read for HttpClientResponse {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.body.read(buf)
+    }
+}
+
+#[cfg(feature = "client-async")]
+#[derive(Clone)]
+pub struct AsyncHttpClient {
+    connect_timeout: Duration,
+    tls: Arc<rustls::ClientConfig>,
+}
+
+#[cfg(feature = "client-async")]
+impl AsyncHttpClient {
+    pub fn new(connect_timeout: Duration) -> Result<Self, String> {
+        let tls = TlsStore(&[]).build()?;
+        Ok(Self {
+            connect_timeout,
+            tls,
+        })
+    }
+
+    pub async fn get(
+        &self,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<AsyncHttpResponse, String> {
+        let (status, response_headers, body) =
+            AsyncClientSocket::get(self.connect_timeout, &self.tls, url, headers).await?;
+        Ok(AsyncHttpResponse {
+            status,
+            headers: response_headers,
+            body,
+        })
+    }
+}
+
+#[cfg(feature = "client-async")]
+pub struct AsyncHttpResponse {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: hyper::body::Incoming,
+}
+
+#[cfg(feature = "client-async")]
+impl AsyncHttpResponse {
+    pub fn status(&self) -> StatusCode {
+        self.status
+    }
+
+    pub fn headers(&self) -> &HeaderMap {
+        &self.headers
+    }
+
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, String> {
+        loop {
+            let Some(frame) = self.body.frame().await else {
+                return Ok(None);
+            };
+            let frame = frame.map_err(|error| error.to_string())?;
+            if let Ok(data) = frame.into_data()
+                && !data.is_empty()
+            {
+                return Ok(Some(data));
+            }
+        }
     }
 }
