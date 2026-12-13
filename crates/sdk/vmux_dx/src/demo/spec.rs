@@ -152,6 +152,8 @@ pub(crate) struct DemoSpec {
     pub seed_note: Option<SeedNote>,
     #[serde(default)]
     pub bookmarks: Vec<BookmarkSeed>,
+    #[serde(default)]
+    pub watch_paths: Vec<String>,
     pub steps: Vec<StepSpec>,
 }
 
@@ -559,6 +561,7 @@ mod tests {
                 boot_vm: false,
                 seed_note: None,
                 bookmarks: vec![],
+                watch_paths: vec![],
                 steps,
             }],
             screenshots: vec![],

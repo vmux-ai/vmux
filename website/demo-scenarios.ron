@@ -19,6 +19,7 @@
         ],
         watch_paths: [
             "crates/sdk/vmux_ui/assets/theme.css",
+            "crates/sdk/vmux_ui/src/components",
             "crates/product/feature/vmux_layout/src/ui",
             "crates/product/feature/vmux_start/src",
             "crates/product/feature/vmux_session/src/ui",
@@ -59,6 +60,10 @@
             agent: None,
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "kyoto-guide.md",
                 content: "---\ntitle: Kyoto Historic Districts\ntags: [browser, travel, research]\n---\n\n# Kyoto Historic Districts\n\n- **Higashiyama**: Preserved wooden machiya streets around Kiyomizu-dera.\n- **Arashiyama**: Morning bamboo grove walk and Tenryu-ji garden.\n- **Next step**: Pin transit links and map routes before departure.\n",
@@ -80,6 +85,10 @@
             use_repo_cwd: false,
             seed_git_repo: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_space/src",
+                "crates/product/feature/vmux_shortcut/src",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -113,6 +122,10 @@
             use_repo_cwd: false,
             seed_git_repo: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -145,6 +158,11 @@
             use_repo_cwd: false,
             seed_git_repo: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/sdk/vmux_git/src/ui",
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -176,6 +194,13 @@
             agent: None,
             use_repo_cwd: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/feature/vmux_inspector/src/ui",
+                "crates/product/feature/vmux_gallery/src/ui",
+                "crates/product/feature/vmux_workflow/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -212,6 +237,11 @@
             use_repo_cwd: false,
             seed_git_repo: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_browser/src",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -243,6 +273,12 @@
             use_repo_cwd: false,
             seed_git_repo: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/sdk/vmux_git/src/ui",
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_browser/src",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -286,6 +322,11 @@
             agent: Some("gemini"),
             use_repo_cwd: true,
             boot_vm: true,
+            watch_paths: [
+                "crates/product/feature/vmux_container/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/vmux_browser/src",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -316,6 +357,11 @@
             agent: Some("claude"),
             use_repo_cwd: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_workflow/src/ui",
+                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/product/feature/vmux_editor/src/ui",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [
@@ -347,6 +393,10 @@
             agent: Some("gemini"),
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "macbook-ai-shortlist.md",
                 content: "---\ntitle: MacBook Pro 14-inch Shortlist for AI Development\ntags: [shopping, macbook, ai]\n---\n\n# MacBook Pro 14-inch — AI Development Shortlist\n\nConstraints: Local LLMs + coding, high memory bandwidth, 24GB–64GB unified memory, portable 14-inch chassis.\n\n| Configuration | Unified Memory | Bandwidth | GPU Cores | Price |\n| --- | --- | --- | --- | --- |\n| MacBook Pro 14 (M4) | 24 GB | 120 GB/s | 10-core | $1,799 |\n| MacBook Pro 14 (M4 Pro) | 48 GB | 273 GB/s | 20-core | $2,399 |\n| MacBook Pro 14 (M4 Max) | 64 GB | 546 GB/s | 40-core | $3,599 |\n\n## Before Checkout\n- Pick 48GB+ unified memory if running 30B+ quantized local models.\n- Verify keyboard layout and delivery date directly on Apple Store.\n",
@@ -380,6 +430,10 @@
             agent: Some("codex"),
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "lisbon-weekend.md",
                 content: "---\ntitle: Lisbon Weekend Flight Shortlist\ntags: [travel, flights, lisbon]\n---\n\n# Lisbon Weekend — Flight Shortlist\n\nDates: Fri after 18:00 -> Sun evening · Carry-on included · Budget: <= 260 EUR\n\n| Airline | Outbound | Return | Carry-on | Total |\n| --- | --- | --- | --- | --- |\n| TAP Air Portugal | ORY 18:45 -> LIS 20:20 | LIS 19:10 -> ORY 22:40 | 10 kg included | 238 EUR |\n| Transavia | ORY 19:20 -> LIS 20:55 | LIS 20:15 -> ORY 23:45 | +28 EUR priority | 254 EUR |\n| Air France | CDG 18:35 -> LIS 20:10 | LIS 18:50 -> CDG 22:25 | 12 kg included | 259 EUR |\n\n## Before Checkout\n- Confirm ORY departure terminal and cabin bag dimensions.\n- Complete booking directly on the airline page.\n",
@@ -413,6 +467,10 @@
             agent: Some("claude"),
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "chickpea-spinach-rice.md",
                 content: "---\ntitle: 25-Minute Chickpea & Spinach Rice\ntags: [cooking, dinner, vegetarian]\n---\n\n## Missing Items\n- 1 lemon (zest + juice)\n- Fresh ginger (2 cm)\n- Ground cumin & garam masala\n\n## Timed Cooking Order\n1. **00:00** — Rinse basmati rice and start simmering (15 min).\n2. **04:00** — Saute onion, garlic, ginger, and cumin in olive oil.\n3. **10:00** — Add drained chickpeas and tomatoes; simmer 8 min.\n4. **18:00** — Fold in fresh spinach until wilted; finish with lemon.\n5. **22:00** — Fluff rice, plate, and serve.\n",
@@ -446,6 +504,10 @@
             agent: Some("mistral-vibe"),
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "custom-bike-build.md",
                 content: "---\ntitle: Relaxed City Cruiser Build Sheet (Blue Lug Style)\ntags: [bike, custom, bluelug, nitto]\n---\n\n# Relaxed City Cruiser — Build Sheet\n\nVibe: Upright steel commuter with swept-back bars, front basket, and supple wide tires (~$2,000).\n\n| Part | Spec | Compatibility Check | Est. Price |\n| --- | --- | --- | --- |\n| Frame | Rivendell Clem Smith Jr / Surly Cross-Check | 1-1/8\" steerer · fits up to 48mm tires | $850 |\n| Handlebar | Nitto B352 Albatross | 25.4 mm clamp · 22.2 mm grip | $75 |\n| Stem | Nitto Technomic Quill / UI-12 | 25.4 mm clamp (matches B352) | $70 |\n| Rack & Basket | Nitto M-1B Front Rack + Wald 137 | Fork mid-blade eyelet + crown mount | $165 |\n| Tires | SimWorks Volummy 650B x 48 | Clears fenders on 650B rims | $120 |\n\n## Next Steps\n- Confirm frame size & standover height before ordering.\n- Double-check brake lever clamp (22.2 mm) and cable pull.\n",
@@ -479,6 +541,10 @@
             agent: Some("gemini"),
             use_repo_cwd: false,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/vmux_browser/src",
+                "crates/product/feature/vmux_knowledge/src",
+            ],
             seed_note: Some((
                 filename: "weekend-snow-report.md",
                 content: "---\ntitle: Weekend Powder Scorecard\ntags: [snowboard, powder, weather, weekend]\n---\n\n# Weekend Powder Scorecard\n\nCriteria: Best 48h snowfall, cold freezing level, manageable wind, and open alpine lifts.\n\n| Resort | 48h Snow | Base Depth | Mid Wind | Freezing Level | Verdict |\n| --- | --- | --- | --- | --- | --- |\n| Niseko United | 42 cm | 265 cm | 18 km/h | 300 m | Top pick — deep cold pow |\n| Hakuba Valley | 31 cm | 210 cm | 22 km/h | 550 m | Strong backup — sunny Sun |\n| Chamonix | 24 cm | 185 cm | 30 km/h | 1,350 m | Good upper bowls |\n| Zermatt | 16 cm | 160 cm | 25 km/h | 1,600 m | Groomers & views |\n\n## Weekend Plan\n- First chair Saturday on upper tree runs while wind stays below 25 km/h.\n- Re-check morning avalanche & lift status directly on the resort forecast page.\n",
@@ -512,6 +578,12 @@
             use_repo_cwd: false,
             seed_git_repo: true,
             boot_vm: false,
+            watch_paths: [
+                "crates/product/feature/vmux_terminal/src/ui",
+                "crates/sdk/vmux_git/src/ui",
+                "crates/product/feature/vmux_editor/src/ui",
+                "crates/product/vmux_tui/src",
+            ],
             seed_note: None,
             bookmarks: [],
             steps: [

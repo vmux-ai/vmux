@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -52,8 +53,16 @@ impl DemoDriver {
                 &catalog.defaults.r2_bucket,
                 &catalog.defaults.media_base_url,
             )?;
-            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
-            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
+            let mut groups: Vec<(&str, &[String])> =
+                vec![("", catalog.defaults.watch_paths.as_slice())];
+            for demo in &catalog.demos {
+                if !demo.watch_paths.is_empty() {
+                    groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+                }
+            }
+            let mut hashes = Self::hash_watch_groups(root, &groups)?;
+            let ui_hash = hashes.remove("").unwrap_or_default();
+            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash, &hashes);
             return PublishDriver::publish_manifest(&resolved, &demos_ron_path, &creds, &fps);
         }
         if options.verify_cdn {
@@ -63,8 +72,16 @@ impl DemoDriver {
             let resolved = paths.resolve(manifest_path);
             let raw = fs::read_to_string(&resolved)?;
             let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
-            let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
-            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash);
+            let mut groups: Vec<(&str, &[String])> =
+                vec![("", catalog.defaults.watch_paths.as_slice())];
+            for demo in &catalog.demos {
+                if !demo.watch_paths.is_empty() {
+                    groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+                }
+            }
+            let mut hashes = Self::hash_watch_groups(root, &groups)?;
+            let ui_hash = hashes.remove("").unwrap_or_default();
+            let fps = StaleAuditor(&catalog).fingerprints(&ui_hash, &hashes);
             for entry in &mut entries {
                 if entry.ui_fingerprint.is_none() {
                     entry.ui_fingerprint = fps.get(&entry.slug).cloned();
@@ -94,8 +111,16 @@ impl DemoDriver {
         } else {
             ManifestSummary::default()
         };
-        let ui_hash = Self::hash_watched_paths(root, &catalog.defaults.watch_paths)?;
-        let report = StaleAuditor(catalog).audit(&ui_hash, &manifest);
+        let mut groups: Vec<(&str, &[String])> =
+            vec![("", catalog.defaults.watch_paths.as_slice())];
+        for demo in &catalog.demos {
+            if !demo.watch_paths.is_empty() {
+                groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+            }
+        }
+        let mut hashes = Self::hash_watch_groups(root, &groups)?;
+        let ui_hash = hashes.remove("").unwrap_or_default();
+        let report = StaleAuditor(catalog).audit(&ui_hash, &hashes, &manifest);
         println!(
             "Demo freshness (ui_hash={}): {} fresh, {} stale.",
             report.current_ui_hash,
@@ -130,37 +155,50 @@ impl DemoDriver {
         Ok(())
     }
 
-    pub(super) fn hash_watched_paths(root: &Path, watch_paths: &[String]) -> Result<String> {
-        let mut stack = Vec::<PathBuf>::new();
-        for raw in watch_paths {
-            let trimmed = raw.trim();
-            if !trimmed.is_empty() {
-                stack.push(root.join(trimmed));
-            }
-        }
-        let mut files = Vec::<PathBuf>::new();
-        while let Some(target) = stack.pop() {
-            if target.is_file() {
-                files.push(target);
-            } else if target.is_dir() {
-                for entry in fs::read_dir(&target)? {
-                    stack.push(entry?.path());
+    pub(super) fn hash_watch_groups(
+        root: &Path,
+        groups: &[(&str, &[String])],
+    ) -> Result<BTreeMap<String, String>> {
+        let mut file_cache = BTreeMap::<PathBuf, (String, Vec<u8>)>::new();
+        let mut out = BTreeMap::new();
+        for &(key, watch_paths) in groups {
+            let mut stack = Vec::<PathBuf>::new();
+            for raw in watch_paths {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty() {
+                    stack.push(root.join(trimmed));
                 }
             }
+            let mut files = Vec::<PathBuf>::new();
+            while let Some(target) = stack.pop() {
+                if target.is_file() {
+                    files.push(target);
+                } else if target.is_dir() {
+                    for entry in fs::read_dir(&target)? {
+                        stack.push(entry?.path());
+                    }
+                }
+            }
+            files.sort();
+            files.dedup();
+            let mut entries = Vec::with_capacity(files.len());
+            for path in files {
+                if !file_cache.contains_key(&path) {
+                    let rel = path
+                        .strip_prefix(root)
+                        .unwrap_or(&path)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    let bytes = vmux_path::BoundedFile::read_regular(&path, 8 * 1024 * 1024)?;
+                    file_cache.insert(path.clone(), (rel, bytes));
+                }
+                if let Some(entry) = file_cache.get(&path) {
+                    entries.push(entry.clone());
+                }
+            }
+            out.insert(key.to_owned(), WatchedFilesHasher(&entries).compute());
         }
-        files.sort();
-        files.dedup();
-        let mut entries = Vec::with_capacity(files.len());
-        for path in &files {
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let bytes = vmux_path::BoundedFile::read_regular(path, 8 * 1024 * 1024)?;
-            entries.push((rel, bytes));
-        }
-        Ok(WatchedFilesHasher(&entries).compute())
+        Ok(out)
     }
 
     pub(super) fn load_and_validate(

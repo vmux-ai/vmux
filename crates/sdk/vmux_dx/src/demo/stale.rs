@@ -72,7 +72,7 @@ impl WatchedFilesHasher<'_> {
 pub(crate) struct DemoScenarioHash<'a>(pub &'a DemoSpec);
 
 impl DemoScenarioHash<'_> {
-    pub(crate) fn compute(&self, base_ui_hash: &str) -> String {
+    pub(crate) fn compute(&self, base_ui_hash: &str, demo_ui_hash: Option<&str>) -> String {
         let mut hasher = Sha256::new();
         hasher.update(self.0.slug.as_bytes());
         hasher.update([0u8]);
@@ -106,8 +106,9 @@ impl DemoScenarioHash<'_> {
                 hasher.update([0u8]);
             }
         }
+        let scope = demo_ui_hash.unwrap_or("-");
         format!(
-            "{base_ui_hash}:{}",
+            "{base_ui_hash}:{scope}:{}",
             HexPrefix(&hasher.finalize()).short_hex()
         )
     }
@@ -116,24 +117,35 @@ impl DemoScenarioHash<'_> {
 pub(crate) struct StaleAuditor<'a>(pub &'a ScenarioCatalog);
 
 impl StaleAuditor<'_> {
-    pub(crate) fn fingerprints(&self, base_ui_hash: &str) -> BTreeMap<String, String> {
+    pub(crate) fn fingerprints(
+        &self,
+        base_ui_hash: &str,
+        demo_ui_hashes: &BTreeMap<String, String>,
+    ) -> BTreeMap<String, String> {
         self.0
             .demos
             .iter()
             .map(|demo| {
+                let scope = demo_ui_hashes.get(&demo.slug).map(String::as_str);
                 (
                     demo.slug.clone(),
-                    DemoScenarioHash(demo).compute(base_ui_hash),
+                    DemoScenarioHash(demo).compute(base_ui_hash, scope),
                 )
             })
             .collect()
     }
 
-    pub(crate) fn audit(&self, base_ui_hash: &str, manifest: &ManifestSummary) -> StaleAuditReport {
+    pub(crate) fn audit(
+        &self,
+        base_ui_hash: &str,
+        demo_ui_hashes: &BTreeMap<String, String>,
+        manifest: &ManifestSummary,
+    ) -> StaleAuditReport {
         let mut stale = Vec::new();
         let mut fresh = Vec::new();
         for demo in &self.0.demos {
-            let current = DemoScenarioHash(demo).compute(base_ui_hash);
+            let scope = demo_ui_hashes.get(&demo.slug).map(String::as_str);
+            let current = DemoScenarioHash(demo).compute(base_ui_hash, scope);
             let recorded = manifest.ui_fingerprints.get(&demo.slug).cloned();
             if recorded.as_deref() == Some(current.as_str()) {
                 fresh.push(demo.slug.clone());
@@ -190,6 +202,7 @@ mod tests {
                         slug: "cooking",
                         space_name: Some("Kitchen"),
                         agent: Some("codex"),
+                        watch_paths: ["feature/knowledge/src"],
                         steps: [(action: "start_session", prompt: Some("Plan dinner"), hold_sec: 2.0)],
                     ),
                     (
@@ -211,23 +224,42 @@ mod tests {
             b":root { --card: #fff; }\n".to_vec(),
         )];
         let hash_v1 = WatchedFilesHasher(&v1_files).compute();
-        let fps = StaleAuditor(&catalog).fingerprints(&hash_v1);
-        assert!(
-            fps.values()
-                .all(|fp| fp.starts_with(&format!("{hash_v1}:")))
-        );
+        let mut demo_hashes = BTreeMap::new();
+        let cooking_ui_v1 = WatchedFilesHasher(&[(
+            "feature/knowledge/src/ui.rs".to_owned(),
+            b"fn note() {}\n".to_vec(),
+        )])
+        .compute();
+        demo_hashes.insert("cooking".to_owned(), cooking_ui_v1.clone());
+
+        let fps = StaleAuditor(&catalog).fingerprints(&hash_v1, &demo_hashes);
+        assert!(fps["cooking"].starts_with(&format!("{hash_v1}:{cooking_ui_v1}:")));
+        assert!(fps["layout"].starts_with(&format!("{hash_v1}:-:")));
         let manifest = ManifestSummary {
             chapter_counts: BTreeMap::new(),
             ui_fingerprints: fps.clone(),
         };
 
-        let clean = StaleAuditor(&catalog).audit(&hash_v1, &manifest);
+        let clean = StaleAuditor(&catalog).audit(&hash_v1, &demo_hashes, &manifest);
         assert!(clean.stale.is_empty());
         assert_eq!(clean.fresh, vec!["cooking", "layout"]);
 
+        let mut demo_hashes_v2 = BTreeMap::new();
+        demo_hashes_v2.insert(
+            "cooking".to_owned(),
+            WatchedFilesHasher(&[(
+                "feature/knowledge/src/ui.rs".to_owned(),
+                b"fn note_v2() {}\n".to_vec(),
+            )])
+            .compute(),
+        );
+        let only_cooking_crate = StaleAuditor(&catalog).audit(&hash_v1, &demo_hashes_v2, &manifest);
+        assert_eq!(only_cooking_crate.stale_slugs(), vec!["cooking"]);
+        assert_eq!(only_cooking_crate.fresh, vec!["layout"]);
+
         let mut modified = catalog.clone();
         modified.demos[0].steps[0].prompt = Some("Plan quick lunch".into());
-        let only_cooking = StaleAuditor(&modified).audit(&hash_v1, &manifest);
+        let only_cooking = StaleAuditor(&modified).audit(&hash_v1, &demo_hashes, &manifest);
         assert_eq!(only_cooking.stale_slugs(), vec!["cooking"]);
         assert_eq!(only_cooking.fresh, vec!["layout"]);
 
@@ -237,7 +269,7 @@ mod tests {
         )];
         let hash_v2 = WatchedFilesHasher(&v2_files).compute();
         assert_ne!(hash_v1, hash_v2);
-        let all_stale = StaleAuditor(&catalog).audit(&hash_v2, &manifest);
+        let all_stale = StaleAuditor(&catalog).audit(&hash_v2, &demo_hashes, &manifest);
         assert_eq!(all_stale.stale_slugs(), vec!["cooking", "layout"]);
         assert!(
             all_stale
