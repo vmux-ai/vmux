@@ -28,7 +28,6 @@ pub fn Page() -> Element {
     let setup = readiness.read().pending || composer.agent_url.is_empty();
     let offline_only = composer.offline_only;
     let space_id = composer.space_id.clone();
-    let agent_url = (!composer.agent_url.is_empty()).then_some(composer.agent_url.clone());
 
     rsx! {
         document::Title { "Any prompt. Anything, done." }
@@ -86,15 +85,6 @@ pub fn Page() -> Element {
                             on_close: move |_| {},
                             on_activity: move |_| {},
                         }
-                    }
-                    vmux_ui::components::starter_prompts::StarterPrompts {
-                        on_choose: move |text| {
-                            let _ = vmux_ui::hooks::send(&vmux_api::command_bar::PromptRequest {
-                                text,
-                                target_url: agent_url.clone(),
-                                attachments: Vec::new(),
-                            });
-                        },
                     }
                     }
                 }

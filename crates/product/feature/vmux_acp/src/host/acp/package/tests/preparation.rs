@@ -258,7 +258,7 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
             .directory
             .path()
             .join("packages/node")
-            .join(format!("node-v22.11.0-{target}"));
+            .join(format!("node-v22.24.0-{target}"));
         std::fs::create_dir_all(node.join("bin")).unwrap();
         std::fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
         std::fs::write(node.join("bin/node"), b"native-node-fixture").unwrap();

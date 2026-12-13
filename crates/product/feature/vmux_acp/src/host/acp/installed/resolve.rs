@@ -125,7 +125,7 @@ fn node(
         let directory = probe_source
             .path
             .join("packages/node")
-            .join(format!("node-v22.11.0-{target}"));
+            .join(format!("node-v22.24.0-{target}"));
         let npmrc = probe_source.path.join("npmrc");
         commands.entity(entity).insert(InstalledLaunch {
             agent: ResolvedAgent::npx(distribution, receipt.version.as_deref(), &directory, &npmrc),
