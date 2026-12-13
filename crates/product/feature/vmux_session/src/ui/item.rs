@@ -53,7 +53,7 @@ pub fn UserBubble(
                 class: "mt-1 h-6 w-6 text-[8px]".to_string(),
             }
             div { class: "relative min-w-0 max-w-[80%] flex-none",
-                div { class: "flex min-w-0 flex-col gap-2 rounded-2xl bg-foreground/[0.045] px-4 {padding} text-left", {children} }
+                div { class: "flex min-w-0 flex-col gap-2 rounded-2xl bg-card px-4 {padding} text-left shadow-xs ring-1 ring-inset ring-border-subtle", {children} }
                 if !compact { MessageMeta { text: copy_text, created_at_ms, right: true, edit_action } }
             }
         }
@@ -323,7 +323,7 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
     rsx! {
         div {
             key: "message-attachment-{attachment.path}",
-            class: "flex min-w-32 max-w-64 items-center gap-2 rounded-xl bg-foreground/[0.06] px-3 py-2 ring-1 ring-inset ring-foreground/10",
+            class: "flex min-w-32 max-w-64 items-center gap-2 rounded-xl bg-card px-3 py-2 shadow-xs ring-1 ring-inset ring-border",
             span { class: "font-mono text-[10px] font-semibold tracking-wide text-muted-foreground", "{FilePath(&attachment.name).extension_label()}" }
             span { class: "truncate text-xs text-muted-foreground", ToolFileLink { path: attachment.path.clone() } }
         }

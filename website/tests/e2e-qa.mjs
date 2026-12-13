@@ -132,6 +132,26 @@ async function main() {
       }
       if (route === "/ui") {
         assert.ok(audit.sectionCount >= 67, `[/ui] expected >= 67 sections, got ${audit.sectionCount}`);
+        const presetColors = await page.evaluate(() => {
+          const ocean = document.querySelector('#preset-matrix [data-preset="ocean"] .vmux-primary-action');
+          const sakura = document.querySelector('#preset-matrix [data-preset="sakura"] .vmux-primary-action');
+          const def = document.querySelector('#preset-matrix [data-preset="default"] .vmux-primary-action');
+          return {
+            ocean: ocean ? getComputedStyle(ocean).backgroundImage : "",
+            sakura: sakura ? getComputedStyle(sakura).backgroundImage : "",
+            def: def ? getComputedStyle(def).backgroundImage : "",
+          };
+        });
+        assert.notEqual(
+          presetColors.ocean,
+          presetColors.def,
+          "[/ui#preset-matrix] Ocean Primary button must render chromatic accent, not monochrome default"
+        );
+        assert.notEqual(
+          presetColors.sakura,
+          presetColors.ocean,
+          "[/ui#preset-matrix] Sakura and Ocean Primary buttons must render distinct preset accents"
+        );
         await page.locator("#playground button", { hasText: "Destructive" }).first().click();
         await page.waitForTimeout(150);
         const generatedText = await page.locator('[data-playground-code="true"]').innerText();
