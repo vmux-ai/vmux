@@ -59,9 +59,14 @@ impl Job for DemoLoadJob {
                 paths.resolve(path)
             }
         });
+        let default_wallpaper = catalog
+            .defaults
+            .wallpaper
+            .as_deref()
+            .map(|path| paths.resolve(std::path::Path::new(path)));
         let wallpaper = MediaDriver::resolve_demo_wallpaper(
-            &self.root,
             explicit_wallpaper.as_deref(),
+            default_wallpaper.as_deref(),
             &out_dir,
         )
         .map_err(|e| e.to_string())?;

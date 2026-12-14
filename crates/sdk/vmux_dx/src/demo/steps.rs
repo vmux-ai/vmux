@@ -344,31 +344,18 @@ impl DemoRecorder<'_> {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }
         let t0 = Instant::now();
+        let elapsed = || t0.elapsed().as_secs_f64();
         let (mut marks, mut segments, mut latencies) = (vec![0.0], Vec::new(), Vec::new());
         SamplePhase::Idle.sleep_sampled(Duration::from_secs(1), sampler);
         for step in &demo.steps {
-            let seg_start = t0.elapsed().as_secs_f64();
-            let (recorded_start, kind) = if step.action == "split_beside" {
-                sampler(SamplePhase::Action);
-                DemoSplitRunner {
-                    session: self.session,
-                    builder: self.builder,
-                }
-                .stage_ready(step)?;
-                let ready_at = t0.elapsed().as_secs_f64();
-                if step.mark {
-                    marks.push(ready_at.max(0.1));
-                }
-                SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
-                (ready_at, SegmentKind::Hold)
-            } else {
-                if step.mark {
-                    marks.push(seg_start.max(0.1));
-                }
-                let kind = self.run_step(demo, step, sampler)?;
-                (seg_start, kind)
-            };
-            let seg_end = t0.elapsed().as_secs_f64();
+            let seg_start = elapsed();
+            let (recorded_start, kind) = RecordedStep {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
+            }
+            .run(demo, step, seg_start, &elapsed, &mut marks, sampler)?;
+            let seg_end = elapsed();
             latencies.push(StepLatency {
                 action: step.action.clone(),
                 duration_ms: ((seg_end - seg_start).max(0.0) * 1000.0).round() as u64,
@@ -392,24 +379,53 @@ impl DemoRecorder<'_> {
         thread::sleep(Duration::from_millis(500));
         Ok((marks, segments, latencies))
     }
+}
 
-    fn run_step(
+struct RecordedStep<'a> {
+    session: &'a mut DemoSession,
+    builder: &'a LayoutBuilder<'a>,
+    internal_scheme: &'a str,
+}
+
+impl RecordedStep<'_> {
+    fn run(
         &mut self,
         demo: &DemoSpec,
         step: &StepSpec,
+        seg_start: f64,
+        elapsed: &dyn Fn() -> f64,
+        marks: &mut Vec<f64>,
         sampler: &mut dyn FnMut(SamplePhase),
-    ) -> Result<SegmentKind> {
+    ) -> Result<(f64, SegmentKind)> {
         sampler(SamplePhase::Action);
-        let kind = if step.action == "hold" {
-            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
-            SegmentKind::Hold
-        } else {
-            DemoStepExecutor {
+        let (recorded_start, kind) = if step.action == "split_beside" {
+            DemoSplitRunner {
                 session: self.session,
                 builder: self.builder,
-                internal_scheme: self.internal_scheme,
             }
-            .execute(demo, step)?
+            .stage_ready(step)?;
+            let ready_at = elapsed();
+            if step.mark {
+                marks.push(ready_at.max(0.1));
+            }
+            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+            (ready_at, SegmentKind::Hold)
+        } else {
+            if step.mark {
+                marks.push(seg_start.max(0.1));
+            }
+            let kind = if step.action == "hold" {
+                SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+                SegmentKind::Hold
+            } else {
+                DemoStepExecutor {
+                    session: self.session,
+                    builder: self.builder,
+                    internal_scheme: self.internal_scheme,
+                }
+                .execute(demo, step)?
+            };
+            (seg_start, kind)
         };
         sampler(if matches!(kind, SegmentKind::Hold) {
             SamplePhase::Idle
@@ -418,16 +434,8 @@ impl DemoRecorder<'_> {
         });
         if let Some(expect) = &step.expect {
             let label = format!("{}:{}", demo.slug, step.action);
-            let snap: Value =
-                serde_json::from_str(&self.session.call_checked("read_layout", json!({}))?)?;
-            expect.verify_layout(&snap, &label)?;
-            if expect.needs_snapshot() {
-                let dom_snap: Value = serde_json::from_str(
-                    &self.session.call_checked("browser_snapshot", json!({}))?,
-                )?;
-                expect.verify_snapshot(&dom_snap, &label)?;
-            }
+            super::qa::DemoExpectVerifier(self.session).verify(expect, &label)?;
         }
-        Ok(kind)
+        Ok((recorded_start, kind))
     }
 }

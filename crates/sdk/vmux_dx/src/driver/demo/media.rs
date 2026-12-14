@@ -26,8 +26,8 @@ pub(crate) struct MediaDriver;
 
 impl MediaDriver {
     pub(crate) fn resolve_demo_wallpaper(
-        root: &Path,
         explicit: Option<&Path>,
+        default_wallpaper: Option<&Path>,
         out_dir: &Path,
     ) -> Result<PathBuf> {
         if let Some(path) = explicit {
@@ -39,9 +39,10 @@ impl MediaDriver {
             }
             return Self::ensure_image_wallpaper(path, out_dir);
         }
-        let repo_stage = root.join("website/public/wallpapers/stage-forest.jpg");
-        if fs::metadata(&repo_stage).is_ok_and(|meta| meta.is_file()) {
-            return Ok(repo_stage);
+        if let Some(default_path) = default_wallpaper
+            && fs::metadata(default_path).is_ok_and(|meta| meta.is_file())
+        {
+            return Self::ensure_image_wallpaper(default_path, out_dir);
         }
         let fallback = out_dir.join("frosted_wallpaper_light.png");
         Self::ensure_frosted_wallpaper(&fallback)?;

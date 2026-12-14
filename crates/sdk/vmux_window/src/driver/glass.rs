@@ -29,6 +29,7 @@ thread_local! {
 }
 
 pub struct NativeWindowGlass {
+    entity: Entity,
     glass: Option<Retained<NSGlassEffectView>>,
     backdrop_window: Option<Retained<NSPanel>>,
     parent_window: Option<Retained<NSWindow>>,
@@ -44,6 +45,7 @@ impl NativeWindowGlass {
         if AnyClass::get(c"NSGlassEffectView").is_none() {
             warn!("glass: NSGlassEffectView unavailable (needs macOS 26+)");
             return Some(Self {
+                entity,
                 glass: None,
                 backdrop_window: None,
                 parent_window: Some(parent_window),
@@ -58,6 +60,7 @@ impl NativeWindowGlass {
         parent_window.setHasShadow(false);
         let observers = Self::attach_observers(&backdrop_window, &parent_window);
         let native = Self {
+            entity,
             glass: Some(glass),
             backdrop_window: Some(backdrop_window),
             parent_window: Some(parent_window),
@@ -187,7 +190,26 @@ impl NativeWindowGlass {
                 img.setImageScaling(NSImageScaling::ScaleAxesIndependently);
                 img.setAutoresizingMask(resize);
                 let image_view: Retained<NSView> = Retained::into_super(Retained::into_super(img));
-                let glass_view = Self::build_surface_glass(mtm, bounds, resize);
+                let glass_view: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
+                {
+                    let glass = NSGlassEffectView::new(mtm);
+                    glass.setStyle(NSGlassEffectViewStyle::Clear);
+                    glass.setTintColor(Some(&NSColor::clearColor()));
+                    glass.setCornerRadius(0.0);
+                    let view: Retained<NSView> = Retained::into_super(glass);
+                    view.setFrame(bounds);
+                    view.setAutoresizingMask(resize);
+                    view
+                } else {
+                    let blur =
+                        NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), bounds);
+                    blur.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+                    blur.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+                    blur.setState(NSVisualEffectState::Active);
+                    let view: Retained<NSView> = Retained::into_super(blur);
+                    view.setAutoresizingMask(resize);
+                    view
+                };
                 content.addSubview_positioned_relativeTo(
                     &image_view,
                     NSWindowOrderingMode::Below,
@@ -235,31 +257,6 @@ impl NativeWindowGlass {
                 NSWindowOrderingMode::Above,
                 Some(&image_view),
             );
-        }
-    }
-
-    fn build_surface_glass(
-        mtm: MainThreadMarker,
-        bounds: NSRect,
-        resize: NSAutoresizingMaskOptions,
-    ) -> Retained<NSView> {
-        if AnyClass::get(c"NSGlassEffectView").is_some() {
-            let glass = NSGlassEffectView::new(mtm);
-            glass.setStyle(NSGlassEffectViewStyle::Clear);
-            glass.setTintColor(Some(&NSColor::clearColor()));
-            glass.setCornerRadius(0.0);
-            let view: Retained<NSView> = Retained::into_super(glass);
-            view.setFrame(bounds);
-            view.setAutoresizingMask(resize);
-            view
-        } else {
-            let blur = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), bounds);
-            blur.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
-            blur.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
-            blur.setState(NSVisualEffectState::Active);
-            let view: Retained<NSView> = Retained::into_super(blur);
-            view.setAutoresizingMask(resize);
-            view
         }
     }
 
@@ -350,6 +347,13 @@ impl NativeWindowGlass {
 
 impl Drop for NativeWindowGlass {
     fn drop(&mut self) {
+        if let Some((_, image_view, glass_view)) =
+            SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&self.entity))
+            && MainThreadMarker::new().is_some()
+        {
+            glass_view.removeFromSuperview();
+            image_view.removeFromSuperview();
+        }
         if !self.observers.is_empty() {
             let center = NSNotificationCenter::defaultCenter();
             for token in self.observers.drain(..) {

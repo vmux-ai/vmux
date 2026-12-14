@@ -37,6 +37,8 @@ pub(crate) struct ScenarioDefaults {
     #[serde(default)]
     pub watch_paths: Vec<String>,
     #[serde(default)]
+    pub wallpaper: Option<String>,
+    #[serde(default)]
     pub resource_budget: Option<ResourceBudget>,
 }
 
@@ -541,6 +543,7 @@ mod tests {
                 internal_scheme: "vmux://".into(),
                 forbidden_url_patterns: vec![],
                 watch_paths: vec![],
+                wallpaper: None,
                 resource_budget: None,
             },
             agents: vec![

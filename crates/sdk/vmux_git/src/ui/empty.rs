@@ -227,7 +227,12 @@ fn GitLoadingSkeleton() -> Element {
         main { class: "flex min-h-0 flex-1 flex-col bg-transparent text-foreground", "data-vmux-loading-surface": "",
             WorkspaceLayout {
                 resizable: true,
-                narrow_threshold_px: 720.0,
+                narrow_threshold_px: super::dashboard::GIT_SIDEBAR_NARROW_PX,
+                default_sidebar_width: super::dashboard::GIT_SIDEBAR_DEFAULT_WIDTH,
+                min_sidebar_width: super::dashboard::GIT_SIDEBAR_MIN_WIDTH,
+                max_sidebar_vw: super::dashboard::GIT_SIDEBAR_MAX_VW,
+                squeeze_tolerance_px: super::dashboard::GIT_SIDEBAR_SQUEEZE_TOLERANCE_PX,
+                initial_sidebar_open: Some(false),
                 sidebar: rsx! {
                     aside { class: "flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent",
                         ManagerSearchRow {

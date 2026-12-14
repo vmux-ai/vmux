@@ -17,11 +17,11 @@ use super::status::RepositoryHeader;
 use crate::event::{GitBranchFileEntry, GitRepositorySnapshot};
 use crate::state::{GitCatalogProgress, GitOperationEligibility, GitPanel};
 
-const GIT_SIDEBAR_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
-const GIT_SIDEBAR_MIN_WIDTH: f64 = vmux_api::editor::TreeWidth::MIN as f64;
-const GIT_SIDEBAR_MAX_VW: u32 = 32;
-const GIT_SIDEBAR_NARROW_PX: f64 = 768.0 + vmux_api::editor::TreeWidth::DEFAULT as f64;
-const GIT_SIDEBAR_SQUEEZE_TOLERANCE_PX: f64 = 160.0;
+pub(super) const GIT_SIDEBAR_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
+pub(super) const GIT_SIDEBAR_MIN_WIDTH: f64 = vmux_api::editor::TreeWidth::MIN as f64;
+pub(super) const GIT_SIDEBAR_MAX_VW: u32 = 32;
+pub(super) const GIT_SIDEBAR_NARROW_PX: f64 = 768.0 + vmux_api::editor::TreeWidth::DEFAULT as f64;
+pub(super) const GIT_SIDEBAR_SQUEEZE_TOLERANCE_PX: f64 = 160.0;
 
 #[component]
 pub(super) fn GitDashboard() -> Element {
