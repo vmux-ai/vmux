@@ -7,14 +7,21 @@ use vmux_ui::components::manager::{ManagerSelect, ManagerSelectItem};
 use vmux_ui::components::switch::{Switch, SwitchThumb};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 #[component]
 pub(super) fn StoryControls(state: GalleryUiState) -> Element {
     let revision = state.revision;
     let fields = state.story.control_names();
     rsx! {
-        details { class: "rounded-xl bg-foreground/[0.025] p-4 text-xs", open: true,
-            summary { class: "cursor-pointer text-sm font-medium", {translate("gallery-controls")} }
+        details { class: "group rounded-xl bg-foreground/[0.025] p-4 text-xs", open: true,
+            summary { class: "flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium [&::-webkit-details-marker]:hidden",
+                LineIconView {
+                    icon: LineIcon::ChevronDown,
+                    class: "size-3.5 text-muted-foreground transition-transform -rotate-90 group-open:rotate-0".to_string(),
+                }
+                {translate("gallery-controls")}
+            }
             h2 { class: "mt-5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/60", {translate("gallery-presets")} }
             div { class: "mt-2 flex flex-wrap gap-1.5",
                 for (index, preset) in state.presets.iter().enumerate() {

@@ -724,7 +724,35 @@
         (slug: "feature-theme-dark", space_name: Some("Personal"), url: "vmux://settings/", kind: "settings", output: "website/public/screenshots/feature-theme-dark.png", wait_sec: 2.0, settings: [("appearance.mode", "dark"), ("appearance.preset", "studio-dusk")], expect: Some((urls_contain: ["vmux://settings/"], dom_absent: ["panicked at"], zero_errors: true))),
         (slug: "feature-locale-ja", space_name: Some("Personal"), url: "vmux://settings/", kind: "settings", output: "website/public/screenshots/feature-locale-ja.png", wait_sec: 2.0, settings: [("appearance.mode", "light"), ("appearance.preset", "default"), ("appearance.locale", "ja")], expect: Some((urls_contain: ["vmux://settings/"], dom_absent: ["panicked at"], zero_errors: true))),
         (slug: "feature-workflows", space_name: Some("Work"), url: "vmux://workflows/", kind: "workflows", output: "website/public/screenshots/feature-workflows.png", wait_sec: 2.0, expect: Some((urls_contain: ["vmux://workflows/"], dom_contains: ["/note", "/review-file"], dom_absent: ["panicked at"], zero_errors: true))),
-        (slug: "feature-vault", space_name: Some("Personal"), url: "vmux://vault/", kind: "vault", output: "website/public/screenshots/feature-vault.png", wait_sec: 2.0, seed_vault: true, expect: Some((urls_contain: ["vmux://vault/"], dom_contains: ["Vault", "Recovery Key"], dom_absent: ["panicked at"], zero_errors: true))),
+        (
+            slug: "feature-vault",
+            space_name: Some("Personal"),
+            url: "vmux://vault/",
+            kind: "vault",
+            output: "website/public/screenshots/feature-vault.png",
+            wait_sec: 2.0,
+            seed_vault: true,
+            mcp_ron: Some("(\n    servers: {\n        \"github\": (transport: \"http\", url: \"https://api.githubcopilot.com/mcp/\", auth: Some(\"GITHUB_TOKEN\")),\n        \"postgres\": (transport: \"stdio\", command: \"npx\", args: [\"-y\", \"@modelcontextprotocol/server-postgres\"]),\n    },\n)\n"),
+            seed_notes: [
+                (
+                    filename: "pulse-api-architecture.md",
+                    content: "# Pulse API Architecture\n\nEncrypted workspace sync notes for routing and retry policies.\n",
+                ),
+                (
+                    filename: "release-checklist.md",
+                    content: "# Release Checklist\n\nVerify signing, notarization, and CDN demo parity before tagging.\n",
+                ),
+                (
+                    filename: "keyboard-bindings.md",
+                    content: "# Keyboard Bindings\n\nCustom tmux chord preferences synced across workstations.\n",
+                ),
+                (
+                    filename: "dotfiles-sync.md",
+                    content: "# Dotfiles Sync\n\nNushell, Neovim, and Starship configuration references.\n",
+                ),
+            ],
+            expect: Some((urls_contain: ["vmux://vault/"], dom_contains: ["Vault", "Recovery Key", "AES-256-GCM", "settings.ron"], dom_absent: ["panicked at", ".git/"], zero_errors: true)),
+        ),
         (
             slug: "feature-inspector",
             space_name: Some("Framework SDK"),

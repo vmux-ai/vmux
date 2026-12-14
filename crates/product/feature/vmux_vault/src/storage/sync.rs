@@ -162,6 +162,14 @@ impl ManagedPath<'_> {
         if self.0.file_name().is_some_and(|name| name == ".DS_Store") {
             return true;
         }
+        if self.0.components().any(|component| {
+            matches!(
+                component,
+                Component::Normal(value) if value == ".git" || value == ".vmux-vault"
+            )
+        }) {
+            return true;
+        }
         let first = self
             .0
             .components()
@@ -170,9 +178,7 @@ impl ManagedPath<'_> {
                 Component::Normal(value) => value.to_str(),
                 _ => None,
             });
-        first.is_some_and(|name| {
-            name == ".git" || name == ".vmux-vault" || Self::IGNORED_ROOTS.contains(&name)
-        })
+        first.is_some_and(|name| Self::IGNORED_ROOTS.contains(&name))
     }
 }
 
@@ -261,15 +267,19 @@ impl VaultLocalState {
             .collect::<Result<_, String>>()
     }
 
-    pub(super) fn change_count(root: &Path, repository: &Path) -> Result<u32, String> {
+    pub(super) fn inventory(
+        root: &Path,
+        repository: &Path,
+    ) -> Result<(u32, u32, Vec<String>), String> {
         let local = VaultSync::collect_local_fingerprints(root)?;
         let state = Self::read_local_state(repository).unwrap_or_default();
+        let tracked_count = local.len() as u32;
         let paths = local
             .keys()
             .chain(state.keys())
             .cloned()
             .collect::<BTreeSet<_>>();
-        Ok(paths
+        let changed: Vec<String> = paths
             .into_iter()
             .filter(|path| {
                 let local = local.get(path);
@@ -286,7 +296,14 @@ impl VaultLocalState {
                     _ => true,
                 }
             })
-            .count() as u32)
+            .collect();
+        let dirty_count = changed.len() as u32;
+        let preview = if !changed.is_empty() {
+            changed.into_iter().take(12).collect()
+        } else {
+            local.keys().take(12).cloned().collect()
+        };
+        Ok((tracked_count, dirty_count, preview))
     }
 
     fn read_local_state(repository: &Path) -> Result<BTreeMap<String, LocalStateEntry>, String> {

@@ -19,10 +19,13 @@ pub struct VaultStatus {
     pub encrypted: bool,
     pub unlocked: bool,
     pub vault_id: String,
+    pub cipher: String,
     pub recovery_enabled: bool,
     pub remote: String,
     pub branch: String,
+    pub tracked_count: u32,
     pub dirty: u32,
+    pub pending_paths: Vec<String>,
     pub ahead: u32,
     pub behind: u32,
     pub github_owner: String,
@@ -92,6 +95,7 @@ impl VaultStatus {
         };
         if let Some(manifest) = manifest {
             status.vault_id = manifest.vault_id.clone();
+            status.cipher = manifest.cipher.clone();
             match RecoveryEnvelope::read(repository) {
                 Ok(envelope) => status.recovery_enabled = envelope.is_some(),
                 Err(error) => status.error = error,
@@ -100,7 +104,13 @@ impl VaultStatus {
         if initialized {
             status.remote = git.optional(&["remote", "get-url", "origin"]);
             status.branch = git.optional(&["branch", "--show-current"]);
-            status.dirty = VaultLocalState::change_count(root, repository).unwrap_or(0);
+            if let Ok((tracked, dirty, pending_paths)) =
+                VaultLocalState::inventory(root, repository)
+            {
+                status.tracked_count = tracked;
+                status.dirty = dirty;
+                status.pending_paths = pending_paths;
+            }
             if !status.remote.is_empty() {
                 let counts =
                     git.optional(&["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
