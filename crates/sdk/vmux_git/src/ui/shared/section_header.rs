@@ -189,6 +189,7 @@ pub(super) fn DiffSectionHeader(
                     Checkbox {
                         checked: viewed,
                         tone: CheckboxTone::Neutral,
+                        class: "border-foreground/25",
                         aria_label: translate("git-viewed"),
                         on_checked_change: move |checked| on_viewed_change.call(checked),
                     }

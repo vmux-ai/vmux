@@ -264,9 +264,17 @@ pub(super) fn DiffLineRow(
                         }
                     }
                 }
-                span { class: "min-w-0 px-2 pr-8",
-                    for (j, styled) in line.spans.iter().enumerate() {
-                        span { key: "{j}", class: "syntax-token", style: "{DiffPresentation::span_style(styled)}", "{styled.text}" }
+                if line.kind == DiffKind::Hunk {
+                    span { class: "min-w-0 px-2 pr-8 font-medium {presentation.text_class()}",
+                        for (j, styled) in line.spans.iter().enumerate() {
+                            span { key: "{j}", "{styled.text}" }
+                        }
+                    }
+                } else {
+                    span { class: "min-w-0 px-2 pr-8",
+                        for (j, styled) in line.spans.iter().enumerate() {
+                            span { key: "{j}", class: "syntax-token", style: "{DiffPresentation::span_style(styled)}", "{styled.text}" }
+                        }
                     }
                 }
             }
