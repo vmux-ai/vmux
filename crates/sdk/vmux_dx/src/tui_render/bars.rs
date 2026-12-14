@@ -42,6 +42,25 @@ impl BarRenderer {
         bar
     }
 
+    pub(crate) fn gradient_bar_permille(self, permille: u16, width: usize) -> String {
+        let theme = TerminalModeOps(self.0).theme();
+        let p = theme.palette();
+        let clamped = usize::from(permille.min(1000));
+        let filled = (clamped * width) / 1000;
+        let mut bar = String::new();
+        for index in 0..width {
+            let rgb = p
+                .primary
+                .lerp(p.accent, index, width.saturating_sub(1).max(1));
+            if index < filled {
+                bar.push_str(&theme.fg(rgb, "█"));
+            } else {
+                bar.push_str(&theme.muted("░"));
+            }
+        }
+        bar
+    }
+
     pub(crate) fn storage_gauge(self, free_bytes: u64, cache_bytes: u64, width: usize) -> String {
         let theme = TerminalModeOps(self.0).theme();
         let total = free_bytes.saturating_add(cache_bytes).max(1);
