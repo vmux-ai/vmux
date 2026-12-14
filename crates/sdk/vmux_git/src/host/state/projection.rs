@@ -378,7 +378,9 @@ fn repository_request(
     if let Ok((mut controller, mut pending, mut result, mut revealed)) =
         views.selections.get_mut(webview)
     {
+        let previous_panel = controller.focused_panel;
         *controller = GitPageControllerState::for_repository(request.branch.clone());
+        controller.focused_panel = previous_panel;
         super::super::controller::ControllerUrl(&mut controller)
             .apply_url_commit((!request.commit.is_empty()).then(|| request.commit.clone()));
         pending.0.clear();

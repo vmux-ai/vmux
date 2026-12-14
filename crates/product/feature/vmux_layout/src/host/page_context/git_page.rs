@@ -64,7 +64,8 @@ impl GitPageContextWriter<'_, '_> {
         if !GitUrl::is_page(&page.url) {
             return None;
         }
-        let path = self.workspace.directory(owner.unwrap_or(webview))?;
+        let path = GitUrl::parse(&page.url)
+            .or_else(|| self.workspace.directory(owner.unwrap_or(webview)))?;
         let path = path.to_string_lossy().to_string();
         Some(GitPageContext {
             working_directory: path,

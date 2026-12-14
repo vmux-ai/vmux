@@ -210,6 +210,13 @@ impl StackDisplayTitle<'_> {
     fn resolve(self) -> String {
         let title = self.localized();
         if !title.trim().is_empty() {
+            if !title.contains(' ')
+                && title.contains('/')
+                && let Some(leaf) = title.rsplit('/').next()
+                && leaf.chars().count() >= 18
+            {
+                return leaf.to_string();
+            }
             return title;
         }
         if let Some(host) = vmux_ui::favicon::FaviconSource::host(&self.0.url) {
@@ -242,7 +249,7 @@ impl StackDisplayTitle<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::StackTitle;
+    use super::{StackDisplayTitle, StackNode, StackTitle};
 
     #[test]
     fn truncate_class_uses_start_fade_only_for_path_like_titles() {
@@ -260,5 +267,23 @@ mod tests {
             StackTitle::truncate_class("Layout showcase summary"),
             "truncate-fade"
         );
+    }
+
+    #[test]
+    fn display_title_keeps_long_leaf_name_without_parent_prefix() {
+        let node = StackNode {
+            id: 1,
+            agent_id: None,
+            title: "projects/worktree-retry-policy".into(),
+            url: "vmux://terminal/1".into(),
+            icon: Default::default(),
+            is_active: true,
+            is_loading: false,
+            is_dirty: false,
+            bg_color: None,
+        };
+        let resolved = StackDisplayTitle(&node).resolve();
+        assert_eq!(resolved, "worktree-retry-policy");
+        assert_eq!(StackTitle::truncate_class(&resolved), "truncate-fade");
     }
 }
