@@ -515,6 +515,8 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         layout_state: (true, false, true, 0, false),
     }
     .render();
-    assert!(bootstrap_wide.contains("Compiling · 6 crates"));
+    assert!(bootstrap_wide.contains("0/1"));
+    assert!(bootstrap_wide.contains("6 crates"));
+    assert!(bootstrap_wide.contains('%'));
     assert!(!bootstrap_wide.contains("Preparing..."));
 }

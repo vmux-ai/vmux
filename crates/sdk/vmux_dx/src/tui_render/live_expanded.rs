@@ -33,6 +33,7 @@ impl ExpandedLiveView<'_> {
         let (log_scroll, follow_logs) = self.log_state;
         let (sidebar_open, zoomed, focus_logs, step_scroll, embedded_page) = self.layout_state;
         let effective_steps = self.effective_step_rows();
+        let effective_total = self.total.max(effective_steps.len());
         let (side_w, _) = Theme::desktop_split_widths(
             width,
             sidebar_open && !zoomed && !embedded_page,
@@ -45,7 +46,7 @@ impl ExpandedLiveView<'_> {
             self.branch,
             self.session_elapsed,
             self.completed,
-            self.total,
+            effective_total,
         );
         let main_pane = ExpandedMainPane {
             mode: self.mode,
@@ -73,7 +74,7 @@ impl ExpandedLiveView<'_> {
                     self.free_bytes,
                     self.session_elapsed,
                 ),
-                (self.completed, self.total, self.compiled_crates),
+                (self.completed, effective_total, self.compiled_crates),
                 (!focus_logs, step_scroll),
             );
             let main = main_pane.build_main(
@@ -154,26 +155,26 @@ impl ExpandedSidebar<'_> {
         rows.push(format!("   {}", theme.muted(&meta)));
         rows.push(String::new());
         rows.push(format!(" {}", theme.muted("PROGRESS")));
-        let bar = super::BarRenderer(self.mode).gradient_bar(
-            completed,
-            total,
-            inner.saturating_sub(4).clamp(12, 24),
-            frame,
-        );
+        let bar_width = inner.saturating_sub(4).clamp(12, 24);
+        let progress_permille = Self::progress_permille(completed, total, compiled_crates);
+        let bar = match progress_permille {
+            Some(permille) => {
+                super::BarRenderer(self.mode).gradient_bar_permille(permille, bar_width)
+            }
+            None => super::BarRenderer(self.mode).gradient_bar(completed, total, bar_width, frame),
+        };
         rows.push(format!(" {bar}"));
         let elapsed = super::bars::DurationFormat(session_elapsed).elapsed();
-        let stats = match (completed * 100).checked_div(total) {
-            Some(pct) if compiled_crates > 0 => {
+        let stats = match progress_permille {
+            Some(permille) if compiled_crates > 0 => {
+                let pct = usize::from(permille) / 10;
                 format!(" {pct:>3}% · {completed}/{total} · {compiled_crates} crates · {elapsed}")
             }
-            Some(pct) => format!(" {pct:>3}% · {completed}/{total} · {elapsed}"),
-            None if compiled_crates > 0 => {
-                format!(" Compiling · {compiled_crates} crates · {elapsed}")
+            Some(permille) => {
+                let pct = usize::from(permille) / 10;
+                format!(" {pct:>3}% · {completed}/{total} · {elapsed}")
             }
-            None => match self.steps.first().map(|(label, _, _, _)| label.as_str()) {
-                Some(label) => format!(" {label} · {elapsed}"),
-                None => format!(" Preparing... · {elapsed}"),
-            },
+            None => format!(" Preparing... · {elapsed}"),
         };
         rows.push(theme.muted(&stats));
         rows.push(String::new());
@@ -196,6 +197,23 @@ impl ExpandedSidebar<'_> {
         }
         .push_rows(&mut rows, inner, max_steps, focused.then_some(step_scroll));
         theme.sidebar_column(&rows, width, height, focused)
+    }
+
+    fn progress_permille(completed: usize, total: usize, compiled_crates: u32) -> Option<u16> {
+        if total == 0 {
+            return None;
+        }
+        let clamped_done = completed.min(total);
+        let base = (clamped_done * 1000) / total;
+        let in_step = if clamped_done < total && compiled_crates > 0 {
+            let crates = usize::try_from(compiled_crates).unwrap_or(usize::MAX);
+            let slot = 1000 / total;
+            let active_fraction = ((crates * 900) / (crates + 4)).min(900);
+            (slot * active_fraction) / 1000
+        } else {
+            0
+        };
+        Some(u16::try_from((base + in_step).min(1000)).unwrap_or(1000))
     }
 }
 

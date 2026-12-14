@@ -101,17 +101,14 @@ impl LiveProgress {
     }
 
     pub(crate) fn observe_line(raw: &str) -> Option<String> {
-        let trimmed = raw.trim();
-        if trimmed.starts_with('{')
-            && let Some(parsed) = Self::observe_cargo_json(trimmed)
-        {
+        if let Some(parsed) = Self::observe_cargo_json(raw.trim()) {
             return parsed;
         }
         Self::push_recent_log(raw);
-        if let Some(summary) = Self::extract_status(raw)
-            && let Ok(mut guard) = DETAIL.lock()
-        {
-            *guard = Some(summary);
+        if let Some(summary) = Self::extract_status(raw) {
+            let inc = u32::from(summary.starts_with("Compiling "));
+            COMPILED.fetch_add(inc, Ordering::AcqRel);
+            let _ = DETAIL.lock().map(|mut guard| *guard = Some(summary));
         }
         Some(raw.to_owned())
     }
