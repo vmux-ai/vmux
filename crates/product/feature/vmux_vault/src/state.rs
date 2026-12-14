@@ -5,10 +5,13 @@ pub struct VaultSnapshot {
     pub encrypted: bool,
     pub unlocked: bool,
     pub vault_id: String,
+    pub cipher: String,
     pub recovery_enabled: bool,
     pub remote: String,
     pub branch: String,
+    pub tracked_count: u32,
     pub dirty: u32,
+    pub pending_paths: Vec<String>,
     pub ahead: u32,
     pub behind: u32,
     pub sync_failed: bool,
@@ -74,7 +77,7 @@ impl VaultOperation {
     }
 }
 
-#[vmux_api::ui_state(Default, Eq, version = 4)]
+#[vmux_api::ui_state(Default, Eq, version = 5)]
 pub struct VaultUiState {
     pub vault: VaultSnapshot,
     pub operation: Option<VaultOperation>,

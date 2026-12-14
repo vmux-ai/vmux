@@ -455,4 +455,7 @@ fn managed_path_filter_includes_authored_vault_content_only() {
     assert!(!storage.manages(&root.join("workspace/repo/file.rs")));
     assert!(!storage.manages(&root.join("profiles/personal/store.ron")));
     assert!(!storage.manages(&root.join("knowledge/.DS_Store")));
+    assert!(!storage.manages(&root.join("knowledge/.git/config")));
+    assert!(!storage.manages(&root.join("knowledge/.git/hooks/pre-commit.sample")));
+    assert!(!storage.manages(&root.join("nested/.vmux-vault/state.ron")));
 }

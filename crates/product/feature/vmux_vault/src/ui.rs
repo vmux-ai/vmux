@@ -8,6 +8,7 @@ use crate::state::{
     VaultWorkflowState,
 };
 use dioxus::prelude::*;
+use files_card::VaultFilesCard;
 use provider_icon::ProviderIcon;
 use recovery_card::RecoveryCard;
 use vmux_ui::components::checkbox::Checkbox;
@@ -22,6 +23,7 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
+mod files_card;
 mod provider_icon;
 mod recovery_card;
 
@@ -84,6 +86,9 @@ pub fn Page() -> Element {
                         generated_recovery_key: current.generated_recovery_key.clone(),
                         recovery_key_copied,
                         recovery_upload_pending: current.recovery_upload_pending,
+                    }
+                    if current.workflow.connected {
+                        VaultFilesCard { vault: current.vault.clone() }
                     }
                 }
             }
@@ -148,13 +153,14 @@ fn VaultPanel(
                         }
                     }
                     if workflow.connected {
-                        div { class: "mt-1 truncate text-xs text-muted-foreground/70", "{vault.remote}" }
-                        div { class: "mt-1.5 flex gap-2 text-[10px] text-muted-foreground/60",
+                        div { class: "mt-1 truncate font-mono text-xs text-muted-foreground/75", "{vault.remote}" }
+                        div { class: "mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground/75",
                             if !vault.branch.is_empty() {
-                                span { "{vault.branch}" }
+                                span { class: "rounded bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground/85", "{vault.branch}" }
                             }
                             span { class: if vault.sync_failed { "text-destructive" } else { "" }, "{status}" }
                             if !vault.sync_failed {
+                                span { class: "text-muted-foreground/45", "·" }
                                 span { {translate("vault-auto-sync")} }
                             }
                             if vault.ahead > 0 {

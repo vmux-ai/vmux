@@ -132,6 +132,10 @@ pub(super) fn RecoveryCard(
                 if recovery_upload_pending {
                     div { class: "mt-2 text-[11px] leading-relaxed text-warning", {translate("vault-recovery-key-upload-pending")} }
                 }
+            } else if !vault.unlocked {
+                div { class: "mt-3 inline-flex items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2 py-1 text-[11px] text-muted-foreground",
+                    {translate("vault-recovery-key-locked")}
+                }
             }
         }
     }

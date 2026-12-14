@@ -30,7 +30,7 @@ use vmux_ui::favicon::{Favicon, GlobeIcon};
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::icon::LineIcon;
+use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::matrix_rain::{MatrixLoader, MatrixRain};
 use vmux_ui::prompt_ghost::PromptGhost;
 
@@ -364,7 +364,9 @@ fn Buttons(state: GalleryUiState) -> Element {
                 IconButton { label: "IconButton", icon: LineIcon::Plus, disabled,
                     onclick: move |_| { let _ = send(&GalleryClickRequest { revision, label: "IconButton".into() }); },
                 }
-                Button { size: ButtonSize::Icon, disabled, "I" }
+                Button { size: ButtonSize::Icon, disabled,
+                    LineIconView { icon: LineIcon::Check, class: "size-3.5".to_string() }
+                }
                 Button { size: ButtonSize::Block, disabled,
                     onclick: move |_| { let _ = send(&GalleryClickRequest { revision, label: "Button/Block".into() }); },
                     "Block"
