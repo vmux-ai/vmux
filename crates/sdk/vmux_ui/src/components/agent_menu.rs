@@ -25,27 +25,25 @@ pub fn AgentMenu(
             on_dismiss,
             id: "start-agent-selector",
             if offline_only {
-                div { class: "flex items-center gap-1.5 border-b border-border-subtle px-3 py-1.5 text-[10px] text-muted-foreground",
+                div { class: "mb-1 flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-subtle/60 px-2.5 py-1.5 text-[10px] text-muted-foreground",
                     LineIconView { icon: LineIcon::ShieldCheck, class: "size-3 shrink-0 text-foreground".to_string() }
                     span { class: "font-medium text-foreground", {translate("space-offline-badge")} }
                     span { class: "truncate", {translate("space-offline-local-only-note")} }
                 }
             }
-            div { class: "p-1.5",
-                for (index , option) in options.into_iter().enumerate() {
-                    AgentMenuRow {
-                        key: "{option.url}",
-                        current: option.url == selected_url,
-                        at_cursor: index == cursor,
-                        blocked: offline_only && !option.is_local,
-                        option,
-                        on_hover: move |()| {
-                            if let Some(hover) = on_hover {
-                                hover.call(index);
-                            }
-                        },
-                        on_pick: move |url| on_select.call(url),
-                    }
+            for (index , option) in options.into_iter().enumerate() {
+                AgentMenuRow {
+                    key: "{option.url}",
+                    current: option.url == selected_url,
+                    at_cursor: index == cursor,
+                    blocked: offline_only && !option.is_local,
+                    option,
+                    on_hover: move |()| {
+                        if let Some(hover) = on_hover {
+                            hover.call(index);
+                        }
+                    },
+                    on_pick: move |url| on_select.call(url),
                 }
             }
         }
