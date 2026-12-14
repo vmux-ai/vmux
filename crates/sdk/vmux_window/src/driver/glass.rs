@@ -11,9 +11,10 @@ use objc2::{
 };
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSImage, NSImageScaling, NSImageView, NSPanel, NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWindowDidMoveNotification, NSWindowDidResizeNotification,
-    NSWindowOrderingMode, NSWindowStyleMask,
+    NSGlassEffectViewStyle, NSImage, NSImageScaling, NSImageView, NSPanel, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindow, NSWindowCollectionBehavior, NSWindowDidMoveNotification,
+    NSWindowDidResizeNotification, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -22,13 +23,13 @@ use tracing::{info, warn};
 #[derive(Default)]
 pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
-const WALLPAPER_VIEW_TAG: isize = 0x564D_5750;
-
 thread_local! {
-    static WALLPAPER_PATHS: RefCell<HashMap<Entity, String>> = RefCell::new(HashMap::new());
+    static SURFACE_WALLPAPERS: RefCell<HashMap<Entity, (String, Retained<NSView>, Retained<NSView>)>> =
+        RefCell::new(HashMap::new());
 }
 
 pub struct NativeWindowGlass {
+    entity: Entity,
     glass: Option<Retained<NSGlassEffectView>>,
     backdrop_window: Option<Retained<NSPanel>>,
     parent_window: Option<Retained<NSWindow>>,
@@ -44,6 +45,7 @@ impl NativeWindowGlass {
         if AnyClass::get(c"NSGlassEffectView").is_none() {
             warn!("glass: NSGlassEffectView unavailable (needs macOS 26+)");
             return Some(Self {
+                entity,
                 glass: None,
                 backdrop_window: None,
                 parent_window: Some(parent_window),
@@ -58,6 +60,7 @@ impl NativeWindowGlass {
         parent_window.setHasShadow(false);
         let observers = Self::attach_observers(&backdrop_window, &parent_window);
         let native = Self {
+            entity,
             glass: Some(glass),
             backdrop_window: Some(backdrop_window),
             parent_window: Some(parent_window),
@@ -145,69 +148,100 @@ impl NativeWindowGlass {
     }
 
     pub fn sync_surface_wallpaper(entity: Entity, path: Option<&str>) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let Some(ns_view) = Self::content_view_ptr(entity) else {
+        let (Some(mtm), Some(ns_view)) = (MainThreadMarker::new(), Self::content_view_ptr(entity))
+        else {
             return;
         };
         let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
-        let existing = content
-            .subviews()
-            .into_iter()
-            .find(|view| view.tag() == WALLPAPER_VIEW_TAG);
         let Some(path) = path else {
-            WALLPAPER_PATHS.with_borrow_mut(|paths| {
-                paths.remove(&entity);
-            });
-            if let Some(view) = existing {
-                view.removeFromSuperview();
+            if let Some((_, image_view, glass_view)) =
+                SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&entity))
+            {
+                glass_view.removeFromSuperview();
+                image_view.removeFromSuperview();
             }
             return;
         };
-        let same_path = WALLPAPER_PATHS
-            .with_borrow(|paths| paths.get(&entity).is_some_and(|current| current == path));
-        let view = match existing {
-            Some(view) if same_path => view,
-            existing => {
-                let ns_path = NSString::from_str(path);
-                let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
+        let existing = SURFACE_WALLPAPERS.with_borrow(|map| {
+            map.get(&entity)
+                .filter(|(current, _, _)| current == path)
+                .map(|(_, img, glass)| (img.clone(), glass.clone()))
+        });
+        let bounds = content.bounds();
+        let (image_view, glass_view) = match existing {
+            Some(pair) => pair,
+            None => {
+                let Some(image) =
+                    NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))
                 else {
                     return;
                 };
-                if let Some(previous) = existing {
-                    previous.removeFromSuperview();
+                if let Some((_, prev_img, prev_glass)) =
+                    SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&entity))
+                {
+                    prev_glass.removeFromSuperview();
+                    prev_img.removeFromSuperview();
                 }
-                let image_view =
-                    NSImageView::initWithFrame(NSImageView::alloc(mtm), content.bounds());
-                image_view.setTag(WALLPAPER_VIEW_TAG);
-                image_view.setImage(Some(&image));
-                image_view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
-                image_view.setAutoresizingMask(
-                    NSAutoresizingMaskOptions::ViewWidthSizable
-                        | NSAutoresizingMaskOptions::ViewHeightSizable,
-                );
-                content.addSubview_positioned_relativeTo(
-                    &image_view,
-                    NSWindowOrderingMode::Below,
-                    None,
-                );
-                WALLPAPER_PATHS.with_borrow_mut(|paths| {
-                    paths.insert(entity, path.to_string());
+                let resize = NSAutoresizingMaskOptions::ViewWidthSizable
+                    | NSAutoresizingMaskOptions::ViewHeightSizable;
+                let img = NSImageView::initWithFrame(NSImageView::alloc(mtm), bounds);
+                img.setImage(Some(&image));
+                img.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+                img.setAutoresizingMask(resize);
+                let image_view: Retained<NSView> = Retained::into_super(Retained::into_super(img));
+                let glass_view: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
+                {
+                    let glass = NSGlassEffectView::new(mtm);
+                    glass.setStyle(NSGlassEffectViewStyle::Clear);
+                    glass.setTintColor(Some(&NSColor::clearColor()));
+                    glass.setCornerRadius(0.0);
+                    Retained::into_super(glass)
+                } else {
+                    let blur =
+                        NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), bounds);
+                    blur.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
+                    blur.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+                    blur.setState(NSVisualEffectState::Active);
+                    Retained::into_super(blur)
+                };
+                glass_view.setFrame(bounds);
+                glass_view.setAutoresizingMask(resize);
+                SURFACE_WALLPAPERS.with_borrow_mut(|map| {
+                    map.insert(
+                        entity,
+                        (path.to_string(), image_view.clone(), glass_view.clone()),
+                    );
                 });
-                Retained::into_super(Retained::into_super(image_view))
+                (image_view, glass_view)
             }
         };
-        let bounds = content.bounds();
-        if view.frame() != bounds {
-            view.setFrame(bounds);
+        if image_view.frame() != bounds {
+            image_view.setFrame(bounds);
         }
-        let already_bottom = content
-            .subviews()
-            .firstObject()
-            .is_some_and(|first| std::ptr::eq(Retained::as_ptr(&first), Retained::as_ptr(&view)));
-        if !already_bottom {
-            content.addSubview_positioned_relativeTo(&view, NSWindowOrderingMode::Below, None);
+        if glass_view.frame() != bounds {
+            glass_view.setFrame(bounds);
+        }
+        let subviews = content.subviews();
+        let bottom_ok = subviews.count() >= 2
+            && std::ptr::eq(
+                Retained::as_ptr(&subviews.objectAtIndex(0)),
+                Retained::as_ptr(&image_view),
+            )
+            && std::ptr::eq(
+                Retained::as_ptr(&subviews.objectAtIndex(1)),
+                Retained::as_ptr(&glass_view),
+            );
+        if !bottom_ok {
+            content.addSubview_positioned_relativeTo(
+                &image_view,
+                NSWindowOrderingMode::Below,
+                None,
+            );
+            content.addSubview_positioned_relativeTo(
+                &glass_view,
+                NSWindowOrderingMode::Above,
+                Some(&image_view),
+            );
         }
     }
 
@@ -298,6 +332,13 @@ impl NativeWindowGlass {
 
 impl Drop for NativeWindowGlass {
     fn drop(&mut self) {
+        if let Some((_, image_view, glass_view)) =
+            SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&self.entity))
+            && MainThreadMarker::new().is_some()
+        {
+            glass_view.removeFromSuperview();
+            image_view.removeFromSuperview();
+        }
         if !self.observers.is_empty() {
             let center = NSNotificationCenter::defaultCenter();
             for token in self.observers.drain(..) {

@@ -11,115 +11,9 @@ use super::knowledge_actions::DemoKnowledgeActions;
 use super::quality::{RawSegment, SegmentKind};
 use super::session::{DemoAgentTurn, DemoPageActions, DemoSession, SinglePaneNav, SpaceRenamer};
 use super::spec::{DemoSpec, PaneSpec, StepSpec};
-use super::stage::{LayoutBuilder, StageLayout};
+use super::stage::LayoutBuilder;
 use super::telemetry::{SamplePhase, StepLatency};
-
-pub(crate) struct DemoTerminalRunner<'a> {
-    pub session: &'a mut DemoSession,
-}
-
-impl DemoTerminalRunner<'_> {
-    pub(crate) fn run(&mut self, command: &str) -> Result<()> {
-        let mut found_term: Option<(Value, Option<String>, Value)> = None;
-        for _ in 0..16 {
-            if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
-                && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
-            {
-                let active = tabs
-                    .iter()
-                    .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
-                    .or_else(|| tabs.last());
-                if let Some(root) = active.and_then(|tab| tab.get("root"))
-                    && let Some((term_pane, pid)) = StageLayout(root).find_terminal()
-                {
-                    let ready = pid.is_some();
-                    found_term = Some((term_pane, pid, snap));
-                    if ready {
-                        break;
-                    }
-                }
-            }
-            thread::sleep(Duration::from_millis(400));
-        }
-        let Some((term_pane, pid, snap)) = found_term else {
-            return Err("no terminal pane found in active tab".into());
-        };
-        let saved_focused = snap["focused"].clone();
-        if pid.is_none()
-            && let (Some(pid_str), Some(sid_str)) = (
-                term_pane.get("id").and_then(Value::as_str),
-                term_pane.pointer("/stacks/0/id").and_then(Value::as_str),
-            )
-        {
-            let focused = json!({ "pane": pid_str, "stack": sid_str });
-            let _ = self.session.call(
-                "update_layout",
-                json!({ "tabs": snap["tabs"], "focused": focused }),
-            );
-        }
-        let _ = self.wait_for_prompt(pid.as_deref());
-        let _ = super::batch::TerminalLineRunner(self).send(
-            pid.as_deref(),
-            "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }; clear",
-        );
-        thread::sleep(Duration::from_millis(350));
-        let baseline_lines = self.wait_for_prompt(pid.as_deref());
-        super::batch::TerminalLineRunner(self).run_lines(
-            pid.as_deref(),
-            command,
-            baseline_lines,
-        )?;
-        if pid.is_none() {
-            thread::sleep(Duration::from_millis(1600));
-            let _ = self.session.call(
-                "update_layout",
-                json!({ "tabs": snap["tabs"], "focused": saved_focused }),
-            );
-        }
-        Ok(())
-    }
-
-    pub(super) fn wait_for_prompt(&mut self, pid: Option<&str>) -> usize {
-        let Some(id) = pid else {
-            thread::sleep(Duration::from_millis(1800));
-            return 0;
-        };
-        let mut lines = 0;
-        for _ in 0..20 {
-            if let Ok((false, out)) = self
-                .session
-                .call("read_terminal", json!({ "terminal": id }))
-                && !out.trim().is_empty()
-            {
-                lines = out.lines().count();
-                break;
-            }
-            thread::sleep(Duration::from_millis(300));
-        }
-        thread::sleep(Duration::from_millis(500));
-        lines
-    }
-
-    pub(super) fn wait_for_output(&mut self, id: &str, baseline_lines: usize) {
-        let (mut prev, mut stable) = (String::new(), 0u8);
-        for _ in 0..45 {
-            if let Ok((false, out)) = self
-                .session
-                .call("read_terminal", json!({ "terminal": id }))
-                && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
-                && out.lines().count() != baseline_lines
-            {
-                stable = if out == prev { stable + 1 } else { 0 };
-                prev = out;
-                if stable >= 3 {
-                    break;
-                }
-            }
-            thread::sleep(Duration::from_millis(500));
-        }
-    }
-}
+pub(crate) use super::terminal::DemoTerminalRunner;
 
 pub(crate) struct DemoSplitRunner<'a> {
     pub session: &'a mut DemoSession,
@@ -127,7 +21,7 @@ pub(crate) struct DemoSplitRunner<'a> {
 }
 
 impl DemoSplitRunner<'_> {
-    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<()> {
+    pub(crate) fn stage_ready(&mut self, step: &StepSpec) -> Result<()> {
         let weights = (!step.weights.is_empty()).then_some(step.weights.as_slice());
         let col_weights =
             (!step.column_weights.is_empty()).then_some(step.column_weights.as_slice());
@@ -137,13 +31,14 @@ impl DemoSplitRunner<'_> {
             .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
         self.stage_beside(&step.panes, weights, col_weights, step.preserve_terminal)?;
         if has_web {
-            thread::sleep(Duration::from_millis(2400));
+            thread::sleep(Duration::from_millis(3200));
             let _ = self.session.wait_settled(18.0);
             DemoPageActions {
                 session: self.session,
             }
             .wait_pane_painted((0.50, 0.14, 0.98, 0.56), 14.0)?;
         } else {
+            thread::sleep(Duration::from_millis(1600));
             let _ = self.session.wait_settled(12.0);
             let _ = DemoPageActions {
                 session: self.session,
@@ -156,7 +51,13 @@ impl DemoSplitRunner<'_> {
                 session: self.session,
             }
             .run(&formatted)?;
+            thread::sleep(Duration::from_millis(500));
         }
+        Ok(())
+    }
+
+    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<()> {
+        self.stage_ready(step)?;
         thread::sleep(hold);
         Ok(())
     }
@@ -443,22 +344,25 @@ impl DemoRecorder<'_> {
             return Err(format!("[{}] record_start failed: {rtxt}", demo.slug).into());
         }
         let t0 = Instant::now();
+        let elapsed = || t0.elapsed().as_secs_f64();
         let (mut marks, mut segments, mut latencies) = (vec![0.0], Vec::new(), Vec::new());
         SamplePhase::Idle.sleep_sampled(Duration::from_secs(1), sampler);
         for step in &demo.steps {
-            let seg_start = t0.elapsed().as_secs_f64();
-            if step.mark {
-                marks.push(seg_start.max(0.1));
+            let seg_start = elapsed();
+            let (recorded_start, kind) = RecordedStep {
+                session: self.session,
+                builder: self.builder,
+                internal_scheme: self.internal_scheme,
             }
-            let kind = self.run_step(demo, step, sampler)?;
-            let seg_end = t0.elapsed().as_secs_f64();
+            .run(demo, step, seg_start, &elapsed, &mut marks, sampler)?;
+            let seg_end = elapsed();
             latencies.push(StepLatency {
                 action: step.action.clone(),
                 duration_ms: ((seg_end - seg_start).max(0.0) * 1000.0).round() as u64,
                 settle_ms: self.session.take_settle_samples(),
             });
             segments.push(RawSegment {
-                start_sec: seg_start,
+                start_sec: recorded_start,
                 end_sec: seg_end,
                 kind,
             });
@@ -475,24 +379,53 @@ impl DemoRecorder<'_> {
         thread::sleep(Duration::from_millis(500));
         Ok((marks, segments, latencies))
     }
+}
 
-    fn run_step(
+struct RecordedStep<'a> {
+    session: &'a mut DemoSession,
+    builder: &'a LayoutBuilder<'a>,
+    internal_scheme: &'a str,
+}
+
+impl RecordedStep<'_> {
+    fn run(
         &mut self,
         demo: &DemoSpec,
         step: &StepSpec,
+        seg_start: f64,
+        elapsed: &dyn Fn() -> f64,
+        marks: &mut Vec<f64>,
         sampler: &mut dyn FnMut(SamplePhase),
-    ) -> Result<SegmentKind> {
+    ) -> Result<(f64, SegmentKind)> {
         sampler(SamplePhase::Action);
-        let kind = if step.action == "hold" {
-            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
-            SegmentKind::Hold
-        } else {
-            DemoStepExecutor {
+        let (recorded_start, kind) = if step.action == "split_beside" {
+            DemoSplitRunner {
                 session: self.session,
                 builder: self.builder,
-                internal_scheme: self.internal_scheme,
             }
-            .execute(demo, step)?
+            .stage_ready(step)?;
+            let ready_at = elapsed();
+            if step.mark {
+                marks.push(ready_at.max(0.1));
+            }
+            SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+            (ready_at, SegmentKind::Hold)
+        } else {
+            if step.mark {
+                marks.push(seg_start.max(0.1));
+            }
+            let kind = if step.action == "hold" {
+                SamplePhase::Idle.sleep_sampled(SamplePhase::hold_duration(step.hold_sec), sampler);
+                SegmentKind::Hold
+            } else {
+                DemoStepExecutor {
+                    session: self.session,
+                    builder: self.builder,
+                    internal_scheme: self.internal_scheme,
+                }
+                .execute(demo, step)?
+            };
+            (seg_start, kind)
         };
         sampler(if matches!(kind, SegmentKind::Hold) {
             SamplePhase::Idle
@@ -501,16 +434,8 @@ impl DemoRecorder<'_> {
         });
         if let Some(expect) = &step.expect {
             let label = format!("{}:{}", demo.slug, step.action);
-            let snap: Value =
-                serde_json::from_str(&self.session.call_checked("read_layout", json!({}))?)?;
-            expect.verify_layout(&snap, &label)?;
-            if expect.needs_snapshot() {
-                let dom_snap: Value = serde_json::from_str(
-                    &self.session.call_checked("browser_snapshot", json!({}))?,
-                )?;
-                expect.verify_snapshot(&dom_snap, &label)?;
-            }
+            super::qa::DemoExpectVerifier(self.session).verify(expect, &label)?;
         }
-        Ok(kind)
+        Ok((recorded_start, kind))
     }
 }

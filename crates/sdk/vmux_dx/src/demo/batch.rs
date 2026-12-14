@@ -11,7 +11,6 @@ use crate::driver::demo::mcp::DemoMcp;
 use super::session::DemoSession;
 use super::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
 use super::stage::StageLayout;
-use super::steps::DemoTerminalRunner;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ScreenshotBatch {
@@ -231,46 +230,6 @@ impl SplitLayoutStager<'_> {
                 json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
             );
         }
-    }
-}
-
-pub(super) struct TerminalLineRunner<'a, 'b>(pub &'a mut DemoTerminalRunner<'b>);
-
-impl TerminalLineRunner<'_, '_> {
-    pub(super) fn send(&mut self, pid: Option<&str>, text: &str) -> Result<(bool, String)> {
-        let args = match pid {
-            Some(id) => json!({ "terminal": id, "text": text, "enter": true }),
-            None => json!({ "text": text, "enter": true }),
-        };
-        self.0.session.call("terminal_send", args)
-    }
-
-    pub(super) fn run_lines(
-        &mut self,
-        pid: Option<&str>,
-        command: &str,
-        mut baseline_lines: usize,
-    ) -> Result<()> {
-        let lines: Vec<&str> = command
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .collect();
-        for (idx, line) in lines.iter().enumerate() {
-            let (serr, stxt) = self.send(pid, line)?;
-            if serr {
-                return Err(format!("terminal_send failed: {stxt}").into());
-            }
-            if let Some(id) = pid {
-                self.0.wait_for_output(id, baseline_lines);
-                if idx + 1 < lines.len() {
-                    baseline_lines = self.0.wait_for_prompt(Some(id));
-                }
-            } else if idx + 1 < lines.len() {
-                thread::sleep(Duration::from_millis(2500));
-            }
-        }
-        Ok(())
     }
 }
 

@@ -27,16 +27,50 @@ pub(crate) struct MediaDriver;
 impl MediaDriver {
     pub(crate) fn resolve_demo_wallpaper(
         explicit: Option<&Path>,
+        default_wallpaper: Option<&Path>,
         out_dir: &Path,
     ) -> Result<PathBuf> {
         if let Some(path) = explicit {
+            if path == Path::new("os") {
+                return Self::resolve_os_wallpaper(out_dir);
+            }
             if !fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
                 return Err(format!("wallpaper file not found: {}", path.display()).into());
             }
-            return Ok(path.to_path_buf());
+            return Self::ensure_image_wallpaper(path, out_dir);
         }
+        if let Some(default_path) = default_wallpaper
+            && fs::metadata(default_path).is_ok_and(|meta| meta.is_file())
+        {
+            return Self::ensure_image_wallpaper(default_path, out_dir);
+        }
+        let fallback = out_dir.join("frosted_wallpaper_light.png");
+        Self::ensure_frosted_wallpaper(&fallback)?;
+        Ok(fallback)
+    }
+
+    fn ensure_image_wallpaper(source: &Path, out_dir: &Path) -> Result<PathBuf> {
+        let is_video = source
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mov") || ext.eq_ignore_ascii_case("mp4"));
+        if !is_video {
+            return Ok(source.to_path_buf());
+        }
+        fs::create_dir_all(out_dir)?;
+        let out_path = out_dir.join("os_wallpaper.png");
+        let src = source.to_string_lossy();
+        let dst = out_path.to_string_lossy();
+        Self::run_ffmpeg(&["-y", "-i", src.as_ref(), "-frames:v", "1", dst.as_ref()])?;
+        Ok(out_path)
+    }
+
+    fn resolve_os_wallpaper(out_dir: &Path) -> Result<PathBuf> {
         #[cfg(target_os = "macos")]
         {
+            if let Some(aerial) = Self::resolve_macos_aerial_video() {
+                return Self::ensure_image_wallpaper(&aerial, out_dir);
+            }
             if let Ok(output) = Command::new("swift")
                 .args([
                     "-e",
@@ -70,6 +104,36 @@ impl MediaDriver {
         let fallback = out_dir.join("frosted_wallpaper_light.png");
         Self::ensure_frosted_wallpaper(&fallback)?;
         Ok(fallback)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn resolve_macos_aerial_video() -> Option<PathBuf> {
+        let script = concat!(
+            "import plistlib, os\n",
+            "p = os.path.expanduser('~/Library/Application Support/com.apple.wallpaper/Store/Index.plist')\n",
+            "d = plistlib.load(open(p, 'rb'))\n",
+            "ch = d['AllSpacesAndDisplays']['Linked']['Content']['Choices'][0]\n",
+            "if ch.get('Provider') == 'com.apple.wallpaper.choice.aerials':\n",
+            "    aid = plistlib.loads(ch['Configuration'])['assetID']\n",
+            "    print(os.path.expanduser(f'~/Library/Application Support/com.apple.wallpaper/aerials/videos/{aid}.mov'))\n",
+        );
+        let output = Command::new("python3")
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if raw.is_empty() {
+            return None;
+        }
+        let candidate = PathBuf::from(raw);
+        fs::metadata(&candidate)
+            .is_ok_and(|meta| meta.is_file())
+            .then_some(candidate)
     }
 
     pub(crate) fn ensure_frosted_wallpaper(path: &Path) -> Result<()> {
@@ -141,7 +205,8 @@ impl MediaDriver {
         let final_dur = (Self::probe_duration(&out_mp4)? * 10.0).round() / 10.0;
         let scaled_marks = ChapterMarkScaler(&plan).scale(&job.marks, final_dur);
 
-        let poster_ss = (scaled_marks.last().copied().unwrap_or(0.0) + 1.5)
+        let last_mark = scaled_marks.last().copied().unwrap_or(0.0);
+        let poster_ss = (last_mark + ((final_dur - last_mark) * 0.72).max(1.5))
             .min(final_dur - 0.8)
             .max(1.0);
         let poster_ss_arg = format!("{poster_ss:.2}");

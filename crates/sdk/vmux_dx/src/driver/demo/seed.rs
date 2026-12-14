@@ -8,7 +8,7 @@ const INITIAL_FILES: &[(&str, &str)] = &[
     (".gitignore", "/target\nCargo.lock\n/data/*.sqlite\n"),
     (
         "Cargo.toml",
-        "[package]\nname = \"pulse-api\"\nversion = \"0.4.0\"\nedition = \"2024\"\n\n[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
+        "[package]\nname = \"pulse-api\"\nversion = \"0.4.0\"\nedition = \"2024\"\n",
     ),
     (
         "src/main.rs",
@@ -31,7 +31,7 @@ const INITIAL_FILES: &[(&str, &str)] = &[
 const DIFF_FILES: &[(&str, &str)] = &[
     (
         "src/router.rs",
-        "#[derive(Clone, Debug, PartialEq, Eq)]\npub struct RetryPolicy {\n    pub max_attempts: u8,\n    pub base_backoff_ms: u64,\n    pub max_backoff_ms: u64,\n}\n\nimpl Default for RetryPolicy {\n    fn default() -> Self {\n        Self {\n            max_attempts: 4,\n            base_backoff_ms: 150,\n            max_backoff_ms: 2_400,\n        }\n    }\n}\n\npub fn backoff_delay_ms(\n    policy: &RetryPolicy,\n    attempt: u8,\n) -> u64 {\n    let step = attempt.saturating_sub(1).min(6);\n    let factor = 1u64 << u32::from(step);\n    let scaled = policy\n        .base_backoff_ms\n        .saturating_mul(factor);\n    scaled.min(policy.max_backoff_ms)\n}\n",
+        "#[derive(Clone, Debug, PartialEq, Eq)]\npub struct RetryPolicy {\n    pub max_attempts: u8,\n    pub base_backoff_ms: u64,\n    pub max_backoff_ms: u64,\n}\n\nimpl Default for RetryPolicy {\n    fn default() -> Self {\n        Self { max_attempts: 4, base_backoff_ms: 150, max_backoff_ms: 2_400 }\n    }\n}\n\npub fn backoff_delay_ms(policy: &RetryPolicy, attempt: u8) -> u64 {\n    let factor = 1u64 << u32::from(attempt.saturating_sub(1).min(6));\n    policy.base_backoff_ms.saturating_mul(factor).min(policy.max_backoff_ms)\n}\n",
     ),
     (
         "src/cache.rs",
@@ -80,6 +80,10 @@ impl SeedDriver {
         for (rel, body) in DIFF_FILES {
             vmux_path::AtomicFile::write_with_mode(repo_dir.join(rel), body.as_bytes(), 0o644)?;
         }
+        let _ = Command::new("cargo")
+            .args(["test", "--no-run", "--quiet"])
+            .current_dir(repo_dir)
+            .status();
         Self::seed_sqlite(repo_dir)?;
         Ok(())
     }
