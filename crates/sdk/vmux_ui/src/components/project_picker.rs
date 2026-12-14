@@ -205,7 +205,7 @@ pub fn ProjectPicker(props: ProjectPickerProps) -> Element {
     let choose_another_row = PromptMenuRow::class(cursor == roots.len());
     let choose_another_class = cn([
         choose_another_row.as_str(),
-        "border-t border-border text-muted-foreground hover:text-foreground",
+        "text-muted-foreground hover:text-foreground",
     ]);
     rsx! {
         PromptPopup {
@@ -232,6 +232,7 @@ pub fn ProjectPicker(props: ProjectPickerProps) -> Element {
                     on_pick: move |pick| on_pick.call(pick),
                 }
             }
+            div { class: "mx-1.5 my-1 h-px bg-border/60" }
             button {
                 class: choose_another_class,
                 onmousedown: move |event| event.prevent_default(),
@@ -323,12 +324,17 @@ fn ProjectPickerRow(
                 branch: String::new(),
                 checkout: String::new(),
             }),
+            IdentityOrb {
+                seed: project.identity_seed().to_string(),
+                alt: project.label.clone(),
+                class: "size-4 shrink-0".to_string(),
+            }
             span {
-                class: if project.missing { "truncate font-medium text-muted-foreground/60 line-through" } else { "truncate font-medium text-foreground" },
+                class: if project.missing { "min-w-0 flex-1 truncate font-medium text-muted-foreground/60 line-through" } else { "min-w-0 flex-1 truncate font-medium text-foreground" },
                 "{project.label}"
             }
             if !project.branch.is_empty() {
-                span { class: "ml-auto shrink-0 font-mono text-ui-xxs text-muted-foreground", "{project.branch}" }
+                span { class: "shrink-0 font-mono text-ui-xxs text-muted-foreground", "{project.branch}" }
             }
             if project.is_active {
                 LineIconView { icon: LineIcon::Check, class: "h-3.5 w-3.5 shrink-0 text-success".to_string() }

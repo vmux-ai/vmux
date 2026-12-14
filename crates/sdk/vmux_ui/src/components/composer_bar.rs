@@ -353,7 +353,7 @@ fn ComposerChipSlot(
             {icon}
             span { class: label_class, "{chip.label}" }
             svg {
-                class: if open { "h-3 w-3 shrink-0 rotate-180 opacity-70 transition-transform duration-200 ease-out" } else { "h-3 w-3 shrink-0 opacity-50 transition-transform duration-200 ease-out" },
+                class: if open { "h-3 w-3 shrink-0 rotate-180 opacity-70 transition-transform duration-75 ease-out" } else { "h-3 w-3 shrink-0 opacity-50 transition-transform duration-75 ease-out" },
                 view_box: "0 0 24 24",
                 fill: "none",
                 stroke: "currentColor",
