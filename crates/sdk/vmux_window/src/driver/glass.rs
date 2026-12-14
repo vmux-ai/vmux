@@ -148,16 +148,15 @@ impl NativeWindowGlass {
     }
 
     pub fn sync_surface_wallpaper(entity: Entity, path: Option<&str>) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let Some(ns_view) = Self::content_view_ptr(entity) else {
+        let (Some(mtm), Some(ns_view)) = (MainThreadMarker::new(), Self::content_view_ptr(entity))
+        else {
             return;
         };
         let content: &NSView = unsafe { &*ns_view.cast::<NSView>() };
         let Some(path) = path else {
-            let removed = SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&entity));
-            if let Some((_, image_view, glass_view)) = removed {
+            if let Some((_, image_view, glass_view)) =
+                SURFACE_WALLPAPERS.with_borrow_mut(|map| map.remove(&entity))
+            {
                 glass_view.removeFromSuperview();
                 image_view.removeFromSuperview();
             }
@@ -166,13 +165,14 @@ impl NativeWindowGlass {
         let existing = SURFACE_WALLPAPERS.with_borrow(|map| {
             map.get(&entity)
                 .filter(|(current, _, _)| current == path)
-                .map(|(_, image_view, glass_view)| (image_view.clone(), glass_view.clone()))
+                .map(|(_, img, glass)| (img.clone(), glass.clone()))
         });
+        let bounds = content.bounds();
         let (image_view, glass_view) = match existing {
             Some(pair) => pair,
             None => {
-                let ns_path = NSString::from_str(path);
-                let Some(image) = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)
+                let Some(image) =
+                    NSImage::initWithContentsOfFile(NSImage::alloc(), &NSString::from_str(path))
                 else {
                     return;
                 };
@@ -184,7 +184,6 @@ impl NativeWindowGlass {
                 }
                 let resize = NSAutoresizingMaskOptions::ViewWidthSizable
                     | NSAutoresizingMaskOptions::ViewHeightSizable;
-                let bounds = content.bounds();
                 let img = NSImageView::initWithFrame(NSImageView::alloc(mtm), bounds);
                 img.setImage(Some(&image));
                 img.setImageScaling(NSImageScaling::ScaleAxesIndependently);
@@ -196,30 +195,17 @@ impl NativeWindowGlass {
                     glass.setStyle(NSGlassEffectViewStyle::Clear);
                     glass.setTintColor(Some(&NSColor::clearColor()));
                     glass.setCornerRadius(0.0);
-                    let view: Retained<NSView> = Retained::into_super(glass);
-                    view.setFrame(bounds);
-                    view.setAutoresizingMask(resize);
-                    view
+                    Retained::into_super(glass)
                 } else {
                     let blur =
                         NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), bounds);
                     blur.setMaterial(NSVisualEffectMaterial::UnderWindowBackground);
                     blur.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
                     blur.setState(NSVisualEffectState::Active);
-                    let view: Retained<NSView> = Retained::into_super(blur);
-                    view.setAutoresizingMask(resize);
-                    view
+                    Retained::into_super(blur)
                 };
-                content.addSubview_positioned_relativeTo(
-                    &image_view,
-                    NSWindowOrderingMode::Below,
-                    None,
-                );
-                content.addSubview_positioned_relativeTo(
-                    &glass_view,
-                    NSWindowOrderingMode::Above,
-                    Some(&image_view),
-                );
+                glass_view.setFrame(bounds);
+                glass_view.setAutoresizingMask(resize);
                 SURFACE_WALLPAPERS.with_borrow_mut(|map| {
                     map.insert(
                         entity,
@@ -229,7 +215,6 @@ impl NativeWindowGlass {
                 (image_view, glass_view)
             }
         };
-        let bounds = content.bounds();
         if image_view.frame() != bounds {
             image_view.setFrame(bounds);
         }
