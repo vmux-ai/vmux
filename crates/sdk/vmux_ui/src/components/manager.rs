@@ -51,11 +51,18 @@ pub fn WorkspaceLayout(
     #[props(default = true)] show_sidebar: bool,
     #[props(default)] resizable: bool,
     #[props(default = NARROW_SIDEBAR_THRESHOLD_PX)] narrow_threshold_px: f64,
+    #[props(default = 240u32)] default_sidebar_width: u32,
+    #[props(default = 160.0)] min_sidebar_width: f64,
+    #[props(default = 42u32)] max_sidebar_vw: u32,
+    #[props(default = 0.0)] squeeze_tolerance_px: f64,
+    #[props(default)] initial_sidebar_open: Option<bool>,
     #[props(default)] sidebar_label: Option<String>,
     children: Element,
 ) -> Element {
-    let mut sidebar_width = use_signal(|| 240u32);
-    let mut sidebar_open = use_signal(|| !cfg!(any(target_os = "ios", target_os = "android")));
+    let mut sidebar_width = use_signal(move || default_sidebar_width);
+    let mut sidebar_open = use_signal(move || {
+        initial_sidebar_open.unwrap_or(!cfg!(any(target_os = "ios", target_os = "android")))
+    });
     let mut user_toggled = use_signal(|| false);
     use_context_provider(move || SidebarState { open: sidebar_open });
     let mut resizing = use_signal(|| false);
@@ -67,14 +74,27 @@ pub fn WorkspaceLayout(
     } else {
         "gap-2 border-b border-border-subtle px-3"
     };
+    let width_expr = format!("min(var(--vmux-sidebar-width),{max_sidebar_vw}vw)");
     let sidebar_style = if sidebar_open() {
         format!(
-            "width:min(var(--vmux-sidebar-width),42vw);opacity:1;border-right-width:1px;transition-duration:{duration}ms;"
+            "width:{width_expr};opacity:1;border-right-width:1px;transition-duration:{duration}ms;"
         )
     } else if resizable {
         format!("width:0px;opacity:0;border-right-width:0px;transition-duration:{duration}ms;")
     } else {
         format!("width:40px;opacity:1;border-right-width:0px;transition-duration:{duration}ms;")
+    };
+    let inner_panel_style = if resizable {
+        format!("width:{width_expr};transition-duration:{duration}ms;")
+    } else {
+        String::new()
+    };
+    let inner_panel_class = if !resizable {
+        "flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-1 pb-2"
+    } else if sidebar_open() {
+        "flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-2 translate-x-0 opacity-100 transition-[translate,opacity] ease-out motion-reduce:transition-none"
+    } else {
+        "pointer-events-none flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-2 -translate-x-3 opacity-0 transition-[translate,opacity] ease-out motion-reduce:transition-none"
     };
     rsx! {
         div {
@@ -86,8 +106,14 @@ pub fn WorkspaceLayout(
                     && size.width.is_finite()
                     && size.width > 0.0
                 {
-                    let should_open = size.width >= narrow_threshold_px;
-                    if *sidebar_open.peek() != should_open {
+                    let open_now = *sidebar_open.peek();
+                    let needed = if open_now {
+                        (narrow_threshold_px - squeeze_tolerance_px).max(0.0)
+                    } else {
+                        narrow_threshold_px
+                    };
+                    let should_open = size.width >= needed;
+                    if open_now != should_open {
                         sidebar_open.set(should_open);
                     }
                 }
@@ -104,15 +130,16 @@ pub fn WorkspaceLayout(
                     inert: (resizable && !sidebar_open()).then_some(""),
                     if let Some(search) = &search {
                         div {
-                            class: "w-[min(var(--vmux-sidebar-width),42vw)] shrink-0 transition-opacity motion-reduce:transition-none",
-                            style: "opacity:{search_opacity};transition-duration:{duration}ms;",
+                            class: "shrink-0 transition-opacity motion-reduce:transition-none",
+                            style: "width:{width_expr};opacity:{search_opacity};transition-duration:{duration}ms;",
                             aria_hidden: !sidebar_open(),
                             inert: (!sidebar_open()).then_some(""),
                             {search.clone()}
                         }
                     }
                     div {
-                        class: if resizable { "flex min-h-0 w-[min(var(--vmux-sidebar-width),42vw)] flex-1 flex-col overflow-y-auto px-1 pb-2" } else { "flex min-h-0 w-full flex-1 flex-col overflow-y-auto px-1 pb-2" },
+                        class: inner_panel_class,
+                        style: "{inner_panel_style}",
                         {sidebar}
                     }
                     if resizable && sidebar_open() {
@@ -141,7 +168,7 @@ pub fn WorkspaceLayout(
                     }
                     if !show_sidebar {
                         if let Some(search) = search {
-                            div { class: "w-[min(var(--vmux-sidebar-width),42vw)] min-w-0 shrink-0", {search} }
+                            div { class: "min-w-0 shrink-0", style: "width:{width_expr};", {search} }
                         }
                     }
                     div { class: "min-w-0 flex-1", {toolbar} }
@@ -152,7 +179,7 @@ pub fn WorkspaceLayout(
                 ResizeDragOverlay {
                     origin_x,
                     origin_width: f64::from(origin_width),
-                    min_width: 160.0,
+                    min_width: min_sidebar_width,
                     max_width: 600.0,
                     on_resize: move |width| sidebar_width.set(width as u32),
                     on_commit: move |width| {

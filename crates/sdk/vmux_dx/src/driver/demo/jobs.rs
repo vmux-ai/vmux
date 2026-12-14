@@ -52,10 +52,19 @@ impl Job for DemoLoadJob {
         );
         let out_dir = paths.resolve(&self.out_dir);
         fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-        let explicit_wallpaper = self.wallpaper.as_deref().map(|path| paths.resolve(path));
-        let wallpaper =
-            MediaDriver::resolve_demo_wallpaper(explicit_wallpaper.as_deref(), &out_dir)
-                .map_err(|e| e.to_string())?;
+        let explicit_wallpaper = self.wallpaper.as_deref().map(|path| {
+            if path == std::path::Path::new("os") {
+                path.to_path_buf()
+            } else {
+                paths.resolve(path)
+            }
+        });
+        let wallpaper = MediaDriver::resolve_demo_wallpaper(
+            &self.root,
+            explicit_wallpaper.as_deref(),
+            &out_dir,
+        )
+        .map_err(|e| e.to_string())?;
         let manifest = if demos_ron_path.is_file() {
             ManifestSummary::parse_ron(
                 &vmux_path::BoundedFile::read_regular_to_string(&demos_ron_path, 4 * 1024 * 1024)

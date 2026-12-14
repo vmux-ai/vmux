@@ -102,7 +102,9 @@ pub fn ChapterVideoPlayer(
     let key_expand_poster = poster_src.clone();
     let key_expand_alt = entry.alt.clone();
     let key_expand_vid = video_id.clone();
-    let stage_tone = if entry.slug == "framework" {
+    let stage_tone = if entry.slug == "hero" {
+        "media-stage media-stage-wallpaper"
+    } else if entry.slug == "framework" {
         "media-stage media-stage-framework"
     } else {
         match entry.group {
