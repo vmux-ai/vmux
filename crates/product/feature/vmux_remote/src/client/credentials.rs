@@ -7,7 +7,7 @@ use vmux_profile::RemoteAppPaths;
 use vmux_transport::{ClientCredential, DeviceId, PairingLink, PairingLinkError};
 use vmux_ui::i18n::translate;
 
-use crate::driver::credentials::CredentialsFile;
+use crate::driver::credentials::{CredentialsFile, CredentialsFileIo};
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CredentialsPath(pub(crate) Option<PathBuf>);
@@ -38,12 +38,7 @@ impl Credentials {
         let Some(path) = path.0.as_ref() else {
             return Ok(None);
         };
-        let Some(raw) = CredentialsFile::read(path)? else {
-            return Ok(None);
-        };
-        serde_json::from_str(&raw)
-            .map(Some)
-            .map_err(|error| error.to_string())
+        CredentialsFile::load_ron_or_migrate_json(path)
     }
 
     pub(crate) fn save(path: &CredentialsPath, credentials: &Credentials) -> Result<(), String> {
@@ -51,8 +46,7 @@ impl Credentials {
             .0
             .as_ref()
             .ok_or_else(|| "credentials path unavailable".to_string())?;
-        let body = serde_json::to_string(credentials).map_err(|error| error.to_string())?;
-        CredentialsFile::write(path, body.as_bytes())
+        CredentialsFileIo(path).save_ron(credentials)
     }
 
     pub(crate) fn remove(path: &CredentialsPath) -> Result<(), String> {
@@ -245,5 +239,29 @@ mod tests {
         assert!(Credentials::remove(&storage).is_err());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_pairing_json_migrates_to_ron_with_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy = dir.path().join("pairing.json");
+        let canonical = dir.path().join("pairing.ron");
+        let original = Credentials {
+            base_url: "https://mac.example.ts.net".to_string(),
+            relay_token: "relay-tok".to_string(),
+            credential: Some(ClientCredential::Device("device-tok".to_string())),
+            client_id: DeviceId::new("phone-1"),
+            fingerprint: "abcd".to_string(),
+            device: "mac-1".to_string(),
+        };
+        std::fs::write(&legacy, serde_json::to_string(&original).unwrap()).unwrap();
+
+        let loaded = Credentials::load(&CredentialsPath(Some(canonical.clone())))
+            .unwrap()
+            .unwrap();
+        assert_eq!(loaded, original);
+        assert!(canonical.is_file());
+        assert!(!legacy.exists());
+        assert!(dir.path().join("pairing.json.migrated").is_file());
     }
 }

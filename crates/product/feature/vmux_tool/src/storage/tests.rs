@@ -102,6 +102,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
             .unwrap();
         let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
         std::fs::write(
             crate::ToolStoreOps(&fixture.store).brewfile_path(),
             "tap 'preserved'\n",

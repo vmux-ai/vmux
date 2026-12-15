@@ -365,7 +365,7 @@ fn configuration_failure_preserves_manifest_and_refuses_outer_success() {
     let mut fixture = Fixture::new();
     fixture.configured();
     let before = std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
-    std::fs::create_dir(vmux_tool::ToolStoreOps(&fixture.store).brewfile_path()).unwrap();
+    std::fs::create_dir_all(vmux_tool::ToolStoreOps(&fixture.store).brewfile_path()).unwrap();
     fixture.finish();
     assert_eq!(
         std::fs::read(vmux_tool::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),

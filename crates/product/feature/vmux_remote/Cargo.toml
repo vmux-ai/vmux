@@ -28,6 +28,7 @@ client = [
     "dep:bevy_window",
     "dep:quinn",
     "dep:rkyv",
+    "dep:ron",
     "dep:serde",
     "dep:serde_json",
     "dep:tokio",
@@ -53,6 +54,7 @@ bevy_tasks = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 quinn = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }

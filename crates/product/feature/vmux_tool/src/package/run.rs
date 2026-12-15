@@ -149,24 +149,16 @@ fn reconcile(
         if *state != OperationState::Running {
             continue;
         }
-        let present = if change.id.is("mcp") {
-            manifest.0.mcp.servers.contains_key(&change.item)
-        } else {
-            crate::ToolsManifestOps(&manifest.0).contains(change.id.id(), &change.item)
-        };
+        let present = crate::ToolsManifestOps(&manifest.0).contains(change.id.id(), &change.item);
         if present == change.enabled {
             commands.entity(entity).insert(Outcome(Ok(())));
             continue;
         }
-        if change.id.is("mcp") {
-            manifest.0.mcp.servers.remove(&change.item);
-        } else {
-            crate::ToolsManifestMut(&mut manifest.0).set_package(
-                change.id.id(),
-                &change.item,
-                change.enabled,
-            );
-        }
+        crate::ToolsManifestMut(&mut manifest.0).set_package(
+            change.id.id(),
+            &change.item,
+            change.enabled,
+        );
         commands.entity(entity).insert(WriteRequest {
             manifest: manifest.0.clone(),
             retain_lease: true,

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -15,7 +16,9 @@ use vmux_ecs::{
     OperationTarget, PageOpenRequest, UiEvent, UiIpcEventPlugin, UiPageReady, UiStatePlugin,
 };
 
-use crate::McpServerManifest;
+use crate::mcp_config::{
+    McpAuthSpec, McpConfigScope, McpResolvedServer, McpServerOverride, McpServerSpec,
+};
 
 mod auth;
 mod links;
@@ -37,8 +40,8 @@ impl Plugin for McpConnectionPlugin {
             app.add_plugins(OperationPlugin);
         }
         app.add_plugins(vmux_runner::WinitWakePlugin);
-        if !app.is_plugin_added::<crate::storage::StoragePlugin>() {
-            app.add_plugins(crate::storage::StoragePlugin);
+        if !app.is_plugin_added::<crate::McpRegistryPlugin>() {
+            app.add_plugins(crate::McpRegistryPlugin);
         }
         app.add_plugins((
             auth::AuthPlugin,
@@ -467,8 +470,19 @@ pub(super) struct McpCatalogServer {
 pub(crate) struct McpCatalogServerOps<'a>(pub(crate) &'a McpCatalogServer);
 
 impl McpCatalogServerOps<'_> {
-    pub(crate) fn manifest(&self) -> McpServerManifest {
-        McpServerManifest::http(&self.0.url)
+    pub(crate) fn spec(&self) -> McpServerSpec {
+        McpServerSpec::Http {
+            url: self.0.url.clone(),
+            headers: BTreeMap::new(),
+            header_env: BTreeMap::new(),
+            bearer_token_env_var: None,
+            auth: McpAuthSpec::OAuth {
+                scopes: self.0.scopes.clone(),
+            },
+            enabled: true,
+            agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
+        }
     }
 
     pub(crate) fn device_client_id(&self) -> Option<String> {
@@ -490,8 +504,34 @@ impl McpCatalogServerOps<'_> {
         stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
     }
 
-    pub(crate) fn owns(&self, server: &McpServerManifest) -> bool {
-        server == &self.manifest()
+    pub(crate) fn owns_spec(&self, spec: &McpServerSpec) -> bool {
+        let McpServerSpec::Http {
+            url,
+            headers,
+            header_env,
+            bearer_token_env_var: None,
+            auth,
+            enabled: true,
+            agents,
+            disclosure: crate::McpDisclosure::Compact,
+        } = spec
+        else {
+            return false;
+        };
+        url == &self.0.url
+            && headers.is_empty()
+            && header_env.is_empty()
+            && agents.is_empty()
+            && (matches!(auth, McpAuthSpec::None)
+                || matches!(auth, McpAuthSpec::OAuth { scopes } if scopes == &self.0.scopes))
+    }
+
+    pub(crate) fn owns_override(&self, entry: &McpServerOverride) -> bool {
+        matches!(entry, McpServerOverride::Define(spec) if self.owns_spec(spec))
+    }
+
+    pub(crate) fn owns_resolved(&self, server: &McpResolvedServer) -> bool {
+        server.source == McpConfigScope::Global && self.owns_spec(&server.spec)
     }
 }
 

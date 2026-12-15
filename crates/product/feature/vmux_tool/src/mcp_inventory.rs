@@ -286,21 +286,8 @@ fn publish(
         {
             continue;
         }
-        let Ok(manifest) = manifests.get(parent.parent()) else {
-            continue;
-        };
-        let catalog = vmux_feature::manifest::FeatureManifest::parse(
-            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::SOURCE,
-        );
-        let mut legacy = manifest.desired.mcp.clone();
-        legacy.servers.retain(|name, def| {
-            !catalog
-                .mcp_servers
-                .iter()
-                .any(|s| s.id == *name && def == &McpServerManifest::http(&s.url))
-        });
+        let _ = manifests.get(parent.parent());
         let layer = McpLayerInput {
-            legacy: McpConfigFile::from_legacy(&legacy),
             global: global.map(|config| config.0.clone()).unwrap_or_default(),
             ..Default::default()
         };
@@ -407,8 +394,8 @@ mod tests {
         .unwrap();
         let store = ToolStore::new(directory.path().join("config"), home);
         std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
-        let original = "version = 1\n[mcp.servers.managed]\ntransport = 'http'\nurl = 'https://example.com/managed'\n";
-        std::fs::write(crate::ToolStoreOps(&store).manifest_path(), original).unwrap();
+        let original = "(\n  version: 1,\n  servers: {\n    \"managed\": Define(Http(\n      url: \"https://example.com/managed\",\n    )),\n  },\n)\n";
+        std::fs::write(crate::ToolStoreOps(&store).mcp_config_path(), original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
@@ -467,7 +454,7 @@ mod tests {
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(
-            std::fs::read_to_string(crate::ToolStoreOps(&store).manifest_path()).unwrap(),
+            std::fs::read_to_string(crate::ToolStoreOps(&store).mcp_config_path()).unwrap(),
             original
         );
         assert!(crate::ToolStoreOps(&store).lease().is_some());

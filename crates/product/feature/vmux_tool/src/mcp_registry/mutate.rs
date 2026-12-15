@@ -144,7 +144,28 @@ fn apply_save(
                 continue;
             }
         };
-        config.servers.insert(save.id.clone(), save.entry.clone());
+        match (&save.entry, config.servers.get_mut(&save.id)) {
+            (
+                McpServerOverride::Enable | McpServerOverride::Disable,
+                Some(McpServerOverride::Define(spec)),
+            ) => {
+                let enabled = matches!(save.entry, McpServerOverride::Enable);
+                match spec {
+                    crate::mcp_config::McpServerSpec::Stdio {
+                        enabled: target, ..
+                    }
+                    | crate::mcp_config::McpServerSpec::Http {
+                        enabled: target, ..
+                    }
+                    | crate::mcp_config::McpServerSpec::Sse {
+                        enabled: target, ..
+                    } => *target = enabled,
+                }
+            }
+            _ => {
+                config.servers.insert(save.id.clone(), save.entry.clone());
+            }
+        }
         let encoded = match McpConfigFileOps(&config).encode() {
             Ok(text) => text,
             Err(error) => {

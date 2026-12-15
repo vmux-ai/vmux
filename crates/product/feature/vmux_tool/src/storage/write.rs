@@ -160,7 +160,7 @@ fn lease(
             commands
                 .entity(entity)
                 .remove::<Acquire>()
-                .insert((Migrate, MigrationRequest));
+                .insert((Migrate, MigrationRequest { for_write: true }));
         } else {
             let store = store.clone();
             commands.entity(entity).insert((
@@ -226,10 +226,7 @@ fn manifest(
                 entity.insert(ReadBrewfile);
             }
         } else {
-            let mut manifest = request.manifest.clone();
-            manifest.version = ToolsManifest::default().version;
-            crate::ToolsManifestMut(&mut manifest).normalize();
-            let source = match toml::to_string_pretty(&manifest) {
+            let source = match crate::ToolsManifestOps(&request.manifest).encode() {
                 Ok(source) => source,
                 Err(error) => {
                     commands

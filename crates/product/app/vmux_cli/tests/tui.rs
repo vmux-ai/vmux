@@ -4,7 +4,7 @@ use predicates::prelude::*;
 #[test]
 fn tui_lists_and_persists_desktop_themes_and_refuses_non_tty_interactive_launch() {
     let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("tui.json");
+    let config = directory.path().join("tui.ron");
     Command::cargo_bin("vmux")
         .unwrap()
         .env("VMUX_CLI_TUI_CONFIG", &config)
@@ -25,9 +25,11 @@ fn tui_lists_and_persists_desktop_themes_and_refuses_non_tty_interactive_launch(
         .assert()
         .success()
         .stdout(predicate::str::contains("tokyo-night"));
-    let saved: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
-    assert_eq!(saved["theme"], "tokyo-night");
+    let saved = std::fs::read_to_string(&config).unwrap();
+    assert!(
+        saved.contains("theme: \"tokyo-night\""),
+        "unexpected saved tui.ron:\n{saved}"
+    );
     let listed = Command::cargo_bin("vmux")
         .unwrap()
         .env("VMUX_CLI_TUI_CONFIG", &config)

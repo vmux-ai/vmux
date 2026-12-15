@@ -8,8 +8,6 @@ use vmux_http::client::{
     HttpClient, HttpClientConfig, HttpClientRequest, HttpClientResponse, RedirectPolicy,
 };
 
-use crate::ToolStore;
-
 pub(crate) struct ConnectorRemote;
 
 impl ConnectorRemote {
@@ -95,18 +93,20 @@ impl ConnectorRemote {
             ),
             String,
         > {
-            let manifest = crate::manifest::ToolsManifest::read(
-                &crate::ToolStoreOps(&ToolStore::current()).manifest_path(),
-            )?;
-            let server = manifest
-                .mcp
-                .servers
-                .get(id)
+            let paths = vmux_profile::ProfilePaths::current();
+            let (servers, _) =
+                crate::driver::proxy::ProxyTransport::resolve_servers(&paths.config(), &paths.profile(), None)?;
+            let server = servers
+                .into_iter()
+                .find(|candidate| candidate.id == id && candidate.enabled)
                 .ok_or_else(|| format!("Connector {id} is disconnected"))?;
-            let url = server
-                .url
-                .clone()
-                .ok_or_else(|| "Connector requires an HTTP endpoint".to_string())?;
+            let url = match server.spec {
+                crate::mcp_config::McpServerSpec::Http { url, .. }
+                | crate::mcp_config::McpServerSpec::Sse { url, .. } => url,
+                crate::mcp_config::McpServerSpec::Stdio { .. } => {
+                    return Err("Connector requires an HTTP endpoint".to_string());
+                }
+            };
             let oauth = credentials
                 .storage
                 .load(id)?

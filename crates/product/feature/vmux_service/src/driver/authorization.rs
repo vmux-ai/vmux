@@ -344,7 +344,7 @@ impl RemoteAuthorizationStoreIo<'_> {
     }
 
     fn load_or_create_unlocked(&self) -> std::io::Result<StoredAuthorizations> {
-        match AuthorizationFile::read(&self.0.path)? {
+        match AuthorizationFile::read_or_migrate_locked(&self.0.path)? {
             Some((_, file)) => Ok(file),
             None => {
                 let file = StoredAuthorizations::new();
@@ -367,7 +367,9 @@ impl AuthorizationFile {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let lock_path = path.with_extension("json.lock");
+            let parent = path.parent().unwrap_or_else(|| Path::new("."));
+            let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("auth");
+            let lock_path = parent.join(format!(".{name}.lock"));
             let lock_file = std::fs::OpenOptions::new()
                 .create(true)
                 .truncate(false)
@@ -403,34 +405,69 @@ impl AuthorizationFile {
         }
     }
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
-        match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {
-            Ok(bytes) => {
-                let fingerprint = Self::fingerprint(&bytes);
-                let parsed = serde_json::from_slice(&bytes).map_err(|error| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("invalid remote authorization store: {error}"),
-                    )
-                })?;
-                Ok(Some((fingerprint, parsed)))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+        let bytes = match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let parsed = ron::from_str(text)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        Ok(Some((Self::fingerprint(&bytes), parsed)))
+    }
+
+    pub(crate) fn read_or_migrate_locked(
+        path: &Path,
+    ) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
+        if let Some(loaded) = Self::read(path)? {
+            return Ok(Some(loaded));
         }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Ok(None);
+        }
+        for legacy in [path.with_extension(""), path.with_extension("json")] {
+            let bytes = match RemoteFs::read_bounded(&legacy, RemoteFs::MAX_READ_BYTES, false) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let parsed: StoredAuthorizations = serde_json::from_slice(&bytes)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            let fingerprint = Self::write(path, &parsed)?;
+            let mut backup = legacy.as_os_str().to_os_string();
+            backup.push(".migrated");
+            let _ = std::fs::rename(&legacy, Path::new(&backup));
+            return Ok(Some((fingerprint, parsed)));
+        }
+        Ok(None)
     }
 
     pub(crate) fn write(path: &Path, file: &StoredAuthorizations) -> std::io::Result<u64> {
-        let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
-        PrivateFile::new(path.to_path_buf()).write(&bytes)?;
-        Ok(Self::fingerprint(&bytes))
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let text = format!(
+            "{}\n",
+            ron::ser::to_string_pretty(file, pretty).map_err(std::io::Error::other)?
+        );
+        PrivateFile::new(path.to_path_buf()).write(text.as_bytes())?;
+        Ok(Self::fingerprint(text.as_bytes()))
     }
 
     pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
-        match std::fs::remove_file(path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
+        for candidate in [
+            path.to_path_buf(),
+            path.with_extension(""),
+            path.with_extension("json"),
+        ] {
+            if let Err(error) = std::fs::remove_file(&candidate)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(error);
+            }
         }
+        Ok(())
     }
 
     fn fingerprint(bytes: &[u8]) -> u64 {

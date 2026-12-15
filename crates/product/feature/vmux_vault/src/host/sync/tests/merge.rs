@@ -280,9 +280,9 @@ fn toml_changes_from_two_devices_merge_by_key() {
     let remote_dir = tempfile::tempdir().unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
-    std::fs::create_dir_all(first_dir.path().join("tools")).unwrap();
+    std::fs::create_dir_all(first_dir.path().join("external")).unwrap();
     std::fs::write(
-        first_dir.path().join("tools/tools.toml"),
+        first_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 1\nsecond = 1\n",
     )
     .unwrap();
@@ -303,20 +303,20 @@ fn toml_changes_from_two_devices_merge_by_key() {
     second.connect_remote(remote.to_str().unwrap()).unwrap();
 
     std::fs::write(
-        first_dir.path().join("tools/tools.toml"),
+        first_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 2\nsecond = 1\n",
     )
     .unwrap();
     first.sync().unwrap();
     std::fs::write(
-        second_dir.path().join("tools/tools.toml"),
+        second_dir.path().join("external/sample.toml"),
         "[values]\nfirst = 1\nsecond = 2\n",
     )
     .unwrap();
 
     second.sync().unwrap();
     let merged = toml::from_str::<toml::Value>(
-        &std::fs::read_to_string(second_dir.path().join("tools/tools.toml")).unwrap(),
+        &std::fs::read_to_string(second_dir.path().join("external/sample.toml")).unwrap(),
     )
     .unwrap();
     assert_eq!(merged["values"]["first"].as_integer(), Some(2));

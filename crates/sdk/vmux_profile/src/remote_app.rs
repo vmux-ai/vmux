@@ -36,6 +36,10 @@ impl RemoteAppPaths {
     }
 
     pub fn pairing_file(&self) -> PathBuf {
+        self.root.join("pairing.ron")
+    }
+
+    pub fn legacy_pairing_file(&self) -> PathBuf {
         self.root.join("pairing.json")
     }
 
@@ -55,6 +59,10 @@ mod tests {
         assert_eq!(paths.log_dir(), PathBuf::from("/tmp/Vmux Remote/logs"));
         assert_eq!(
             paths.pairing_file(),
+            PathBuf::from("/tmp/Vmux Remote/pairing.ron")
+        );
+        assert_eq!(
+            paths.legacy_pairing_file(),
             PathBuf::from("/tmp/Vmux Remote/pairing.json")
         );
         assert_eq!(

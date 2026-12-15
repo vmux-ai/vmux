@@ -19,10 +19,16 @@ pub enum Kind {
 pub(crate) struct KindOps(pub(crate) Kind);
 
 impl KindOps {
+    pub(crate) const CANONICAL_FILE: &'static str = "session-preferences.ron";
+
     pub(crate) fn filename(self) -> &'static str {
+        Self::CANONICAL_FILE
+    }
+
+    pub(crate) fn section_name(self) -> &'static str {
         match self.0 {
-            Kind::Models => "agent-models.json",
-            Kind::Modes => "agent-modes.json",
+            Kind::Models => "Agent models",
+            Kind::Modes => "Agent modes",
         }
     }
 }

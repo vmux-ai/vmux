@@ -126,7 +126,7 @@ pub(crate) mod live {
         fn start() -> Self {
             let directory = tempfile::tempdir().unwrap();
             let authorization_store =
-                RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
+                RemoteAuthorizationStore::new(directory.path().join("authorizations.ron"));
             crate::RemoteAuthorizationStoreIo(&authorization_store)
                 .ensure()
                 .unwrap();
@@ -556,7 +556,7 @@ pub(crate) mod live {
         let socket = vmux_transport::quic::tunnel::TunnelSocket::new(control.clone());
         let inner = InnerEndpoint::open(socket, &identity).expect("inner endpoint");
         let directory = tempfile::tempdir().expect("tempdir");
-        let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
+        let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.ron"));
         crate::RemoteAuthorizationStoreIo(&store)
             .ensure()
             .expect("ensure store");

@@ -156,13 +156,13 @@ impl LaunchCommand<'_> {
         Process::supervised(
             Command::new(Executable::named(&self.0.0, settings, " - Network")?)
                 .arg("network")
-                .arg(settings.directory.join("settings.json"))
+                .arg(settings.directory.join("settings.ron"))
                 .arg(ssh_port.to_string()),
         )
     }
 
     fn machine(&self, settings: &Settings) -> io::Result<Process> {
-        let configuration = settings.directory.join("settings.json");
+        let configuration = settings.directory.join("settings.ron");
         let helper = Executable::named(&self.0.0, settings, " - Linux")?;
         #[cfg(target_os = "macos")]
         let mut command =

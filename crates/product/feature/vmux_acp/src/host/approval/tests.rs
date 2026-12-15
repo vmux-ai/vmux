@@ -16,7 +16,7 @@ struct Fixture {
 impl Fixture {
     fn new(content: Option<&str>) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("approvals.json");
+        let path = directory.path().join("approvals.ron");
         if let Some(content) = content {
             std::fs::write(&path, content).unwrap();
         }
@@ -109,19 +109,12 @@ impl Fixture {
         let Ok(bytes) = std::fs::read(&self.path) else {
             return false;
         };
-        let Ok(stored) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        let Ok(records) = crate::approval::codec::Codec::decode(&bytes) else {
             return false;
         };
-        let Some(scopes) = stored["by_agent"][agent].as_object() else {
-            return false;
-        };
-        scopes.values().any(|tools| {
-            tools.as_array().is_some_and(|tools| {
-                tools
-                    .iter()
-                    .any(|candidate| candidate.as_str() == Some(tool))
-            })
-        })
+        records
+            .iter()
+            .any(|(stored_agent, _, stored_tool)| stored_agent == agent && stored_tool == tool)
     }
 }
 
@@ -222,8 +215,9 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let repaired = json!({"by_agent": {"other": {namespace: ["other_tool"]}}});
-    std::fs::write(&fixture.path, serde_json::to_vec(&repaired).unwrap()).unwrap();
+    let repaired =
+        crate::approval::codec::Codec::encode(vec![("other", &namespace, "other_tool")]).unwrap();
+    std::fs::write(&fixture.path, &repaired).unwrap();
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
         vmux_session::RunApproval {
@@ -234,10 +228,12 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
     ));
     fixture.reply(session, "retry", ApprovalDecision::AllowAlways);
     fixture.wait(|fixture| fixture.saved("one", "edit"));
-    let stored: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&fixture.path).unwrap()).unwrap();
-    assert!(stored["by_agent"].get("one").is_some());
-    assert_eq!(stored["by_agent"]["other"], repaired["by_agent"]["other"]);
+    let stored =
+        crate::approval::codec::Codec::decode(&std::fs::read(&fixture.path).unwrap()).unwrap();
+    assert!(stored.iter().any(|(agent, _, _)| agent == "one"));
+    assert!(stored.iter().any(|(agent, scope, tool)| agent == "other"
+        && scope == &namespace
+        && tool == "other_tool"));
 }
 
 #[test]
@@ -298,8 +294,12 @@ fn noncanonical_legacy_keys_do_not_broaden_authorization_during_loading() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let input = json!({"by_agent": {"ONE": {namespace.clone(): ["edit"]}, "one": {namespace: ["mcp.vmux.run"]}}});
-    std::fs::write(&fixture.path, serde_json::to_vec(&input).unwrap()).unwrap();
+    let input = crate::approval::codec::Codec::encode(vec![
+        ("ONE", &namespace, "edit"),
+        ("one", &namespace, "mcp.vmux.run"),
+    ])
+    .unwrap();
+    std::fs::write(&fixture.path, input).unwrap();
     fixture.install();
     fixture.wait(|fixture| {
         fixture

@@ -10,7 +10,8 @@ use super::{
 };
 use crate::ToolStore;
 use crate::driver::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
-use crate::storage::{ReadRequest, ReadResult, StoreLease};
+use crate::driver::storage::{McpConfigLoaded, McpConfigStore};
+use crate::storage::StoreLease;
 
 pub(super) struct AcquirePlugin;
 
@@ -113,36 +114,36 @@ fn original_manifest(
         (
             Entity,
             &PhaseState,
-            Option<&ReadResult>,
-            Option<&ReadRequest>,
+            &ToolStore,
+            Option<&McpConfigLoaded>,
+            Option<&TaskError<McpConfigLoaded>>,
         ),
         (With<Active>, Idle),
     >,
     mut commands: Commands,
 ) {
-    for (entity, phase, result, pending) in &requests {
+    for (entity, phase, store, result, failure) in &requests {
         if !matches!(phase.0, Phase::OriginalManifest) {
             continue;
         }
-        if let Some(result) = result {
-            commands.entity(entity).remove::<ReadResult>();
-            match &result.0 {
-                Ok(manifest) => {
-                    commands.entity(entity).insert((
-                        OriginalManifest(Some(manifest.clone())),
-                        PhaseState(Phase::OriginalCredential),
-                    ));
-                }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((PrimaryFailure(error.clone()), PhaseState(Phase::Complete)));
-                }
-            }
-        } else if pending.is_none() {
+        if let Some(error) = failure {
             commands
                 .entity(entity)
-                .insert(ReadRequest { retain_lease: true });
+                .remove::<TaskError<McpConfigLoaded>>()
+                .insert((
+                    PrimaryFailure(error.to_string()),
+                    PhaseState(Phase::Complete),
+                ));
+        } else if let Some(loaded) = result {
+            commands.entity(entity).remove::<McpConfigLoaded>().insert((
+                OriginalManifest(Some(loaded.0.clone())),
+                PhaseState(Phase::OriginalCredential),
+            ));
+        } else {
+            let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                McpConfigStore::read(&config_dir).map(McpConfigLoaded)
+            }));
         }
     }
 }
@@ -237,15 +238,12 @@ fn prepare(
             continue;
         }
         let original = original.0.as_ref().unwrap();
-        if original
-            .mcp
-            .servers
-            .get(&source.id)
-            .is_some_and(|configured| !super::super::McpCatalogServerOps(server).owns(configured))
-        {
+        if original.servers.get(&source.id).is_some_and(|configured| {
+            !super::super::McpCatalogServerOps(server).owns_override(configured)
+        }) {
             commands.entity(entity).insert((
                 PrimaryFailure(format!(
-                    "MCP server ID is already managed by tools.toml: {}",
+                    "MCP server ID is already managed by mcp.ron: {}",
                     source.id
                 )),
                 PhaseState(Phase::Complete),

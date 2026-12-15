@@ -36,8 +36,8 @@ fn spawn(mut stores: ResMut<Messages<StoreRequested>>) {
     }
     stores.write(StoreRequested(
         vmux_ecs::profile::ProfilePaths::current()
-            .profile()
-            .join("agent-approvals.json"),
+            .storage()
+            .agent_approvals(),
     ));
 }
 

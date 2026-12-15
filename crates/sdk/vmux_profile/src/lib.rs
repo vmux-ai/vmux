@@ -7,6 +7,10 @@ pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
 pub use remote_app::RemoteAppPaths;
 pub use service::{RemotePaths, ServicePaths};
+pub use storage::{
+    ProfileStorage, STORAGE_CATALOG, StorageEntry, StorageFormat, StorageScope,
+    VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
+};
 
 #[cfg(target_os = "macos")]
 pub mod account_credentials;
@@ -22,6 +26,7 @@ mod relocation;
 mod remote_app;
 pub mod safe_storage;
 mod service;
+pub mod storage;
 
 pub const BUILD_PROFILE: &str = env!("VMUX_BUILD_PROFILE");
 

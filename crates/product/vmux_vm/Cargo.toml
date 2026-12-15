@@ -15,6 +15,7 @@ bevy_tasks = { workspace = true, features = ["multi_threaded"] }
 flate2 = "1"
 libc = "0.2"
 ring = { workspace = true }
+ron = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tar = "0.4"

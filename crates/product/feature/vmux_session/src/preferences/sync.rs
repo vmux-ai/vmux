@@ -130,8 +130,8 @@ fn write(
         if file.pending.is_some() || !file.retry_allowed || revision.0 == saved.0 {
             continue;
         }
-        let bytes = match preferences.encode(entity, *kind) {
-            Ok(bytes) => bytes,
+        let update = match preferences.capture_section(entity, *kind) {
+            Ok(update) => update,
             Err(error) => {
                 file.retry_allowed = false;
                 tracing::warn!("preference snapshot encoding failed: {error}");
@@ -141,7 +141,7 @@ fn write(
         let operation = commands
             .spawn((
                 Operation::bundle("agent-preferences.write").unwrap(),
-                JobRequest(FileJob::write(path, *kind, bytes)),
+                JobRequest(FileJob::write(path, *kind, update)),
                 EntityTarget::<File>::new(entity),
                 BaseRevision(revision.0),
                 *kind,
@@ -380,14 +380,14 @@ fn write_exit(
     if revision.0 == saved.0 {
         return;
     }
-    let bytes = match preferences.encode(request.file, *kind) {
-        Ok(bytes) => bytes,
+    let update = match preferences.capture_section(request.file, *kind) {
+        Ok(update) => update,
         Err(error) => {
             tracing::warn!("preference exit encoding failed: {error}");
             return;
         }
     };
-    match FileJob::write(path, *kind, bytes).execute_until(request.deadline) {
+    match FileJob::write(path, *kind, update).execute_until(request.deadline) {
         Ok(Content::Written) => {
             commands
                 .entity(request.file)

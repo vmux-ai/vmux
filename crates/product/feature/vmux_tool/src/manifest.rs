@@ -8,7 +8,6 @@ use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 
 use crate::dotfiles::DotfilesManifest;
-use crate::mcp::McpManifest;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolsManifest {
@@ -16,8 +15,6 @@ pub struct ToolsManifest {
     pub version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, Vec<String>>,
-    #[serde(default, skip_serializing_if = "McpManifest::is_empty")]
-    pub mcp: McpManifest,
     #[serde(default, skip_serializing_if = "DotfilesManifest::is_empty")]
     pub dotfiles: DotfilesManifest,
 }
@@ -36,7 +33,6 @@ impl Default for ToolsManifest {
         Self {
             version: Self::VERSION,
             packages: BTreeMap::new(),
-            mcp: McpManifest::default(),
             dotfiles: DotfilesManifest::default(),
         }
     }
@@ -45,13 +41,8 @@ impl Default for ToolsManifest {
 impl ToolsManifest {
     const VERSION: u32 = 1;
 
-    pub fn read(path: &Path) -> Result<Self, String> {
-        if !path.is_file() {
-            return Ok(Self::default());
-        }
-        let source =
-            crate::driver::fs::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
-        let mut manifest: Self = toml::from_str(&source).map_err(|error| error.to_string())?;
+    pub fn parse(source: &str) -> Result<Self, String> {
+        let mut manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
         if manifest.version != Self::VERSION {
             return Err(format!(
                 "unsupported tools manifest version: {}",
@@ -60,6 +51,20 @@ impl ToolsManifest {
         }
         ToolsManifestMut(&mut manifest).normalize();
         Ok(manifest)
+    }
+
+    pub fn read(path: &Path) -> Result<Self, String> {
+        if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
+            && let Some(config_dir) = path.parent()
+        {
+            crate::driver::storage::LegacyToolsMigration::migrate_config_dir(config_dir)?;
+        }
+        if !path.is_file() {
+            return Ok(Self::default());
+        }
+        let source =
+            crate::driver::fs::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
+        Self::parse(&source)
     }
 }
 
@@ -84,11 +89,21 @@ impl ToolsManifestOps<'_> {
             .collect()
     }
 
-    pub fn write_to(self, path: &Path) -> Result<(), String> {
+    pub fn encode(self) -> Result<String, String> {
         let mut manifest = self.0.clone();
         manifest.version = ToolsManifest::VERSION;
         ToolsManifestMut(&mut manifest).normalize();
-        let source = toml::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut source =
+            ron::ser::to_string_pretty(&manifest, pretty).map_err(|error| error.to_string())?;
+        source.push('\n');
+        Ok(source)
+    }
+
+    pub fn write_to(self, path: &Path) -> Result<(), String> {
+        let source = self.encode()?;
         vmux_path::AtomicFile::write(path, source.as_bytes()).map_err(|error| error.to_string())
     }
 
@@ -162,7 +177,6 @@ impl ToolsManifestMut<'_> {
             .packages
             .sort_by_key(|package| package.to_ascii_lowercase());
         self.0.dotfiles.packages.dedup();
-        self.0.mcp.servers.remove("vmux");
     }
 }
 
@@ -325,7 +339,7 @@ impl<'a> ToolStoreOps<'a> {
     }
 
     pub fn manifest_path(self) -> PathBuf {
-        self.root().join("tools.toml")
+        self.0.config_dir.join("tools.ron")
     }
 
     pub fn brewfile_path(self) -> PathBuf {

@@ -126,7 +126,7 @@ impl Sources<'_, '_> {
         if key.provider != id.0 {
             return None;
         }
-        if id.0.is("mcp") && key.kind != ToolOperationKind::Forget {
+        if id.0.is("mcp") {
             return None;
         }
         let native = matches!(
@@ -231,7 +231,7 @@ fn route<R: Clone + Send + Sync + 'static>(
             ToolOperationKind::Update => format!("{item} updated"),
             ToolOperationKind::Uninstall => format!("{item} removed"),
             ToolOperationKind::Adopt => format!("{item} is now managed"),
-            ToolOperationKind::Forget => format!("{item} removed from tools.toml"),
+            ToolOperationKind::Forget => format!("{item} removed from tools.ron"),
             _ => continue,
         };
         let work = commands

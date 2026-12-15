@@ -140,8 +140,8 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     std::fs::create_dir_all(first_dir.path().join("tools")).unwrap();
     std::fs::write(first_dir.path().join("knowledge/private.md"), "# Private\n").unwrap();
     std::fs::write(
-        first_dir.path().join("tools/tools.toml"),
-        "version = 1\n[homebrew]\npackages = [\"ripgrep\"]\n",
+        first_dir.path().join("tools.ron"),
+        "(version: 1, packages: {\"homebrew-formula\": [\"ripgrep\"]})\n",
     )
     .unwrap();
     std::fs::write(

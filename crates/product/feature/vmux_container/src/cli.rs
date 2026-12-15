@@ -81,8 +81,9 @@ impl Configuration<'_> {
             },
             PathBuf::from,
         );
-        let saved = directory.join("settings.json");
-        let mut settings = if saved.exists() {
+        let saved = directory.join("settings.ron");
+        let legacy = directory.join("settings.json");
+        let mut settings = if saved.exists() || legacy.exists() {
             Settings::load(&saved)?
         } else {
             Settings::new(directory, std::env::current_dir()?)

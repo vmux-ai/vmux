@@ -212,7 +212,6 @@ impl ScanSnapshotMut<'_> {
                         }
                     }
                     "mcp" => {
-                        item.managed |= committed.mcp.servers.contains_key(&item.id);
                         if !item.managed {
                             item.operations
                                 .retain(|operation| *operation != ToolOperationKind::Forget);

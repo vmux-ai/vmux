@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use vmux_job::Job;
 
-use crate::approval::codec::{Content, Json};
+use crate::approval::codec::{Codec, Content};
 
 #[derive(Clone)]
 pub(crate) struct FileJob {
@@ -74,29 +74,73 @@ impl FileJob {
             vmux_path::AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
             return Ok(Content::Written(Self::fingerprint(bytes)));
         }
-        let records = if let Some(bytes) = original {
-            Json::decode(&bytes)?
-        } else {
-            Vec::new()
-        };
+        if let Some(bytes) = original {
+            let records = Codec::decode(&bytes)?;
+            return Ok(Content::Read {
+                records,
+                fingerprint,
+            });
+        }
+        if let Some((records, migrated_fingerprint)) = self.try_migrate_legacy()? {
+            return Ok(Content::Read {
+                records,
+                fingerprint: migrated_fingerprint,
+            });
+        }
         Ok(Content::Read {
-            records,
-            fingerprint,
+            records: Vec::new(),
+            fingerprint: None,
         })
     }
 
+    fn try_migrate_legacy(
+        &self,
+    ) -> Result<Option<(Vec<(String, String, String)>, Option<u64>)>, String> {
+        if self.path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Ok(None);
+        }
+        let legacy = self.path.with_extension("json");
+        let Some(bytes) = Self::read_bytes_at(&legacy)? else {
+            return Ok(None);
+        };
+        let records = match Codec::decode_legacy_json(&bytes) {
+            Ok(records) => records,
+            Err(error) => {
+                tracing::warn!(
+                    "failed to migrate legacy approvals {}: {error}; leaving legacy file untouched",
+                    legacy.display()
+                );
+                return Ok(None);
+            }
+        };
+        let borrowed: Vec<(&str, &str, &str)> = records
+            .iter()
+            .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
+            .collect();
+        let encoded = Codec::encode(borrowed)?;
+        vmux_path::AtomicFile::write(&self.path, &encoded).map_err(|error| error.to_string())?;
+        let mut backup = legacy.as_os_str().to_os_string();
+        backup.push(".migrated");
+        let _ = std::fs::rename(&legacy, std::path::Path::new(&backup));
+        Ok(Some((records, Some(Self::fingerprint(&encoded)))))
+    }
+
     fn read_bytes(&self) -> Result<Option<Vec<u8>>, String> {
-        let source = match crate::driver::fs::ExternalFsIo::open_regular_readonly(&self.path) {
+        Self::read_bytes_at(&self.path)
+    }
+
+    fn read_bytes_at(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
+        let source = match crate::driver::fs::ExternalFsIo::open_regular_readonly(path) {
             Ok(source) => source,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
         let mut bytes = Vec::new();
         source
-            .take(Json::LIMIT as u64 + 1)
+            .take(Codec::LIMIT as u64 + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        if bytes.len() > Json::LIMIT {
+        if bytes.len() > Codec::LIMIT {
             return Err("approval file exceeds the 16 MiB decoder limit".into());
         }
         Ok(Some(bytes))
@@ -148,8 +192,8 @@ mod tests {
     #[test]
     fn replacement_refuses_a_changed_file_and_preserves_the_external_update() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("approvals.json");
-        let original = br#"{"by_agent":{"one":{"/scope":["edit"]}}}"#;
+        let path = directory.path().join("approvals.ron");
+        let original = b"(by_agent: {\"one\": {\"/scope\": [\"edit\"]}})\n";
         std::fs::write(&path, original).unwrap();
         let Content::Read { fingerprint, .. } = FileJob::read(path.clone())
             .execute(Instant::now() + Duration::from_secs(2))
@@ -157,7 +201,7 @@ mod tests {
         else {
             panic!("read returned no records");
         };
-        let replacement = br#"{"by_agent":{"other":{"/scope":["run"]}}}"#;
+        let replacement = b"(by_agent: {\"other\": {\"/scope\": [\"run\"]}})\n";
         std::fs::write(&path, replacement).unwrap();
         let result = FileJob::write(path.clone(), original.to_vec(), fingerprint)
             .execute(Instant::now() + Duration::from_secs(2));
@@ -168,7 +212,7 @@ mod tests {
     #[test]
     fn oversized_input_is_refused_before_decoding_or_replacement() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("approvals.json");
+        let path = directory.path().join("approvals.ron");
         let source = std::fs::File::create(&path).unwrap();
         source.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert!(
@@ -182,15 +226,15 @@ mod tests {
     #[test]
     fn a_held_lock_obeys_the_supplied_deadline_without_changing_the_file() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("approvals.json");
-        let original = br#"{"by_agent":{}}"#;
+        let path = directory.path().join("approvals.ron");
+        let original = b"(by_agent: {})\n";
         std::fs::write(&path, original).unwrap();
         let lock = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
-            .open(directory.path().join(".approvals.json.lock"))
+            .open(directory.path().join(".approvals.ron.lock"))
             .unwrap();
         lock.lock().unwrap();
         let start = Instant::now();
@@ -201,5 +245,35 @@ mod tests {
         );
         assert!(start.elapsed() < Duration::from_secs(1));
         assert_eq!(std::fs::read(path).unwrap(), original);
+    }
+
+    #[test]
+    fn legacy_json_approvals_migrate_to_ron_with_backup() {
+        let directory = tempfile::tempdir().unwrap();
+        let legacy = directory.path().join("agent-approvals.json");
+        let canonical = directory.path().join("agent-approvals.ron");
+        std::fs::write(&legacy, br#"{"by_agent":{"one":{"/scope":["edit"]}}}"#).unwrap();
+        let Content::Read {
+            records,
+            fingerprint,
+        } = FileJob::read(canonical.clone())
+            .execute(Instant::now() + Duration::from_secs(2))
+            .unwrap()
+        else {
+            panic!("expected read result");
+        };
+        assert_eq!(
+            records,
+            vec![("one".into(), "/scope".into(), "edit".into())]
+        );
+        assert!(fingerprint.is_some());
+        assert!(canonical.is_file());
+        assert!(!legacy.exists());
+        assert!(
+            directory
+                .path()
+                .join("agent-approvals.json.migrated")
+                .is_file()
+        );
     }
 }

@@ -7,8 +7,6 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::json;
-
 use crate::Result;
 use crate::demo::telemetry::{ProcessSample, SamplePhase};
 
@@ -209,14 +207,12 @@ impl ProcessDriver {
                     }
                 }
             }
-            let settings = json!({
-                "directory": cdir.display().to_string(),
-                "shared_directory": PathBuf::from(&home).display().to_string(),
-                "cpus": 2,
-                "memory_mib": 2048,
-                "disk_gib": 32
-            });
-            fs::write(cdir.join("settings.json"), settings.to_string())?;
+            let settings = format!(
+                "(\n    directory: {:?},\n    shared_directory: {:?},\n    cpus: 2,\n    memory_mib: 2048,\n    disk_gib: 32,\n)\n",
+                cdir.display().to_string(),
+                PathBuf::from(&home).display().to_string(),
+            );
+            fs::write(cdir.join("settings.ron"), settings)?;
         }
 
         let start_status = Command::new(cli_bin)

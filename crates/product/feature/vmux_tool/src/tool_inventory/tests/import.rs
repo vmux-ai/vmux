@@ -188,7 +188,7 @@ impl ImportFixture {
 #[test]
 fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
     let mut fixture = ImportFixture::new(
-        "version = 1\n[packages]\nnpm = ['declared']\nfixture = ['unrelated']\n",
+        "(version: 1, packages: {\"npm\": [\"declared\"], \"fixture\": [\"unrelated\"]})\n",
     );
     let scan = fixture.wait_started();
     fixture.drain(scan);
@@ -217,7 +217,7 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
 
 #[test]
 fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation() {
-    let source = "version = 1\n";
+    let source = "(version: 1)\n";
     for interruption in [
         "cancel",
         "provider",
@@ -358,7 +358,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
 #[test]
 fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configuration() {
     for interruption in ["cancel", "requester", "provider", "store"] {
-        let mut fixture = ImportFixture::new("version = 1\n");
+        let mut fixture = ImportFixture::new("(version: 1)\n");
         let scan = fixture.wait_started();
         std::fs::remove_file(fixture.directory.path().join("hold")).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -450,7 +450,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
 
 #[test]
 fn installed_import_reports_provider_errors_and_diagnostics_without_partial_saves() {
-    let source = "version = 1\n";
+    let source = "(version: 1)\n";
     for failure in ["fail", "diagnostic"] {
         let mut fixture = ImportFixture::new(source);
         let scan = fixture.wait_started();
@@ -482,7 +482,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
 
 #[test]
 fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
-    let mut fixture = ImportFixture::new("version = 1\n");
+    let mut fixture = ImportFixture::new("(version: 1)\n");
     let scan = fixture.wait_started();
     std::fs::remove_file(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
     std::fs::create_dir(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();

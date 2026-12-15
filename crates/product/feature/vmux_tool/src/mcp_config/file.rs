@@ -145,7 +145,6 @@ impl McpConfigFileMut<'_> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum McpConfigScope {
-    LegacyTools,
     #[default]
     Global,
     Profile,
@@ -156,7 +155,6 @@ pub enum McpConfigScope {
 impl McpConfigScope {
     pub fn label(self) -> &'static str {
         match self {
-            Self::LegacyTools => "legacy tools.toml",
             Self::Global => "global · mcp.ron",
             Self::Profile => "profile · mcp.ron",
             Self::Project => "project · .vmux/mcp.ron",

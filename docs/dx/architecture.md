@@ -88,12 +88,24 @@ Every piece of state and behavior has one clear owner (Pure Data-Oriented ECS):
 | **Platform / FFI Shims** | Minimal foreign C/ObjC/C++ ABI callbacks (`platform/` or `ffi/`) pushing into `ChannelSender<T>` + `Waker` (legacy `src/driver/` files are frozen migration debt—do not add new ones) | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
 | **UI (`UiState` / `UiEvent`)** | Pure rendering and typed user intent | Direct domain mutation |
 
+### Storage boundaries
+
+All Vmux-owned persistent files are registered in `vmux_profile::storage` (`STORAGE_CATALOG` / `ProfileStorage`) and follow a three-tier format split:
+
+| Tier | Format | Scope & Examples |
+| --- | --- | --- |
+| **Declarative config & in-memory ECS state** | **RON** | `~/.vmux/{settings,tools,mcp,cli/tui}.ron`, `<repo>/.vmux/mcp.ron`, profile stores (`session-preferences.ron`, `agent-approvals.ron`, `bookmarks.ron`, `folds.ron`, `media_permissions.ron`, `mcp-trust.ron`), `store.ron`, `containers/settings.ron`, `*.remote-authorizations.ron`, `pairing.ron`. |
+| **Transactional / append-heavy multi-process DB** | **SQLite** | `accounts.sqlite` (and future unbounded history/outbox/search stores). |
+| **Ephemeral caches & external-compat indexes** | **JSON** | Regenerable artifacts/registries outside Vault sync (`extensions/index.json`, `agents/registry.json`, `lsp/registries/registry.json`, `containers/{inventory,engine-state}.json`, `flags/*.json`). |
+
+`vmux_vault::storage::sync::ManagedPath` consumes `vmux_profile::VAULT_IGNORED_ROOTS` and `VAULT_IGNORED_SUFFIXES` (`*.local.ron`, `*.migrated`, `*.lock`, `*.tmp`) so only authored config RON/Markdown/Brewfiles sync across devices.
+
 ### Invariants enforced automatically
 
 | Gate | Enforces |
 | --- | --- |
 | `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`, `vmux_ecs_pure_data`) | Every declaration has a real ECS owner; ECS data types carry no inherent behavior methods; no unmanaged threads/channels or stateful wrappers. |
-| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`) | Zero new `src/driver/` files (monotonic ratchet toward zero), monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation. |
+| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`, `storage_layout`) | Zero new `src/driver/` files (monotonic ratchet toward zero), monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation, canonical RON storage layout & Vault ignore sync. |
 | `policy` tests | Production function body size (<= 100 token lines), operation/attempt cancellation hygiene, no `ecs-policy.ron` escapes. |
 
 ## Next

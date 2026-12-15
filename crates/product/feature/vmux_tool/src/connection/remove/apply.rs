@@ -7,8 +7,10 @@ use super::{
     Active, Credential, CredentialLease, CredentialRemoved, CredentialRestored, Failure, Idle,
     Manifest, Phase, PhaseState, Stage,
 };
-use crate::ToolStore;
-use crate::storage::{StoreLease, WriteRequest, WriteResult};
+use crate::driver::storage::{McpConfigStoreIo, McpConfigWritten};
+use crate::state::ToolProvider;
+use crate::storage::StoreLease;
+use crate::{ToolInventoryChanged, ToolStore};
 
 pub(super) struct ApplyPlugin;
 
@@ -29,39 +31,43 @@ fn write_manifest(
             Entity,
             &PhaseState,
             &Source,
+            &ToolStore,
             &Manifest,
-            Option<&WriteResult>,
-            Option<&WriteRequest>,
+            Option<&McpConfigWritten>,
+            Option<&TaskError<McpConfigWritten>>,
         ),
         (With<Active>, Idle),
     >,
+    mut changed: MessageWriter<ToolInventoryChanged>,
     mut commands: Commands,
 ) {
-    for (entity, phase, source, original, result, pending) in &requests {
+    for (entity, phase, source, store, original, written, failure) in &requests {
         if !matches!(phase.0, Phase::WriteManifest) {
             continue;
         }
-        if let Some(result) = result {
-            commands.entity(entity).remove::<WriteResult>();
-            match &result.0 {
-                Ok(()) => {
-                    commands
-                        .entity(entity)
-                        .insert(PhaseState(Phase::RemoveCredential));
-                }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((Failure(error.clone()), PhaseState(Phase::RestoreManifest)));
-                }
-            }
-        } else if pending.is_none() {
-            let mut manifest = original.0.as_ref().unwrap().clone();
-            manifest.mcp.servers.remove(&source.id);
-            commands.entity(entity).insert(WriteRequest {
-                manifest,
-                retain_lease: true,
-            });
+        if let Some(error) = failure {
+            commands
+                .entity(entity)
+                .remove::<TaskError<McpConfigWritten>>()
+                .insert((
+                    Failure(error.to_string()),
+                    PhaseState(Phase::RestoreManifest),
+                ));
+        } else if written.is_some() {
+            commands
+                .entity(entity)
+                .remove::<McpConfigWritten>()
+                .insert(PhaseState(Phase::RemoveCredential));
+            changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+        } else {
+            let _ = original;
+            let id = source.id.clone();
+            let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                McpConfigStoreIo(&config_dir)
+                    .update_entry(&id, None)
+                    .map(|()| McpConfigWritten)
+            }));
         }
     }
 }
@@ -108,17 +114,19 @@ fn rollback(
             Entity,
             &PhaseState,
             &Source,
+            &ToolStore,
             &Credentials,
             &Manifest,
             &Credential,
-            Option<&WriteResult>,
-            Option<&WriteRequest>,
+            Option<&McpConfigWritten>,
+            Option<&TaskError<McpConfigWritten>>,
             Option<&CredentialRestored>,
             Option<&TaskError<CredentialRestored>>,
         ),
         (With<Active>, Idle),
     >,
     mut failures: Query<&mut Failure>,
+    mut changed: MessageWriter<ToolInventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -126,34 +134,46 @@ fn rollback(
         entity,
         phase,
         source,
+        store,
         credentials,
         original,
         old,
-        manifest,
-        pending,
+        written,
+        write_error,
         credential_done,
         credential_error,
     ) in &requests
     {
         if matches!(phase.0, Phase::RestoreManifest) {
-            if let Some(result) = manifest {
-                commands.entity(entity).remove::<WriteResult>();
-                if let Err(error) = &result.0
+            if written.is_some() || write_error.is_some() {
+                commands
+                    .entity(entity)
+                    .remove::<(McpConfigWritten, TaskError<McpConfigWritten>)>();
+                if let Some(error) = write_error
                     && let Ok(mut failure) = failures.get_mut(entity)
                 {
                     failure
                         .0
                         .push_str(&format!("; manifest rollback failed: {error}"));
+                } else {
+                    changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
                 }
                 commands
                     .entity(entity)
                     .insert(PhaseState(Phase::RestoreCredential));
                 vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
-            } else if pending.is_none() {
-                commands.entity(entity).insert(WriteRequest {
-                    manifest: original.0.as_ref().unwrap().clone(),
-                    retain_lease: true,
-                });
+            } else {
+                let prior = original
+                    .0
+                    .as_ref()
+                    .and_then(|config| config.servers.get(&source.id).cloned());
+                let id = source.id.clone();
+                let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
+                commands.entity(entity).insert(IoTask::spawn(async move {
+                    McpConfigStoreIo(&config_dir)
+                        .update_entry(&id, prior)
+                        .map(|()| McpConfigWritten)
+                }));
             }
         } else if matches!(phase.0, Phase::RestoreCredential) {
             if credential_done.is_some() || credential_error.is_some() {

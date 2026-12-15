@@ -54,13 +54,7 @@ impl McpResolveRequestOps<'_> {
         &self,
         workspace: Option<&McpWorkspaceRoot>,
     ) -> (Option<String>, Vec<(LayerKind, PathBuf)>) {
-        let mut paths = vec![
-            (
-                LayerKind::Legacy,
-                self.0.config_dir.join("tools").join("tools.toml"),
-            ),
-            (LayerKind::Global, self.0.config_dir.join("mcp.ron")),
-        ];
+        let mut paths = vec![(LayerKind::Global, self.0.config_dir.join("mcp.ron"))];
         if self.0.profile_dir != self.0.config_dir {
             paths.push((LayerKind::Profile, self.0.profile_dir.join("mcp.ron")));
         }
@@ -124,7 +118,6 @@ pub struct McpMutationResult(pub Result<String, String>);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 enum LayerKind {
-    Legacy,
     Global,
     Profile,
     Project,

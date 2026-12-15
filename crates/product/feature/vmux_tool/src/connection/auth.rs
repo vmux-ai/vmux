@@ -1,10 +1,12 @@
 use super::{Cancellation, McpCatalogServer, McpCompletion, PendingMcpOperation};
+use crate::ToolStore;
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization, DeviceToken,
     OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
-use crate::storage::{ReadRequest, StoreLease};
-use crate::{ToolStore, ToolsManifest};
+use crate::driver::storage::{McpConfigLoaded, McpConfigWritten};
+use crate::mcp_config::McpConfigFile;
+use crate::storage::StoreLease;
 use bevy::prelude::*;
 use std::time::Instant;
 use vmux_ecs::profile::McpCredentials;
@@ -37,7 +39,13 @@ impl Plugin for AuthPlugin {
                 CredentialWritten,
                 CredentialRestored,
             )>::default(),
-            IoTaskPlugin::<(DeviceAuthorization, DevicePollOutcome, AccountLookup)>::default(),
+            IoTaskPlugin::<(
+                DeviceAuthorization,
+                DevicePollOutcome,
+                AccountLookup,
+                McpConfigLoaded,
+                McpConfigWritten,
+            )>::default(),
             discover::DiscoverPlugin,
             handshake::HandshakePlugin,
             acquire::AcquirePlugin,
@@ -133,6 +141,8 @@ type Idle = (
         Without<IoTask<DeviceAuthorization>>,
         Without<IoTask<DevicePollOutcome>>,
         Without<IoTask<AccountLookup>>,
+        Without<IoTask<McpConfigLoaded>>,
+        Without<IoTask<McpConfigWritten>>,
     ),
 );
 
@@ -217,10 +227,7 @@ fn begin(
 }
 
 fn cancel_active(
-    requests: Query<
-        (Entity, &PhaseState, &Cancellation),
-        (With<Active>, Idle, Without<ReadRequest>),
-    >,
+    requests: Query<(Entity, &PhaseState, &Cancellation), (With<Active>, Idle)>,
     mut commands: Commands,
 ) {
     for (entity, phase, cancellation) in &requests {
@@ -287,7 +294,7 @@ struct CredentialLease {
     _lease: McpCredentialTransaction,
 }
 #[derive(Component)]
-struct OriginalManifest(Option<ToolsManifest>);
+struct OriginalManifest(Option<McpConfigFile>);
 #[derive(Component)]
 struct OriginalCredential(Option<McpOauthCredentials>);
 #[derive(Component)]

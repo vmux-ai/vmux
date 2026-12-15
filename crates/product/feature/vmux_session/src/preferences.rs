@@ -19,7 +19,7 @@ use sync::{SubmitSet, SyncPlugin};
 
 mod apply;
 mod catalog;
-mod codec;
+pub(crate) mod codec;
 mod state;
 mod sync;
 #[cfg(test)]
@@ -103,7 +103,7 @@ fn bind(
             FilePath(directory.join(state::KindOps(kind).filename())),
             Revision::default(),
             BaseRevision(0),
-            Name::new(state::KindOps(kind).filename()),
+            Name::new(state::KindOps(kind).section_name()),
             ChildOf(root),
         ));
     }

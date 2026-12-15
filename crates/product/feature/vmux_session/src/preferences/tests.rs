@@ -14,16 +14,11 @@ struct Fixture {
 impl Fixture {
     fn new(models: Option<&str>, modes: Option<&str>) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        for (kind, data) in [(Kind::Models, models), (Kind::Modes, modes)] {
-            if let Some(data) = data {
-                std::fs::write(
-                    directory
-                        .path()
-                        .join(super::state::KindOps(kind).filename()),
-                    data,
-                )
-                .unwrap();
-            }
+        if let Some(data) = models {
+            std::fs::write(directory.path().join("agent-models.json"), data).unwrap();
+        }
+        if let Some(data) = modes {
+            std::fs::write(directory.path().join("agent-modes.json"), data).unwrap();
         }
         let mut app = App::new();
         app.add_plugins(super::PreferencesPlugin);
@@ -83,15 +78,22 @@ impl Fixture {
     }
 
     fn stored(&self, kind: Kind) -> serde_json::Value {
-        serde_json::from_slice(
-            &std::fs::read(
-                self.directory
-                    .path()
-                    .join(super::state::KindOps(kind).filename()),
+        let canonical = self.directory.path().join("session-preferences.ron");
+        if canonical.exists() {
+            let store = super::codec::StoredSessionPreferences::decode_ron(
+                &std::fs::read(&canonical).unwrap(),
             )
-            .unwrap(),
-        )
-        .unwrap()
+            .unwrap();
+            return match kind {
+                Kind::Models => serde_json::to_value(store.models).unwrap(),
+                Kind::Modes => serde_json::to_value(store.modes).unwrap(),
+            };
+        }
+        let legacy = match kind {
+            Kind::Models => "agent-models.json",
+            Kind::Modes => "agent-modes.json",
+        };
+        serde_json::from_slice(&std::fs::read(self.directory.path().join(legacy)).unwrap()).unwrap()
     }
 }
 
@@ -220,7 +222,10 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
     let modes = r#"{"one":{"url":"","selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]}}"#;
     let mut fixture = Fixture::new(None, Some(modes));
     fixture.settle();
-    let lock = fixture.directory.path().join(".agent-modes.json.lock");
+    let lock = fixture
+        .directory
+        .path()
+        .join(".session-preferences.ron.lock");
     std::fs::remove_file(&lock).unwrap();
     std::fs::create_dir(&lock).unwrap();
     fixture.send(RememberMode {
@@ -258,6 +263,7 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
     }
     assert_eq!(failures.iter(fixture.app.world()).count(), before);
     std::fs::remove_dir(&lock).unwrap();
+    fixture.send(RetryPreferences { kind: Kind::Models });
     fixture.send(RememberMode {
         agent_id: "one".into(),
         mode_id: "new".into(),
@@ -270,7 +276,10 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
 fn a_late_read_cannot_replace_the_new_profiles_preferences() {
     let models = r#"{"one":{"url":"","selected":"old","models":[]}}"#;
     let mut fixture = Fixture::new(Some(models), None);
-    let lock_path = fixture.directory.path().join(".agent-models.json.lock");
+    let lock_path = fixture
+        .directory
+        .path()
+        .join(".session-preferences.ron.lock");
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -308,7 +317,10 @@ fn a_late_read_cannot_replace_the_new_profiles_preferences() {
 fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
     let modes = r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]},"two":{"selected":"auto","modes":[]}}"#;
     let mut fixture = Fixture::new(None, Some(modes));
-    let lock = fixture.directory.path().join(".agent-modes.json.lock");
+    let lock = fixture
+        .directory
+        .path()
+        .join(".session-preferences.ron.lock");
     std::fs::create_dir(&lock).unwrap();
     fixture.send(RememberMode {
         agent_id: "one".into(),
@@ -336,6 +348,7 @@ fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
     }
     assert_eq!(fixture.stored(Kind::Modes)["one"]["selected"], "old");
     std::fs::remove_dir(&lock).unwrap();
+    fixture.send(RetryPreferences { kind: Kind::Models });
     fixture.send(RememberMode {
         agent_id: "one".into(),
         mode_id: "new".into(),
@@ -356,7 +369,12 @@ fn quitting_during_initial_loading_applies_retained_choices_before_saving() {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(fixture.directory.path().join(".agent-modes.json.lock"))
+        .open(
+            fixture
+                .directory
+                .path()
+                .join(".session-preferences.ron.lock"),
+        )
         .unwrap();
     lock.lock().unwrap();
     fixture.send(RememberMode {
@@ -385,7 +403,12 @@ fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(fixture.directory.path().join(".agent-modes.json.lock"))
+        .open(
+            fixture
+                .directory
+                .path()
+                .join(".session-preferences.ron.lock"),
+        )
         .unwrap();
     lock.lock().unwrap();
     fixture.send(RememberMode {
@@ -430,7 +453,12 @@ fn quitting_refuses_an_unavailable_lock_within_a_bounded_wait() {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(fixture.directory.path().join(".agent-modes.json.lock"))
+        .open(
+            fixture
+                .directory
+                .path()
+                .join(".session-preferences.ron.lock"),
+        )
         .unwrap();
     lock.lock().unwrap();
     fixture.send(RememberMode {
@@ -459,7 +487,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     let modes = r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]}}"#;
     let mut fixture = Fixture::new(Some(models), Some(modes));
     let mut locks = Vec::new();
-    for kind in [Kind::Models, Kind::Modes] {
+    {
         let lock = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -469,7 +497,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
                 fixture
                     .directory
                     .path()
-                    .join(format!(".{}.lock", super::state::KindOps(kind).filename())),
+                    .join(".session-preferences.ron.lock"),
             )
             .unwrap();
         lock.lock().unwrap();
@@ -506,10 +534,11 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     });
     fixture.app.world_mut().write_message(AppExit::Success);
     fixture.app.update();
-    let stored: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(other.path().join("agent-modes.json")).unwrap())
-            .unwrap();
-    assert_eq!(stored["one"]["selected"], "new");
+    let stored = super::codec::StoredSessionPreferences::decode_ron(
+        &std::fs::read(other.path().join("session-preferences.ron")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored.modes["one"].selected, "new");
     release.join().unwrap();
 }
 
@@ -557,4 +586,50 @@ fn malformed_mode_data_reports_failure_and_explicit_retry_replays_retained_input
                 .is_none())
             .unwrap()
     );
+}
+
+#[test]
+fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ron() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("agent-models.json"),
+        r#"{"one":{"url":"vmux://sessions/inbox?agent=one","selected":"m1","models":[{"id":"m1","name":"M1"}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        directory.path().join("agent-modes.json"),
+        r#"{"one":{"url":"vmux://sessions/inbox?agent=one","selected":"ask","modes":[{"id":"ask","name":"Ask"}]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        directory.path().join("onboarding.json"),
+        r#"{"schema":2,"agent_id":"claude","session_id":"s1","paused":false,"setup_started":true,"replies":[],"key_entry_requested":false}"#,
+    )
+    .unwrap();
+
+    let canonical = directory.path().join("session-preferences.ron");
+    let onboarding =
+        crate::driver::preferences::OnboardingFile::load_onboarding(&canonical).unwrap();
+    assert_eq!(onboarding.agent_id, "claude");
+    assert!(onboarding.setup_started);
+    assert!(canonical.is_file());
+    assert!(
+        directory
+            .path()
+            .join("agent-models.json.migrated")
+            .is_file()
+    );
+    assert!(directory.path().join("agent-modes.json.migrated").is_file());
+    assert!(directory.path().join("onboarding.json.migrated").is_file());
+
+    let mut updated = onboarding.clone();
+    updated.paused = true;
+    crate::driver::preferences::OnboardingFile::save_onboarding(&canonical, &updated).unwrap();
+
+    let stored =
+        super::codec::StoredSessionPreferences::decode_ron(&std::fs::read(&canonical).unwrap())
+            .unwrap();
+    assert_eq!(stored.models["one"].selected, "m1");
+    assert_eq!(stored.modes["one"].selected, "ask");
+    assert!(stored.onboarding.paused);
 }
