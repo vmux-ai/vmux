@@ -552,12 +552,10 @@ pub fn ExamplesGrid() -> Element {
                 onselect: move |idx| active_idx.set(idx),
             }
             for (idx, example) in CURATED_EXAMPLES.iter().enumerate() {
-                if !cfg!(target_arch = "wasm32") || idx == current {
-                    div {
-                        key: "{example.name}",
-                        class: if idx == current { "block" } else { "hidden" },
-                        ExampleCard { example }
-                    }
+                div {
+                    key: "{example.name}",
+                    class: if idx == current { "block" } else { "hidden" },
+                    ExampleCard { example }
                 }
             }
         }
