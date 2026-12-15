@@ -1,9 +1,6 @@
-use crate::clipboard::Clipboard;
-use crate::components::icon::Icon;
 use crate::components::manager::ManagerView;
 use crate::components::page::PageToolbarRow;
 use crate::hooks::{use_keyed_versioned_effect, use_ui_state};
-use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::address::{AddressIntent, PageAddress, PageAddressPublish, PageAddressUiState};
 
@@ -292,9 +289,8 @@ impl ToolbarControl {
 
 #[component]
 pub fn AddressSurface(url: String, onactivate: EventHandler<()>, children: Element) -> Element {
-    let copy_url = url.clone();
     rsx! {
-        div { class: "group/address relative flex h-8 min-w-0 flex-1 items-center",
+        div { class: "relative flex h-8 min-w-0 flex-1 items-center",
             button {
                 r#type: "button",
                 "data-vmux-url-edit": "",
@@ -306,22 +302,6 @@ pub fn AddressSurface(url: String, onactivate: EventHandler<()>, children: Eleme
             div {
                 class: "pointer-events-none relative flex h-full min-w-0 flex-1 items-center px-1 [&_button]:pointer-events-auto [&_a]:pointer-events-auto [&_input]:pointer-events-auto [&_textarea]:pointer-events-auto [&_select]:pointer-events-auto [&_[role=button]]:pointer-events-auto [&_[role=tab]]:pointer-events-auto [&_[popover]]:pointer-events-auto [&_[contenteditable]]:pointer-events-auto [&_[data-vmux-address-item]]:pointer-events-auto [&_[data-vmux-dropdown-root]]:pointer-events-auto",
                 {children}
-            }
-            if !copy_url.is_empty() {
-                button {
-                    r#type: "button",
-                    class: "relative z-10 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity group-hover/address:opacity-100 focus-visible:opacity-100 hover:bg-surface-subtle hover:text-foreground",
-                    title: translate("common-copy-url"),
-                    aria_label: translate("common-copy-url"),
-                    onclick: move |event: MouseEvent| {
-                        event.stop_propagation();
-                        Clipboard::write(&copy_url);
-                    },
-                    Icon { class: "size-3.5",
-                        rect { x: "9", y: "9", width: "13", height: "13", rx: "2" }
-                        path { d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" }
-                    }
-                }
             }
         }
     }
