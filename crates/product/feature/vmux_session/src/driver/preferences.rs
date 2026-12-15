@@ -116,10 +116,46 @@ impl FileJob {
         let Some(parent) = path.parent() else {
             return Ok((StoredSessionPreferences::default(), true));
         };
-        Self::migrate_legacy_unlocked(parent, path, strict_kind)
+        self.migrate_legacy_unlocked(parent, path, strict_kind)
+    }
+
+    fn read_legacy_section<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        strict: bool,
+    ) -> Result<Option<Option<T>>, String> {
+        let bytes = match BoundedFile::read_optional_regular(path, max_bytes) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(None),
+            Err(error) => {
+                if strict {
+                    return Err(error.to_string());
+                }
+                tracing::warn!(
+                    "failed to read {}: {error}; leaving untouched",
+                    path.display()
+                );
+                return Ok(Some(None));
+            }
+        };
+        match serde_json::from_slice::<T>(&bytes) {
+            Ok(value) => Ok(Some(Some(value))),
+            Err(error) => {
+                if strict {
+                    return Err(error.to_string());
+                }
+                tracing::warn!(
+                    "failed to migrate {}: {error}; leaving untouched",
+                    path.display()
+                );
+                Ok(Some(None))
+            }
+        }
     }
 
     fn migrate_legacy_unlocked(
+        &self,
         parent: &Path,
         canonical: &Path,
         strict_kind: Option<Kind>,
@@ -127,107 +163,54 @@ impl FileJob {
         let models_path = parent.join(LEGACY_MODELS_FILE);
         let modes_path = parent.join(LEGACY_MODES_FILE);
         let onboarding_path = parent.join(LEGACY_ONBOARDING_FILE);
-        let models_raw =
-            BoundedFile::read_optional_regular(&models_path, Content::MAX_BYTES as u64);
-        let modes_raw = BoundedFile::read_optional_regular(&modes_path, Content::MAX_BYTES as u64);
-        let onboarding_raw =
-            BoundedFile::read_optional_regular(&onboarding_path, OnboardingFile::MAX_BYTES);
-        let any_present = !matches!(models_raw, Ok(None))
-            || !matches!(modes_raw, Ok(None))
-            || !matches!(onboarding_raw, Ok(None));
-        if !any_present {
+        let models = self.read_legacy_section::<BTreeMap<String, StoredModel>>(
+            &models_path,
+            Content::MAX_BYTES as u64,
+            strict_kind == Some(Kind::Models),
+        )?;
+        let modes = self.read_legacy_section::<BTreeMap<String, StoredMode>>(
+            &modes_path,
+            Content::MAX_BYTES as u64,
+            strict_kind == Some(Kind::Modes),
+        )?;
+        let onboarding = self.read_legacy_section::<StoredOnboarding>(
+            &onboarding_path,
+            OnboardingFile::MAX_BYTES,
+            false,
+        )?;
+        if models.is_none() && modes.is_none() && onboarding.is_none() {
             return Ok((StoredSessionPreferences::default(), true));
         }
         let mut store = StoredSessionPreferences::default();
         let mut migrated_paths = Vec::new();
         let mut complete = true;
-        match models_raw {
-            Ok(Some(bytes)) => {
-                match serde_json::from_slice::<BTreeMap<String, StoredModel>>(&bytes) {
-                    Ok(models) => {
-                        store.models = models;
-                        migrated_paths.push(models_path);
-                    }
-                    Err(error) => {
-                        if strict_kind == Some(Kind::Models) {
-                            return Err(error.to_string());
-                        }
-                        complete = false;
-                        tracing::warn!(
-                            "failed to migrate {}: {error}; leaving untouched",
-                            models_path.display()
-                        );
-                    }
-                }
+        match models {
+            Some(Some(value)) => {
+                store.models = value;
+                migrated_paths.push(models_path);
             }
-            Ok(None) => {}
-            Err(error) => {
-                if strict_kind == Some(Kind::Models) {
-                    return Err(error.to_string());
-                }
-                complete = false;
-                tracing::warn!(
-                    "failed to read {}: {error}; leaving untouched",
-                    models_path.display()
-                );
-            }
+            Some(None) => complete = false,
+            None => {}
         }
-        match modes_raw {
-            Ok(Some(bytes)) => match serde_json::from_slice::<BTreeMap<String, StoredMode>>(&bytes)
-            {
-                Ok(modes) => {
-                    store.modes = modes;
-                    migrated_paths.push(modes_path);
-                }
-                Err(error) => {
-                    if strict_kind == Some(Kind::Modes) {
-                        return Err(error.to_string());
-                    }
-                    complete = false;
-                    tracing::warn!(
-                        "failed to migrate {}: {error}; leaving untouched",
-                        modes_path.display()
-                    );
-                }
-            },
-            Ok(None) => {}
-            Err(error) => {
-                if strict_kind == Some(Kind::Modes) {
-                    return Err(error.to_string());
-                }
-                complete = false;
-                tracing::warn!(
-                    "failed to read {}: {error}; leaving untouched",
-                    modes_path.display()
-                );
+        match modes {
+            Some(Some(value)) => {
+                store.modes = value;
+                migrated_paths.push(modes_path);
             }
+            Some(None) => complete = false,
+            None => {}
         }
-        match onboarding_raw {
-            Ok(Some(bytes)) => match serde_json::from_slice::<StoredOnboarding>(&bytes) {
-                Ok(mut onboarding) => {
-                    if onboarding.schema != 2 {
-                        onboarding.schema = 2;
-                        onboarding.session_id.clear();
-                    }
-                    store.onboarding = onboarding;
-                    migrated_paths.push(onboarding_path);
+        match onboarding {
+            Some(Some(mut value)) => {
+                if value.schema != 2 {
+                    value.schema = 2;
+                    value.session_id.clear();
                 }
-                Err(error) => {
-                    complete = false;
-                    tracing::warn!(
-                        "failed to migrate {}: {error}; leaving untouched",
-                        onboarding_path.display()
-                    );
-                }
-            },
-            Ok(None) => {}
-            Err(error) => {
-                complete = false;
-                tracing::warn!(
-                    "failed to read {}: {error}; leaving untouched",
-                    onboarding_path.display()
-                );
+                store.onboarding = value;
+                migrated_paths.push(onboarding_path);
             }
+            Some(None) => complete = false,
+            None => {}
         }
         if complete && !migrated_paths.is_empty() {
             let bytes = store.encode_ron()?;
