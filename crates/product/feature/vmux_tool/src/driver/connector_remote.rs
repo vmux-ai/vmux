@@ -98,7 +98,7 @@ impl ConnectorRemote {
                 crate::driver::proxy::ProxyTransport::resolve_servers(&paths.config(), &paths.profile(), None)?;
             let server = servers
                 .into_iter()
-                .find(|candidate| candidate.id == id)
+                .find(|candidate| candidate.id == id && candidate.enabled)
                 .ok_or_else(|| format!("Connector {id} is disconnected"))?;
             let url = match server.spec {
                 crate::mcp_config::McpServerSpec::Http { url, .. }

@@ -27,7 +27,10 @@ impl Plugin for ResolvePlugin {
 }
 
 #[derive(Component)]
-struct WorkspaceReady(Option<McpWorkspaceRoot>);
+struct WorkspaceReady {
+    workspace: Option<McpWorkspaceRoot>,
+    diagnostic: Option<String>,
+}
 
 #[derive(Clone)]
 struct ResolveWorkspaceRoot {
@@ -36,14 +39,19 @@ struct ResolveWorkspaceRoot {
 }
 
 impl Job for ResolveWorkspaceRoot {
-    type Output = Result<Option<McpWorkspaceRoot>, String>;
+    type Output = Result<(Option<McpWorkspaceRoot>, Option<String>), String>;
 
     fn run(self) -> Self::Output {
         if BlockingCancellation::canceled() {
             return Err("workspace root lookup canceled".into());
         }
-        let _ = crate::driver::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir);
-        Ok(self.cwd.as_deref().and_then(McpWorkspaceRoot::resolve))
+        let diagnostic =
+            crate::driver::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)
+                .err();
+        Ok((
+            self.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
+            diagnostic,
+        ))
     }
 }
 
@@ -147,12 +155,15 @@ fn workspace_resolved(
 ) {
     for (job, parent, result) in &jobs {
         commands.entity(job).despawn();
-        let workspace = match &result.0 {
-            Ok(Ok(root)) => root.clone(),
-            Ok(Err(_)) | Err(_) => None,
+        let (workspace, diagnostic) = match &result.0 {
+            Ok(Ok((root, diagnostic))) => (root.clone(), diagnostic.clone()),
+            Ok(Err(error)) | Err(error) => (None, Some(error.clone())),
         };
         if let Ok(mut owner) = commands.get_entity(parent.parent()) {
-            owner.insert(WorkspaceReady(workspace));
+            owner.insert(WorkspaceReady {
+                workspace,
+                diagnostic,
+            });
         }
     }
 }
@@ -162,13 +173,18 @@ fn spawn_layer_reads(
     mut commands: Commands,
 ) {
     for (entity, request, ready) in &requests {
-        let (repo_root, paths) = super::McpResolveRequestOps(request).layer_paths(ready.0.as_ref());
+        let (repo_root, paths) =
+            super::McpResolveRequestOps(request).layer_paths(ready.workspace.as_ref());
+        let mut diagnostics = Vec::new();
+        if let Some(diagnostic) = &ready.diagnostic {
+            diagnostics.push(diagnostic.clone());
+        }
         commands
             .entity(entity)
             .remove::<WorkspaceReady>()
             .insert(ResolveLayers {
                 repo_root,
-                diagnostics: Vec::new(),
+                diagnostics,
             });
         for (kind, path) in paths {
             commands.spawn((

@@ -20,7 +20,9 @@ impl Plugin for MigrationPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct MigrationRequest;
+pub(super) struct MigrationRequest {
+    pub(super) for_write: bool,
+}
 
 #[derive(Component)]
 pub(super) struct MigrationResult(pub(super) Result<(), String>);
@@ -49,26 +51,24 @@ fn cancel(
 }
 
 fn begin(
-    requests: Query<
-        (Entity, &Paths),
-        (
-            With<MigrationRequest>,
-            With<StoreLease>,
-            Without<Active>,
-            Idle,
-        ),
-    >,
+    requests: Query<(Entity, &Paths, &MigrationRequest), (With<StoreLease>, Without<Active>, Idle)>,
     mut commands: Commands,
 ) {
-    for (entity, paths) in &requests {
+    for (entity, paths, request) in &requests {
         let config_dir = paths.config_dir.clone();
+        let for_write = request.for_write;
         commands
             .entity(entity)
             .remove::<(MigrationResult, Migrated, TaskError<Migrated>)>()
             .insert((
                 Active,
                 IoTask::spawn(async move {
-                    LegacyToolsMigration::migrate_config_dir(&config_dir).map(|()| Migrated)
+                    if for_write {
+                        LegacyToolsMigration::migrate_config_dir_for_write(&config_dir)
+                            .map(|()| Migrated)
+                    } else {
+                        LegacyToolsMigration::migrate_config_dir(&config_dir).map(|()| Migrated)
+                    }
                 }),
             ));
     }

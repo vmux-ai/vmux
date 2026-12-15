@@ -7,7 +7,7 @@ use super::{
     Active, Credential, CredentialLease, CredentialRemoved, CredentialRestored, Failure, Idle,
     Manifest, Phase, PhaseState, Stage,
 };
-use crate::driver::storage::{McpConfigStore, McpConfigWritten};
+use crate::driver::storage::{McpConfigStoreIo, McpConfigWritten};
 use crate::state::ToolProvider;
 use crate::storage::StoreLease;
 use crate::{ToolInventoryChanged, ToolStore};
@@ -60,11 +60,13 @@ fn write_manifest(
                 .insert(PhaseState(Phase::RemoveCredential));
             changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
         } else {
-            let mut config = original.0.as_ref().unwrap().clone();
-            config.servers.remove(&source.id);
+            let _ = original;
+            let id = source.id.clone();
             let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                McpConfigStore::write(&config_dir, &config).map(|()| McpConfigWritten)
+                McpConfigStoreIo(&config_dir)
+                    .update_entry(&id, None)
+                    .map(|()| McpConfigWritten)
             }));
         }
     }
@@ -161,10 +163,16 @@ fn rollback(
                     .insert(PhaseState(Phase::RestoreCredential));
                 vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
             } else {
-                let config = original.0.as_ref().unwrap().clone();
+                let prior = original
+                    .0
+                    .as_ref()
+                    .and_then(|config| config.servers.get(&source.id).cloned());
+                let id = source.id.clone();
                 let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
                 commands.entity(entity).insert(IoTask::spawn(async move {
-                    McpConfigStore::write(&config_dir, &config).map(|()| McpConfigWritten)
+                    McpConfigStoreIo(&config_dir)
+                        .update_entry(&id, prior)
+                        .map(|()| McpConfigWritten)
                 }));
             }
         } else if matches!(phase.0, Phase::RestoreCredential) {

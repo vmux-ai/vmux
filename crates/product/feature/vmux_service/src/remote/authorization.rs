@@ -169,7 +169,8 @@ impl AuthorizedDevices<'_, '_> {
         client_id: &DeviceId,
     ) -> std::io::Result<bool> {
         let outcome = AuthorizationFile::with_lock(&authority.path, || {
-            let Some((_, mut stored)) = AuthorizationFile::read(&authority.path)? else {
+            let Some((_, mut stored)) = AuthorizationFile::read_or_migrate_locked(&authority.path)?
+            else {
                 return Ok(None);
             };
             let before = stored.devices.len();
@@ -249,7 +250,9 @@ fn sync_authority(
             }
             Ok(None) => {
                 let result = AuthorizationFile::with_lock(&authority.path, || {
-                    if let Some(existing) = AuthorizationFile::read(&authority.path)? {
+                    if let Some(existing) =
+                        AuthorizationFile::read_or_migrate_locked(&authority.path)?
+                    {
                         return Ok(existing);
                     }
                     let stored = StoredAuthorizations::new();
@@ -298,7 +301,9 @@ impl DevicePairing<'_, '_> {
         let authorized_at_unix = chrono::Utc::now().timestamp();
         let next_pairing_token = Token::generate();
         let locked = AuthorizationFile::with_lock(&authority.path, || {
-            let Some((fingerprint, mut stored)) = AuthorizationFile::read(&authority.path)? else {
+            let Some((fingerprint, mut stored)) =
+                AuthorizationFile::read_or_migrate_locked(&authority.path)?
+            else {
                 return Ok(None);
             };
             if stored.pairing_token.is_empty()

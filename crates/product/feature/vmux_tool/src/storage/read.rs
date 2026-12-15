@@ -130,7 +130,7 @@ fn lease(
             commands
                 .entity(entity)
                 .remove::<Acquire>()
-                .insert((Migrate, MigrationRequest));
+                .insert((Migrate, MigrationRequest { for_write: false }));
         } else {
             let store = store.clone();
             commands.entity(entity).insert((

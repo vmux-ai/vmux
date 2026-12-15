@@ -24,6 +24,7 @@ pub(crate) struct FileJob {
 
 impl FileJob {
     const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+    const INTERACTIVE_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
 
     pub(crate) fn read(path: &FilePath, kind: Kind) -> Self {
         Self {
@@ -51,20 +52,21 @@ impl FileJob {
         }
         let parent = self.path.parent().ok_or("preference file has no parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let lock = Self::open_and_acquire_lock(
+        let _guard = Self::open_and_acquire_lock(
             &self.path,
             deadline.min(Instant::now() + Self::LOCK_TIMEOUT),
         )?;
-        let _guard = lock;
         if vmux_job::BlockingCancellation::canceled() {
             return Err("preference IO canceled before file access".to_string());
         }
         if let Some(update) = &self.update {
-            let mut store = match self.load_or_migrate_unlocked(&self.path, Some(self.kind)) {
-                Ok(store) => store,
-                Err(_) if !self.path.exists() => StoredSessionPreferences::default(),
-                Err(error) => return Err(error),
-            };
+            let (mut store, complete) =
+                self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
+            if !complete {
+                return Err(
+                    "cannot write session preferences while legacy migration is unresolved".into(),
+                );
+            }
             match update {
                 SectionUpdate::Models(models) => store.models = models.clone(),
                 SectionUpdate::Modes(modes) => store.modes = modes.clone(),
@@ -73,7 +75,7 @@ impl FileJob {
             AtomicFile::write(&self.path, &bytes).map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
-        let store = self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
+        let (store, _) = self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
         Ok(Content::from_store(self.kind, store))
     }
 
@@ -105,14 +107,14 @@ impl FileJob {
         &self,
         path: &Path,
         strict_kind: Option<Kind>,
-    ) -> Result<StoredSessionPreferences, String> {
+    ) -> Result<(StoredSessionPreferences, bool), String> {
         if let Some(bytes) = BoundedFile::read_optional_regular(path, Content::MAX_BYTES as u64)
             .map_err(|error| error.to_string())?
         {
-            return StoredSessionPreferences::decode_ron(&bytes);
+            return StoredSessionPreferences::decode_ron(&bytes).map(|store| (store, true));
         }
         let Some(parent) = path.parent() else {
-            return Ok(StoredSessionPreferences::default());
+            return Ok((StoredSessionPreferences::default(), true));
         };
         Self::migrate_legacy_unlocked(parent, path, strict_kind)
     }
@@ -121,44 +123,58 @@ impl FileJob {
         parent: &Path,
         canonical: &Path,
         strict_kind: Option<Kind>,
-    ) -> Result<StoredSessionPreferences, String> {
+    ) -> Result<(StoredSessionPreferences, bool), String> {
         let models_path = parent.join(LEGACY_MODELS_FILE);
         let modes_path = parent.join(LEGACY_MODES_FILE);
         let onboarding_path = parent.join(LEGACY_ONBOARDING_FILE);
         let models_raw =
-            BoundedFile::read_optional_regular(&models_path, Content::MAX_BYTES as u64)
-                .map_err(|error| error.to_string())?;
-        let modes_raw = BoundedFile::read_optional_regular(&modes_path, Content::MAX_BYTES as u64)
-            .map_err(|error| error.to_string())?;
+            BoundedFile::read_optional_regular(&models_path, Content::MAX_BYTES as u64);
+        let modes_raw = BoundedFile::read_optional_regular(&modes_path, Content::MAX_BYTES as u64);
         let onboarding_raw =
-            BoundedFile::read_optional_regular(&onboarding_path, OnboardingFile::MAX_BYTES)
-                .map_err(|error| error.to_string())?;
-        if models_raw.is_none() && modes_raw.is_none() && onboarding_raw.is_none() {
-            return Ok(StoredSessionPreferences::default());
+            BoundedFile::read_optional_regular(&onboarding_path, OnboardingFile::MAX_BYTES);
+        let any_present = !matches!(models_raw, Ok(None))
+            || !matches!(modes_raw, Ok(None))
+            || !matches!(onboarding_raw, Ok(None));
+        if !any_present {
+            return Ok((StoredSessionPreferences::default(), true));
         }
         let mut store = StoredSessionPreferences::default();
         let mut migrated_paths = Vec::new();
-        let mut had_corrupt_legacy = false;
-        if let Some(bytes) = models_raw {
-            match serde_json::from_slice::<BTreeMap<String, StoredModel>>(&bytes) {
-                Ok(models) => {
-                    store.models = models;
-                    migrated_paths.push(models_path);
-                }
-                Err(error) => {
-                    if strict_kind == Some(Kind::Models) {
-                        return Err(error.to_string());
+        let mut complete = true;
+        match models_raw {
+            Ok(Some(bytes)) => {
+                match serde_json::from_slice::<BTreeMap<String, StoredModel>>(&bytes) {
+                    Ok(models) => {
+                        store.models = models;
+                        migrated_paths.push(models_path);
                     }
-                    had_corrupt_legacy = true;
-                    tracing::warn!(
-                        "failed to migrate {}: {error}; leaving legacy file untouched",
-                        models_path.display()
-                    );
+                    Err(error) => {
+                        if strict_kind == Some(Kind::Models) {
+                            return Err(error.to_string());
+                        }
+                        complete = false;
+                        tracing::warn!(
+                            "failed to migrate {}: {error}; leaving untouched",
+                            models_path.display()
+                        );
+                    }
                 }
             }
+            Ok(None) => {}
+            Err(error) => {
+                if strict_kind == Some(Kind::Models) {
+                    return Err(error.to_string());
+                }
+                complete = false;
+                tracing::warn!(
+                    "failed to read {}: {error}; leaving untouched",
+                    models_path.display()
+                );
+            }
         }
-        if let Some(bytes) = modes_raw {
-            match serde_json::from_slice::<BTreeMap<String, StoredMode>>(&bytes) {
+        match modes_raw {
+            Ok(Some(bytes)) => match serde_json::from_slice::<BTreeMap<String, StoredMode>>(&bytes)
+            {
                 Ok(modes) => {
                     store.modes = modes;
                     migrated_paths.push(modes_path);
@@ -167,16 +183,27 @@ impl FileJob {
                     if strict_kind == Some(Kind::Modes) {
                         return Err(error.to_string());
                     }
-                    had_corrupt_legacy = true;
+                    complete = false;
                     tracing::warn!(
-                        "failed to migrate {}: {error}; leaving legacy file untouched",
+                        "failed to migrate {}: {error}; leaving untouched",
                         modes_path.display()
                     );
                 }
+            },
+            Ok(None) => {}
+            Err(error) => {
+                if strict_kind == Some(Kind::Modes) {
+                    return Err(error.to_string());
+                }
+                complete = false;
+                tracing::warn!(
+                    "failed to read {}: {error}; leaving untouched",
+                    modes_path.display()
+                );
             }
         }
-        if let Some(bytes) = onboarding_raw {
-            match serde_json::from_slice::<StoredOnboarding>(&bytes) {
+        match onboarding_raw {
+            Ok(Some(bytes)) => match serde_json::from_slice::<StoredOnboarding>(&bytes) {
                 Ok(mut onboarding) => {
                     if onboarding.schema != 2 {
                         onboarding.schema = 2;
@@ -186,15 +213,23 @@ impl FileJob {
                     migrated_paths.push(onboarding_path);
                 }
                 Err(error) => {
-                    had_corrupt_legacy = true;
+                    complete = false;
                     tracing::warn!(
-                        "failed to migrate {}: {error}; leaving legacy file untouched",
+                        "failed to migrate {}: {error}; leaving untouched",
                         onboarding_path.display()
                     );
                 }
+            },
+            Ok(None) => {}
+            Err(error) => {
+                complete = false;
+                tracing::warn!(
+                    "failed to read {}: {error}; leaving untouched",
+                    onboarding_path.display()
+                );
             }
         }
-        if !had_corrupt_legacy && !migrated_paths.is_empty() {
+        if complete && !migrated_paths.is_empty() {
             let bytes = store.encode_ron()?;
             AtomicFile::write(canonical, &bytes).map_err(|error| error.to_string())?;
             for legacy in migrated_paths {
@@ -203,7 +238,7 @@ impl FileJob {
                 let _ = std::fs::rename(&legacy, Path::new(&backup));
             }
         }
-        Ok(store)
+        Ok((store, complete))
     }
 }
 
@@ -230,10 +265,12 @@ impl OnboardingFile {
             return Ok(StoredOnboarding::default());
         };
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let lock = FileJob::open_and_acquire_lock(path, Instant::now() + FileJob::LOCK_TIMEOUT)?;
-        let _guard = lock;
+        let _guard = FileJob::open_and_acquire_lock(
+            path,
+            Instant::now() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
+        )?;
         let job = FileJob::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let store = job.load_or_migrate_unlocked(path, None)?;
+        let (store, _) = job.load_or_migrate_unlocked(path, None)?;
         Ok(store.onboarding)
     }
 
@@ -245,10 +282,18 @@ impl OnboardingFile {
             return Err("session preferences file has no parent".into());
         };
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let lock = FileJob::open_and_acquire_lock(path, Instant::now() + FileJob::LOCK_TIMEOUT)?;
-        let _guard = lock;
+        let _guard = FileJob::open_and_acquire_lock(
+            path,
+            Instant::now() + FileJob::INTERACTIVE_LOCK_TIMEOUT,
+        )?;
         let job = FileJob::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let mut store = job.load_or_migrate_unlocked(path, None).unwrap_or_default();
+        let (mut store, complete) = job.load_or_migrate_unlocked(path, None)?;
+        if !complete {
+            return Err(
+                "cannot save onboarding while legacy session preferences migration is unresolved"
+                    .into(),
+            );
+        }
         store.onboarding = onboarding.clone();
         let bytes = store.encode_ron()?;
         AtomicFile::write(path, &bytes).map_err(|error| error.to_string())

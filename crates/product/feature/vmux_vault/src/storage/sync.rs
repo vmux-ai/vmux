@@ -147,16 +147,22 @@ impl VaultSync {
 
 impl ManagedPath<'_> {
     pub(super) fn ignored(&self) -> bool {
-        if let Some(name) = self.0.file_name().and_then(|value| value.to_str()) {
-            if name == ".DS_Store" {
-                return true;
-            }
-            if vmux_profile::VAULT_IGNORED_SUFFIXES
-                .iter()
-                .any(|suffix| name.ends_with(suffix))
-            {
-                return true;
-            }
+        if self.ignored_for_snapshot() {
+            return true;
+        }
+        self.0
+            .file_name()
+            .and_then(|value| value.to_str())
+            .is_some_and(|name| {
+                vmux_profile::VAULT_IGNORED_SUFFIXES
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
+            })
+    }
+
+    pub(super) fn ignored_for_snapshot(&self) -> bool {
+        if self.0.file_name().is_some_and(|name| name == ".DS_Store") {
+            return true;
         }
         if self.0.components().any(|component| {
             matches!(

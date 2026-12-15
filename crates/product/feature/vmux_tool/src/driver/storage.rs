@@ -103,6 +103,14 @@ impl LegacyToolsMigration {
     }
 
     pub(crate) fn migrate_config_dir(config_dir: &Path) -> Result<(), String> {
+        Self::migrate_config_dir_with_mode(config_dir, false)
+    }
+
+    pub(crate) fn migrate_config_dir_for_write(config_dir: &Path) -> Result<(), String> {
+        Self::migrate_config_dir_with_mode(config_dir, true)
+    }
+
+    fn migrate_config_dir_with_mode(config_dir: &Path, strict: bool) -> Result<(), String> {
         let registry_dir = config_dir.join("registry");
         let tools_dir = config_dir.join("tools");
         let tools_ron = config_dir.join("tools.ron");
@@ -138,40 +146,56 @@ impl LegacyToolsMigration {
         } else {
             return Ok(());
         };
-        Self::migrate_legacy_file(config_dir, &tools_ron, &legacy_source);
-        Ok(())
+        Self::migrate_legacy_file(config_dir, &tools_ron, &legacy_source, strict)
     }
 
-    fn migrate_legacy_file(config_dir: &Path, tools_ron: &Path, legacy_source: &Path) {
+    fn migrate_legacy_file(
+        config_dir: &Path,
+        tools_ron: &Path,
+        legacy_source: &Path,
+        strict: bool,
+    ) -> Result<(), String> {
         let raw = match vmux_path::BoundedFile::read_regular_to_string(
             legacy_source,
             Self::MAX_LEGACY_BYTES,
         ) {
             Ok(raw) => raw,
             Err(error) => {
-                bevy::log::warn!(
+                let message = format!(
                     "failed to read legacy tool manifest {}; leaving file untouched: {error}",
                     legacy_source.display()
                 );
-                return;
+                if strict {
+                    return Err(message);
+                }
+                bevy::log::warn!("{message}");
+                return Ok(());
             }
         };
         let legacy = match toml::from_str::<LegacyToolsManifest>(&raw) {
             Ok(manifest) if manifest.version == 1 => manifest,
             Ok(manifest) => {
-                bevy::log::warn!(
+                let message = format!(
                     "unsupported legacy tool manifest version {} in {}; leaving file untouched",
                     manifest.version,
                     legacy_source.display()
                 );
-                return;
+                if strict {
+                    return Err(message);
+                }
+                bevy::log::warn!("{message}");
+                return Ok(());
             }
             Err(error) => {
-                bevy::log::warn!(
+                let message = format!(
                     "failed to parse legacy tool manifest {}; leaving file untouched: {error}",
                     legacy_source.display()
                 );
-                return;
+                if strict {
+                    return Err(message);
+                }
+                bevy::log::warn!("{message}");
+                return Ok(());
             }
         };
         if !legacy.mcp.servers.is_empty() {
@@ -182,17 +206,9 @@ impl LegacyToolsMigration {
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        let encoded = match ToolsManifestOps(&manifest).encode() {
-            Ok(encoded) => encoded,
-            Err(error) => {
-                bevy::log::warn!("failed to encode migrated tools.ron: {error}");
-                return;
-            }
-        };
-        if let Err(error) = vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes()) {
-            bevy::log::warn!("failed to write migrated {}: {error}", tools_ron.display());
-            return;
-        }
+        let encoded = ToolsManifestOps(&manifest).encode()?;
+        vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes())
+            .map_err(|error| error.to_string())?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
         if let Err(error) = crate::driver::fs::LocalFs::rename(legacy_source, Path::new(&backup)) {
@@ -201,6 +217,7 @@ impl LegacyToolsMigration {
                 legacy_source.display()
             );
         }
+        Ok(())
     }
 }
 
@@ -271,9 +288,42 @@ impl McpConfigStore {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn write(config_dir: &Path, config: &McpConfigFile) -> Result<(), String> {
+        let _lock = Self::lock(config_dir)?;
         let encoded = McpConfigFileOps(config).encode()?;
         vmux_path::AtomicFile::write(config_dir.join("mcp.ron"), encoded.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+
+    fn lock(config_dir: &Path) -> Result<std::fs::File, String> {
+        let file = vmux_path::FileLock::open_regular(config_dir.join(".mcp.ron.lock"))
+            .map_err(|error| error.to_string())?;
+        vmux_path::FileLock::lock_exclusive(&file).map_err(|error| error.to_string())?;
+        Ok(file)
+    }
+}
+
+pub(crate) struct McpConfigStoreIo<'a>(pub(crate) &'a Path);
+
+impl McpConfigStoreIo<'_> {
+    pub(crate) fn update_entry(
+        &self,
+        id: &str,
+        entry: Option<crate::mcp_config::McpServerOverride>,
+    ) -> Result<(), String> {
+        let _lock = McpConfigStore::lock(self.0)?;
+        let mut config = McpConfigStore::read(self.0)?;
+        match entry {
+            Some(entry) => {
+                config.servers.insert(id.to_string(), entry);
+            }
+            None => {
+                config.servers.remove(id);
+            }
+        }
+        let encoded = McpConfigFileOps(&config).encode()?;
+        vmux_path::AtomicFile::write(self.0.join("mcp.ron"), encoded.as_bytes())
             .map_err(|error| error.to_string())
     }
 }

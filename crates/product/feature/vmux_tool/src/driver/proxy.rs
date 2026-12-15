@@ -285,7 +285,7 @@ impl ProxyTransport {
         profile_dir: &Path,
         cwd: Option<&Path>,
     ) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
-        let _ = crate::driver::storage::LegacyToolsMigration::migrate_config_dir(config_dir);
+        crate::driver::storage::LegacyToolsMigration::migrate_config_dir(config_dir)?;
         let workspace = cwd.and_then(crate::McpWorkspaceRoot::resolve);
         let mut input = crate::McpLayerInput::default();
         if let Ok(text) = crate::driver::fs::LocalFs::read_to_string(&config_dir.join("mcp.ron")) {

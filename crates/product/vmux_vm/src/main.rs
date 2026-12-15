@@ -56,7 +56,7 @@ impl Invocation {
             return Settings::load(&self.path);
         }
         let path = self.path.join("settings.ron");
-        if path.exists() {
+        if path.exists() || self.path.join("settings.json").exists() {
             Settings::load(&path)
         } else {
             Ok(Settings::new(self.path.clone(), self.shared.clone()))

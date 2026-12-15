@@ -601,11 +601,23 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             CredentialRestored,
         ))
         .id();
-    let mut corrupted = original.clone();
-    corrupted.servers.clear();
+    let mut partial = original.clone();
+    partial.servers.insert(
+        "linear".into(),
+        crate::mcp_config::McpServerOverride::Define(crate::mcp_config::McpServerSpec::Http {
+            url: "https://mcp.linear.app/mcp".into(),
+            headers: Default::default(),
+            header_env: Default::default(),
+            bearer_token_env_var: None,
+            auth: crate::mcp_config::McpAuthSpec::None,
+            enabled: true,
+            agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
+        }),
+    );
     crate::driver::storage::McpConfigStore::write(
         crate::ToolStoreOps(&store).config_dir(),
-        &corrupted,
+        &partial,
     )
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
