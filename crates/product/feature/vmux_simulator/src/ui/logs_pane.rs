@@ -35,7 +35,7 @@ pub(super) fn SimulatorLogsPane(filter: String, lines: Vec<String>) -> Element {
         })
         .collect();
     rsx! {
-        aside { class: "flex h-full w-80 shrink-0 flex-col border-l border-border bg-surface-elevated text-foreground sm:w-96",
+        aside { class: "flex h-full w-80 shrink-0 flex-col border-l border-border bg-surface-elevated text-foreground sm:w-[30rem]",
             div { class: "flex items-center justify-between gap-2 border-b border-border px-3 py-2",
                 span { class: "text-xs font-semibold tracking-tight",
                     {translate("simulator-logs-title")}
@@ -84,7 +84,7 @@ pub(super) fn SimulatorLogsPane(filter: String, lines: Vec<String>) -> Element {
                     entries,
                     filter,
                     follow_tail: true,
-                    viewport_height: 520.0,
+                    viewport_height: 760.0,
                     class: "h-full".to_string(),
                 }
             }
