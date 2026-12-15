@@ -57,8 +57,8 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
     rsx! {
         ManagerItem {
             view,
-            muted: !connected && !configured,
-            reveal_actions_on_hover: !configured,
+            muted: false,
+            reveal_actions_on_hover: false,
             icon: rsx! { ConnectorIcon { id: server.id.clone() } },
             title: server.name, subtitle: server.description,
             meta: rsx! {
@@ -77,7 +77,8 @@ fn Account(server: McpServerEntry, view: ManagerView, pending: bool) -> Element 
             actions: rsx! {
                 if !configured {
                     ManagerButton {
-                        variant: ManagerButtonVariant::Ghost, disabled: pending,
+                        variant: if connected { ManagerButtonVariant::Ghost } else { ManagerButtonVariant::Secondary },
+                        disabled: pending,
                         onclick: move |_| {
                             if connected { let _ = send(&McpServerRequest { id: id.clone() }); }
                             else { PageNavigation::stack(ConnectorSetupRoute(id.clone()).url()); }

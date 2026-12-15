@@ -289,7 +289,7 @@ impl McpServerProjection<'_, '_> {
             entries.push(McpServerEntry {
                 id: server.id.clone(),
                 name: name.as_str().to_owned(),
-                description: String::new(),
+                description: server.url.clone(),
                 status,
                 account: facts.account.clone(),
                 setup_url: server.setup_url.clone(),
