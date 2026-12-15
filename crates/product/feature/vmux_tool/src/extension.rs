@@ -97,6 +97,13 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
     let name = item.name.clone();
     let remove_id = item.id.clone();
     let icon = item.icon.clone();
+    let mut permissions = item.required_permissions.clone();
+    permissions.extend(item.required_host_permissions.iter().cloned());
+    let subtitle = if permissions.is_empty() {
+        format!("v{}", item.version)
+    } else {
+        format!("v{} · {}", item.version, permissions.join(" · "))
+    };
     let mut asking = use_signal(|| false);
     let approve_id = toggle_id.clone();
     rsx! {
@@ -126,10 +133,10 @@ fn ExtensionRow(extension: ExtRow, view: ManagerView) -> Element {
         ManagerItem {
             view,
             muted: !item.enabled,
-            reveal_actions_on_hover: true,
+            reveal_actions_on_hover: false,
             icon: rsx! { ManagerThumbnail { src: icon, fallback: "EXT".to_string() } },
             title: item.name.clone(),
-            subtitle: format!("v{}", item.version),
+            subtitle,
             meta: rsx! {
                 ManagerBadge {
                     tone: if item.enabled { ManagerTone::Green } else { ManagerTone::Neutral },

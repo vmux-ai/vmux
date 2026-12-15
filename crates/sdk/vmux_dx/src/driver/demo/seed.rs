@@ -135,28 +135,10 @@ impl SeedDriver {
 
     pub(super) fn seed_extensions(data_dir: &Path, profile: &str) -> Result<()> {
         let ext_dir = data_dir.join("test/extensions");
-        let specs = [
-            (
-                "bcjindcccaagfpapjjmafapmmgkkhgoa",
-                "JSON Formatter",
-                "0.7.1",
-                true,
-            ),
-            (
-                "fmkadmapgofadopljbjfkapdkoienihi",
-                "React Developer Tools",
-                "6.1.1",
-                true,
-            ),
-            (
-                "hlepfoohegkhhmjieoechaddaejaokhf",
-                "Refined GitHub",
-                "26.4.12",
-                false,
-            ),
-        ];
-        let mut entries = Vec::with_capacity(specs.len());
-        for (id, name, version, enabled) in specs {
+        let mut entries = Vec::with_capacity(crate::demo::batch::DEMO_EXTENSIONS.len());
+        for &(id, name, version, enabled, permissions, host_permissions) in
+            crate::demo::batch::DEMO_EXTENSIONS
+        {
             let source_dir = ext_dir
                 .join("packages")
                 .join(id)
@@ -167,6 +149,8 @@ impl SeedDriver {
                 "manifest_version": 3,
                 "name": name,
                 "version": version,
+                "permissions": permissions,
+                "host_permissions": host_permissions,
                 "background": { "service_worker": "bg.js" }
             });
             vmux_path::AtomicFile::write_with_mode(
@@ -181,7 +165,7 @@ impl SeedDriver {
             if enabled {
                 approved_grants.insert(
                     profile.to_owned(),
-                    serde_json::json!({ "permissions": [], "host_permissions": [] }),
+                    serde_json::json!({ "permissions": permissions, "host_permissions": host_permissions }),
                 );
             }
             entries.push(serde_json::json!({
@@ -193,9 +177,9 @@ impl SeedDriver {
                 "enabled": false,
                 "profile_enabled": profile_enabled,
                 "profile_pinned": {},
-                "permissions": [],
+                "permissions": permissions,
                 "optional_permissions": [],
-                "host_permissions": [],
+                "host_permissions": host_permissions,
                 "optional_host_permissions": [],
                 "approved_grants": approved_grants,
                 "source_hash": "",
