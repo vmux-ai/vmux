@@ -638,7 +638,7 @@ mod tests {
             if demo.slug == "framework" {
                 assert!(urls.iter().any(|u| u.contains("vmux://debug/")));
                 assert!(urls.iter().any(|u| u.contains("vmux://ui/")));
-                assert!(urls.iter().any(|u| u.contains("vmux://workflows/")));
+                assert!(urls.iter().any(|u| u.contains("vmux://terminal/")));
             }
         }
         let total: usize = counts.values().sum();

@@ -31,7 +31,7 @@ impl DemoSplitRunner<'_> {
             .any(|p| p.url.starts_with("http://") || p.url.starts_with("https://"));
         self.stage_beside(&step.panes, weights, col_weights, step.preserve_terminal)?;
         if has_web {
-            thread::sleep(Duration::from_millis(3200));
+            thread::sleep(Duration::from_millis(4500));
             let _ = self.session.wait_settled(18.0);
             DemoPageActions {
                 session: self.session,
@@ -169,7 +169,7 @@ impl DemoNavRunner<'_> {
     pub(crate) fn run_add_tab(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
         if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
             && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-            && let Some(payload) = self.builder.build_add_tab(&snap, step)
+            && let Some(payload) = super::stage::TabLayoutBuilder(self.builder).build(&snap, step)
         {
             self.session.call_checked("update_layout", payload)?;
         }

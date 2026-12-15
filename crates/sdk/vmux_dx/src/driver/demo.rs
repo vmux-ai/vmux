@@ -396,7 +396,12 @@ impl DemoDriver {
             } else {
                 String::new()
             };
-            let workspace_dir = data_dir.join("workspace");
+            let project_name = if matches!(demo.slug.as_str(), "framework" | "extend-vmux") {
+                "counter-app"
+            } else {
+                "pulse-api"
+            };
+            let workspace_dir = data_dir.join("projects").join(project_name);
             fs::create_dir_all(&workspace_dir)?;
             if demo.seed_git_repo {
                 SeedDriver::seed_git_workspace(&workspace_dir)?;
