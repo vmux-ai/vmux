@@ -301,50 +301,6 @@ impl LayoutBuilder<'_> {
         json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] })
     }
 
-    pub(crate) fn build_add_tab(&self, snap: &Value, step: &StepSpec) -> Option<Value> {
-        let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
-        let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
-        let idx = tabs
-            .iter()
-            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
-            .unwrap_or(0);
-        let mut anchor = StageLayout(tabs.get(idx)?.get("root")?).find_pane(pane_id)?;
-        anchor["is_zoomed"] = json!(false);
-        let rhs_panes: Vec<Value> = step
-            .panes
-            .iter()
-            .map(|p| Self::make_pane(&self.format_tpl(&p.url), &p.kind))
-            .collect();
-        let rhs = if rhs_panes.len() == 1 {
-            rhs_panes[0].clone()
-        } else {
-            json!({ "kind": "split", "direction": "column", "flex_weights": vec![1.0; rhs_panes.len()], "children": rhs_panes })
-        };
-        let row_weights = if step.weights.is_empty() {
-            vec![1.0, 1.0]
-        } else {
-            step.weights.clone()
-        };
-        let mut split_root = json!({ "kind": "split", "direction": "row", "flex_weights": row_weights, "children": [anchor, rhs] });
-        if let Some(old_id) = tabs[idx].pointer("/root/id").and_then(Value::as_str)
-            && tabs[idx].pointer("/root/kind").and_then(Value::as_str) == Some("split")
-        {
-            split_root["id"] = json!(old_id);
-        }
-        tabs[idx]["root"] = split_root;
-        let tab_children: Vec<Value> = step
-            .tab_panes
-            .iter()
-            .map(|p| Self::make_pane(&self.format_tpl(&p.url), &p.kind))
-            .collect();
-        tabs.push(json!({
-            "name": step.tab_name.clone().unwrap_or_else(|| "Workspace".into()),
-            "is_active": false,
-            "root": { "kind": "split", "direction": "row", "flex_weights": vec![1.0; tab_children.len()], "children": tab_children }
-        }));
-        Some(json!({ "tabs": tabs, "focused": snap["focused"] }))
-    }
-
     pub(crate) fn build_beside(
         &self,
         snap: &Value,
@@ -393,6 +349,67 @@ impl LayoutBuilder<'_> {
     }
 }
 
+pub(crate) struct TabLayoutBuilder<'a>(pub &'a LayoutBuilder<'a>);
+
+impl TabLayoutBuilder<'_> {
+    pub(crate) fn build(&self, snap: &Value, step: &StepSpec) -> Option<Value> {
+        let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
+        let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
+        let idx = tabs
+            .iter()
+            .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
+            .unwrap_or(0);
+        if !step.panes.is_empty() {
+            let mut anchor = StageLayout(tabs.get(idx)?.get("root")?).find_pane(pane_id)?;
+            anchor["is_zoomed"] = json!(false);
+            let rhs_panes: Vec<Value> = step
+                .panes
+                .iter()
+                .map(|p| LayoutBuilder::make_pane(&self.0.format_tpl(&p.url), &p.kind))
+                .collect();
+            let rhs = if rhs_panes.len() == 1 {
+                rhs_panes[0].clone()
+            } else {
+                json!({ "kind": "split", "direction": "column", "flex_weights": vec![1.0; rhs_panes.len()], "children": rhs_panes })
+            };
+            let row_weights = if step.weights.is_empty() {
+                vec![1.0, 1.0]
+            } else {
+                step.weights.clone()
+            };
+            let mut split_root = json!({ "kind": "split", "direction": "row", "flex_weights": row_weights, "children": [anchor, rhs] });
+            if let Some(old_id) = tabs[idx].pointer("/root/id").and_then(Value::as_str)
+                && tabs[idx].pointer("/root/kind").and_then(Value::as_str) == Some("split")
+            {
+                split_root["id"] = json!(old_id);
+            }
+            tabs[idx]["root"] = split_root;
+        }
+        let tab_children: Vec<Value> = step
+            .tab_panes
+            .iter()
+            .map(|p| LayoutBuilder::make_pane(&self.0.format_tpl(&p.url), &p.kind))
+            .collect();
+        let tab_root = if tab_children.len() == 1 {
+            tab_children[0].clone()
+        } else {
+            json!({ "kind": "split", "direction": "row", "flex_weights": vec![1.0; tab_children.len()], "children": tab_children })
+        };
+        let activate_new = step.panes.is_empty();
+        if activate_new {
+            for tab in &mut tabs {
+                tab["is_active"] = json!(false);
+            }
+        }
+        tabs.push(json!({
+            "name": step.tab_name.clone().unwrap_or_else(|| "Workspace".into()),
+            "is_active": activate_new,
+            "root": tab_root
+        }));
+        Some(json!({ "tabs": tabs, "focused": snap["focused"] }))
+    }
+}
+
 pub(crate) struct PaneSlot(pub Option<Value>);
 
 impl PaneSlot {
@@ -404,9 +421,12 @@ impl PaneSlot {
         let Some(stacks) = pane.get_mut("stacks").and_then(Value::as_array_mut) else {
             return LayoutBuilder::make_pane(url, kind);
         };
-        let found = stacks
-            .iter()
-            .position(|s| s.get("url").and_then(Value::as_str) == Some(url));
+        let target_norm = url.replacen("file:///private/tmp/", "file:///tmp/", 1);
+        let found = stacks.iter().position(|s| {
+            s.get("url").and_then(Value::as_str).is_some_and(|u| {
+                u.replacen("file:///private/tmp/", "file:///tmp/", 1) == target_norm
+            })
+        });
         if let Some(idx) = found {
             for (i, s) in stacks.iter_mut().enumerate() {
                 s["is_active"] = json!(i == idx);

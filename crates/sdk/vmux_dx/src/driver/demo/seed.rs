@@ -12,7 +12,7 @@ const INITIAL_FILES: &[(&str, &str)] = &[
     ),
     (
         "src/main.rs",
-        "mod cache;\nmod router;\n\nfn main() {\n    let config = router::RetryPolicy::default();\n    let store = cache::ResponseCache::new(64);\n    println!(\"pulse-api ready: retries={}, cap={}\", config.max_attempts, store.capacity());\n}\n",
+        "#![allow(dead_code)]\nmod cache;\nmod router;\n\nfn main() {\n    let policy = router::RetryPolicy::default();\n    let delay = router::backoff_delay_ms(&policy, 2);\n    let mut store = cache::ResponseCache::new(64);\n    store.insert(\"/v1/health\".into(), \"ok\".into());\n    let hit = store.get(\"/v1/health\").unwrap_or(\"miss\");\n    println!(\"pulse-api ready: delay={}ms, cap={}, health={}\", delay, store.capacity(), hit);\n}\n",
     ),
     (
         "src/router.rs",
@@ -26,16 +26,32 @@ const INITIAL_FILES: &[(&str, &str)] = &[
         "tests/integration.rs",
         "#[test]\nfn health_check_path() {\n    assert_eq!(\"/v1/health\", \"/v1/health\");\n}\n",
     ),
+    (
+        "src/counter.rs",
+        "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct CounterUiState {\n    pub count: i32,\n    pub locked: bool,\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct IncrementCounter {\n    pub delta: i32,\n}\n\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct ToggleLock;\n\npub fn apply_increment(state: &mut CounterUiState, event: IncrementCounter) {\n    if !state.locked {\n        state.count += event.delta;\n    }\n}\n\npub fn apply_toggle_lock(state: &mut CounterUiState, _event: ToggleLock) {\n    state.locked = !state.locked;\n}\n",
+    ),
+    (
+        "tests/counter_state.rs",
+        "#[path = \"../src/counter.rs\"]\nmod counter;\n\nuse counter::{CounterUiState, IncrementCounter, ToggleLock, apply_increment, apply_toggle_lock};\n\n#[test]\nfn increment_updates_ui_state() {\n    let mut state = CounterUiState::default();\n    apply_increment(&mut state, IncrementCounter { delta: 1 });\n    apply_increment(&mut state, IncrementCounter { delta: 4 });\n    assert_eq!(state, CounterUiState { count: 5, locked: false });\n}\n\n#[test]\nfn locked_counter_ignores_increment() {\n    let mut state = CounterUiState { count: 2, locked: false };\n    apply_toggle_lock(&mut state, ToggleLock);\n    apply_increment(&mut state, IncrementCounter { delta: 3 });\n    assert_eq!(state, CounterUiState { count: 2, locked: true });\n}\n",
+    ),
+    (
+        "src/feature.ron",
+        "(\n    commands: [\n        (\n            id: \"changelog_open\",\n            label: \"Open Release Changelog\",\n            group: \"Workspace\",\n            shortcuts: [(shortcut: Direct(\"Cmd+Shift+L\"))],\n        ),\n    ],\n    tools: [\n        (\n            name: \"changelog_draft\",\n            description: \"Collect merged PRs since a git tag.\",\n            input_schema: (\n                type: Object,\n                required: [\"since_tag\"],\n                properties: {\n                    \"since_tag\": (type: String),\n                },\n            ),\n        ),\n    ],\n    workflows: [\n        (\n            id: \"changelog\",\n            slash: \"changelog\",\n            title: \"Draft release changelog\",\n            description: \"Group merged PRs into Knowledge.\",\n            icon: \"FileText\",\n            surfaces: [PaneAgentMenu, SlashCommand],\n            contexts: [Any],\n            execution: ForegroundSession,\n            prompt: \"Find latest git tag, call changelog_draft, and write notes/changelog.md in Knowledge.\",\n        ),\n    ],\n)\n",
+    ),
+    (
+        ".vmux/workflows/changelog.md",
+        "---\ntitle: Release Changelog\ndescription: Draft release notes from merged PRs\n---\n\nRun `git describe --tags --abbrev=0`, call `changelog_draft`, and save `notes/changelog.md`.\n",
+    ),
 ];
 
 const DIFF_FILES: &[(&str, &str)] = &[
     (
         "src/router.rs",
-        "#[derive(Clone, Debug, PartialEq, Eq)]\npub struct RetryPolicy {\n    pub max_attempts: u8,\n    pub base_backoff_ms: u64,\n    pub max_backoff_ms: u64,\n}\n\nimpl Default for RetryPolicy {\n    fn default() -> Self {\n        Self { max_attempts: 4, base_backoff_ms: 150, max_backoff_ms: 2_400 }\n    }\n}\n\npub fn backoff_delay_ms(policy: &RetryPolicy, attempt: u8) -> u64 {\n    let factor = 1u64 << u32::from(attempt.saturating_sub(1).min(6));\n    policy.base_backoff_ms.saturating_mul(factor).min(policy.max_backoff_ms)\n}\n",
+        "#[derive(Clone, Debug, PartialEq, Eq)]\npub struct RetryPolicy {\n    pub max_attempts: u8,\n    pub base_backoff_ms: u64,\n    pub max_backoff_ms: u64,\n}\n\nimpl Default for RetryPolicy {\n    fn default() -> Self {\n        Self {\n            max_attempts: 4,\n            base_backoff_ms: 150,\n            max_backoff_ms: 2_400,\n        }\n    }\n}\n\npub fn backoff_delay_ms(policy: &RetryPolicy, attempt: u8) -> u64 {\n    let shift = u32::from(attempt.saturating_sub(1).min(6));\n    let delay = policy.base_backoff_ms.saturating_mul(1u64 << shift);\n    delay.min(policy.max_backoff_ms)\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn backoff_respects_ceiling() {\n        let policy = RetryPolicy::default();\n        assert_eq!(backoff_delay_ms(&policy, 1), 150);\n        assert_eq!(backoff_delay_ms(&policy, 3), 600);\n        assert_eq!(backoff_delay_ms(&policy, 8), 2_400);\n    }\n}\n",
     ),
     (
         "src/cache.rs",
-        "use std::collections::HashMap;\n\npub struct ResponseCache {\n    capacity: usize,\n    entries: HashMap<String, String>,\n}\n\nimpl ResponseCache {\n    pub fn new(capacity: usize) -> Self {\n        Self {\n            capacity: capacity.max(1),\n            entries: HashMap::new(),\n        }\n    }\n\n    pub fn capacity(&self) -> usize {\n        self.capacity\n    }\n\n    pub fn get(&self, key: &str) -> Option<&str> {\n        self.entries.get(key).map(String::as_str)\n    }\n\n    pub fn insert(\n        &mut self,\n        key: String,\n        body: String,\n    ) {\n        let len = self.entries.len();\n        let has_key = self.entries.contains_key(&key);\n        if len >= self.capacity && !has_key {\n            let oldest = self\n                .entries\n                .keys()\n                .next()\n                .cloned();\n            if let Some(first) = oldest {\n                self.entries.remove(&first);\n            }\n        }\n        self.entries.insert(key, body);\n    }\n}\n",
+        "use std::collections::HashMap;\n\npub struct ResponseCache {\n    capacity: usize,\n    entries: HashMap<String, String>,\n}\n\nimpl ResponseCache {\n    pub fn new(capacity: usize) -> Self {\n        Self {\n            capacity: capacity.max(1),\n            entries: HashMap::new(),\n        }\n    }\n\n    pub fn capacity(&self) -> usize {\n        self.capacity\n    }\n\n    pub fn get(&self, key: &str) -> Option<&str> {\n        self.entries.get(key).map(String::as_str)\n    }\n\n    pub fn insert(\n        &mut self,\n        key: String,\n        body: String,\n    ) {\n        let len = self.entries.len();\n        let has_key = self.entries.contains_key(&key);\n        if len >= self.capacity && !has_key {\n            let oldest = self\n                .entries\n                .keys()\n                .next()\n                .cloned();\n            if let Some(first) = oldest {\n                self.entries.remove(&first);\n            }\n        }\n        self.entries.insert(key, body);\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn cache_enforces_capacity_and_lookup() {\n        let mut cache = ResponseCache::new(2);\n        cache.insert(\"/v1/health\".into(), \"ok\".into());\n        assert_eq!(cache.get(\"/v1/health\"), Some(\"ok\"));\n        assert_eq!(cache.capacity(), 2);\n    }\n}\n",
     ),
 ];
 
@@ -46,6 +62,7 @@ impl SeedDriver {
         let _ = fs::remove_dir_all(repo_dir);
         fs::create_dir_all(repo_dir.join("src"))?;
         fs::create_dir_all(repo_dir.join("tests"))?;
+        fs::create_dir_all(repo_dir.join(".vmux/workflows"))?;
         for (rel, body) in INITIAL_FILES {
             vmux_path::AtomicFile::write_with_mode(repo_dir.join(rel), body.as_bytes(), 0o644)?;
         }
@@ -55,14 +72,10 @@ impl SeedDriver {
         Self::git(repo_dir, &["add", "."])?;
         Self::git(
             repo_dir,
-            &[
-                "commit",
-                "-m",
-                "feat: bootstrap pulse-api router and response cache",
-            ],
+            &["commit", "-m", "feat: bootstrap pulse-api router and cache"],
         )?;
         if let Some(parent) = repo_dir.parent() {
-            let wt_dir = parent.join("worktree-retry-policy");
+            let wt_dir = parent.join("pulse-api-retry");
             let _ = fs::remove_dir_all(&wt_dir);
             let wt_arg = wt_dir.display().to_string();
             Self::git(
