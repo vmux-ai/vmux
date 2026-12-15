@@ -108,10 +108,13 @@ impl<'a> SectionProjector<'a> {
             object.remove("update_channel");
         }
         let mut fields = self.projector().project_object(&visible, &spec.root_path);
-        if spec.id == "general" {
+        if spec.id == "general" && !matches!(self.status, UpdateCheckStatus::Unavailable) {
             let update = UpdateStatusField(self.status).project(self.locale);
             let mut projector = self.projector();
             fields.push(ItemProjector(&mut projector).push_field(update));
+        }
+        if fields.is_empty() {
+            return None;
         }
         Some(SettingsSection {
             id: spec.id.clone(),
@@ -214,10 +217,6 @@ impl UnclaimedSections<'_, '_> {
             search_text,
             fields,
         };
-        if sections.iter().any(|section| section.id == "general") {
-            sections.push(section);
-        } else {
-            sections.insert(0, section);
-        }
+        sections.push(section);
     }
 }

@@ -12,6 +12,66 @@ use super::session::DemoSession;
 use super::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
 use super::stage::StageLayout;
 
+pub(crate) type DemoExtensionSeed = (
+    &'static str,
+    &'static str,
+    &'static str,
+    bool,
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
+pub(crate) const DEMO_EXTENSIONS: &[DemoExtensionSeed] = &[
+    (
+        "bcjindcccaagfpapjjmafapmmgkkhgoa",
+        "JSON Formatter",
+        "0.7.1",
+        true,
+        &["storage"],
+        &["<all_urls>"],
+    ),
+    (
+        "fmkadmapgofadopljbjfkapdkoienihi",
+        "React Developer Tools",
+        "6.1.1",
+        true,
+        &["scripting", "tabs"],
+        &["http://localhost/*", "https://*/*"],
+    ),
+    (
+        "nngceckbapebfimnlniiiahkandclblb",
+        "Bitwarden Password Manager",
+        "2026.3.1",
+        true,
+        &["tabs", "clipboardWrite", "alarms"],
+        &["https://*/*"],
+    ),
+    (
+        "ddkjiahejlhfcafbddmgiahcphecmpfh",
+        "uBlock Origin Lite",
+        "2026.4.1",
+        true,
+        &["declarativeNetRequest", "storage"],
+        &["<all_urls>"],
+    ),
+    (
+        "nhdogjmejiglipccpnnnanhbledajbpd",
+        "Vue.js Devtools",
+        "7.7.2",
+        true,
+        &["scripting", "tabs"],
+        &["http://localhost/*", "https://*/*"],
+    ),
+    (
+        "hlepfoohegkhhmjieoechaddaejaokhf",
+        "Refined GitHub",
+        "26.4.12",
+        false,
+        &["storage", "activeTab", "contextMenus"],
+        &["https://github.com/*"],
+    ),
+];
+
 #[derive(Clone, Debug)]
 pub(crate) struct ScreenshotBatch {
     pub id: String,
