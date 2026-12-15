@@ -459,7 +459,7 @@ mod tests {
     impl AuthorityFixture {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
-            let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.json"));
+            let store = RemoteAuthorizationStore::new(directory.path().join("authorizations.ron"));
             let (wake, _) = mpsc::unbounded_channel();
             let (_client, bundle) =
                 AuthorizationChannels::with_store(store.clone()).open_with_store(wake);

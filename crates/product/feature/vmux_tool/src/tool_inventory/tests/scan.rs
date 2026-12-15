@@ -243,7 +243,11 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     let directory = tempfile::tempdir().unwrap();
     let store = ToolStore::new(directory.path(), directory.path());
     std::fs::create_dir_all(crate::ToolStoreOps(&store).root()).unwrap();
-    std::fs::write(crate::ToolStoreOps(&store).manifest_path(), "version = 1\n").unwrap();
+    std::fs::write(
+        crate::ToolStoreOps(&store).manifest_path(),
+        "(version: 1)\n",
+    )
+    .unwrap();
     std::fs::write(crate::ToolStoreOps(&store).root().join("hold"), "").unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(32);
     let mut app = App::new();
@@ -303,23 +307,17 @@ fn inventory_management_uses_dotfile_and_mcp_declarations_without_package_adopti
     for (provider, source, managed, operations) in [
         (
             "dotfiles",
-            "version = 1\n[dotfiles]\npackages = ['observed']\n",
+            "(version: 1, dotfiles: (packages: [\"observed\"]))\n",
             true,
             vec![ToolOperationKind::Link, ToolOperationKind::Unlink],
         ),
         (
             "dotfiles",
-            "version = 1\n",
+            "(version: 1)\n",
             false,
             vec![ToolOperationKind::Link],
         ),
-        (
-            "mcp",
-            "version = 1\n[mcp.servers.observed]\ntransport = 'stdio'\ncommand = 'server'\n",
-            true,
-            vec![ToolOperationKind::Forget],
-        ),
-        ("mcp", "version = 1\n", false, Vec::new()),
+        ("mcp", "(version: 1)\n", false, Vec::new()),
     ] {
         let mut fixture = InventoryFixture::new(source, false, provider);
         let scan = fixture.scan();
@@ -335,7 +333,7 @@ fn inventory_management_uses_dotfile_and_mcp_declarations_without_package_adopti
 #[test]
 fn inventory_commits_observed_packages_after_read_and_preserves_existing_declarations() {
     let mut fixture = InventoryFixture::new(
-        "version = 1\n[packages]\nfixture = ['existing']\n",
+        "(version: 1, packages: {\"fixture\": [\"existing\"]})\n",
         false,
         "fixture",
     );
@@ -346,10 +344,7 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
         .world()
         .get::<ToolStore>(fixture.registry)
         .unwrap();
-    let saved: ToolsManifest = toml::from_str(
-        &std::fs::read_to_string(crate::ToolStoreOps(store).manifest_path()).unwrap(),
-    )
-    .unwrap();
+    let saved = ToolsManifest::read(&crate::ToolStoreOps(store).manifest_path()).unwrap();
     assert!(crate::ToolsManifestOps(&saved).contains("fixture", "existing"));
     assert!(crate::ToolsManifestOps(&saved).contains("fixture", "observed"));
     assert!(crate::ToolStoreOps(store).lease().is_some());
@@ -372,7 +367,7 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
 #[test]
 fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
     for interruption in ["generation", "store", "registry", "provider", "cancel"] {
-        let source = "version = 1\n[packages]\nfixture = ['existing']\n";
+        let source = "(version: 1, packages: {\"fixture\": [\"existing\"]})\n";
         let mut fixture = InventoryFixture::new(source, true, "fixture");
         let scan = fixture.scan();
         fixture.wait_started();
@@ -466,7 +461,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
 
 #[test]
 fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
-    let source = "version = 1\n";
+    let source = "(version: 1)\n";
     let mut fixture = InventoryFixture::new(source, true, "fixture");
     let scan = fixture.scan();
     fixture.wait_started();
@@ -501,7 +496,7 @@ fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
 #[test]
 fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_store_lease() {
     for interruption in ["generation", "registry", "provider", "store", "cancel"] {
-        let mut fixture = InventoryFixture::new("version = 1\n", false, "fixture");
+        let mut fixture = InventoryFixture::new("(version: 1)\n", false, "fixture");
         let scan = fixture.scan();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while fixture.app.world().get::<WriteRequest>(scan).is_none() {
@@ -575,10 +570,7 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
                     .dirty
             );
         }
-        let saved: ToolsManifest = toml::from_str(
-            &std::fs::read_to_string(crate::ToolStoreOps(&store).manifest_path()).unwrap(),
-        )
-        .unwrap();
+        let saved = ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path()).unwrap();
         assert_eq!(
             crate::ToolsManifestOps(&saved).contains("fixture", "observed"),
             interruption != "cancel",

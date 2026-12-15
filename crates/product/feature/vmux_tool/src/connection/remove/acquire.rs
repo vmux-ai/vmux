@@ -8,7 +8,8 @@ use super::{
     Active, Credential, CredentialLease, Failure, Idle, Manifest, Phase, PhaseState, Stage,
 };
 use crate::ToolStore;
-use crate::storage::{ReadRequest, ReadResult, StoreLease};
+use crate::driver::storage::{McpConfigLoaded, McpConfigStore};
+use crate::storage::StoreLease;
 
 pub(super) struct AcquirePlugin;
 
@@ -107,36 +108,33 @@ fn read_manifest(
         (
             Entity,
             &PhaseState,
-            Option<&ReadResult>,
-            Option<&ReadRequest>,
+            &ToolStore,
+            Option<&McpConfigLoaded>,
+            Option<&TaskError<McpConfigLoaded>>,
         ),
         (With<Active>, Idle),
     >,
     mut commands: Commands,
 ) {
-    for (entity, phase, result, pending) in &requests {
+    for (entity, phase, store, result, failure) in &requests {
         if !matches!(phase.0, Phase::Manifest) {
             continue;
         }
-        if let Some(result) = result {
-            commands.entity(entity).remove::<ReadResult>();
-            match &result.0 {
-                Ok(manifest) => {
-                    commands.entity(entity).insert((
-                        Manifest(Some(manifest.clone())),
-                        PhaseState(Phase::Credential),
-                    ));
-                }
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert((Failure(error.clone()), PhaseState(Phase::Complete)));
-                }
-            }
-        } else if pending.is_none() {
+        if let Some(error) = failure {
             commands
                 .entity(entity)
-                .insert(ReadRequest { retain_lease: true });
+                .remove::<TaskError<McpConfigLoaded>>()
+                .insert((Failure(error.to_string()), PhaseState(Phase::Complete)));
+        } else if let Some(loaded) = result {
+            commands.entity(entity).remove::<McpConfigLoaded>().insert((
+                Manifest(Some(loaded.0.clone())),
+                PhaseState(Phase::Credential),
+            ));
+        } else {
+            let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                McpConfigStore::read(&config_dir).map(McpConfigLoaded)
+            }));
         }
     }
 }
@@ -198,14 +196,14 @@ fn prepare(
         if !matches!(phase.0, Phase::Prepare) {
             continue;
         }
-        let configured = manifest.0.as_ref().unwrap().mcp.servers.get(&source.id);
+        let configured = manifest.0.as_ref().unwrap().servers.get(&source.id);
         let error = if current.single().ok() != Some(source.owner) {
             Some("MCP source Profile changed".into())
         } else if configured.is_none() {
             Some(format!("MCP server is not configured: {}", source.id))
-        } else if !super::super::McpCatalogServerOps(server).owns(configured.unwrap()) {
+        } else if !super::super::McpCatalogServerOps(server).owns_override(configured.unwrap()) {
             Some(format!(
-                "MCP server ID is already managed by tools.toml: {}",
+                "MCP server ID is already managed by mcp.ron: {}",
                 source.id
             ))
         } else {

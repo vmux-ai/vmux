@@ -113,18 +113,30 @@ impl Fixture {
             .world()
             .get::<McpCatalogServer>(self.server)
             .unwrap();
-        let mut manifest = ToolsManifest::default();
-        manifest.mcp.servers.insert(
+        let spec = crate::connection::McpCatalogServerOps(server).spec();
+        let mut config = crate::mcp_config::McpConfigFile::default();
+        config.servers.insert(
             server.id.clone(),
-            crate::connection::McpCatalogServerOps(server).manifest(),
+            crate::mcp_config::McpServerOverride::Define(spec.clone()),
         );
-        crate::ToolsManifestOps(&manifest)
-            .write_to(&crate::ToolStoreOps(&self.store).manifest_path())
-            .unwrap();
+        crate::driver::storage::McpConfigStore::write(
+            crate::ToolStoreOps(&self.store).config_dir(),
+            &config,
+        )
+        .unwrap();
+        let resolved = vec![crate::mcp_config::McpResolvedServer {
+            id: server.id.clone(),
+            enabled: true,
+            spec,
+            source: crate::mcp_config::McpConfigScope::Global,
+            trusted: true,
+            repo_root: None,
+            digest: None,
+        }];
         let store_lease = crate::ToolStoreOps(&self.store).lease().unwrap();
         let lease = future::block_on(self.access.transaction()).unwrap();
         self.app.world_mut().entity_mut(operation).insert((
-            SnapshotManifest(Ok(manifest)),
+            SnapshotMcp(Ok(resolved)),
             Reading,
             CredentialLease { _lease: lease },
             StoreLease {
@@ -195,7 +207,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             .get::<McpCatalogServer>(fixture.server)
             .unwrap(),
     )
-    .manifest();
+    .spec();
     let foreign = fixture
         .app
         .world_mut()
@@ -210,20 +222,37 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             super::super::McpServerClaim::default(),
         ))
         .id();
-    let mut manifest = ToolsManifest::default();
-    manifest.mcp.servers.insert("linear".into(), first.clone());
-    manifest.mcp.servers.insert("other".into(), first.clone());
-    manifest.mcp.servers.insert("custom".into(), first);
-    crate::ToolsManifestOps(&manifest)
-        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
-        .unwrap();
-    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let mut config = crate::mcp_config::McpConfigFile::default();
+    config.servers.insert(
+        "linear".into(),
+        crate::mcp_config::McpServerOverride::Define(first.clone()),
+    );
+    config.servers.insert(
+        "other".into(),
+        crate::mcp_config::McpServerOverride::Define(first.clone()),
+    );
+    config.servers.insert(
+        "custom".into(),
+        crate::mcp_config::McpServerOverride::Define(first),
+    );
+    crate::driver::storage::McpConfigStore::write(
+        crate::ToolStoreOps(&fixture.store).config_dir(),
+        &config,
+    )
+    .unwrap();
+    let mcp_path = crate::ToolStoreOps(&fixture.store).mcp_config_path();
+    let before = std::fs::read(&mcp_path).unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
         .world_mut()
         .entity_mut(operation)
-        .insert(ReadRequest { retain_lease: true });
+        .insert(SnapshotPaths {
+            config_dir: crate::ToolStoreOps(&fixture.store)
+                .config_dir()
+                .to_path_buf(),
+            profile_dir: fixture.directory.path().join("profile"),
+        });
     fixture.finish(operation);
     let first = fixture
         .app
@@ -257,28 +286,32 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
             .valid
     );
     assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
-    assert_eq!(
-        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
-        before
-    );
+    assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
 }
 
 #[test]
 fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentials() {
     let mut fixture = Fixture::new();
-    let mut manifest = ToolsManifest::default();
-    crate::ToolsManifestMut(&mut manifest).set_package("npm", "preserved", true);
-    crate::ToolsManifestOps(&manifest)
-        .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
-        .unwrap();
-    let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    let config = crate::mcp_config::McpConfigFile::default();
+    crate::driver::storage::McpConfigStore::write(
+        crate::ToolStoreOps(&fixture.store).config_dir(),
+        &config,
+    )
+    .unwrap();
+    let mcp_path = crate::ToolStoreOps(&fixture.store).mcp_config_path();
+    let before = std::fs::read(&mcp_path).unwrap();
     let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
         .world_mut()
         .entity_mut(operation)
-        .insert(ReadRequest { retain_lease: true });
+        .insert(SnapshotPaths {
+            config_dir: crate::ToolStoreOps(&fixture.store)
+                .config_dir()
+                .to_path_buf(),
+            profile_dir: fixture.directory.path().join("profile"),
+        });
     fixture.app.update();
     fixture.app.update();
     fixture
@@ -294,13 +327,16 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
             .get::<OperationRetained>(operation)
             .is_some()
     );
-    assert!(fixture.app.world().get::<ReadRequest>(operation).is_some());
+    assert!(
+        fixture
+            .app
+            .world()
+            .get::<vmux_ecs::IoTask<StoreLease>>(operation)
+            .is_some()
+    );
     drop(blocker);
     fixture.finish(operation);
-    assert_eq!(
-        std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
-        before
-    );
+    assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
     assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     assert_eq!(fixture.access.revision(), 0);
     assert!(
@@ -386,7 +422,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
     ] {
         let mut fixture = Fixture::new();
         let (operation, read, gate) = fixture.blocked_read("https://mcp.linear.app/mcp");
-        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+        let before = std::fs::read(crate::ToolStoreOps(&fixture.store).mcp_config_path()).unwrap();
         fixture
             .app
             .world_mut()
@@ -515,7 +551,7 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
         assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
         assert!(fixture.access.stable_revision().unwrap().is_multiple_of(2));
         assert_eq!(
-            std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
+            std::fs::read(crate::ToolStoreOps(&fixture.store).mcp_config_path()).unwrap(),
             before
         );
         assert!(
@@ -543,7 +579,7 @@ fn canceled_queued_credentials_never_start_native_storage() {
     let operation = fixture.snapshot();
     let lease = future::block_on(fixture.access.transaction()).unwrap();
     fixture.app.world_mut().entity_mut(operation).insert((
-        SnapshotManifest(Ok(ToolsManifest::default())),
+        SnapshotMcp(Ok(Vec::new())),
         Reading,
         OperationState::Canceled,
         CredentialLease { _lease: lease },
@@ -624,18 +660,21 @@ fn snapshot_from_an_old_profile_cannot_replace_current_global_observations() {
 #[test]
 fn failed_manifest_read_drains_without_credential_io_or_authorization() {
     let mut fixture = Fixture::new();
-    std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
-    std::fs::write(
-        crate::ToolStoreOps(&fixture.store).manifest_path(),
-        "version = 999\n",
-    )
-    .unwrap();
+    let config_dir = crate::ToolStoreOps(&fixture.store)
+        .config_dir()
+        .to_path_buf();
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let mcp_path = crate::ToolStoreOps(&fixture.store).mcp_config_path();
+    std::fs::write(&mcp_path, "(version: 999)\n").unwrap();
     let operation = fixture.snapshot();
     fixture
         .app
         .world_mut()
         .entity_mut(operation)
-        .insert(ReadRequest { retain_lease: true });
+        .insert(SnapshotPaths {
+            config_dir,
+            profile_dir: fixture.directory.path().join("profile"),
+        });
     fixture.finish(operation);
     assert!(
         !fixture
@@ -660,8 +699,8 @@ fn failed_manifest_read_drains_without_credential_io_or_authorization() {
     );
     assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     assert_eq!(
-        std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
-        "version = 999\n"
+        std::fs::read_to_string(&mcp_path).unwrap(),
+        "(version: 999)\n"
     );
     assert_eq!(fixture.access.revision(), 0);
 }
@@ -672,7 +711,7 @@ fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_
     let blocker = future::block_on(fixture.access.transaction()).unwrap();
     let operation = fixture.snapshot();
     fixture.app.world_mut().entity_mut(operation).insert((
-        SnapshotManifest(Ok(ToolsManifest::default())),
+        SnapshotMcp(Ok(Vec::new())),
         StoreLease {
             _lease: crate::ToolStoreOps(&fixture.store).lease().unwrap(),
         },

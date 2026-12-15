@@ -119,8 +119,8 @@ mod tests {
         assert!(RemoteFs::read_to_string(&oversized).is_err());
         assert!(AuthorizationFile::read(&oversized).is_err());
 
-        let auth = dir.path().join("authorizations.json");
-        let lock = auth.with_extension("json.lock");
+        let auth = dir.path().join("authorizations.ron");
+        let lock = dir.path().join(".authorizations.ron.lock");
         std::os::unix::fs::symlink(&regular, &lock).unwrap();
         assert!(AuthorizationFile::with_lock(&auth, || Ok(())).is_err());
     }

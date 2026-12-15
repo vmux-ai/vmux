@@ -4,6 +4,7 @@ use vmux_ecs::profile::CurrentProfile;
 
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
+use crate::preferences::codec::{StoredOnboarding, StoredSetupReply};
 
 pub(super) struct DraftPlugin;
 
@@ -97,23 +98,67 @@ impl DraftTitle<'_> {
 #[derive(Component)]
 pub(super) struct Entered;
 
+impl From<StoredOnboarding> for Draft {
+    fn from(stored: StoredOnboarding) -> Self {
+        let mut draft = Self {
+            schema: stored.schema,
+            agent_id: stored.agent_id,
+            session_id: stored.session_id,
+            paused: stored.paused,
+            setup_started: stored.setup_started,
+            replies: stored
+                .replies
+                .into_iter()
+                .map(|reply| SetupReply {
+                    label_key: reply.label_key,
+                    value: reply.value,
+                })
+                .collect(),
+            key_entry_requested: stored.key_entry_requested,
+            starting: false,
+            failed: false,
+            dirty: false,
+        };
+        if draft.schema != 2 {
+            draft.schema = 2;
+            draft.session_id.clear();
+            draft.dirty = true;
+        }
+        draft
+    }
+}
+
+impl From<&Draft> for StoredOnboarding {
+    fn from(draft: &Draft) -> Self {
+        Self {
+            schema: draft.schema,
+            agent_id: draft.agent_id.clone(),
+            session_id: draft.session_id.clone(),
+            paused: draft.paused,
+            setup_started: draft.setup_started,
+            replies: draft
+                .replies
+                .iter()
+                .map(|reply| StoredSetupReply {
+                    label_key: reply.label_key.clone(),
+                    value: reply.value.clone(),
+                })
+                .collect(),
+            key_entry_requested: draft.key_entry_requested,
+        }
+    }
+}
+
 fn load(profile: CurrentProfile, mut commands: Commands) {
     let draft = match profile.paths() {
         Some(paths) => {
-            let path = paths.profile().join("onboarding.json");
-            match crate::driver::preferences::OnboardingFile::read_bounded(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Draft>(&bytes).ok())
-            {
-                Some(mut draft) => {
-                    if draft.schema != 2 {
-                        draft.schema = 2;
-                        draft.session_id.clear();
-                        draft.dirty = true;
-                    }
-                    draft
+            let path = paths.storage().session_preferences();
+            match crate::driver::preferences::OnboardingFile::load_onboarding(&path) {
+                Ok(stored) => Draft::from(stored),
+                Err(error) => {
+                    tracing::warn!("agent setup could not be loaded: {error}");
+                    Draft::default()
                 }
-                None => Draft::default(),
             }
         }
         None => Draft::default(),
@@ -161,12 +206,11 @@ fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
     let Some(paths) = profile.paths() else {
         return;
     };
-    let result = serde_json::to_vec(&*draft)
-        .map_err(|error| error.to_string())
-        .and_then(|bytes| {
-            vmux_path::AtomicFile::write(paths.profile().join("onboarding.json"), &bytes)
-                .map_err(|error| error.to_string())
-        });
+    let stored = StoredOnboarding::from(&*draft);
+    let result = crate::driver::preferences::OnboardingFile::save_onboarding(
+        &paths.storage().session_preferences(),
+        &stored,
+    );
     match result {
         Ok(()) => draft.dirty = false,
         Err(error) => tracing::warn!("agent setup could not be saved: {error}"),

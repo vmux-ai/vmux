@@ -7,7 +7,7 @@ use tracing::warn;
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
 use vmux_job::{JobOwner, JobOwnerOps, JobPlugin, JobRequest, JobResult, JobSet};
 
-use super::codec::{Content, Json};
+use super::codec::{Codec, Content};
 use super::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
 use crate::driver::approval::{FileJob, ScopeJob};
 
@@ -105,7 +105,7 @@ fn write(
         let Some(path) = state.path.clone() else {
             continue;
         };
-        let bytes = match Json::encode(grants.records(file)) {
+        let bytes = match Codec::encode(grants.records(file)) {
             Ok(bytes) => bytes,
             Err(error) => {
                 state.write_failed = true;
@@ -317,7 +317,7 @@ impl Command for FlushFile {
             return;
         }
         let bytes = match world
-            .run_system_once(move |grants: Records| Json::encode(grants.records(file)))
+            .run_system_once(move |grants: Records| Codec::encode(grants.records(file)))
         {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(error)) => {

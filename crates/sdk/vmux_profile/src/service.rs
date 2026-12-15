@@ -110,6 +110,10 @@ impl RemotePaths {
     }
 
     pub fn authorizations(&self) -> PathBuf {
+        self.service.runtime_file("remote-authorizations.ron")
+    }
+
+    pub fn legacy_authorizations(&self) -> PathBuf {
         self.service.runtime_file("remote-authorizations")
     }
 
@@ -187,8 +191,14 @@ mod tests {
     #[test]
     fn remote_authorizations_use_profile_file_name() {
         let path = RemotePaths::current().authorizations();
+        assert!(
+            path.file_name()
+                .and_then(|value| value.to_str())
+                .is_some_and(|name| name.ends_with(".remote-authorizations.ron"))
+        );
+        let legacy = RemotePaths::current().legacy_authorizations();
         assert_eq!(
-            path.extension().and_then(|value| value.to_str()),
+            legacy.extension().and_then(|value| value.to_str()),
             Some("remote-authorizations")
         );
     }

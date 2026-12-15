@@ -211,7 +211,7 @@ impl EngineClient {
         let _start = self.lock_named("start.lock")?;
         preparation.check()?;
         if self.status().running {
-            let saved = Settings::load(&settings.directory.join("settings.json"))?;
+            let saved = Settings::load(&settings.directory.join("settings.ron"))?;
             if saved != settings {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -228,7 +228,7 @@ impl EngineClient {
         let mut command = Command::new(Executable::named(helper, &settings, "")?);
         command
             .arg("run")
-            .arg(settings.directory.join("settings.json"))
+            .arg(settings.directory.join("settings.ron"))
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);

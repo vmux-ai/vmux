@@ -129,8 +129,8 @@ impl Default for Source {
     fn default() -> Self {
         Self(
             vmux_profile::ProfilePaths::current()
-                .shared_data()
-                .join("containers/settings.json"),
+                .storage()
+                .container_settings(),
         )
     }
 }

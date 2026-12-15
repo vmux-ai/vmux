@@ -248,7 +248,7 @@ fn project(
             }
             let managed = match provider.id.id() {
                 "dotfiles" => manifest.desired.dotfiles.packages.contains(&id.0),
-                "mcp" => observed_managed || manifest.desired.mcp.servers.contains_key(&id.0),
+                "mcp" => observed_managed,
                 _ => crate::ToolsManifestOps(&manifest.desired).contains(provider.id.id(), &id.0),
             };
             let operations = if package {
@@ -325,7 +325,7 @@ fn publish(
                     name: id,
                     icon: None,
                     version: None,
-                    detail: "Declared in tools.toml".into(),
+                    detail: "Declared in tools.ron".into(),
                     status: ToolStatus::Missing,
                     managed: true,
                     operations: vec![ToolOperationKind::Install, ToolOperationKind::Forget],

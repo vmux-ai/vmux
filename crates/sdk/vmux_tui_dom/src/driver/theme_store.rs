@@ -110,13 +110,39 @@ impl ThemeStore {
         let Some(path) = Self::path() else {
             return Ok(None);
         };
-        let bytes = match Self::read_regular_bounded(&path, MAX_CONFIG_BYTES) {
+        match Self::read_regular_bounded(&path, MAX_CONFIG_BYTES) {
+            Ok(bytes) => {
+                let text = std::str::from_utf8(&bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                let prefs = ron::from_str::<StoredPreferences>(text)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                Ok(Some(prefs))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                Self::migrate_legacy_json(&path)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn migrate_legacy_json(canonical: &Path) -> io::Result<Option<StoredPreferences>> {
+        if canonical.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Ok(None);
+        }
+        let legacy = canonical.with_extension("json");
+        let bytes = match Self::read_regular_bounded(&legacy, MAX_CONFIG_BYTES) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+            Err(_) => return Ok(None),
         };
-        let prefs = serde_json::from_slice::<StoredPreferences>(&bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let Ok(prefs) = serde_json::from_slice::<StoredPreferences>(&bytes) else {
+            return Ok(None);
+        };
+        if Self::write_stored_at(canonical, &prefs).is_ok() {
+            let mut backup = legacy.as_os_str().to_os_string();
+            backup.push(".migrated");
+            let _ = fs::rename(&legacy, Path::new(&backup));
+        }
         Ok(Some(prefs))
     }
 
@@ -157,8 +183,16 @@ impl ThemeStore {
         let Some(path) = Self::path() else {
             return Ok(());
         };
-        let payload = serde_json::to_vec_pretty(prefs).map_err(io::Error::other)?;
-        Self::write_atomic_no_symlink(&path, &payload)
+        Self::write_stored_at(&path, prefs)
+    }
+
+    fn write_stored_at(path: &Path, prefs: &StoredPreferences) -> io::Result<()> {
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut text = ron::ser::to_string_pretty(prefs, pretty).map_err(io::Error::other)?;
+        text.push('\n');
+        Self::write_atomic_no_symlink(path, text.as_bytes())
     }
 
     fn write_atomic_no_symlink(path: &Path, payload: &[u8]) -> io::Result<()> {
@@ -176,7 +210,7 @@ impl ThemeStore {
         let mut attempt = 0u32;
         let (temp, mut file) = loop {
             let seq = NEXT_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-            let temp = path.with_extension(format!("{}.{seq}.json.tmp", std::process::id()));
+            let temp = path.with_extension(format!("{}.{seq}.ron.tmp", std::process::id()));
             match fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -208,7 +242,7 @@ impl ThemeStore {
             return Some(PathBuf::from(path));
         }
         let home = std::env::var_os("HOME")?;
-        Some(PathBuf::from(home).join(".vmux/cli/tui.json"))
+        Some(PathBuf::from(home).join(".vmux/cli/tui.ron"))
     }
 
     fn shared_settings_path() -> Option<PathBuf> {

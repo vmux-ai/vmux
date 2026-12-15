@@ -1,5 +1,8 @@
 use std::path::Path;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
 pub(crate) struct CredentialsFile;
 
 impl CredentialsFile {
@@ -8,6 +11,39 @@ impl CredentialsFile {
     pub(crate) fn read(path: &Path) -> Result<Option<String>, String> {
         vmux_path::BoundedFile::read_optional_regular_to_string(path, Self::MAX_CREDENTIALS_BYTES)
             .map_err(|error| error.to_string())
+    }
+
+    pub(crate) fn load_ron_or_migrate_json<T: DeserializeOwned + Serialize>(
+        path: &Path,
+    ) -> Result<Option<T>, String> {
+        if let Some(raw) = Self::read(path)? {
+            return ron::from_str(&raw)
+                .map(Some)
+                .map_err(|error| error.to_string());
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Ok(None);
+        }
+        let legacy = path.with_extension("json");
+        let Some(raw) = Self::read(&legacy)? else {
+            return Ok(None);
+        };
+        let parsed = match serde_json::from_str::<T>(&raw) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                tracing::warn!(
+                    "failed to migrate legacy pairing file {}: {error}; leaving untouched",
+                    legacy.display()
+                );
+                return Ok(None);
+            }
+        };
+        if CredentialsFileIo(path).save_ron(&parsed).is_ok() {
+            let mut backup = legacy.as_os_str().to_os_string();
+            backup.push(".migrated");
+            let _ = std::fs::rename(&legacy, Path::new(&backup));
+        }
+        Ok(Some(parsed))
     }
 
     pub(crate) fn write(path: &Path, body: &[u8]) -> Result<(), String> {
@@ -20,6 +56,25 @@ impl CredentialsFile {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error.to_string()),
         }
+    }
+}
+
+pub(crate) struct CredentialsFileIo<'a>(pub(crate) &'a Path);
+
+impl CredentialsFileIo<'_> {
+    pub(crate) fn save_ron<T: Serialize>(&self, value: &T) -> Result<(), String> {
+        let body = format!(
+            "{}\n",
+            ron::ser::to_string_pretty(
+                value,
+                ron::ser::PrettyConfig::new()
+                    .struct_names(false)
+                    .separate_tuple_members(true),
+            )
+            .map_err(|error| error.to_string())?
+        );
+        vmux_path::AtomicFile::write_private(self.0, body.as_bytes())
+            .map_err(|error| error.to_string())
     }
 }
 

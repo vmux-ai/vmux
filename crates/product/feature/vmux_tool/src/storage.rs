@@ -24,8 +24,7 @@ impl Plugin for StoragePlugin {
             vmux_runner::WinitWakePlugin,
             IoTaskPlugin::<(
                 StoreLease,
-                driver::Probe,
-                driver::Moved,
+                driver::Migrated,
                 driver::ManifestBytes,
                 driver::Brewfile,
                 driver::ManifestWritten,
@@ -66,8 +65,7 @@ struct RetainedHere;
 
 type Idle = (
     Without<IoTask<StoreLease>>,
-    Without<IoTask<driver::Probe>>,
-    Without<IoTask<driver::Moved>>,
+    Without<IoTask<driver::Migrated>>,
     Without<IoTask<driver::ManifestBytes>>,
     Without<IoTask<driver::Brewfile>>,
     Without<IoTask<driver::ManifestWritten>>,

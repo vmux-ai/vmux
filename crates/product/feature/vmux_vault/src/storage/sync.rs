@@ -146,21 +146,17 @@ impl VaultSync {
 }
 
 impl ManagedPath<'_> {
-    const IGNORED_ROOTS: [&'static str; 9] = [
-        "agents",
-        "extensions",
-        "lsp",
-        "local",
-        "profiles",
-        "projects",
-        "spaces",
-        "workspace",
-        "worktrees",
-    ];
-
     pub(super) fn ignored(&self) -> bool {
-        if self.0.file_name().is_some_and(|name| name == ".DS_Store") {
-            return true;
+        if let Some(name) = self.0.file_name().and_then(|value| value.to_str()) {
+            if name == ".DS_Store" {
+                return true;
+            }
+            if vmux_profile::VAULT_IGNORED_SUFFIXES
+                .iter()
+                .any(|suffix| name.ends_with(suffix))
+            {
+                return true;
+            }
         }
         if self.0.components().any(|component| {
             matches!(
@@ -178,7 +174,7 @@ impl ManagedPath<'_> {
                 Component::Normal(value) => value.to_str(),
                 _ => None,
             });
-        first.is_some_and(|name| Self::IGNORED_ROOTS.contains(&name))
+        first.is_some_and(|name| vmux_profile::VAULT_IGNORED_ROOTS.contains(&name))
     }
 }
 

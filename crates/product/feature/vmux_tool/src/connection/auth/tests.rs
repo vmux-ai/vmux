@@ -3,7 +3,6 @@ use std::net::TcpListener;
 use std::time::Duration;
 
 use super::*;
-use crate::storage::WriteResult;
 use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
@@ -274,7 +273,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
                 directory.path().join("config"),
                 directory.path().join("home"),
             ),
-            OriginalManifest(Some(ToolsManifest::default())),
+            OriginalManifest(Some(crate::mcp_config::McpConfigFile::default())),
             AuthorizationServer {
                 authorization_endpoint: "https://auth.example/authorize".into(),
                 token_endpoint: "https://auth.example/token".into(),
@@ -291,7 +290,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
                 expires_in: None,
                 scope: None,
             },
-            (CredentialWritten, WriteResult(Ok(()))),
+            (CredentialWritten, crate::driver::storage::McpConfigWritten),
         ))
         .id();
     app.update();
@@ -531,24 +530,25 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    let mut original = ToolsManifest::default();
-    original.mcp.servers.insert(
+    let mut original = crate::mcp_config::McpConfigFile::default();
+    original.servers.insert(
         "preserved".into(),
-        super::super::McpServerManifest {
-            transport: crate::McpTransport::Http,
-            command: None,
-            args: Vec::new(),
-            env: Default::default(),
-            cwd: None,
-            url: Some("https://preserved.example/mcp".into()),
+        crate::mcp_config::McpServerOverride::Define(crate::mcp_config::McpServerSpec::Http {
+            url: "https://preserved.example/mcp".into(),
             headers: Default::default(),
             header_env: Default::default(),
             bearer_token_env_var: None,
-        },
+            auth: crate::mcp_config::McpAuthSpec::None,
+            enabled: true,
+            agents: Vec::new(),
+            disclosure: crate::McpDisclosure::Compact,
+        }),
     );
-    crate::ToolsManifestOps(&original)
-        .write_to(&crate::ToolStoreOps(&store).manifest_path())
-        .unwrap();
+    crate::driver::storage::McpConfigStore::write(
+        crate::ToolStoreOps(&store).config_dir(),
+        &original,
+    )
+    .unwrap();
     let access = McpCredentialAccess::default();
     let transaction = future::block_on(access.transaction()).unwrap();
     let store_lease = future::block_on(crate::ToolStoreOps(&store).lease_async());
@@ -602,10 +602,12 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         ))
         .id();
     let mut corrupted = original.clone();
-    corrupted.mcp.servers.clear();
-    crate::ToolsManifestOps(&corrupted)
-        .write_to(&crate::ToolStoreOps(&store).manifest_path())
-        .unwrap();
+    corrupted.servers.clear();
+    crate::driver::storage::McpConfigStore::write(
+        crate::ToolStoreOps(&store).config_dir(),
+        &corrupted,
+    )
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     while app.world().get::<Active>(operation).is_some() {
         app.update();
@@ -613,11 +615,10 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
-        ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
+        crate::driver::storage::McpConfigStore::read(crate::ToolStoreOps(&store).config_dir())
             .unwrap()
-            .mcp
             .servers,
-        original.mcp.servers
+        original.servers
     );
     assert_eq!(
         app.world().get::<OperationState>(operation),
@@ -679,7 +680,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
             },
             store,
             Credentials(credentials.clone()),
-            OriginalManifest(Some(ToolsManifest::default())),
+            OriginalManifest(Some(crate::mcp_config::McpConfigFile::default())),
             AuthorizationServer {
                 authorization_endpoint: "https://auth.example/authorize".into(),
                 token_endpoint: "https://auth.example/token".into(),

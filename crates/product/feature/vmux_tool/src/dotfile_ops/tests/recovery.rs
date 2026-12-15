@@ -592,6 +592,7 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
     for occupied in [false, true] {
         let mut fixture = Fixture::new();
         if occupied {
+            std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
             std::fs::write(
                 crate::ToolStoreOps(&fixture.store).dotfiles_dir(),
                 b"foreign catalog",

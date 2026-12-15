@@ -6,7 +6,7 @@ use vmux_job::{JobRequest, JobResult};
 use super::*;
 use crate::ToolOperationSucceeded;
 
-struct McpFixture {
+struct ForgetFixture {
     app: App,
     directory: tempfile::TempDir,
     store: ToolStore,
@@ -14,14 +14,13 @@ struct McpFixture {
     provider: Entity,
 }
 
-impl McpFixture {
+impl ForgetFixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let store = ToolStore::new(directory.path(), directory.path());
-        let manifest: ToolsManifest = toml::from_str(
-            "version = 1\n[mcp.servers.keep]\ntransport = 'stdio'\ncommand = 'keep'\n[mcp.servers.'-remove']\ntransport = 'stdio'\ncommand = 'remove'\n",
-        )
-        .unwrap();
+        let mut manifest = ToolsManifest::default();
+        crate::ToolsManifestMut(&mut manifest).set_package("npm", "keep", true);
+        crate::ToolsManifestMut(&mut manifest).set_package("npm", "remove", true);
         crate::ToolsManifestOps(&manifest)
             .write_to(&crate::ToolStoreOps(&store).manifest_path())
             .unwrap();
@@ -30,7 +29,7 @@ impl McpFixture {
             bevy::app::TaskPoolPlugin::default(),
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::ToolRuntimePlugin,
-            crate::mcp::McpToolPlugin,
+            crate::npm::NpmToolPlugin,
         ));
         let source = app
             .world_mut()
@@ -47,7 +46,7 @@ impl McpFixture {
             .world_mut()
             .query::<(Entity, &ToolProviderId)>()
             .iter(app.world())
-            .find(|(_, id)| id.0.is("mcp"))
+            .find(|(_, id)| id.0.is("npm"))
             .unwrap()
             .0;
         Self {
@@ -63,12 +62,12 @@ impl McpFixture {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("test.mcp.forget").unwrap(),
+                Operation::bundle("test.npm.forget").unwrap(),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
                 ToolOperationRequest(ToolForgetRequest {
-                    provider: ToolProvider::new("mcp"),
-                    id: "-remove".into(),
+                    provider: ToolProvider::new("npm"),
+                    id: "remove".into(),
                 }),
             ))
             .id()
@@ -102,7 +101,7 @@ impl McpFixture {
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "MCP configuration did not drain"
+                "package configuration did not drain"
             );
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -110,8 +109,8 @@ impl McpFixture {
 }
 
 #[test]
-fn mcp_forget_commits_configuration_through_the_registered_store_systems() {
-    let mut fixture = McpFixture::new();
+fn package_forget_commits_configuration_through_the_registered_store_systems() {
+    let mut fixture = ForgetFixture::new();
     let request = fixture.forget();
     fixture.finish(request);
     assert!(
@@ -121,21 +120,16 @@ fn mcp_forget_commits_configuration_through_the_registered_store_systems() {
             .get::<ToolOperationSucceeded>(request)
             .is_some()
     );
-    let manifest: ToolsManifest = toml::from_str(
-        &std::fs::read_to_string(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        manifest.mcp.servers.keys().cloned().collect::<Vec<_>>(),
-        ["keep"]
-    );
+    let manifest =
+        ToolsManifest::read(&crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
+    assert_eq!(manifest.packages["npm"], ["keep"]);
     assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
 }
 
 #[test]
-fn mcp_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
+fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners() {
     for interruption in ["cancel", "store", "provider", "requester"] {
-        let mut fixture = McpFixture::new();
+        let mut fixture = ForgetFixture::new();
         let before = std::fs::read(crate::ToolStoreOps(&fixture.store).manifest_path()).unwrap();
         let blocker = crate::ToolStoreOps(&fixture.store).lease().unwrap();
         let request = fixture.forget();
@@ -398,7 +392,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
             let mut fixture = Fixture::new(provider);
             if matches!(operation, "uninstall" | "forget") {
                 let source = format!(
-                    "version = 1\n[packages]\n{provider} = ['alpha', 'keep']\nunrelated = ['other']\n"
+                    "(version: 1, packages: {{\"{provider}\": [\"alpha\", \"keep\"], \"unrelated\": [\"other\"]}})\n"
                 );
                 std::fs::write(crate::ToolStoreOps(&fixture.store).manifest_path(), source)
                     .unwrap();

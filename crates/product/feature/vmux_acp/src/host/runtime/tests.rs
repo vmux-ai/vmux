@@ -290,7 +290,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
         .truncate(false)
         .read(true)
         .write(true)
-        .open(directory.path().join(".agent-modes.json.lock"))
+        .open(directory.path().join(".session-preferences.ron.lock"))
         .unwrap();
     lock.lock().unwrap();
     let mut app = App::new();

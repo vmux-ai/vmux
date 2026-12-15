@@ -7,7 +7,6 @@ use vmux_ecs::{Operation, OperationRetained};
 use vmux_job::{BlockingCancellation, Job, JobPlugin, JobRequest, JobResult};
 
 use super::{LayerKind, McpResolveRequest, McpResolveResult, Stage};
-use crate::ToolsManifest;
 use crate::io::ReadFile;
 use crate::mcp_config::{McpConfigFile, McpLayerInput, McpTrustStore, McpWorkspaceRoot};
 
@@ -32,7 +31,8 @@ struct WorkspaceReady(Option<McpWorkspaceRoot>);
 
 #[derive(Clone)]
 struct ResolveWorkspaceRoot {
-    cwd: PathBuf,
+    config_dir: PathBuf,
+    cwd: Option<PathBuf>,
 }
 
 impl Job for ResolveWorkspaceRoot {
@@ -42,7 +42,8 @@ impl Job for ResolveWorkspaceRoot {
         if BlockingCancellation::canceled() {
             return Err("workspace root lookup canceled".into());
         }
-        Ok(McpWorkspaceRoot::resolve(&self.cwd))
+        let _ = crate::driver::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir);
+        Ok(self.cwd.as_deref().and_then(McpWorkspaceRoot::resolve))
     }
 }
 
@@ -94,12 +95,6 @@ impl LayerReadOps<'_> {
 
     fn parse_text(&self, text: &str, path: &Path, input: &mut McpLayerInput) {
         match self.0.kind {
-            LayerKind::Legacy => match toml::from_str::<ToolsManifest>(text) {
-                Ok(manifest) => input.legacy = McpConfigFile::from_legacy(&manifest.mcp),
-                Err(error) => input
-                    .diagnostics
-                    .push(format!("{}: {error}", path.display())),
-            },
             LayerKind::Trust => match McpTrustStore::parse(text) {
                 Ok(store) => input.trust = store,
                 Err(error) => input
@@ -113,7 +108,7 @@ impl LayerReadOps<'_> {
                     LayerKind::Project => input.project = config,
                     LayerKind::PrimaryLocal => input.primary_local = config,
                     LayerKind::WorktreeLocal => input.worktree_local = config,
-                    LayerKind::Legacy | LayerKind::Trust => {}
+                    LayerKind::Trust => {}
                 },
                 Err(error) => input
                     .diagnostics
@@ -132,18 +127,17 @@ fn start(
 ) {
     for (entity, request) in &requests {
         commands.entity(entity).insert(ResolveStarted);
-        if let Some(cwd) = &request.cwd {
-            commands.spawn((
-                Name::new("MCP workspace lookup"),
-                Operation::bundle("tool.mcp.workspace").unwrap().running(),
-                OperationRetained,
-                ChildOf(entity),
-                ResolveWorkspaceJob,
-                JobRequest(ResolveWorkspaceRoot { cwd: cwd.clone() }),
-            ));
-        } else {
-            commands.entity(entity).insert(WorkspaceReady(None));
-        }
+        commands.spawn((
+            Name::new("MCP workspace lookup"),
+            Operation::bundle("tool.mcp.workspace").unwrap().running(),
+            OperationRetained,
+            ChildOf(entity),
+            ResolveWorkspaceJob,
+            JobRequest(ResolveWorkspaceRoot {
+                config_dir: request.config_dir.clone(),
+                cwd: request.cwd.clone(),
+            }),
+        ));
     }
 }
 

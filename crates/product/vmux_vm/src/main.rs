@@ -55,7 +55,7 @@ impl Invocation {
         if matches!(self.command.as_str(), "network" | "native" | "run") {
             return Settings::load(&self.path);
         }
-        let path = self.path.join("settings.json");
+        let path = self.path.join("settings.ron");
         if path.exists() {
             Settings::load(&path)
         } else {

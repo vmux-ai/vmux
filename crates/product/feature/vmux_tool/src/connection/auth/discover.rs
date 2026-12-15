@@ -3,11 +3,12 @@ use vmux_ecs::{IoTask, TaskError};
 
 use super::super::McpCatalogServer;
 use super::{Active, Idle, Phase, PhaseState, PrimaryFailure, Stage};
+use crate::ToolStore;
 use crate::driver::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
     OauthCallbackDriver, OauthTransport as Http, OauthTransportOps, ProtectedResource,
 };
-use crate::storage::{ReadRequest, ReadResult};
+use crate::driver::storage::{McpConfigLoaded, McpConfigStore};
 
 pub(super) struct DiscoverPlugin;
 
@@ -27,38 +28,37 @@ fn inspect(
         (
             Entity,
             &PhaseState,
+            &ToolStore,
             &McpCatalogServer,
-            Option<&ReadResult>,
-            Option<&ReadRequest>,
+            Option<&McpConfigLoaded>,
+            Option<&TaskError<McpConfigLoaded>>,
         ),
         (With<Active>, Idle),
     >,
     mut commands: Commands,
 ) {
-    for (entity, phase, server, result, pending) in &requests {
+    for (entity, phase, store, server, result, failure) in &requests {
         if !matches!(phase.0, Phase::Inspect) {
             continue;
         }
-        if let Some(result) = result {
-            let error = match &result.0 {
-                Err(error) => Some(error.clone()),
-                Ok(manifest)
-                    if manifest
-                        .mcp
-                        .servers
-                        .get(&server.id)
-                        .is_some_and(|configured| {
-                            !super::super::McpCatalogServerOps(server).owns(configured)
-                        }) =>
-                {
-                    Some(format!(
-                        "MCP server ID is already managed by tools.toml: {}",
-                        server.id
-                    ))
-                }
-                Ok(_) => None,
-            };
-            commands.entity(entity).remove::<ReadResult>();
+        if let Some(error) = failure {
+            commands
+                .entity(entity)
+                .remove::<TaskError<McpConfigLoaded>>()
+                .insert((
+                    PrimaryFailure(error.to_string()),
+                    PhaseState(Phase::Complete),
+                ));
+        } else if let Some(loaded) = result {
+            let error = loaded
+                .0
+                .servers
+                .get(&server.id)
+                .is_some_and(|configured| {
+                    !super::super::McpCatalogServerOps(server).owns_override(configured)
+                })
+                .then(|| format!("MCP server ID is already managed by mcp.ron: {}", server.id));
+            commands.entity(entity).remove::<McpConfigLoaded>();
             if let Some(error) = error {
                 commands
                     .entity(entity)
@@ -66,10 +66,11 @@ fn inspect(
             } else {
                 commands.entity(entity).insert(PhaseState(Phase::Bind));
             }
-        } else if pending.is_none() {
-            commands.entity(entity).insert(ReadRequest {
-                retain_lease: false,
-            });
+        } else {
+            let config_dir = crate::ToolStoreOps(store).config_dir().to_path_buf();
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                McpConfigStore::read(&config_dir).map(McpConfigLoaded)
+            }));
         }
     }
 }

@@ -31,6 +31,8 @@ mod safety_guards;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
+#[path = "conventions/storage_layout.rs"]
+mod storage_layout;
 #[path = "conventions/ui_state.rs"]
 mod ui_state;
 #[path = "conventions/ui_tokens.rs"]

@@ -92,6 +92,7 @@ fn physical_import_copies_all_packages_before_committing_and_cleans_staging() {
     crate::ToolsManifestOps(&manifest)
         .write_to(&crate::ToolStoreOps(&fixture.store).manifest_path())
         .unwrap();
+    std::fs::create_dir_all(crate::ToolStoreOps(&fixture.store).root()).unwrap();
     std::fs::write(&brewfile, expected).unwrap();
     let input = fixture.input();
     let request = fixture.import(input.clone());

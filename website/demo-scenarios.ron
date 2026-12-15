@@ -620,7 +620,16 @@
         (slug: "feature-start-page", space_name: Some("Work"), url: "vmux://start/", kind: "start", output: "website/public/screenshots/feature-start-page.png", wait_sec: 3.0, expect: Some((urls_contain: ["vmux://start/"], dom_contains: ["vmux"], dom_absent: ["API KEY REQUIRED", "panicked at"], zero_errors: true))),
         (slug: "feature-onboarding", space_name: Some("Work"), url: "vmux://start/onboarding/agent", kind: "start", output: "website/public/screenshots/feature-onboarding.png", wait_sec: 2.5, expect: Some((urls_contain: ["vmux://start/onboarding/agent"], dom_contains: ["Claude Code", "Codex"], dom_absent: ["panicked at"], zero_errors: true))),
         (slug: "feature-tools-acp", space_name: Some("Work"), url: "vmux://tools/acp", kind: "tools", output: "website/public/screenshots/feature-tools-acp.png", wait_sec: 2.5, expect: Some((urls_contain: ["vmux://tools/acp"], dom_contains: ["ACP"], dom_absent: ["panicked at"], zero_errors: true))),
-        (slug: "feature-connectors", space_name: Some("Work"), url: "vmux://tools/connectors", kind: "tools", output: "website/public/screenshots/feature-connectors.png", wait_sec: 2.5, expect: Some((urls_contain: ["vmux://tools/connectors"], dom_contains: ["GitHub", "Linear"], dom_absent: ["panicked at"], zero_errors: true))),
+        (
+            slug: "feature-connectors",
+            space_name: Some("Work"),
+            url: "vmux://tools/connectors",
+            kind: "tools",
+            output: "website/public/screenshots/feature-connectors.png",
+            wait_sec: 2.5,
+            mcp_ron: Some("(\n  version: 1,\n  servers: {\n    \"context7\": Define(Http(\n      url: \"https://mcp.context7.com/mcp\",\n    )),\n    \"filesystem\": Define(Stdio(\n      command: \"npx\",\n      args: [\n        \"-y\",\n        \"@modelcontextprotocol/server-filesystem\",\n      ],\n    )),\n  },\n)\n"),
+            expect: Some((urls_contain: ["vmux://tools/connectors"], dom_contains: ["GitHub", "Linear", "context7", "filesystem"], dom_absent: ["panicked at"], zero_errors: true)),
+        ),
         (
             slug: "feature-tools-mcp",
             space_name: Some("Work"),

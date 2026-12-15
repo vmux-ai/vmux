@@ -450,12 +450,33 @@ fn managed_path_filter_includes_authored_vault_content_only() {
     let root = storage.root();
 
     assert!(storage.manages(&root.join("settings.ron")));
+    assert!(storage.manages(&root.join("tools.ron")));
+    assert!(storage.manages(&root.join("mcp.ron")));
+    assert!(storage.manages(&root.join("cli/tui.ron")));
     assert!(storage.manages(&root.join("knowledge/note.md")));
     assert!(storage.manages(&root.join("tools/Brewfile")));
+    assert!(!storage.manages(&root.join("mcp.local.ron")));
+    assert!(!storage.manages(&root.join("tools/tools.toml.migrated")));
+    assert!(!storage.manages(&root.join(".tools.ron.lock")));
+    assert!(!storage.manages(&root.join("settings.ron.tmp")));
     assert!(!storage.manages(&root.join("workspace/repo/file.rs")));
     assert!(!storage.manages(&root.join("profiles/personal/store.ron")));
     assert!(!storage.manages(&root.join("knowledge/.DS_Store")));
     assert!(!storage.manages(&root.join("knowledge/.git/config")));
     assert!(!storage.manages(&root.join("knowledge/.git/hooks/pre-commit.sample")));
     assert!(!storage.manages(&root.join("nested/.vmux-vault/state.ron")));
+
+    for entry in vmux_profile::STORAGE_CATALOG {
+        if entry.scope != vmux_profile::StorageScope::Config {
+            continue;
+        }
+        let expected = entry.vault_sync == vmux_profile::VaultSyncPolicy::Synced;
+        assert_eq!(
+            storage.manages(&root.join(entry.relative_path)),
+            expected,
+            "vault sync mismatch for catalog entry {} ({})",
+            entry.id,
+            entry.relative_path
+        );
+    }
 }

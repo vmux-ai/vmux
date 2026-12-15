@@ -1,7 +1,9 @@
 use super::auth::{Credentials, Source};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
+use crate::ToolStore;
+use crate::driver::storage::{McpConfigLoaded, McpConfigWritten};
+use crate::mcp_config::McpConfigFile;
 use crate::storage::StoreLease;
-use crate::{ToolStore, ToolsManifest};
 use bevy::prelude::*;
 use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
@@ -21,6 +23,8 @@ impl Plugin for RemovePlugin {
                 Credential,
                 CredentialRemoved,
                 CredentialRestored,
+                McpConfigLoaded,
+                McpConfigWritten,
             )>::default(),
             acquire::AcquirePlugin,
             apply::ApplyPlugin,
@@ -64,6 +68,8 @@ type Idle = (
     Without<IoTask<Credential>>,
     Without<IoTask<CredentialRemoved>>,
     Without<IoTask<CredentialRestored>>,
+    Without<IoTask<McpConfigLoaded>>,
+    Without<IoTask<McpConfigWritten>>,
 );
 #[derive(Component)]
 struct Failure(String);
@@ -72,7 +78,7 @@ struct CredentialLease {
     _lease: McpCredentialTransaction,
 }
 #[derive(Component)]
-struct Manifest(Option<ToolsManifest>);
+struct Manifest(Option<McpConfigFile>);
 #[derive(Component)]
 struct Credential(Option<McpOauthCredentials>);
 #[derive(Component)]
@@ -179,14 +185,18 @@ mod tests {
             scopes: Vec::new(),
             ..Default::default()
         };
-        let mut original = ToolsManifest::default();
-        original.mcp.servers.insert(
+        let mut original = McpConfigFile::default();
+        original.servers.insert(
             server.id.clone(),
-            crate::connection::McpCatalogServerOps(&server).manifest(),
+            crate::mcp_config::McpServerOverride::Define(
+                crate::connection::McpCatalogServerOps(&server).spec(),
+            ),
         );
-        crate::ToolsManifestOps(&ToolsManifest::default())
-            .write_to(&crate::ToolStoreOps(&store).manifest_path())
-            .unwrap();
+        crate::driver::storage::McpConfigStore::write(
+            crate::ToolStoreOps(&store).config_dir(),
+            &McpConfigFile::default(),
+        )
+        .unwrap();
         let access = McpCredentialAccess::default();
         let transaction = future::block_on(access.transaction()).unwrap();
         let store_lease = future::block_on(crate::ToolStoreOps(&store).lease_async());
@@ -240,11 +250,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            ToolsManifest::read(&crate::ToolStoreOps(&store).manifest_path())
+            crate::driver::storage::McpConfigStore::read(crate::ToolStoreOps(&store).config_dir())
                 .unwrap()
-                .mcp
                 .servers,
-            original.mcp.servers
+            original.servers
         );
         assert_eq!(
             app.world().get::<OperationState>(operation),

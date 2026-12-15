@@ -46,15 +46,42 @@ impl SettingsIo {
     }
 
     pub fn save(settings: &Settings) -> io::Result<PathBuf> {
-        let path = settings.directory.join("settings.json");
-        let bytes = serde_json::to_vec_pretty(settings).map_err(io::Error::other)?;
-        vmux_path::AtomicFile::write(&path, &bytes)?;
+        let path = settings.directory.join("settings.ron");
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut text = ron::ser::to_string_pretty(settings, pretty).map_err(io::Error::other)?;
+        text.push('\n');
+        vmux_path::AtomicFile::write(&path, text.as_bytes())?;
         Ok(path)
     }
 
     pub(crate) fn load(path: &Path) -> io::Result<Settings> {
-        let bytes = crate::driver::process::ProcessFsDriver::read_regular_bounded(path, 64 * 1024)?;
-        serde_json::from_slice(&bytes).map_err(io::Error::other)
+        match crate::driver::process::ProcessFsDriver::read_regular_bounded(path, 64 * 1024) {
+            Ok(bytes) => {
+                let text = std::str::from_utf8(&bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                ron::from_str(text).map_err(io::Error::other)
+            }
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    && path.extension().and_then(|ext| ext.to_str()) == Some("ron") =>
+            {
+                let legacy = path.with_extension("json");
+                let bytes = crate::driver::process::ProcessFsDriver::read_regular_bounded(
+                    &legacy,
+                    64 * 1024,
+                )?;
+                let settings: Settings =
+                    serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+                let _ = Self::save(&settings);
+                let mut backup = legacy.as_os_str().to_os_string();
+                backup.push(".migrated");
+                let _ = std::fs::rename(&legacy, Path::new(&backup));
+                Ok(settings)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub fn clean_sockets(settings: &Settings) -> io::Result<()> {

@@ -367,7 +367,9 @@ impl AuthorizationFile {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let lock_path = path.with_extension("json.lock");
+            let parent = path.parent().unwrap_or_else(|| Path::new("."));
+            let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("auth");
+            let lock_path = parent.join(format!(".{name}.lock"));
             let lock_file = std::fs::OpenOptions::new()
                 .create(true)
                 .truncate(false)
@@ -405,24 +407,61 @@ impl AuthorizationFile {
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
         match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {
             Ok(bytes) => {
-                let fingerprint = Self::fingerprint(&bytes);
-                let parsed = serde_json::from_slice(&bytes).map_err(|error| {
+                let text = std::str::from_utf8(&bytes).map_err(|e| {
                     std::io::Error::new(
                         std::io::ErrorKind::InvalidData,
-                        format!("invalid remote authorization store: {error}"),
+                        format!("invalid remote authorization store: {e}"),
                     )
                 })?;
-                Ok(Some((fingerprint, parsed)))
+                let parsed = ron::from_str(text).map_err(|e| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("invalid remote authorization store: {e}"),
+                    )
+                })?;
+                Ok(Some((Self::fingerprint(&bytes), parsed)))
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Self::migrate_legacy_json(path)
+            }
             Err(error) => Err(error),
         }
     }
 
+    fn migrate_legacy_json(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
+        if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Ok(None);
+        }
+        for legacy in [path.with_extension(""), path.with_extension("json")] {
+            let Ok(bytes) = RemoteFs::read_bounded(&legacy, RemoteFs::MAX_READ_BYTES, false) else {
+                continue;
+            };
+            let Ok(parsed) = serde_json::from_slice::<StoredAuthorizations>(&bytes) else {
+                tracing::warn!(
+                    "unreadable legacy authorization store {}; leaving untouched",
+                    legacy.display()
+                );
+                return Ok(None);
+            };
+            let fingerprint = Self::write(path, &parsed)?;
+            let mut backup = legacy.as_os_str().to_os_string();
+            backup.push(".migrated");
+            let _ = std::fs::rename(&legacy, Path::new(&backup));
+            return Ok(Some((fingerprint, parsed)));
+        }
+        Ok(None)
+    }
+
     pub(crate) fn write(path: &Path, file: &StoredAuthorizations) -> std::io::Result<u64> {
-        let bytes = serde_json::to_vec_pretty(file).map_err(std::io::Error::other)?;
-        PrivateFile::new(path.to_path_buf()).write(&bytes)?;
-        Ok(Self::fingerprint(&bytes))
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let text = format!(
+            "{}\n",
+            ron::ser::to_string_pretty(file, pretty).map_err(std::io::Error::other)?
+        );
+        PrivateFile::new(path.to_path_buf()).write(text.as_bytes())?;
+        Ok(Self::fingerprint(text.as_bytes()))
     }
 
     pub(crate) fn remove(path: &Path) -> std::io::Result<()> {

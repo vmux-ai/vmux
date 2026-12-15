@@ -175,7 +175,6 @@ impl McpResolvedServer {
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct McpLayerInput {
-    pub legacy: McpConfigFile,
     pub global: McpConfigFile,
     pub profile: McpConfigFile,
     pub project: McpConfigFile,
@@ -208,7 +207,6 @@ impl McpLayerInputOps<'_> {
         let mut resolved = BTreeMap::<String, McpResolvedServer>::new();
         let applicator = McpLayerApplicator(self.0);
         for (layer, scope, trust_gated) in [
-            (&self.0.legacy, McpConfigScope::LegacyTools, false),
             (&self.0.global, McpConfigScope::Global, false),
             (&self.0.profile, McpConfigScope::Profile, false),
             (&self.0.project, McpConfigScope::Project, true),

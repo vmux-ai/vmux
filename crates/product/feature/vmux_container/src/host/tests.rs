@@ -16,7 +16,7 @@ use super::{ConfigurationRevision, EngineView, LastError, Logs, Observed, PageVi
 #[test]
 fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine() {
     let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("settings.json");
+    let config = directory.path().join("settings.ron");
     let bytes = b"invalid persisted settings";
     std::fs::write(&config, bytes).unwrap();
     let mut app = App::new();
@@ -126,7 +126,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
         app.world_mut().run_schedule(Update);
         std::thread::sleep(Duration::from_millis(1));
     }
-    let persisted = Settings::load(&settings.directory.join("settings.json")).unwrap();
+    let persisted = Settings::load(&settings.directory.join("settings.ron")).unwrap();
     assert_eq!(persisted.cpus, 2);
     assert_eq!(persisted.memory_mib, 2048);
     assert_eq!(app.world().get::<Settings>(engine).unwrap(), &persisted);

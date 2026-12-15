@@ -1,6 +1,11 @@
-use super::{McpCompletion, McpObservationVersion, McpPageState, PendingMcpSnapshot, auth};
-use crate::storage::ReadRequest;
-use crate::{ToolStore, ToolsManifest};
+use std::path::PathBuf;
+
+use super::{
+    McpCompletion, McpObservationVersion, McpPageState, McpSnapshotRequest, PendingMcpSnapshot,
+    auth,
+};
+use crate::ToolStore;
+use crate::mcp_config::McpResolvedServer;
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::tasks::Task;
@@ -31,7 +36,9 @@ impl Plugin for SnapshotPlugin {
             )
             .add_systems(
                 Update,
-                (invalidate, start, cancel).chain().in_set(Stage::Prepare),
+                (refresh_on_mcp_change, invalidate, start, cancel)
+                    .chain()
+                    .in_set(Stage::Prepare),
             );
     }
 }
@@ -56,7 +63,13 @@ pub(super) struct SnapshotContext {
 }
 
 #[derive(Component)]
-struct SnapshotManifest(Result<ToolsManifest, String>);
+struct SnapshotPaths {
+    config_dir: PathBuf,
+    profile_dir: PathBuf,
+}
+
+#[derive(Component)]
+struct SnapshotMcp(Result<Vec<McpResolvedServer>, String>);
 
 #[derive(Component)]
 struct Reading;
@@ -116,6 +129,20 @@ struct CredentialReadResult(Result<Option<SecretHandle>, String>);
 #[derive(Component)]
 struct SnapshotServerFacts {
     source_tick: Tick,
+}
+
+fn refresh_on_mcp_change(
+    mut changes: MessageReader<crate::ToolInventoryChanged>,
+    pages: Query<(Entity, &McpPageState)>,
+    mut commands: Commands,
+) {
+    if changes.read().any(|change| change.0.is("mcp")) {
+        for (target, state) in &pages {
+            if state.loaded && !state.loading && !state.pending {
+                commands.trigger(McpSnapshotRequest { target });
+            }
+        }
+    }
 }
 
 fn invalidate(
@@ -181,9 +208,16 @@ fn start(
         }
         state.owner = Some(owner);
         version.next = version.next.wrapping_add(1).max(1);
-        let store = match directories {
-            Some(paths) => ToolStore::new(paths.0.config(), paths.0.home()),
-            None => ToolStore::current(),
+        let (store, config_dir, profile_dir) = match directories {
+            Some(paths) => (
+                ToolStore::new(paths.0.config(), paths.0.home()),
+                paths.0.config(),
+                paths.0.profile(),
+            ),
+            None => {
+                let paths = vmux_profile::ProfilePaths::current();
+                (ToolStore::current(), paths.config(), paths.profile())
+            }
         };
         commands.spawn((
             Operation::bundle("mcp.snapshot").unwrap().running(),
@@ -198,7 +232,10 @@ fn start(
             },
             auth::Credentials((*credentials).clone()),
             store,
-            ReadRequest { retain_lease: true },
+            SnapshotPaths {
+                config_dir,
+                profile_dir,
+            },
         ));
     }
 }

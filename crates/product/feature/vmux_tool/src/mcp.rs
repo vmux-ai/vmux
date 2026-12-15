@@ -21,10 +21,9 @@ fn spawn(mut commands: Commands) {
         .spawn(ToolProviderBinding::new::<crate::Feature>(3))
         .id();
     #[cfg(host)]
-    commands.entity(provider).insert((
-        crate::observation::Handler,
-        crate::observation::ManifestProvider,
-    ));
+    commands
+        .entity(provider)
+        .insert(crate::observation::Handler);
     #[cfg(not(host))]
     let _ = provider;
 }
@@ -33,12 +32,6 @@ fn spawn(mut commands: Commands) {
 pub struct McpManifest {
     #[serde(default)]
     pub servers: BTreeMap<String, McpServerManifest>,
-}
-
-impl McpManifest {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.servers.is_empty()
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,22 +55,6 @@ pub struct McpServerManifest {
     pub bearer_token_env_var: Option<String>,
 }
 
-impl McpServerManifest {
-    pub(crate) fn http(url: &str) -> Self {
-        Self {
-            transport: McpTransport::Http,
-            command: None,
-            args: Vec::new(),
-            env: BTreeMap::new(),
-            cwd: None,
-            url: Some(url.to_string()),
-            headers: BTreeMap::new(),
-            header_env: BTreeMap::new(),
-            bearer_token_env_var: None,
-        }
-    }
-}
-
 pub(crate) struct McpServerManifestOps<'a>(pub(crate) &'a McpServerManifest);
 
 impl McpServerManifestOps<'_> {
@@ -86,9 +63,9 @@ impl McpServerManifestOps<'_> {
         if conflict {
             format!("Conflicting definitions in {sources}")
         } else if managed && sources.is_empty() {
-            format!("{transport} · legacy tools.toml")
+            format!("{transport} · mcp.ron")
         } else if managed {
-            format!("{transport} · configured in {sources} · duplicated in tools.toml")
+            format!("{transport} · configured in {sources} · mcp.ron")
         } else {
             format!("{transport} · configured in {sources}")
         }

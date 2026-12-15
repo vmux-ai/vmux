@@ -2,7 +2,9 @@ use std::collections::BTreeSet;
 
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, OperationCompleted, OperationRetained, OperationTarget};
+use vmux_ecs::{
+    EntityTarget, IoTask, OperationCompleted, OperationRetained, OperationTarget, TaskError,
+};
 
 use super::super::{
     McpCatalogServer, McpCompletion, McpConfiguredServer, McpObservationVersion, McpPageState,
@@ -10,11 +12,11 @@ use super::super::{
 };
 use super::{
     CredentialLease, CredentialLeaseTask, CredentialReadRequest, CredentialReadResult,
-    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotManifest,
+    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     SnapshotServerFacts, Stage,
 };
-use crate::ToolStore;
-use crate::storage::{ReadRequest, ReadResult, StoreLease};
+use crate::storage::StoreLease;
+use crate::{McpResolveRequest, McpResolveResult, ToolStore};
 
 pub(super) struct ApplyPlugin;
 
@@ -37,7 +39,7 @@ fn drain(
         &CredentialReadResult,
         Option<&CredentialReadRequest>,
     )>,
-    snapshots: Query<(&SnapshotManifest, Has<Refused>)>,
+    snapshots: Query<(&SnapshotMcp, Has<Refused>)>,
     catalog: Query<Ref<McpCatalogServer>>,
     mut commands: Commands,
 ) {
@@ -83,18 +85,14 @@ fn drain(
             ));
             continue;
         };
-        let occupied = manifest
+        let configured = manifest
             .0
             .as_ref()
-            .is_ok_and(|manifest| manifest.mcp.servers.contains_key(&server.id));
-        let owned = manifest.0.as_ref().is_ok_and(|manifest| {
-            manifest
-                .mcp
-                .servers
-                .get(&server.id)
-                .is_some_and(|configured| {
-                    crate::connection::McpCatalogServerOps(&server).owns(configured)
-                })
+            .ok()
+            .and_then(|servers| servers.iter().find(|candidate| candidate.id == server.id));
+        let occupied = configured.is_some();
+        let owned = configured.is_some_and(|configured| {
+            crate::connection::McpCatalogServerOps(&server).owns_resolved(configured)
         });
         let authenticated = current
             && !refused
@@ -136,7 +134,7 @@ fn drain(
 }
 
 fn materialize(
-    snapshots: Query<(Entity, &SnapshotContext, &SnapshotManifest, Has<Refused>), With<Reading>>,
+    snapshots: Query<(Entity, &SnapshotContext, &SnapshotMcp, Has<Refused>), With<Reading>>,
     reads: Query<(
         &EntityTarget<SnapshotContext>,
         &EntityTarget<McpCatalogServer>,
@@ -206,20 +204,15 @@ fn materialize(
         for (_, server) in &catalog {
             ids.insert(server.id.clone());
         }
-        for (id, server) in &manifest.mcp.servers {
-            if ids.contains(id.as_str()) || id == "vmux" {
+        for server in manifest {
+            if ids.contains(server.id.as_str()) || server.id == "vmux" {
                 continue;
             }
-            let description = server
-                .url
-                .clone()
-                .or_else(|| server.command.clone())
-                .unwrap_or_else(|| format!("{:?}", server.transport).to_ascii_lowercase());
             commands.spawn((
-                Name::new(id.clone()),
+                Name::new(server.id.clone()),
                 McpConfiguredServer {
-                    id: id.clone(),
-                    description,
+                    id: server.id.clone(),
+                    description: server.summary(),
                 },
             ));
         }
@@ -235,12 +228,13 @@ fn finish(
         (
             Entity,
             &SnapshotContext,
-            Option<&SnapshotManifest>,
+            Option<&SnapshotMcp>,
             Option<&Refused>,
             Option<&OperationTarget>,
         ),
         (
-            Without<ReadRequest>,
+            Without<IoTask<StoreLease>>,
+            Without<McpResolveRequest>,
             Without<CredentialLeaseTask>,
             Or<(With<Ready>, With<Refused>)>,
         ),
@@ -304,9 +298,11 @@ fn finish(
         }
         commands.entity(entity).remove::<(
             SnapshotContext,
-            SnapshotManifest,
+            SnapshotPaths,
+            SnapshotMcp,
             CredentialLease,
             StoreLease,
+            TaskError<StoreLease>,
             ToolStore,
             auth::Credentials,
             OperationRetained,
@@ -323,11 +319,13 @@ fn wake(
         Entity,
         Or<(
             Added<SnapshotContext>,
+            Added<StoreLease>,
+            Added<McpResolveRequest>,
+            Added<McpResolveResult>,
             Added<CredentialLeaseTask>,
             Added<CredentialLease>,
             Added<CredentialReadTask>,
             Added<CredentialReadResult>,
-            Added<ReadResult>,
         )>,
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,

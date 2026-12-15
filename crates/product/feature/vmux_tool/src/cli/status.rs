@@ -79,10 +79,27 @@ fn execute(
                 println!("  {package}");
             }
         }
-        if !manifest.mcp.servers.is_empty() {
-            println!("mcp ({})", manifest.mcp.servers.len());
-            for (name, server) in &manifest.mcp.servers {
-                println!("  {name} · {:?}", server.transport);
+        if let Ok(mcp) =
+            crate::driver::storage::McpConfigStore::read(crate::ToolStoreOps(store).config_dir())
+            && !mcp.servers.is_empty()
+        {
+            println!("mcp ({})", mcp.servers.len());
+            for (name, entry) in &mcp.servers {
+                let kind = match entry {
+                    crate::mcp_config::McpServerOverride::Define(
+                        crate::mcp_config::McpServerSpec::Stdio { .. },
+                    ) => "stdio",
+                    crate::mcp_config::McpServerOverride::Define(
+                        crate::mcp_config::McpServerSpec::Http { .. },
+                    ) => "http",
+                    crate::mcp_config::McpServerOverride::Define(
+                        crate::mcp_config::McpServerSpec::Sse { .. },
+                    ) => "sse",
+                    crate::mcp_config::McpServerOverride::Enable => "enabled",
+                    crate::mcp_config::McpServerOverride::Disable => "disabled",
+                    crate::mcp_config::McpServerOverride::Patch(_) => "patch",
+                };
+                println!("  {name} · {kind}");
             }
         }
         commands.entity(entity).insert((

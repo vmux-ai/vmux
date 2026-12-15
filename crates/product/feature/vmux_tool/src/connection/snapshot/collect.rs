@@ -1,13 +1,15 @@
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::{EntityTarget, JobWake, Operation, OperationRetained, TaskPoll};
+use vmux_ecs::{EntityTarget, IoTask, JobWake, Operation, OperationRetained, TaskError, TaskPoll};
 
 use super::super::{McpCatalogServer, auth};
 use super::{
     CredentialLease, CredentialLeaseTask, CredentialReadRequest, CredentialReadResult,
-    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotManifest, Stage,
+    CredentialReadTask, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
+    Stage,
 };
-use crate::storage::ReadResult;
+use crate::storage::StoreLease;
+use crate::{McpResolveRequest, McpResolveResult, ToolStore};
 
 pub(super) struct CollectPlugin;
 
@@ -15,23 +17,95 @@ impl Plugin for CollectPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (manifest, lease, poll_lease, schedule, poll_credentials)
+            (
+                store_lease,
+                resolve_mcp,
+                manifest,
+                lease,
+                poll_lease,
+                schedule,
+                poll_credentials,
+            )
                 .chain()
                 .in_set(Stage::Collect),
         );
     }
 }
 
+fn store_lease(
+    snapshots: Query<
+        (Entity, &ToolStore, Option<&TaskError<StoreLease>>),
+        (
+            With<SnapshotContext>,
+            With<SnapshotPaths>,
+            Without<StoreLease>,
+            Without<IoTask<StoreLease>>,
+            Without<SnapshotMcp>,
+            Without<Ready>,
+            Without<Refused>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, store, error) in &snapshots {
+        if let Some(error) = error {
+            commands
+                .entity(entity)
+                .remove::<TaskError<StoreLease>>()
+                .insert((SnapshotMcp(Err(error.to_string())), Ready));
+            continue;
+        }
+        let store = store.clone();
+        commands.entity(entity).insert(IoTask::spawn(async move {
+            Ok::<_, String>(StoreLease {
+                _lease: crate::ToolStoreOps(&store).lease_async().await,
+            })
+        }));
+    }
+}
+
+fn resolve_mcp(
+    snapshots: Query<
+        (Entity, &SnapshotPaths),
+        (
+            With<SnapshotContext>,
+            With<StoreLease>,
+            Without<McpResolveRequest>,
+            Without<McpResolveResult>,
+            Without<SnapshotMcp>,
+            Without<Ready>,
+            Without<Refused>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, paths) in &snapshots {
+        commands.entity(entity).insert(McpResolveRequest {
+            config_dir: paths.config_dir.clone(),
+            profile_dir: paths.profile_dir.clone(),
+            cwd: None,
+            agent_id: None,
+            env: Vec::new(),
+        });
+    }
+}
+
 fn manifest(
-    snapshots: Query<(Entity, &ReadResult, Has<Refused>), With<SnapshotContext>>,
+    snapshots: Query<(Entity, &McpResolveResult, Has<Refused>), With<SnapshotContext>>,
     mut commands: Commands,
 ) {
     for (entity, result, refused) in &snapshots {
+        let resolved = if result.diagnostics.is_empty() {
+            Ok(result.servers.clone())
+        } else {
+            Err(result.diagnostics.join("; "))
+        };
+        let failed = resolved.is_err();
         commands
             .entity(entity)
-            .remove::<ReadResult>()
-            .insert(SnapshotManifest(result.0.clone()));
-        if refused || result.0.is_err() {
+            .remove::<McpResolveResult>()
+            .insert(SnapshotMcp(resolved));
+        if refused || failed {
             commands.entity(entity).insert(Ready);
         }
     }
@@ -41,7 +115,7 @@ fn lease(
     snapshots: Query<
         (Entity, &auth::Credentials),
         (
-            With<SnapshotManifest>,
+            With<SnapshotMcp>,
             Without<CredentialLease>,
             Without<CredentialLeaseTask>,
             Without<Ready>,
@@ -72,7 +146,7 @@ fn lease(
 
 fn schedule(
     snapshots: Query<
-        (Entity, &SnapshotManifest, &auth::Credentials),
+        (Entity, &SnapshotMcp, &auth::Credentials),
         (
             With<CredentialLease>,
             Without<Reading>,
@@ -83,8 +157,8 @@ fn schedule(
     catalog: Query<(Entity, Ref<McpCatalogServer>)>,
     mut commands: Commands,
 ) {
-    for (entity, manifest, credentials) in &snapshots {
-        if manifest.0.is_err() {
+    for (entity, resolved, credentials) in &snapshots {
+        if resolved.0.is_err() {
             commands.entity(entity).insert(Ready);
             continue;
         }

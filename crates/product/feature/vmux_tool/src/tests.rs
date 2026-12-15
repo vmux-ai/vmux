@@ -72,7 +72,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
         .status()
         .unwrap();
     assert!(status.success());
-    let config = directory.path().join("config/tools/tools.toml");
+    let config = directory.path().join("config/tools.ron");
     let manifest = ToolsManifest::read(&config).unwrap();
     assert_eq!(manifest.dotfiles.packages, ["qa"]);
     assert_eq!(
@@ -179,7 +179,7 @@ impl TaskFixture {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut manifest = ToolsManifest::default();
         crate::ToolsManifestMut(&mut manifest).set_package("npm", "first", true);
-        let bytes = toml::to_string_pretty(&manifest).unwrap();
+        let bytes = crate::ToolsManifestOps(&manifest).encode().unwrap();
         let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
         let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
         let task = self.pool.spawn(async move {
@@ -393,7 +393,7 @@ fn losing_the_target_store_cancels_work_before_its_result_is_adopted() {
 #[test]
 fn manifest_roundtrip_normalizes_packages() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("tools.toml");
+    let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
     crate::ToolsManifestMut(&mut manifest).set_package("npm", "typescript", true);
     crate::ToolsManifestMut(&mut manifest).set_package("npm", "eslint", true);
@@ -409,27 +409,90 @@ fn manifest_roundtrip_normalizes_packages() {
 #[test]
 fn manifest_omits_empty_sections() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("tools.toml");
+    let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
     crate::ToolsManifestMut(&mut manifest).set_package("npm", "typescript", true);
 
     crate::ToolsManifestOps(&manifest).write_to(&path).unwrap();
 
     let source = std::fs::read_to_string(path).unwrap();
-    assert!(source.contains("[packages]"));
-    assert!(!source.contains("[mcp"));
-    assert!(!source.contains("[dotfiles]"));
+    assert!(source.contains("packages:"));
+    assert!(!source.contains("mcp"));
+    assert!(!source.contains("dotfiles:"));
 }
 
 #[test]
 fn unsupported_manifest_versions_are_rejected() {
     let temp = tempfile::tempdir().unwrap();
-    let path = temp.path().join("tools.toml");
-    std::fs::write(&path, "version = 2\n").unwrap();
+    let path = temp.path().join("tools.ron");
+    std::fs::write(&path, "(version: 2)\n").unwrap();
     assert!(
         ToolsManifest::read(&path)
             .unwrap_err()
             .contains("unsupported tools manifest version: 2")
+    );
+}
+
+#[test]
+fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
+    let temp = tempfile::tempdir().unwrap();
+    let config_dir = temp.path().join("config");
+    let tools_dir = config_dir.join("tools");
+    std::fs::create_dir_all(&tools_dir).unwrap();
+    std::fs::write(
+        tools_dir.join("tools.toml"),
+        "version = 1\n\
+         [packages]\n\
+         homebrew-formula = [\"ripgrep\"]\n\
+         npm = [\"typescript\"]\n\
+         [dotfiles]\n\
+         packages = [\"shell\"]\n\
+         [mcp.servers.context7]\n\
+         transport = \"http\"\n\
+         url = \"https://mcp.context7.com/mcp\"\n\
+         [mcp.servers.filesystem]\n\
+         transport = \"stdio\"\n\
+         command = \"npx\"\n\
+         args = [\"-y\", \"@modelcontextprotocol/server-filesystem\"]\n",
+    )
+    .unwrap();
+
+    let manifest = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    assert_eq!(manifest.packages["homebrew-formula"], ["ripgrep"]);
+    assert_eq!(manifest.packages["npm"], ["typescript"]);
+    assert_eq!(manifest.dotfiles.packages, ["shell"]);
+    assert!(config_dir.join("tools.ron").is_file());
+    assert!(!tools_dir.join("tools.toml").exists());
+    assert!(tools_dir.join("tools.toml.migrated").is_file());
+
+    let mcp = crate::driver::storage::McpConfigStore::read(&config_dir).unwrap();
+    assert!(mcp.servers.contains_key("context7"));
+    assert!(mcp.servers.contains_key("filesystem"));
+
+    let mut updated = manifest.clone();
+    crate::ToolsManifestMut(&mut updated).set_package("npm", "eslint", true);
+    crate::ToolsManifestOps(&updated)
+        .write_to(&config_dir.join("tools.ron"))
+        .unwrap();
+    let reloaded = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    assert_eq!(reloaded.packages["npm"], ["eslint", "typescript"]);
+}
+
+#[test]
+fn corrupt_legacy_tools_toml_falls_back_to_defaults_without_deleting_legacy_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let config_dir = temp.path().join("config");
+    let tools_dir = config_dir.join("tools");
+    std::fs::create_dir_all(&tools_dir).unwrap();
+    let legacy = tools_dir.join("tools.toml");
+    std::fs::write(&legacy, "version = [broken toml").unwrap();
+
+    let manifest = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
+    assert_eq!(manifest, ToolsManifest::default());
+    assert!(!config_dir.join("tools.ron").exists());
+    assert_eq!(
+        std::fs::read_to_string(&legacy).unwrap(),
+        "version = [broken toml"
     );
 }
 
