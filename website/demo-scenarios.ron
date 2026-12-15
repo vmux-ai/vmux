@@ -865,7 +865,7 @@
             ],
             expect: Some((urls_contain: ["vmux://tasks/"], dom_contains: ["PLS-401", "PLS-402", "PLS-398", "Backlog", "Done"], dom_absent: ["panicked at"], zero_errors: true)),
         ),
-        (slug: "feature-simulator", space_name: Some("Mobile"), url: "vmux://simulator/", kind: "simulator", output: "website/public/screenshots/feature-simulator.png", wait_sec: 22.0, expect: Some((urls_contain: ["vmux://simulator/"], dom_absent: ["panicked at"], zero_errors: true))),
+        (slug: "feature-simulator", space_name: Some("Mobile"), url: "vmux://simulator/?logs=1", kind: "simulator", output: "website/public/screenshots/feature-simulator.png", wait_sec: 22.0, expect: Some((urls_contain: ["vmux://simulator/"], dom_absent: ["panicked at"], zero_errors: true))),
         (slug: "feature-simulator-split", space_name: Some("Mobile"), url: "vmux://simulator/", kind: "simulator", output: "website/public/screenshots/feature-simulator-split.png", wait_sec: 6.0, split_url: Some("file://{repo}/examples/apps/desktop/counter.rs"), split_kind: Some("editor"), expect: Some((min_panes: Some(2), urls_contain: ["vmux://simulator/", "counter.rs"], dom_absent: ["panicked at"], zero_errors: true))),
         (slug: "feature-ui-gallery-dark", space_name: Some("Framework SDK"), url: "vmux://ui/", kind: "ui", output: "website/public/screenshots/feature-ui-gallery-dark.png", wait_sec: 2.0, settings: [("appearance.mode", "dark"), ("appearance.preset", "ocean")], expect: Some((urls_contain: ["vmux://ui/"], dom_contains: ["Button"], dom_absent: ["panicked at"], zero_errors: true))),
         (

@@ -46,7 +46,16 @@ impl Plugin for SimulatorMediaPlugin {
             .add_observer(on_logs_filter)
             .add_observer(on_logs_refresh)
             .add_observer(on_logs_clear)
-            .add_systems(Update, (poll_ui_tasks, poll_logs_ui_tasks));
+            .add_systems(
+                Update,
+                (
+                    sync_logs_query,
+                    fetch_initial_logs,
+                    poll_ui_tasks,
+                    poll_logs_ui_tasks,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -279,6 +288,50 @@ fn on_visual_diff_ui(
             MediaUiOutcome::VisualDiff(result)
         }),
     });
+}
+
+#[derive(Component)]
+struct InitialLogsFetched;
+
+fn sync_logs_query(
+    pages: Query<(Entity, &vmux_ecs::PageMetadata), Without<SimulatorConsoleLogsState>>,
+    mut commands: Commands,
+) {
+    for (entity, metadata) in &pages {
+        let wants_logs = metadata.url.split_once('?').is_some_and(|(_, query)| {
+            query
+                .split('#')
+                .next()
+                .unwrap_or(query)
+                .split('&')
+                .any(|pair| matches!(pair, "logs=1" | "logs=true"))
+        });
+        if !wants_logs {
+            continue;
+        }
+        commands.entity(entity).insert(SimulatorConsoleLogsState {
+            open: true,
+            filter: String::new(),
+            lines: Vec::new(),
+        });
+    }
+}
+
+fn fetch_initial_logs(
+    pages: Query<(Entity, &SimulatorConsoleLogsState), Without<InitialLogsFetched>>,
+    devices: Query<(), With<SimulatorDevice>>,
+    pending: Query<(), With<PendingLogsUiTask>>,
+    mut commands: Commands,
+) {
+    for (entity, state) in &pages {
+        if state.open && devices.contains(entity) && !pending.contains(entity) {
+            commands.entity(entity).insert(InitialLogsFetched);
+            commands.trigger(UiEvent {
+                page: entity,
+                payload: SimulatorLogsRefreshRequest,
+            });
+        }
+    }
 }
 
 fn on_toggle_logs(
