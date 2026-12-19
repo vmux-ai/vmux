@@ -44,6 +44,25 @@ impl Clicked {
     }
 }
 
+struct CounterOps<'a>(&'a Counter);
+
+impl CounterOps<'_> {
+    fn is_zero(&self) -> bool {
+        self.0.0 == 0
+    }
+}
+
+struct SettingsView<'a> {
+    settings: &'a Settings,
+    counter: &'a Counter,
+}
+
+impl SettingsView<'_> {
+    fn ok(&self) -> bool {
+        self.counter.0 < self.settings.limit
+    }
+}
+
 fn tick(
     mut counters: Query<(Entity, &mut Counter)>,
     settings: Res<Settings>,
@@ -55,6 +74,12 @@ fn tick(
     }
     for (entity, mut counter) in &mut counters {
         counter.increment();
+        let _ = CounterOps(&counter).is_zero();
+        let _ = SettingsView {
+            settings: &settings,
+            counter: &counter,
+        }
+        .ok();
         if settings.is_over(counter.0) {
             commands.trigger(Clicked { entity });
         }

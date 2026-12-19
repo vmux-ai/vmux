@@ -792,6 +792,8 @@ fn pure_data_rejects_inherent_ecs_methods_and_stateful_drivers_and_accepts_trait
                 "ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 18:1-18:14",
                 "ECS data type `ResetRequest` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 29:1-29:18",
                 "ECS data type `Clicked` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 41:1-41:13",
+                "borrowed-reference wrapper `CounterOps` around ECS data type `Counter` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 49:1-49:20",
+                "borrowed-reference wrapper `SettingsView` around ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 60:1-60:22",
             ][..],
         ),
         (
@@ -823,6 +825,8 @@ fn pure_data_diagnostics_are_denied_by_default() {
             "ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 18:1-18:14",
             "ECS data type `ResetRequest` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 29:1-29:18",
             "ECS data type `Clicked` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 41:1-41:13",
+            "borrowed-reference wrapper `CounterOps` around ECS data type `Counter` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 49:1-49:20",
+            "borrowed-reference wrapper `SettingsView` around ECS data type `Settings` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters @ 60:1-60:22",
         ],
     );
 }
