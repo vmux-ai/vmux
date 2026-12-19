@@ -27,6 +27,7 @@ mod macos;
 mod measurement;
 mod report;
 pub(crate) mod route;
+mod script;
 mod shim;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -66,6 +67,7 @@ pub struct WebView {
     ipc_epoch: Rc<Cell<u64>>,
     interactive_sync_pending: Rc<Cell<bool>>,
     interactive_sync_attempted: Rc<Cell<bool>>,
+    navigation_committed: Rc<Cell<bool>>,
     waker: Rc<dyn Wake>,
 }
 
@@ -89,9 +91,11 @@ impl WebView {
         let outbox = embed.outbox.clone();
         let interactive_sync_pending = Rc::new(Cell::new(false));
         let interactive_sync_attempted = Rc::new(Cell::new(false));
-        let (loaded_sync, loaded_sync_attempted) = (
+        let navigation_committed = Rc::new(Cell::new(false));
+        let (loaded_sync, loaded_sync_attempted, loaded_committed) = (
             interactive_sync_pending.clone(),
             interactive_sync_attempted.clone(),
+            navigation_committed.clone(),
         );
         let (waker, loaded_waker) = (embed.waker.clone(), embed.waker.clone());
         let (loaded_page, navigation_page) = (current_page.clone(), current_page.clone());
@@ -139,6 +143,12 @@ impl WebView {
         }
         let webview = builder
             .with_on_page_load_handler(move |event, url| {
+                if matches!(
+                    event,
+                    wry::PageLoadEvent::Started | wry::PageLoadEvent::Finished
+                ) {
+                    loaded_committed.set(true);
+                }
                 if matches!(event, wry::PageLoadEvent::Finished)
                     && PageRoutes::serves_document(&url, loaded_page.get())
                 {
@@ -165,6 +175,7 @@ impl WebView {
             ipc_epoch,
             interactive_sync_pending,
             interactive_sync_attempted,
+            navigation_committed,
             waker,
         };
         #[cfg(target_os = "macos")]
@@ -248,47 +259,6 @@ impl WebView {
         linux::Gtk.pump_events();
         self.sync_interactive_state();
         self.dom.flush_to_page();
-    }
-
-    pub fn evaluate_script(&self, script: &str) -> bool {
-        self.webview
-            .evaluate_script(script)
-            .map_err(|error| error!("vmux_page: script evaluation failed: {error}"))
-            .is_ok()
-    }
-
-    pub fn set_interactive(&self, interactive: bool) -> u64 {
-        let blocked = !interactive;
-        if self.blocked.replace(blocked) != blocked {
-            if blocked {
-                self.dom.cancel_pending_reads();
-            }
-            let previous_epoch = self.ipc_epoch.get();
-            let epoch = previous_epoch.wrapping_add(1).max(1);
-            self.ipc_epoch.set(epoch);
-            self.dom.interaction_epoch_changed(previous_epoch);
-        }
-        self.interactive_sync_pending.set(true);
-        self.interactive_sync_attempted.set(false);
-        self.sync_interactive_state();
-        self.ipc_epoch.get()
-    }
-
-    pub fn sync_interactive_state(&self) {
-        if !self.interactive_sync_pending.get() || self.interactive_sync_attempted.replace(true) {
-            return;
-        }
-        let inert = if self.blocked.get() { "true" } else { "false" };
-        let script = format!(
-            "(()=>{{globalThis.__vmuxIpcEpoch={};const apply=()=>{{if({inert}&&document.activeElement instanceof HTMLElement)document.activeElement.blur();if(document.body)document.body.inert={inert};}};if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply,{{once:true}});}})();",
-            self.ipc_epoch.get()
-        );
-        if self.evaluate_script(&script) {
-            self.interactive_sync_pending.set(false);
-        } else {
-            self.interactive_sync_attempted.set(false);
-            self.waker.wake();
-        }
     }
 
     pub fn ipc_epoch(&self) -> u64 {

@@ -2,7 +2,7 @@ use crate::dom_snapshot::{RawSnapshot, Snapshot};
 use crate::host::PendingNavigationSnapshot;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, SnapshotResult};
+use bevy_cef::prelude::SnapshotResult;
 use std::collections::HashMap;
 use std::fmt::Write;
 use vmux_ecs::browser::{
@@ -91,10 +91,8 @@ impl Plugin for SnapshotPlugin {
 #[allow(clippy::too_many_arguments)]
 fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
-    metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
-    stack_meta_q: Query<&vmux_ecs::PageMetadata>,
     navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
     scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
     interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
@@ -109,8 +107,8 @@ fn start_snapshots(
         let webview = targets.resolve(request.webview, request.pane.as_deref());
         let sent = webview
             .map(|webview| {
-                cef_browsers.request_snapshot(
-                    &webview,
+                surfaces.request_snapshot(
+                    webview,
                     &SnapshotResponseRouteOps::encode_id(request.request_id),
                 )
             })
@@ -150,11 +148,7 @@ fn start_snapshots(
         };
         let result = Err(message.to_string());
         if let Some(entity) = nav {
-            let native_vmux = webview.and_then(|wv| {
-                let (own, parent) = metadata_q.get(wv).ok()?;
-                own.or_else(|| stack_meta_q.get(parent?.parent()).ok())
-                    .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())
-            });
+            let native_vmux = webview.and_then(|wv| surfaces.native_vmux_metadata(wv));
             let nav_result = match native_vmux {
                 Some(meta) => Ok(serde_json::json!({
                     "url": meta.url,
@@ -644,5 +638,73 @@ mod tests {
                 .next()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn valid_native_vmux_snapshot_shapes_nodes_and_records_last_refs() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<SnapshotResult>()
+            .add_message::<BrowserSnapshotResponse>()
+            .add_message::<BrowserScrollResponse>()
+            .add_message::<BrowserInteractResponse>()
+            .add_message::<BrowserNavigationSnapshotResponse>()
+            .add_systems(Update, shape_results);
+
+        let webview = app.world_mut().spawn(Browser).id();
+        let request_id = [4; 16];
+        app.world_mut().spawn((
+            SnapshotResponseRoute { request_id },
+            SnapshotRouteTarget(webview),
+        ));
+        let raw_json = serde_json::json!({
+            "url": "vmux://projects/",
+            "title": "Projects",
+            "nodes": [
+                {
+                    "tag": "button",
+                    "text": "New Project",
+                    "value": "",
+                    "attrs": [["aria-label", "New Project"]],
+                    "bounds": [40, 20, 120, 32]
+                }
+            ],
+            "viewport": {
+                "scrollX": 0,
+                "scrollY": 0,
+                "width": 1280,
+                "height": 720,
+                "pageWidth": 1280,
+                "pageHeight": 720
+            }
+        })
+        .to_string();
+        app.world_mut()
+            .resource_mut::<Messages<SnapshotResult>>()
+            .write(SnapshotResult {
+                webview,
+                request_id: SnapshotResponseRouteOps::encode_id(request_id),
+                json: raw_json,
+            });
+
+        app.update();
+
+        let responses = app
+            .world_mut()
+            .resource_mut::<Messages<BrowserSnapshotResponse>>()
+            .drain()
+            .collect::<Vec<_>>();
+        assert_eq!(responses.len(), 1);
+        let body = responses[0].result.as_ref().expect("shaped snapshot");
+        let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed["url"], "vmux://projects/");
+        assert_eq!(parsed["nodes"][0]["role"], "button");
+        assert_eq!(parsed["nodes"][0]["name"], "New Project");
+        let refs = app
+            .world()
+            .get::<LastSnapshotRefs>(webview)
+            .expect("last snapshot refs recorded");
+        assert_eq!(refs.refs.get(&0), Some(&[40, 20, 120, 32]));
+        assert_eq!(refs.viewport, Some((1280, 720)));
     }
 }
