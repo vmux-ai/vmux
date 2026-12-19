@@ -9,7 +9,7 @@ use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse}
 use super::super::model::{
     ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
 };
-use super::create_spec::CreateSpec;
+use super::create_spec::CreateWindowPlan;
 use super::{
     ExtensionWindowSequence, FIRST_VIRTUAL_WINDOW_ID, LastFocusedExtensionWindow,
     OpenExtensionWindowRequest, VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowHost,
@@ -80,14 +80,19 @@ fn create(
     let mut spawned_focused: Option<(Entity, VirtualWindowSnapshot)> = None;
     for (entity, pending, method) in &requests {
         let extension_id = pending.request.caller_context.extension_id();
-        let spec = CreateSpec(method);
         let count = windows
             .iter()
             .filter(|(_, owner)| owner.is_some_and(|o| o.0 == extension_id))
             .count()
             + spawned.get(extension_id).copied().unwrap_or(0);
-        let urls = match spec.parse_urls(extension_id, count) {
-            Ok(urls) => urls,
+        let base = model
+            .windows
+            .iter()
+            .find(|w| w.focused)
+            .or_else(|| model.windows.first());
+        let id = sequence.0;
+        let plan = match CreateWindowPlan::try_from((method, extension_id, count, base, id)) {
+            Ok(plan) => plan,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -95,14 +100,8 @@ fn create(
                 continue;
             }
         };
-        let base = model
-            .windows
-            .iter()
-            .find(|w| w.focused)
-            .or_else(|| model.windows.first());
-        let id = sequence.0;
         sequence.0 = id.saturating_add(1).max(FIRST_VIRTUAL_WINDOW_ID);
-        let focused = spec.focused();
+        let focused = plan.focused;
         if focused {
             for (mut entry, _) in &mut windows {
                 entry.focused = false;
@@ -113,15 +112,14 @@ fn create(
             }
             last_focused.0 = Some(id);
         }
-        let window = spec.build_snapshot(base, id);
         let result = VirtualWindowView::disclosed_value(
-            &window,
+            &plan.window,
             Vec::new(),
             true,
             &pending.request,
             &pending.authorization,
         );
-        let snapshot = VirtualWindowSnapshot::from(&window);
+        let snapshot = VirtualWindowSnapshot::from(&plan.window);
         let preexisting = model.tabs.iter().map(|tab| tab.id).collect();
         let mut window_entity = commands.spawn((
             Name::new("Extension window"),
@@ -129,15 +127,15 @@ fn create(
             ExtensionWindowId(id),
             VirtualWindowOwner(extension_id.to_string()),
             snapshot.clone(),
-            VirtualWindowUrls(urls.clone()),
+            VirtualWindowUrls(plan.urls.clone()),
             VirtualWindowTabs(Vec::new(), preexisting),
         ));
-        let window_type = spec.window_type();
-        if cfg!(target_os = "macos") && window_type == "popup" {
+        if cfg!(target_os = "macos") && plan.window_type == "popup" {
             if let Some(host) = base {
                 window_entity.insert(VirtualWindowHost(host.id));
             }
-            if let Some(url) = urls
+            if let Some(url) = plan
+                .urls
                 .first()
                 .filter(|u| popup::PopupUrl(u).owned_by(extension_id))
             {
@@ -151,7 +149,7 @@ fn create(
         let owner = extension_id.to_string();
         virtual_events.write(VirtualWindowModelEvent {
             owner: owner.clone(),
-            event: ExtensionModelEvent::WindowCreated(window),
+            event: ExtensionModelEvent::WindowCreated(plan.window),
         });
         if focused {
             virtual_events.write(VirtualWindowModelEvent {
@@ -159,7 +157,7 @@ fn create(
                 event: ExtensionModelEvent::WindowFocusChanged { window_id: id },
             });
         }
-        open_window.write(spec.open_request(id, base.map(|w| w.id), owner, urls));
+        open_window.write(plan.open_request);
         commands
             .entity(entity)
             .insert(ExtensionResponse(Ok(result)));

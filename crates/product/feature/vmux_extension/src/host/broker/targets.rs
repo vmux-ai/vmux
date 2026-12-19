@@ -43,8 +43,8 @@ impl UrlTargets<'_> {
     }
 }
 
-struct TargetCollector {
-    urls: Vec<url::Url>,
+pub(super) struct TargetCollector {
+    pub(super) urls: Vec<url::Url>,
     tab_ids: Vec<i64>,
 }
 
@@ -125,16 +125,16 @@ impl TargetCollector {
     }
 }
 
-pub(super) struct RequestTargets<'a>(pub(super) &'a ExtensionModel);
+impl TryFrom<(&ExtensionModel, &ApiRequest)> for TargetCollector {
+    type Error = ExtensionApiError;
 
-impl RequestTargets<'_> {
-    pub(super) fn urls(&self, request: &ApiRequest) -> Result<Vec<url::Url>, ExtensionApiError> {
-        let mut collected = TargetCollector {
+    fn try_from((model, request): (&ExtensionModel, &ApiRequest)) -> Result<Self, Self::Error> {
+        let mut collected = Self {
             urls: Vec::new(),
             tab_ids: Vec::new(),
         };
         collected.collect(&request.arguments, 0)?;
-        let TargetCollector {
+        let Self {
             mut urls,
             mut tab_ids,
         } = collected;
@@ -145,7 +145,7 @@ impl RequestTargets<'_> {
             if let Some(tab_id) = request.argument(0).and_then(serde_json::Value::as_i64) {
                 tab_ids.push(tab_id);
             } else {
-                for tab in &self.0.tabs {
+                for tab in &model.tabs {
                     if tab.active {
                         tab_ids.push(i64::from(tab.id));
                     }
@@ -156,7 +156,7 @@ impl RequestTargets<'_> {
             (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "captureVisibleTab")
         ) {
-            for tab in &self.0.tabs {
+            for tab in &model.tabs {
                 if tab.active {
                     tab_ids.push(i64::from(tab.id));
                 }
@@ -175,10 +175,10 @@ impl RequestTargets<'_> {
                 "too many target tabs",
             ));
         }
-        for tab_id in tab_ids {
-            let Some(tab) = i32::try_from(tab_id)
+        for tab_id in &tab_ids {
+            let Some(tab) = i32::try_from(*tab_id)
                 .ok()
-                .and_then(|id| self.0.tabs.iter().find(|tab| tab.id == id))
+                .and_then(|id| model.tabs.iter().find(|tab| tab.id == id))
             else {
                 return Err(ExtensionApiError::new(
                     "host_permission_denied",
@@ -199,7 +199,7 @@ impl RequestTargets<'_> {
                 "too many target URLs",
             ));
         }
-        Ok(urls)
+        Ok(Self { urls, tab_ids })
     }
 }
 
@@ -241,13 +241,16 @@ mod tests {
             caller_context: caller.clone(),
         };
 
-        let domain_urls = RequestTargets(&model)
-            .urls(&make(
+        let domain_urls = TargetCollector::try_from((
+            &model,
+            &make(
                 "cookies",
                 "getAll",
                 serde_json::json!([{ "domain": ".secret.example" }]),
-            ))
-            .unwrap();
+            ),
+        ))
+        .unwrap()
+        .urls;
         assert_eq!(domain_urls.len(), 2);
         assert!(
             domain_urls
@@ -255,41 +258,53 @@ mod tests {
                 .all(|url| url.host_str() == Some("secret.example"))
         );
 
-        let empty_cookies = RequestTargets(&model)
-            .urls(&make("cookies", "getAll", serde_json::json!([{}])))
-            .unwrap();
+        let empty_cookies = TargetCollector::try_from((
+            &model,
+            &make("cookies", "getAll", serde_json::json!([{}])),
+        ))
+        .unwrap()
+        .urls;
         assert!(empty_cookies.is_empty());
 
-        let web_req = RequestTargets(&model)
-            .urls(&make(
+        let web_req = TargetCollector::try_from((
+            &model,
+            &make(
                 "webRequest",
                 "onBeforeRequest",
                 serde_json::json!([{ "urls": ["https://secret.example/*"] }]),
-            ))
-            .unwrap();
+            ),
+        ))
+        .unwrap()
+        .urls;
         assert_eq!(web_req.len(), 1);
         assert_eq!(web_req[0].host_str(), Some("secret.example"));
 
         assert_eq!(
-            RequestTargets(&model)
-                .urls(&make(
+            TargetCollector::try_from((
+                &model,
+                &make(
                     "cookies",
                     "get",
                     serde_json::json!([{ "url": ["https://secret.example/"] }]),
-                ))
-                .unwrap_err()
-                .code,
+                ),
+            ))
+            .err()
+            .unwrap()
+            .code,
             "host_permission_denied"
         );
         assert_eq!(
-            RequestTargets(&model)
-                .urls(&make(
+            TargetCollector::try_from((
+                &model,
+                &make(
                     "scripting",
                     "executeScript",
                     serde_json::json!([{ "target": { "tabId": "2" } }]),
-                ))
-                .unwrap_err()
-                .code,
+                ),
+            ))
+            .err()
+            .unwrap()
+            .code,
             "host_permission_denied"
         );
     }

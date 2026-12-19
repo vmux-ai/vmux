@@ -2,14 +2,14 @@ use crate::protocol::{ExtensionApiError, ExtensionCallerContext};
 
 use super::super::model::ExtensionModel;
 
-pub(super) struct CallerContextCheck<'a>(pub(super) &'a ExtensionModel);
+pub(super) struct ValidatedCaller<'a>(pub(super) &'a ExtensionCallerContext);
 
-impl CallerContextCheck<'_> {
-    pub(super) fn validate<'a>(
-        &self,
-        extension_id: &str,
-        caller: &'a ExtensionCallerContext,
-    ) -> Result<&'a ExtensionCallerContext, ExtensionApiError> {
+impl<'a> TryFrom<(&ExtensionModel, &str, &'a ExtensionCallerContext)> for ValidatedCaller<'a> {
+    type Error = ExtensionApiError;
+
+    fn try_from(
+        (model, extension_id, caller): (&ExtensionModel, &str, &'a ExtensionCallerContext),
+    ) -> Result<Self, Self::Error> {
         if caller.extension_id() != extension_id || caller.context_id().is_empty() {
             return Err(ExtensionApiError::new(
                 "invalid_context",
@@ -50,7 +50,7 @@ impl CallerContextCheck<'_> {
         {
             let tab = i32::try_from(*tab_id)
                 .ok()
-                .and_then(|tab_id| self.0.tabs.iter().find(|tab| tab.id == tab_id));
+                .and_then(|tab_id| model.tabs.iter().find(|tab| tab.id == tab_id));
             if *frame_id < 0 || tab.is_none_or(|tab| tab.url != *url) {
                 return Err(ExtensionApiError::new(
                     "invalid_context",
@@ -58,6 +58,6 @@ impl CallerContextCheck<'_> {
                 ));
             }
         }
-        Ok(caller)
+        Ok(Self(caller))
     }
 }

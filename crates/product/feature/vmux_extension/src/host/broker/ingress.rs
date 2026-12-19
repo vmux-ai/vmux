@@ -11,7 +11,7 @@ use super::super::access::BridgeAuthorizationRevoked;
 use super::super::bridge::{BridgeInbound, ExtensionBridge, ExtensionBridgeServer};
 use super::super::method::{ExtensionApiSet, ExtensionRequest};
 use super::super::model::ExtensionModel;
-use super::policy::RequestAuthorization;
+use super::policy::AuthorizedRequest;
 use super::subscribe::{AckRequest, SubscribeRequest, UnsubscribeRequest};
 use super::{
     BridgeFatalReply, BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake,
@@ -201,7 +201,7 @@ fn accept(
         let session_id = item.session_id;
         let request = &item.request;
         let request_id = request.request_id.clone();
-        if let Err(error) = RequestAuthorization(&model).authorize(&server, extension_id, request) {
+        if let Err(error) = AuthorizedRequest::try_from((*model, *server, extension_id, request)) {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
             if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
