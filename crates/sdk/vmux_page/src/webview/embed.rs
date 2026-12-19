@@ -66,6 +66,8 @@ pub trait Outbox {
     fn set_title(&self, _title: &str) {}
 
     fn set_favicon(&self, _url: &str) {}
+
+    fn on_console(&self, _level: &str, _text: &str) {}
 }
 
 pub struct AssetReply(wry::RequestAsyncResponder);

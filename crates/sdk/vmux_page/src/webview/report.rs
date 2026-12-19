@@ -160,7 +160,10 @@ impl PageMessage {
         }
         match report {
             PageReport::Console { level, text } => self.log(level, text),
-            PageReport::Measured { token, measured } => self.measured(token, measured),
+            PageReport::Measured { token, measured } => {
+                self.reads.answer(token, measured);
+                self.waker.wake();
+            }
             PageReport::Presented(revision) => {
                 if revision == self.navigation_revision.get() {
                     self.lifecycle
@@ -168,7 +171,10 @@ impl PageMessage {
                     self.waker.wake();
                 }
             }
-            PageReport::Link(href) => self.link(href),
+            PageReport::Link(href) => {
+                let name = self.page.get().url;
+                warn!("{name}: no link is followed from a page hosted here, {href} went nowhere");
+            }
             PageReport::Title(title) => {
                 if self.page.get().reports_title {
                     self.outbox.set_title(title);
@@ -187,17 +193,8 @@ impl PageMessage {
         }
     }
 
-    fn link(&self, href: &str) {
-        let name = self.page.get().url;
-        warn!("{name}: no link is followed from a page hosted here, {href} went nowhere");
-    }
-
-    fn measured(&self, token: u64, measured: Option<Measured>) {
-        self.reads.answer(token, measured);
-        self.waker.wake();
-    }
-
     fn log(&self, level: &str, text: &str) {
+        self.outbox.on_console(level, text);
         let name = self.page.get().url;
         match level {
             "error" | "reject" => error!("{name}: {text}"),

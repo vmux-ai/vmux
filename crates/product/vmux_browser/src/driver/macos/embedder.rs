@@ -20,7 +20,8 @@ use super::favicon::FaviconProxyRequest;
 use super::map_tile::MapTileRequest;
 use super::simulator_frame::{SimulatorFrameProxy, SimulatorFrameRequest};
 use crate::page_mailbox::{
-    PageLifecycleEnvelope, PageLifecycleSender, PageMetadataSender, PageMetadataUpdate,
+    PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
+    PageMetadataSender, PageMetadataUpdate,
 };
 
 static PAGE_WAKE_PENDING: AtomicBool = AtomicBool::new(false);
@@ -32,6 +33,7 @@ pub(super) struct PageEmbedder {
     bin_ipc: async_channel::Sender<BinIpcEventRaw>,
     metadata: PageMetadataSender,
     lifecycle: PageLifecycleSender,
+    console: PageConsoleSender,
     requester: Requester,
     waker: PageWaker,
 }
@@ -50,6 +52,7 @@ impl PageEmbedder {
                 navigation_revision: navigation_revision.clone(),
                 ipc_epoch: ipc_epoch.clone(),
                 metadata: self.metadata.clone(),
+                console: self.console.clone(),
                 waker: self.waker.clone(),
             }),
             assets: Rc::new(PageAssets {
@@ -76,6 +79,7 @@ impl PageEmbedder {
         bin_ipc: Option<&BinIpcEventRawSender>,
         metadata: Option<&PageMetadataSender>,
         lifecycle: Option<&PageLifecycleSender>,
+        console: Option<&PageConsoleSender>,
         proxy: Option<&EventLoopProxyWrapper>,
     ) -> Result<Self, &'static str> {
         let Some(requester) = requester.cloned() else {
@@ -86,11 +90,13 @@ impl PageEmbedder {
         };
         let metadata = metadata.ok_or("no page metadata sender")?.clone();
         let lifecycle = lifecycle.ok_or("no page lifecycle sender")?.clone();
+        let console = console.ok_or("no page console sender")?.clone();
 
         Ok(Self {
             bin_ipc,
             metadata,
             lifecycle,
+            console,
             requester,
             waker: PageWaker::from_proxy(proxy),
         })
@@ -199,6 +205,7 @@ pub(super) struct PageOutbox {
     pub(super) navigation_revision: Rc<Cell<u64>>,
     pub(super) ipc_epoch: Rc<Cell<u64>>,
     pub(super) metadata: PageMetadataSender,
+    pub(super) console: PageConsoleSender,
     pub(super) waker: PageWaker,
 }
 
@@ -256,6 +263,15 @@ impl RendererOutbox for PageOutbox {
             favicon: Some(url.to_string()),
         });
         RendererWake::wake(&self.waker);
+    }
+
+    fn on_console(&self, level: &str, text: &str) {
+        let mapped = if level == "reject" { "error" } else { level };
+        self.console.0.send(PageConsoleUpdate {
+            webview: self.webview,
+            level: mapped.to_string(),
+            text: text.to_string(),
+        });
     }
 }
 

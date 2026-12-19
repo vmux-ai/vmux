@@ -33,7 +33,8 @@ mod devtool_render_handler;
 
 use crate::browser_process::browsers::devtool_render_handler::DevToolRenderHandlerBuilder;
 use crate::browser_process::display_handler::{
-    DisplayHandlerBuilder, SystemCursorIconSenderInner, WebviewCefStateSenderInner,
+    CefConsoleSenderInner, DisplayHandlerBuilder, SystemCursorIconSenderInner,
+    WebviewCefStateSenderInner,
 };
 use crate::browser_process::life_span_handler::{LifeSpanHandlerBuilder, WebviewPopupSenderInner};
 use crate::browser_process::load_handler::{
@@ -311,6 +312,7 @@ impl Browsers {
         webview_loading_state_sender: WebviewLoadingStateSenderInner,
         webview_committed_nav_sender: WebviewCommittedNavigationSenderInner,
         webview_cef_state_sender: WebviewCefStateSenderInner,
+        console_sender: CefConsoleSenderInner,
         media_permission_sender: MediaPermissionSenderInner,
         webview_popup_sender: WebviewPopupSenderInner,
         renderer_terminated_sender: WebviewRendererTerminatedSenderInner,
@@ -349,6 +351,7 @@ impl Browsers {
             webview_loading_state_sender,
             webview_committed_nav_sender,
             webview_cef_state_sender,
+            console_sender,
             media_permission_sender,
             webview_popup_sender.clone(),
             renderer_terminated_sender,
@@ -2770,6 +2773,7 @@ impl Browsers {
         webview_loading_state_sender: WebviewLoadingStateSenderInner,
         webview_committed_nav_sender: WebviewCommittedNavigationSenderInner,
         webview_cef_state_sender: WebviewCefStateSenderInner,
+        console_sender: CefConsoleSenderInner,
         media_permission_sender: MediaPermissionSenderInner,
         webview_popup_sender: WebviewPopupSenderInner,
         renderer_terminated_sender: WebviewRendererTerminatedSenderInner,
@@ -2795,6 +2799,7 @@ impl Browsers {
                 webview,
                 system_cursor_icon_sender,
                 webview_cef_state_sender,
+                console_sender,
                 control_wake.clone(),
             ))
             .with_load_handler(WebviewLoadHandlerBuilder::build(

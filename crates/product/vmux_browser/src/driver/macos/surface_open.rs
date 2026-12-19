@@ -17,7 +17,7 @@ use super::presentation::Placement;
 use super::renderer::PageRenderer;
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_discovery::{OpenScratch, PageClaims};
-use crate::page_mailbox::{PageLifecycleSender, PageMetadataSender};
+use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
 use crate::present::WindowFrameQueries;
 
 pub(super) struct SurfaceOpenPlugin;
@@ -319,6 +319,7 @@ fn open_wanted(
     primary_windows: Query<Entity, With<PrimaryWindow>>,
     metadata_sender: Query<&PageMetadataSender>,
     lifecycle_sender: Query<&PageLifecycleSender>,
+    console_sender: Query<&PageConsoleSender>,
     appearance: Single<&ResolvedColorScheme>,
 ) {
     if open.scratch.discovery.wanted.is_empty() {
@@ -330,6 +331,7 @@ fn open_wanted(
         bin_ipc.as_deref(),
         metadata_sender.single().ok(),
         lifecycle_sender.single().ok(),
+        console_sender.single().ok(),
         open.proxy.as_deref(),
     ) {
         Ok(embedder) => embedder,

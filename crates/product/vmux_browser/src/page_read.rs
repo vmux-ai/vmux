@@ -1,14 +1,19 @@
 use std::fmt::Write;
 use std::time::Duration;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, SnapshotResult};
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_layout::Browser;
 
 use crate::dom_snapshot::{PageDigest, RawSnapshot};
+use crate::page_backend::{
+    PageAutomationSet, PageDocRevision, PageScriptDispatch, PageSnapshotCompleted,
+    PageSnapshotDispatch,
+};
+use crate::page_scripts::ScrollScript;
 use crate::snapshot::BrowserTarget;
 
 struct PageReadDeadline;
@@ -26,12 +31,12 @@ impl Plugin for PageReadPlugin {
             .add_message::<PageReadRequest>()
             .add_message::<ServiceRequest>()
             .add_observer(on_timeout)
+            .add_systems(Update, start.in_set(PageAutomationSet::Prepare))
             .add_systems(
                 Update,
-                (start, step, cancel_missing)
+                (step, cancel_missing)
                     .chain()
-                    .after(crate::BrowserSystemSet::Scroll)
-                    .after(vmux_command::WriteCommandRequests),
+                    .in_set(PageAutomationSet::Complete),
             );
     }
 }
@@ -47,6 +52,7 @@ pub(crate) struct PageReadRequest {
 struct PageReadOperation {
     request_id: [u8; 16],
     webview: Entity,
+    doc_revision: PageDocRevision,
     max_steps: u8,
     step: u8,
     initial_scroll_y: Option<i32>,
@@ -104,9 +110,10 @@ impl PageReadOperationOps<'_> {
 
 fn start(
     mut reader: MessageReader<PageReadRequest>,
-    cef_browsers: NonSend<Browsers>,
     targets: BrowserTarget,
+    revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
+    mut dispatch: MessageWriter<PageSnapshotDispatch>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -120,19 +127,16 @@ fn start(
             )));
             continue;
         };
-        let encoded = PageReadRequestId(request.request_id).encode();
-        if !cef_browsers.request_snapshot(&webview, &encoded) {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    AgentRequestId(request.request_id),
-                    Err("browser snapshot request failed".to_string()),
-                ),
-            )));
-            continue;
-        }
+        let doc_revision = revisions.get(webview).copied().unwrap_or_default();
+        dispatch.write(PageSnapshotDispatch {
+            request_id: PageReadRequestId(request.request_id).encode(),
+            webview,
+            doc_revision,
+        });
         let mut spawned = commands.spawn(PageReadOperation {
             request_id: request.request_id,
             webview,
+            doc_revision,
             max_steps: request.max_steps.clamp(1, 20),
             step: 0,
             initial_scroll_y: None,
@@ -148,32 +152,90 @@ fn start(
     }
 }
 
+#[derive(SystemParam)]
+struct PageReadResponder<'w, 's> {
+    scripts: MessageWriter<'w, PageScriptDispatch>,
+    service_requests: MessageWriter<'w, ServiceRequest>,
+    commands: Commands<'w, 's>,
+}
+
+impl PageReadResponder<'_, '_> {
+    fn restore_scroll(&mut self, operation: &PageReadOperation) {
+        if operation.step > 0
+            && let Some(origin_y) = operation.initial_scroll_y
+        {
+            self.scripts.write(PageScriptDispatch {
+                webview: operation.webview,
+                script: format!("window.scrollTo(0,{origin_y})"),
+            });
+        }
+    }
+
+    fn finish(&mut self, entity: Entity, request_id: [u8; 16], result: Result<String, String>) {
+        self.service_requests
+            .write(ServiceRequest(ClientMessage::AgentQueryResult(
+                AgentQueryResult::text(AgentRequestId(request_id), result),
+            )));
+        self.commands.entity(entity).despawn();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn step(
-    mut reader: MessageReader<SnapshotResult>,
+    mut reader: MessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,
-    cef_browsers: NonSend<Browsers>,
+    revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-    mut commands: Commands,
+    mut dispatch: MessageWriter<PageSnapshotDispatch>,
+    mut responder: PageReadResponder,
 ) {
-    for result in reader.read() {
-        let Some(request_id) = PageReadRequestId::decode(&result.request_id) else {
+    for completed in reader.read() {
+        let Some(request_id) = PageReadRequestId::decode(&completed.request_id) else {
             continue;
         };
         let Some((entity, mut operation)) = operations
             .iter_mut()
-            .find(|(_, item)| item.request_id == request_id && item.webview == result.webview)
+            .find(|(_, item)| item.request_id == request_id && item.webview == completed.webview)
         else {
             continue;
         };
-        let parsed = serde_json::from_str::<RawSnapshot>(&result.json);
-        let Ok(raw) = parsed else {
-            let message = format!("page read parse error: {}", parsed.unwrap_err());
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(AgentRequestId(request_id), Err(message)),
-            )));
-            commands.entity(entity).despawn();
+        let current_revision = revisions
+            .get(operation.webview)
+            .copied()
+            .unwrap_or_default();
+        if current_revision != operation.doc_revision
+            || completed.doc_revision != operation.doc_revision
+        {
+            responder.finish(
+                entity,
+                request_id,
+                Err("page navigated before page read completed".to_string()),
+            );
             continue;
+        }
+        let raw = match &completed.result {
+            Ok(json) => match serde_json::from_str::<RawSnapshot>(json) {
+                Ok(raw) => raw,
+                Err(error) => {
+                    responder.restore_scroll(&operation);
+                    responder.finish(
+                        entity,
+                        request_id,
+                        Err(format!("page read parse error: {error}")),
+                    );
+                    continue;
+                }
+            },
+            Err(error) => {
+                responder.restore_scroll(&operation);
+                let message = if error == "no page backend available" {
+                    "browser snapshot request failed".to_string()
+                } else {
+                    error.clone()
+                };
+                responder.finish(entity, request_id, Err(message));
+                continue;
+            }
         };
         if operation.initial_scroll_y.is_none() {
             operation.initial_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
@@ -182,45 +244,62 @@ fn step(
         if let Some(delta) = PageReadOperationOps(&operation).next_scroll_delta(&raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
-            cef_browsers.execute_js(&operation.webview, &format!("window.scrollBy(0,{delta})"));
-            let encoded = PageReadRequestId(request_id).encode();
-            if cef_browsers.request_snapshot(&operation.webview, &encoded) {
-                if let Some(clock) = clock.as_deref() {
-                    commands
-                        .entity(entity)
-                        .insert(Deadline::<PageReadDeadline>::after(
-                            clock,
-                            PAGE_READ_STEP_TIMEOUT,
-                        ));
+            responder.scripts.write(PageScriptDispatch {
+                webview: operation.webview,
+                script: ScrollScript {
+                    to: None,
+                    delta: Some(delta),
+                    anchor: None,
                 }
-                continue;
+                .to_js(),
+            });
+            dispatch.write(PageSnapshotDispatch {
+                request_id: PageReadRequestId(request_id).encode(),
+                webview: operation.webview,
+                doc_revision: operation.doc_revision,
+            });
+            if let Some(clock) = clock.as_deref() {
+                responder
+                    .commands
+                    .entity(entity)
+                    .insert(Deadline::<PageReadDeadline>::after(
+                        clock,
+                        PAGE_READ_STEP_TIMEOUT,
+                    ));
             }
+            continue;
         }
-        if operation.step > 0
-            && let Some(origin_y) = operation.initial_scroll_y
-        {
-            cef_browsers.execute_js(
-                &operation.webview,
-                &format!("window.scrollTo(0,{origin_y})"),
-            );
-        }
+        responder.restore_scroll(&operation);
         let body = serde_json::to_string(&operation.digest).map_err(|error| error.to_string());
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(AgentRequestId(request_id), body),
-        )));
-        commands.entity(entity).despawn();
+        responder.finish(entity, request_id, body);
     }
 }
 
 fn on_timeout(
     trigger: On<DeadlineReached<PageReadDeadline>>,
     operations: Query<&PageReadOperation>,
+    revisions: Query<&PageDocRevision>,
+    mut scripts: MessageWriter<PageScriptDispatch>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     let Ok(operation) = operations.get(trigger.entity) else {
         return;
     };
+    let same_doc = revisions
+        .get(operation.webview)
+        .copied()
+        .unwrap_or_default()
+        == operation.doc_revision;
+    if same_doc
+        && operation.step > 0
+        && let Some(origin_y) = operation.initial_scroll_y
+    {
+        scripts.write(PageScriptDispatch {
+            webview: operation.webview,
+            script: format!("window.scrollTo(0,{origin_y})"),
+        });
+    }
     let result = if operation.digest.steps_captured > 0 {
         serde_json::to_string(&operation.digest).map_err(|error| error.to_string())
     } else {
@@ -295,6 +374,7 @@ mod tests {
                 ),
                 node("a", "Docs", vec![("href", "https://example.com/docs")]),
             ],
+            truncated: false,
         };
         let pass_two = RawSnapshot {
             url: "https://example.com/guide".into(),
@@ -327,6 +407,7 @@ mod tests {
                     vec![("href", "https://github.com/vmux-ai/vmux")],
                 ),
             ],
+            truncated: false,
         };
 
         digest.merge_snapshot(&pass_one);

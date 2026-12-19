@@ -295,8 +295,8 @@ fn capture(
         let mut args = Map::new();
         match invocation.command.as_str() {
             "agent.screenshot" => {
-                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
-                    args.insert("pane".into(), pane.into());
+                if let Some(target) = vmux_ecs::cli::CliInvocationOps(invocation).value("target") {
+                    args.insert("target".into(), target.into());
                 }
                 let request = responder.spawn_tool(
                     entity,
@@ -316,8 +316,8 @@ fn capture(
                 }
             }
             "agent.record.start" => {
-                if let Some(pane) = vmux_ecs::cli::CliInvocationOps(invocation).value("pane") {
-                    args.insert("pane".into(), pane.into());
+                if let Some(target) = vmux_ecs::cli::CliInvocationOps(invocation).value("target") {
+                    args.insert("target".into(), target.into());
                 }
                 if vmux_ecs::cli::CliInvocationOps(invocation).flag("gif") {
                     args.insert("gif".into(), json!(true));

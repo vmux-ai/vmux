@@ -30,6 +30,8 @@ pub struct RawSnapshot {
     pub nodes: Vec<RawDomNode>,
     #[serde(default)]
     pub viewport: Option<RawViewport>,
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -220,7 +222,7 @@ impl PageDigest {
 impl From<RawSnapshot> for Snapshot {
     fn from(raw: RawSnapshot) -> Self {
         let mut nodes = Vec::new();
-        let mut truncated = false;
+        let mut truncated = raw.truncated;
         for raw_node in &raw.nodes {
             if !raw_node.is_interesting() {
                 continue;
@@ -402,6 +404,7 @@ mod tests {
             title: "Example".to_string(),
             nodes,
             viewport,
+            truncated: false,
         }
     }
 

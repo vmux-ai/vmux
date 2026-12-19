@@ -1,4 +1,4 @@
-use crate::cef_state::{MediaPermissionSender, WebviewCefStateSender};
+use crate::cef_state::{CefConsoleSender, MediaPermissionSender, WebviewCefStateSender};
 use crate::common::{
     BinIpcEventRawSender, HistorySwipeEventSender, HostWindow, IpcEventRawSender,
     ResolvedWebviewUri, SnapshotResultSender, WebviewMaxFrameRate, WebviewNativeLiquidGlass,
@@ -326,6 +326,7 @@ fn create_webview(
         Res<WebviewRendererTerminatedSender>,
         Option<Res<crate::common::CefShutdownState>>,
         Res<HistorySwipeEventSender>,
+        Res<CefConsoleSender>,
     ),
     popup_sender: Res<WebviewPopupSender>,
     render_callbacks: Res<TextureWakeCallback>,
@@ -420,6 +421,7 @@ fn create_webview(
                 loading_state_sender.0.clone(),
                 committed_nav_sender.0.clone(),
                 cef_senders.0.0.clone(),
+                cef_senders.5.0.clone(),
                 cef_senders.1.0.clone(),
                 popup_sender.0.clone(),
                 cef_senders.2.0.clone(),
