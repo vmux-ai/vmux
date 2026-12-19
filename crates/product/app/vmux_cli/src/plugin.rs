@@ -9,7 +9,7 @@ use crate::browser::Open;
 use crate::command::CliRuntimePlugin;
 
 #[vmux_feature::manifest("feature.ron")]
-struct Feature;
+pub(crate) struct Feature;
 
 pub struct CliPlugin;
 

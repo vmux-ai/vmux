@@ -1,13 +1,16 @@
-use bevy_app::{App, Plugin};
-use browser::BrowserRoutePlugin;
+use super::AgentCliSet;
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use capture::CaptureRoutePlugin;
 use content::ContentRoutePlugin;
+use declarative::DeclarativeRoutePlugin;
 use interaction::InteractionRoutePlugin;
+use vmux_feature::manifest::FeaturePlugin;
 use workspace::WorkspaceRoutePlugin;
 
-mod browser;
 mod capture;
 mod content;
+mod declarative;
 mod interaction;
 mod workspace;
 
@@ -15,13 +18,27 @@ pub(super) struct RoutePlugin;
 
 impl Plugin for RoutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            BrowserRoutePlugin,
+        app.configure_sets(
+            Update,
+            (
+                AgentCliSet::Decode,
+                AgentCliSet::DecodeFlush,
+                AgentCliSet::Route,
+            )
+                .chain(),
+        )
+        .add_plugins((
+            FeaturePlugin::<crate::plugin::Feature>::default(),
+            DeclarativeRoutePlugin,
             WorkspaceRoutePlugin,
             ContentRoutePlugin,
             CaptureRoutePlugin,
             InteractionRoutePlugin,
-        ));
+        ))
+        .add_systems(
+            Update,
+            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::DecodeFlush),
+        );
     }
 }
 
@@ -31,7 +48,6 @@ mod tests {
     use std::ffi::OsString;
     use std::path::Path;
 
-    use bevy_ecs::prelude::*;
     use serde_json::{Value, json};
     use vmux_ecs::JsonArguments;
     use vmux_ecs::cli::{CliInvocation, CliResult};
@@ -184,5 +200,37 @@ mod tests {
 
         let (mut app, _) = dispatch("agent.record.stop", &[]);
         assert!(routed_tool(&mut app).1.get("dir").is_none());
+    }
+
+    #[test]
+    fn declarative_browser_routes_forward_typed_payloads() {
+        let (mut app, _) = dispatch(
+            "agent.browser.fill",
+            &[
+                ("ref", &["12"]),
+                ("value", &["hello"]),
+                ("submit", &["true"]),
+                ("target", &["pane:2"]),
+            ],
+        );
+        let (tool, args, _) = routed_tool(&mut app);
+        assert_eq!(tool, "browser_fill");
+        assert_eq!(
+            args,
+            json!({
+                "ref": 12,
+                "value": "hello",
+                "submit": true,
+                "target": "pane:2",
+            })
+        );
+
+        let (mut app, _) = dispatch(
+            "agent.browser.scroll",
+            &[("delta", &["-300"]), ("ref", &["3"])],
+        );
+        let (tool, args, _) = routed_tool(&mut app);
+        assert_eq!(tool, "browser_scroll");
+        assert_eq!(args, json!({ "delta": -300, "ref": 3 }));
     }
 }

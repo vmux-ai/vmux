@@ -167,6 +167,7 @@ impl Catalog<'_, '_> {
             about: command.about.clone(),
             hidden: command.hidden,
             subcommand_required: command.required,
+            tool: None,
             arguments,
             commands,
         }

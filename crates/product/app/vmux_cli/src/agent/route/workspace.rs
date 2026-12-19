@@ -4,9 +4,7 @@ use super::super::RunFormat;
 use crate::driver::CliIo;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use serde_json::Map;
-use serde_json::Value;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 use std::time::Duration;
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::CliInvocation;
@@ -19,211 +17,140 @@ impl Plugin for WorkspaceRoutePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (terminal, layout, layout_open_page, layout_open_file).in_set(AgentCliSet::Route),
+            (
+                terminal_run,
+                layout_update,
+                layout_open_file,
+                layout_open_page,
+            )
+                .in_set(AgentCliSet::Route),
         );
     }
 }
 
-fn terminal(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+#[vmux_feature::cli_command("agent.terminal.run")]
+#[derive(Component)]
+struct TerminalRunCommand {
+    command: String,
+    shell: Option<String>,
+    terminal: Option<String>,
+    mode: Option<String>,
+    direction: Option<String>,
+    beside: Option<String>,
+    focus: bool,
+    timeout: Option<u64>,
+}
+
+#[vmux_feature::cli_command("agent.layout.update")]
+#[derive(Component)]
+struct LayoutUpdateCommand {
+    payload: Option<String>,
+    file: Option<String>,
+}
+
+#[vmux_feature::cli_command("agent.layout.open_file")]
+#[derive(Component)]
+struct LayoutOpenFileCommand {
+    path: String,
+    direction: Option<String>,
+    focus: bool,
+}
+
+#[vmux_feature::cli_command("agent.layout.open_page")]
+#[derive(Component)]
+struct LayoutOpenPageCommand {
+    url: Option<String>,
+    target: Option<String>,
+    direction: Option<String>,
+    focus: bool,
+}
+
+fn terminal_run(
+    invocations: Query<(Entity, &CliInvocation, &TerminalRunCommand), Added<TerminalRunCommand>>,
     mut responder: CliResponder,
 ) {
-    for (entity, invocation) in &invocations {
-        if !invocation.command.starts_with("agent.terminal.") {
-            continue;
-        }
+    for (entity, invocation, command) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
-        match invocation.command.as_str() {
-            "agent.terminal.run" => {
-                let Some(command) = vmux_ecs::cli::CliInvocationOps(invocation).value("command")
-                else {
-                    responder.fail(entity, json, "missing required argument: command".into());
-                    continue;
-                };
-                args.insert("command".into(), command.into());
-                for key in ["shell", "terminal", "mode", "direction", "beside"] {
-                    if let Some(value) = vmux_ecs::cli::CliInvocationOps(invocation).value(key) {
-                        args.insert(key.into(), value.into());
-                    }
-                }
-                if vmux_ecs::cli::CliInvocationOps(invocation).flag("focus") {
-                    args.insert("focus".into(), json!(true));
-                }
-                let timeout = match vmux_ecs::cli::CliInvocationOps(invocation).value("timeout") {
-                    Some(raw) => match raw.parse::<u64>() {
-                        Ok(secs) => secs,
-                        Err(_) => {
-                            responder.fail(entity, json, format!("invalid --timeout value: {raw}"));
-                            continue;
-                        }
-                    },
-                    None => 600,
-                };
-                let request = responder.spawn_tool(
-                    entity,
-                    json,
-                    anchor,
-                    profile.clone(),
-                    "run",
-                    Value::Object(args),
-                );
-                responder.commands.entity(request).insert((
-                    RunFormat,
-                    McpRequest {
-                        run_block_timeout: Duration::from_secs(timeout),
-                        profile,
-                    },
-                    HostShell(CliIo::env_var("SHELL").unwrap_or_default()),
-                ));
+        args.insert("command".into(), command.command.clone().into());
+        for (key, value) in [
+            ("shell", &command.shell),
+            ("terminal", &command.terminal),
+            ("mode", &command.mode),
+            ("direction", &command.direction),
+            ("beside", &command.beside),
+        ] {
+            if let Some(value) = value {
+                args.insert(key.into(), value.clone().into());
             }
-            "agent.terminal.read" => {
-                let Some(terminal) = vmux_ecs::cli::CliInvocationOps(invocation).value("terminal")
-                else {
-                    responder.fail(entity, json, "missing required argument: terminal".into());
-                    continue;
-                };
-                args.insert("terminal".into(), terminal.into());
-                responder.spawn_tool(
-                    entity,
-                    json,
-                    anchor,
-                    profile,
-                    "read_terminal",
-                    Value::Object(args),
-                );
-            }
-            "agent.terminal.send" => {
-                let Some(text) = vmux_ecs::cli::CliInvocationOps(invocation).value("text") else {
-                    responder.fail(entity, json, "missing required argument: text".into());
-                    continue;
-                };
-                args.insert("text".into(), text.into());
-                if let Some(terminal) =
-                    vmux_ecs::cli::CliInvocationOps(invocation).value("terminal")
-                {
-                    args.insert("terminal".into(), terminal.into());
-                }
-                if vmux_ecs::cli::CliInvocationOps(invocation).flag("enter") {
-                    args.insert("enter".into(), json!(true));
-                }
-                responder.spawn_tool(
-                    entity,
-                    json,
-                    anchor,
-                    profile,
-                    "terminal_send",
-                    Value::Object(args),
-                );
-            }
-            other => responder.fail(
-                entity,
-                json,
-                format!("unknown terminal subcommand: {other}"),
-            ),
         }
+        if command.focus {
+            args.insert("focus".into(), json!(true));
+        }
+        let timeout = command.timeout.unwrap_or(600);
+        let request = responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile.clone(),
+            "run",
+            Value::Object(args),
+        );
+        responder.commands.entity(request).insert((
+            RunFormat,
+            McpRequest {
+                run_block_timeout: Duration::from_secs(timeout),
+                profile,
+            },
+            HostShell(CliIo::env_var("SHELL").unwrap_or_default()),
+        ));
     }
 }
 
-fn layout(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+fn layout_update(
+    invocations: Query<(Entity, &CliInvocation, &LayoutUpdateCommand), Added<LayoutUpdateCommand>>,
     mut responder: CliResponder,
 ) {
-    for (entity, invocation) in &invocations {
-        if !matches!(
-            invocation.command.as_str(),
-            "agent.layout.read" | "agent.layout.update" | "agent.layout.select_tab"
-        ) {
-            continue;
-        }
+    for (entity, invocation, command) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let mut args = Map::new();
-        match invocation.command.as_str() {
-            "agent.layout.read" => {
-                responder.spawn_tool(
-                    entity,
-                    json,
-                    anchor,
-                    profile,
-                    "read_layout",
-                    Value::Object(args),
-                );
+        let raw = if let Some(file) = &command.file {
+            CliIo::read_file(file)
+        } else if let Some(value) = &command.payload
+            && value != "-"
+        {
+            Ok(value.clone())
+        } else {
+            CliIo::read_stdin()
+        };
+        let parsed = raw.and_then(|text| {
+            serde_json::from_str::<Value>(&text)
+                .map_err(|error| format!("invalid layout JSON: {error}"))
+        });
+        match parsed {
+            Ok(payload) => {
+                responder.spawn_tool(entity, json, anchor, profile, "update_layout", payload);
             }
-            "agent.layout.update" => {
-                let raw =
-                    if let Some(file) = vmux_ecs::cli::CliInvocationOps(invocation).value("file") {
-                        CliIo::read_file(file)
-                    } else if let Some(value) =
-                        vmux_ecs::cli::CliInvocationOps(invocation).value("payload")
-                        && value != "-"
-                    {
-                        Ok(value.to_string())
-                    } else {
-                        CliIo::read_stdin()
-                    };
-                let parsed = raw.and_then(|text| {
-                    serde_json::from_str::<Value>(&text)
-                        .map_err(|error| format!("invalid layout JSON: {error}"))
-                });
-                match parsed {
-                    Ok(payload) => {
-                        responder.spawn_tool(
-                            entity,
-                            json,
-                            anchor,
-                            profile,
-                            "update_layout",
-                            payload,
-                        );
-                    }
-                    Err(error) => responder.fail(entity, json, error),
-                }
-            }
-            "agent.layout.select_tab" => {
-                let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("index") else {
-                    responder.fail(entity, json, "missing required argument: index".into());
-                    continue;
-                };
-                match raw.parse::<u8>() {
-                    Ok(index) => {
-                        args.insert("index".into(), json!(index));
-                        responder.spawn_tool(
-                            entity,
-                            json,
-                            anchor,
-                            profile,
-                            "select_tab",
-                            Value::Object(args),
-                        );
-                    }
-                    Err(_) => responder.fail(entity, json, format!("invalid tab index: {raw}")),
-                }
-            }
-            _ => {}
+            Err(error) => responder.fail(entity, json, error),
         }
     }
 }
 
 fn layout_open_file(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Query<
+        (Entity, &CliInvocation, &LayoutOpenFileCommand),
+        Added<LayoutOpenFileCommand>,
+    >,
     mut responder: CliResponder,
 ) {
-    for (entity, invocation) in &invocations {
-        if invocation.command != "agent.layout.open_file" {
-            continue;
-        }
+    for (entity, invocation, command) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let Some(raw) = vmux_ecs::cli::CliInvocationOps(invocation).value("path") else {
-            responder.fail(entity, json, "missing required argument: path".into());
-            continue;
-        };
-        let path = match CliIo::absolute_path(raw) {
+        let path = match CliIo::absolute_path(&command.path) {
             Ok(path) => path,
             Err(error) => {
                 responder.fail(entity, json, error);
@@ -232,10 +159,10 @@ fn layout_open_file(
         };
         let mut args = Map::new();
         args.insert("path".into(), path.into());
-        if let Some(direction) = vmux_ecs::cli::CliInvocationOps(invocation).value("direction") {
-            args.insert("direction".into(), direction.into());
+        if let Some(direction) = &command.direction {
+            args.insert("direction".into(), direction.clone().into());
         }
-        if vmux_ecs::cli::CliInvocationOps(invocation).flag("focus") {
+        if command.focus {
             args.insert("focus".into(), json!(true));
         }
         let request = responder.spawn_tool(
@@ -254,25 +181,22 @@ fn layout_open_file(
 }
 
 fn layout_open_page(
-    invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    invocations: Query<
+        (Entity, &CliInvocation, &LayoutOpenPageCommand),
+        Added<LayoutOpenPageCommand>,
+    >,
     mut responder: CliResponder,
 ) {
-    for (entity, invocation) in &invocations {
-        if invocation.command != "agent.layout.open_page" {
-            continue;
-        }
+    for (entity, invocation, command) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
         let mut args = Map::new();
-        let target = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("target")
-            .unwrap_or("auto");
-        let direction = vmux_ecs::cli::CliInvocationOps(invocation).value("direction");
-        let focus = vmux_ecs::cli::CliInvocationOps(invocation).flag("focus");
+        let target = command.target.as_deref().unwrap_or("auto");
         if target == "auto" {
-            let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation)
-                .value("url")
+            let Some(url) = command
+                .url
+                .as_deref()
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             else {
@@ -280,10 +204,10 @@ fn layout_open_page(
                 continue;
             };
             args.insert("url".into(), url.into());
-            if let Some(direction) = direction {
-                args.insert("direction".into(), direction.into());
+            if let Some(direction) = &command.direction {
+                args.insert("direction".into(), direction.clone().into());
             }
-            if focus {
+            if command.focus {
                 args.insert("focus".into(), json!(true));
             }
             responder.spawn_tool(
@@ -296,7 +220,7 @@ fn layout_open_page(
             );
             continue;
         }
-        if direction.is_some() || focus {
+        if command.direction.is_some() || command.focus {
             responder.fail(
                 entity,
                 json,
@@ -316,8 +240,8 @@ fn layout_open_page(
                 continue;
             }
         };
-        if let Some(url) = vmux_ecs::cli::CliInvocationOps(invocation).value("url") {
-            args.insert("url".into(), url.into());
+        if let Some(url) = &command.url {
+            args.insert("url".into(), url.clone().into());
         }
         let request = responder.spawn_tool(
             entity,

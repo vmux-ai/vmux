@@ -4,6 +4,7 @@ use syn::{DeriveInput, parse_macro_input};
 mod app_plugin;
 mod bin_event;
 mod channel;
+mod cli_command;
 #[cfg(feature = "product")]
 mod command;
 mod component;
@@ -471,6 +472,17 @@ pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     match feature_manifest::Declaration::parse(args.into(), item, "::vmux_feature") {
         Ok(declaration) => declaration.expand().into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_attribute]
+pub fn cli_command(args: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as DeriveInput);
+    match cli_command::Declaration::parse(args.into(), item, "::vmux_feature")
+        .and_then(|declaration| declaration.expand())
+    {
+        Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
