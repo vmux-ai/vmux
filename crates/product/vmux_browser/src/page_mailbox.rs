@@ -232,3 +232,44 @@ pub(crate) struct PageLifecycleSender(pub(crate) PageLifecycleMailbox);
 
 #[derive(Component)]
 pub(crate) struct PageLifecycleReceiver(pub(crate) PageLifecycleMailbox);
+
+pub(crate) struct PageConsoleUpdate {
+    pub(crate) webview: Entity,
+    pub(crate) level: String,
+    pub(crate) text: String,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct PageConsoleMailbox {
+    pending: Arc<Mutex<VecDeque<PageConsoleUpdate>>>,
+}
+
+impl PageConsoleMailbox {
+    const MAX_PENDING: usize = 256;
+
+    pub(crate) fn send(&self, update: PageConsoleUpdate) {
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if pending.len() >= Self::MAX_PENDING {
+            pending.pop_front();
+        }
+        pending.push_back(update);
+    }
+
+    pub(crate) fn drain_into(&self, out: &mut Vec<PageConsoleUpdate>) {
+        out.clear();
+        let mut pending = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        out.extend(pending.drain(..));
+    }
+}
+
+#[derive(Component, Clone)]
+pub(crate) struct PageConsoleSender(pub(crate) PageConsoleMailbox);
+
+#[derive(Component)]
+pub(crate) struct PageConsoleReceiver(pub(crate) PageConsoleMailbox);

@@ -58,6 +58,7 @@ pub struct BrowserScrollRequest {
     pub pane: Option<String>,
     pub to: Option<String>,
     pub delta: Option<i32>,
+    pub reference: Option<u32>,
 }
 
 #[derive(Message, Clone)]
@@ -83,7 +84,58 @@ pub struct BrowserFillRequest {
 }
 
 #[derive(Message, Clone)]
+pub struct BrowserPressKeyRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub key: String,
+    pub reference: Option<u32>,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserHoverRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub reference: u32,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserSelectRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub reference: u32,
+    pub value: String,
+}
+
+#[derive(Message, Clone)]
 pub struct BrowserInteractResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<String, String>,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserWaitForRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub text: Option<String>,
+    pub timeout_ms: u32,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserWaitForResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<String, String>,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserConsoleMessagesRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub level: Option<String>,
+    pub clear: bool,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserConsoleMessagesResponse {
     pub request_id: [u8; 16],
     pub result: Result<String, String>,
 }

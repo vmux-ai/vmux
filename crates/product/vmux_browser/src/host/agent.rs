@@ -5,9 +5,11 @@ use vmux_ecs::agent::{
     AgentRequestRouteSet, CommandOrigin,
 };
 use vmux_ecs::browser::{
-    BrowserClickRequest, BrowserFillRequest, BrowserInteractResponse,
-    BrowserNavigationSnapshotResponse, BrowserScrollRequest, BrowserScrollResponse,
-    BrowserSnapshotRequest, BrowserSnapshotResponse,
+    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse,
+    BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
+    BrowserNavigationSnapshotResponse, BrowserPressKeyRequest, BrowserScrollRequest,
+    BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
+    BrowserWaitForRequest, BrowserWaitForResponse,
 };
 use vmux_ecs::service::ServiceRequest;
 use vmux_history::HistoryOpenIntent;
@@ -19,9 +21,10 @@ use vmux_layout::{
 use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt};
 
 pub(crate) use crate::tool::{
-    AgentBrowserClick, AgentBrowserFill, AgentBrowserGoBack, AgentBrowserGoForward,
-    AgentBrowserHistorySearch, AgentBrowserNavigate, AgentBrowserReadPage, AgentBrowserScroll,
-    AgentBrowserSnapshot,
+    AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserFill, AgentBrowserGoBack,
+    AgentBrowserGoForward, AgentBrowserHistorySearch, AgentBrowserHover, AgentBrowserNavigate,
+    AgentBrowserPressKey, AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSelect,
+    AgentBrowserSnapshot, AgentBrowserWaitFor,
 };
 
 use super::agent_pane::AgentBrowserResolve;
@@ -53,6 +56,11 @@ impl Plugin for AgentBrowserPlugin {
             .add_tool_query::<AgentBrowserScroll>()
             .add_tool_query::<AgentBrowserClick>()
             .add_tool_query::<AgentBrowserFill>()
+            .add_tool_query::<AgentBrowserPressKey>()
+            .add_tool_query::<AgentBrowserHover>()
+            .add_tool_query::<AgentBrowserSelect>()
+            .add_tool_query::<AgentBrowserWaitFor>()
+            .add_tool_query::<AgentBrowserConsoleMessages>()
             .add_tool_query::<AgentWorkingDirectory>()
             .add_message::<ServiceRequest>()
             .add_message::<BrowserSnapshotRequest>()
@@ -62,7 +70,14 @@ impl Plugin for AgentBrowserPlugin {
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserClickRequest>()
             .add_message::<BrowserFillRequest>()
+            .add_message::<BrowserPressKeyRequest>()
+            .add_message::<BrowserHoverRequest>()
+            .add_message::<BrowserSelectRequest>()
             .add_message::<BrowserInteractResponse>()
+            .add_message::<BrowserWaitForRequest>()
+            .add_message::<BrowserWaitForResponse>()
+            .add_message::<BrowserConsoleMessagesRequest>()
+            .add_message::<BrowserConsoleMessagesResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_message::<ActivatePane>()
             .add_systems(Update, open_history)

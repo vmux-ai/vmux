@@ -29,7 +29,7 @@
                         about: Some("Navigate the active or target browser pane to a URL"),
                         arguments: [
                             (id: "url", index: Some(1), required: true, value_name: Some("URL")),
-                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                         ],
                     ),
                     (
@@ -41,12 +41,91 @@
                         ],
                     ),
                     (
+                        id: "agent.browser.read_page",
+                        name: "read-page",
+                        about: Some("Read and digest the full page by scrolling top to bottom"),
+                        arguments: [
+                            (id: "max_steps", long: Some("max-steps"), value_name: Some("STEPS")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
                         id: "agent.browser.scroll",
                         name: "scroll",
                         about: Some("Scroll the browser page and return the updated snapshot"),
                         arguments: [
                             (id: "to", long: Some("to"), values: ["top", "bottom"], value_name: Some("EDGE")),
                             (id: "delta", long: Some("delta"), allow_hyphen_values: true, value_name: Some("PIXELS")),
+                            (id: "ref", long: Some("ref"), value_name: Some("REF")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.click",
+                        name: "click",
+                        about: Some("Click an interactive element by snapshot ref"),
+                        arguments: [
+                            (id: "ref", index: Some(1), required: true, value_name: Some("REF")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.fill",
+                        name: "fill",
+                        about: Some("Fill a text field by snapshot ref"),
+                        arguments: [
+                            (id: "ref", index: Some(1), required: true, value_name: Some("REF")),
+                            (id: "value", index: Some(2), required: true, value_name: Some("TEXT")),
+                            (id: "submit", long: Some("submit"), flag: true),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.press_key",
+                        name: "press-key",
+                        about: Some("Press a keyboard key or shortcut chord on the page"),
+                        arguments: [
+                            (id: "key", index: Some(1), required: true, value_name: Some("KEY")),
+                            (id: "ref", long: Some("ref"), value_name: Some("REF")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.hover",
+                        name: "hover",
+                        about: Some("Hover over an element by snapshot ref"),
+                        arguments: [
+                            (id: "ref", index: Some(1), required: true, value_name: Some("REF")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.select",
+                        name: "select",
+                        about: Some("Select an option in a dropdown by snapshot ref"),
+                        arguments: [
+                            (id: "ref", index: Some(1), required: true, value_name: Some("REF")),
+                            (id: "value", index: Some(2), required: true, value_name: Some("VALUE")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.wait_for",
+                        name: "wait-for",
+                        about: Some("Wait until text appears on the page or the page settles"),
+                        arguments: [
+                            (id: "text", long: Some("text"), value_name: Some("TEXT")),
+                            (id: "timeout_ms", long: Some("timeout-ms"), value_name: Some("MS")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.console",
+                        name: "console",
+                        about: Some("Read recent console messages from the target page"),
+                        arguments: [
+                            (id: "level", long: Some("level"), values: ["error", "warn", "info", "log", "debug"], value_name: Some("LEVEL")),
+                            (id: "clear", long: Some("clear"), flag: true),
                             (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                         ],
                     ),
@@ -55,7 +134,7 @@
                         name: "back",
                         about: Some("Navigate browser pane back one page"),
                         arguments: [
-                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                         ],
                     ),
                     (
@@ -63,7 +142,7 @@
                         name: "forward",
                         about: Some("Navigate browser pane forward one page"),
                         arguments: [
-                            (id: "pane", long: Some("pane"), value_name: Some("PANE")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                         ],
                     ),
                     (
@@ -435,7 +514,7 @@
                     (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
                     (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
-                    (id: "pane", long: Some("pane"), value_name: Some("PANE_OR_STACK")),
+                    (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                     (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
                 ],
             ),
@@ -455,7 +534,7 @@
                         name: "start",
                         about: Some("Start recording the Vmux window"),
                         arguments: [
-                            (id: "pane", long: Some("pane"), value_name: Some("PANE_OR_STACK")),
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
                             (id: "gif", long: Some("gif"), flag: true),
                             (id: "max_secs", long: Some("max-secs"), value_name: Some("SECONDS")),
                         ],

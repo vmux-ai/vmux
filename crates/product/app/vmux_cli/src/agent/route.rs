@@ -1,9 +1,11 @@
 use bevy_app::{App, Plugin};
+use browser::BrowserRoutePlugin;
 use capture::CaptureRoutePlugin;
 use content::ContentRoutePlugin;
 use interaction::InteractionRoutePlugin;
 use workspace::WorkspaceRoutePlugin;
 
+mod browser;
 mod capture;
 mod content;
 mod interaction;
@@ -14,6 +16,7 @@ pub(super) struct RoutePlugin;
 impl Plugin for RoutePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            BrowserRoutePlugin,
             WorkspaceRoutePlugin,
             ContentRoutePlugin,
             CaptureRoutePlugin,

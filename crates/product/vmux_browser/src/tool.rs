@@ -1,11 +1,22 @@
 use bevy_app::prelude::{App, Plugin, Startup, Update};
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
+use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
 use serde::Deserialize;
 use vmux_api::protocol::AgentRequest;
-use vmux_ecs::ProcessAnchor;
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
 
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet, ToolQuery};
+#[cfg(feature = "host")]
+pub(crate) use interact::{
+    AgentBrowserClick, AgentBrowserFill, AgentBrowserHover, AgentBrowserPressKey,
+    AgentBrowserScroll, AgentBrowserSelect,
+};
+#[cfg(feature = "host")]
+pub(crate) use observe::{
+    AgentBrowserConsoleMessages, AgentBrowserReadPage, AgentBrowserSnapshot, AgentBrowserWaitFor,
+};
+
+mod interact;
+mod observe;
 
 #[vmux_api::agent]
 pub(crate) struct AgentBrowserNavigate {
@@ -27,43 +38,6 @@ pub(crate) struct AgentBrowserGoForward {
 pub(crate) struct AgentBrowserHistorySearch {
     pub query: String,
     pub limit: u32,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserSnapshot {
-    pub pane: Option<String>,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserReadPage {
-    pub pane: Option<String>,
-    pub max_steps: u8,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserScroll {
-    pub pane: Option<String>,
-    pub to: Option<String>,
-    pub delta: Option<i32>,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserClick {
-    pub pane: Option<String>,
-    pub reference: u32,
-    pub anchor: Option<vmux_ecs::ProcessId>,
-}
-
-#[vmux_api::agent(Eq)]
-pub(crate) struct AgentBrowserFill {
-    pub pane: Option<String>,
-    pub reference: u32,
-    pub value: String,
-    pub submit: bool,
-    pub anchor: Option<vmux_ecs::ProcessId>,
 }
 
 pub(crate) struct NavigationUrlPolicy<'a>(pub(crate) &'a str);
@@ -97,11 +71,16 @@ impl Plugin for BrowserToolPlugin {
                     go_back,
                     go_forward,
                     history_search,
-                    snapshot,
-                    read_page,
-                    scroll,
-                    click,
-                    fill,
+                    observe::snapshot,
+                    observe::read_page,
+                    observe::wait_for,
+                    observe::console_messages,
+                    interact::scroll,
+                    interact::click,
+                    interact::fill,
+                    interact::press_key,
+                    interact::hover,
+                    interact::select,
                 )
                     .in_set(ToolDispatchSet),
             );
@@ -132,21 +111,21 @@ fn register_agent_policy(mut commands: Commands) {
 #[serde(deny_unknown_fields)]
 struct BrowserNavigateTool {
     url: String,
-    pane: Option<String>,
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserGoBackTool {
-    pane: Option<String>,
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrowserGoForwardTool {
-    pane: Option<String>,
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
@@ -155,67 +134,6 @@ struct BrowserGoForwardTool {
 struct BrowserHistorySearchTool {
     query: String,
     limit: Option<u32>,
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserSnapshotTool {
-    target: Option<String>,
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserReadPageTool {
-    target: Option<String>,
-    max_steps: Option<u8>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum ScrollTarget {
-    Top,
-    Bottom,
-}
-
-impl ScrollTarget {
-    fn as_str(self) -> &'static str {
-        match self {
-            ScrollTarget::Top => "top",
-            ScrollTarget::Bottom => "bottom",
-        }
-    }
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserScrollTool {
-    to: Option<ScrollTarget>,
-    delta: Option<i32>,
-    target: Option<String>,
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserClickTool {
-    #[serde(rename = "ref")]
-    reference: u32,
-    target: Option<String>,
-}
-
-#[vmux_tool::input]
-#[derive(Component, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserFillTool {
-    #[serde(rename = "ref")]
-    reference: u32,
-    value: String,
-    #[serde(default)]
-    submit: bool,
-    target: Option<String>,
 }
 
 fn navigate(
@@ -231,7 +149,12 @@ fn navigate(
         } else {
             AgentRequest::encode(&AgentBrowserNavigate {
                 url: args.url.clone(),
-                pane: args.pane.clone(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
             })
         };
         commands.entity(entity).insert(ToolCommand(command));
@@ -246,7 +169,12 @@ fn go_back(
         commands
             .entity(entity)
             .insert(ToolCommand(AgentRequest::encode(&AgentBrowserGoBack {
-                pane: args.pane.clone(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
             })));
     }
 }
@@ -259,7 +187,12 @@ fn go_forward(
         commands
             .entity(entity)
             .insert(ToolCommand(AgentRequest::encode(&AgentBrowserGoForward {
-                pane: args.pane.clone(),
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
             })));
     }
 }
@@ -278,115 +211,6 @@ fn history_search(
             })
         };
         commands.entity(entity).insert(ToolCommand(command));
-    }
-}
-
-fn snapshot(
-    mut commands: Commands,
-    requests: Query<
-        (Entity, Option<&ProcessAnchor>, &BrowserSnapshotTool),
-        Added<BrowserSnapshotTool>,
-    >,
-) {
-    for (entity, anchor, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                anchor: anchor.map(|anchor| anchor.0),
-            })));
-    }
-}
-
-fn read_page(
-    mut commands: Commands,
-    requests: Query<
-        (Entity, Option<&ProcessAnchor>, &BrowserReadPageTool),
-        Added<BrowserReadPageTool>,
-    >,
-) {
-    for (entity, anchor, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserReadPage {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
-                anchor: anchor.map(|anchor| anchor.0),
-            })));
-    }
-}
-
-fn scroll(
-    mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserScrollTool), Added<BrowserScrollTool>>,
-) {
-    for (entity, anchor, args) in &requests {
-        let query = if args.to.is_some() == args.delta.is_some() {
-            Err("browser_scroll requires exactly one of `to` or `delta`".to_string())
-        } else {
-            AgentRequest::encode(&AgentBrowserScroll {
-                pane: args
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string),
-                to: args.to.map(|target| target.as_str().to_string()),
-                delta: args.delta,
-                anchor: anchor.map(|anchor| anchor.0),
-            })
-        };
-        commands.entity(entity).insert(ToolQuery(query));
-    }
-}
-
-fn click(
-    mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
-) {
-    for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserClick {
-            pane: args
-                .target
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string),
-            reference: args.reference,
-            anchor: anchor.map(|anchor| anchor.0),
-        });
-        commands.entity(entity).insert(ToolQuery(query));
-    }
-}
-
-fn fill(
-    mut commands: Commands,
-    requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
-) {
-    for (entity, anchor, args) in &requests {
-        let query = AgentRequest::encode(&AgentBrowserFill {
-            pane: args
-                .target
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_string),
-            reference: args.reference,
-            value: args.value.clone(),
-            submit: args.submit,
-            anchor: anchor.map(|anchor| anchor.0),
-        });
-        commands.entity(entity).insert(ToolQuery(query));
     }
 }
 
@@ -417,31 +241,47 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "host")]
     #[test]
-    fn browser_click_and_fill_accept_zero_based_reference() {
+    fn browser_navigate_uses_target_parameter() {
         let mut app = App::new();
-        app.add_plugins(BrowserToolPlugin);
-        let click_entity = app
+        app.add_plugins((vmux_tool::ToolRegistryPlugin, BrowserToolPlugin));
+        let nav = app
             .world_mut()
-            .spawn(BrowserClickTool {
-                target: None,
-                reference: 0,
-            })
+            .spawn((
+                Name::new("browser_navigate"),
+                vmux_ecs::JsonArguments(serde_json::json!({
+                    "url": "vmux://projects/",
+                    "target": "pane:9"
+                })),
+                vmux_tool::ToolInvocation,
+            ))
             .id();
-        let fill_entity = app
+        let legacy_pane = app
             .world_mut()
-            .spawn(BrowserFillTool {
-                target: None,
-                reference: 0,
-                value: "hello".to_string(),
-                submit: false,
-            })
+            .spawn((
+                Name::new("browser_navigate"),
+                vmux_ecs::JsonArguments(serde_json::json!({
+                    "url": "vmux://projects/",
+                    "pane": "pane:9"
+                })),
+                vmux_tool::ToolInvocation,
+            ))
             .id();
         app.update();
 
-        let click_query = app.world().get::<ToolQuery>(click_entity).unwrap();
-        assert!(click_query.0.is_ok());
-        let fill_query = app.world().get::<ToolQuery>(fill_entity).unwrap();
-        assert!(fill_query.0.is_ok());
+        let command = app.world().get::<ToolCommand>(nav).unwrap();
+        let encoded = command.0.as_ref().unwrap();
+        let decoded = encoded
+            .decode::<AgentBrowserNavigate>()
+            .unwrap()
+            .expect("decoded navigate");
+        assert_eq!(decoded.url, "vmux://projects/");
+        assert_eq!(decoded.pane.as_deref(), Some("pane:9"));
+        assert!(
+            app.world()
+                .get::<vmux_tool::ToolDispatchError>(legacy_pane)
+                .is_some()
+        );
     }
 }

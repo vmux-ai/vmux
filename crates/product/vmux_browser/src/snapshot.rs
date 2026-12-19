@@ -1,19 +1,27 @@
-use crate::dom_snapshot::{RawSnapshot, Snapshot};
-use crate::host::PendingNavigationSnapshot;
+use std::collections::HashMap;
+
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use bevy_cef::prelude::SnapshotResult;
-use std::collections::HashMap;
-use std::fmt::Write;
 use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{DeadlinePlugin, TimePlugin};
+use vmux_layout::Browser;
 use vmux_layout::active_pane::ActivePaneQuery;
-use vmux_layout::{Browser, Loading};
 
-struct NavSnapshotDeadline;
+use crate::dom_snapshot::{RawSnapshot, Snapshot};
+use crate::page_backend::{
+    PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
+};
+use pending_nav::{NavSnapshotDeadline, drive_pending_nav_snapshots};
+use routes::{
+    NavigationSnapshotResponseRoute, SnapshotResponseRoute, SnapshotResponseRouteOps,
+    SnapshotRouteQueries, SnapshotRouteTarget,
+};
+
+mod pending_nav;
+mod routes;
 
 pub(crate) struct SnapshotPlugin;
 
@@ -21,42 +29,7 @@ pub(crate) struct SnapshotPlugin;
 pub(crate) struct LastSnapshotRefs {
     pub refs: HashMap<u32, [i32; 4]>,
     pub viewport: Option<(i32, i32)>,
-}
-
-#[derive(Component)]
-struct NavigationSnapshotResponseRoute {
-    request_id: [u8; 16],
-}
-
-#[derive(Component)]
-struct SnapshotResponseRoute {
-    request_id: [u8; 16],
-}
-
-#[derive(Component)]
-struct SnapshotRouteTarget(Entity);
-
-struct SnapshotResponseRouteOps<'a>(#[allow(dead_code)] &'a SnapshotResponseRoute);
-
-impl SnapshotResponseRouteOps<'_> {
-    fn encode_id(id: [u8; 16]) -> String {
-        let mut out = String::with_capacity(32);
-        for byte in id {
-            let _ = write!(&mut out, "{byte:02x}");
-        }
-        out
-    }
-
-    fn decode_id(value: &str) -> Option<[u8; 16]> {
-        if value.len() != 32 || !value.is_ascii() {
-            return None;
-        }
-        let mut bytes = [0u8; 16];
-        for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(value.get(index * 2..index * 2 + 2)?, 16).ok()?;
-        }
-        Some(bytes)
-    }
+    pub doc_revision: PageDocRevision,
 }
 
 impl Plugin for SnapshotPlugin {
@@ -77,13 +50,12 @@ impl Plugin for SnapshotPlugin {
                     .after(crate::BrowserSystemSet::ApplyPendingNavigation)
                     .after(vmux_command::WriteCommandRequests),
             )
+            .add_systems(Update, start_snapshots.in_set(PageAutomationSet::Prepare))
             .add_systems(
                 Update,
-                (start_snapshots, shape_results, cancel_missing_routes)
+                (shape_results, cancel_missing_routes)
                     .chain()
-                    .in_set(crate::BrowserSystemSet::Snapshot)
-                    .after(crate::BrowserSystemSet::Scroll)
-                    .after(vmux_command::WriteCommandRequests),
+                    .in_set(PageAutomationSet::Complete),
             );
     }
 }
@@ -91,11 +63,12 @@ impl Plugin for SnapshotPlugin {
 #[allow(clippy::too_many_arguments)]
 fn start_snapshots(
     mut reader: MessageReader<BrowserSnapshotRequest>,
-    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
+    revisions: Query<&PageDocRevision>,
     navigation_routes: Query<(Entity, &NavigationSnapshotResponseRoute)>,
     scroll_routes: Query<(Entity, &crate::scroll::ScrollSnapshotResponseRoute)>,
     interact_routes: Query<(Entity, &crate::scroll::InteractSnapshotResponseRoute)>,
+    mut dispatch: MessageWriter<PageSnapshotDispatch>,
     mut writer: MessageWriter<BrowserSnapshotResponse>,
     mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
@@ -105,14 +78,6 @@ fn start_snapshots(
     for request in reader.read() {
         let explicit_target = request.webview.is_some() || request.pane.is_some();
         let webview = targets.resolve(request.webview, request.pane.as_deref());
-        let sent = webview
-            .map(|webview| {
-                surfaces.request_snapshot(
-                    webview,
-                    &SnapshotResponseRouteOps::encode_id(request.request_id),
-                )
-            })
-            .unwrap_or(false);
         let nav = navigation_routes
             .iter()
             .find(|(_, r)| r.request_id == request.request_id)
@@ -125,20 +90,28 @@ fn start_snapshots(
             .iter()
             .find(|(_, r)| r.request_id == request.request_id)
             .map(|(e, _)| e);
-        if sent {
-            let target = webview.expect("sent snapshot requires target webview");
+        if let Some(target) = webview {
+            let doc_revision = revisions.get(target).copied().unwrap_or_default();
+            let route_target = SnapshotRouteTarget {
+                webview: target,
+                doc_revision,
+                explicit_target,
+            };
             if let Some(entity) = nav.or(scroll).or(interact) {
-                commands
-                    .entity(entity)
-                    .try_insert(SnapshotRouteTarget(target));
+                commands.entity(entity).try_insert(route_target);
             } else {
                 commands.spawn((
                     SnapshotResponseRoute {
                         request_id: request.request_id,
                     },
-                    SnapshotRouteTarget(target),
+                    route_target,
                 ));
             }
+            dispatch.write(PageSnapshotDispatch {
+                request_id: SnapshotResponseRouteOps::encode_id(request.request_id),
+                webview: target,
+                doc_revision,
+            });
             continue;
         }
         let message = if explicit_target {
@@ -148,18 +121,9 @@ fn start_snapshots(
         };
         let result = Err(message.to_string());
         if let Some(entity) = nav {
-            let native_vmux = webview.and_then(|wv| surfaces.native_vmux_metadata(wv));
-            let nav_result = match native_vmux {
-                Some(meta) => Ok(serde_json::json!({
-                    "url": meta.url,
-                    "title": meta.title,
-                })
-                .to_string()),
-                None => result,
-            };
             navigation_writer.write(BrowserNavigationSnapshotResponse {
                 request_id: request.request_id,
-                result: nav_result,
+                result,
             });
             commands.entity(entity).despawn();
             continue;
@@ -225,176 +189,68 @@ impl BrowserTarget<'_, '_> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn drive_pending_nav_snapshots(
-    real_time: Option<Res<Time<Real>>>,
-    virtual_time: Option<Res<Time>>,
-    clock: Option<Res<Clock>>,
-    mut pending: Query<(
-        Entity,
-        &mut PendingNavigationSnapshot,
-        Option<&Deadline<NavSnapshotDeadline>>,
-    )>,
-    navigations: Query<&vmux_ecs::PageNavigation>,
-    loading_q: Query<(), With<Loading>>,
-    alive_q: Query<(), With<Browser>>,
-    ready_q: Query<(), With<vmux_ecs::page::PageReady>>,
-    transitioning: Query<
-        (),
-        Or<(
-            With<vmux_ecs::PageTransition>,
-            With<vmux_layout::hosted_page::SurfaceHandoff>,
-        )>,
-    >,
-    mut snapshot_writer: MessageWriter<BrowserSnapshotRequest>,
-    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
-    mut commands: Commands,
-) {
-    if pending.is_empty() {
-        return;
-    }
-    let now = real_time
-        .as_deref()
-        .map(Time::elapsed)
-        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
-        .unwrap_or_default();
-    let instant_threshold = std::time::Duration::from_secs(2);
-    let timeout_threshold = std::time::Duration::from_secs(10);
-    for (entity, mut nav, deadline) in &mut pending {
-        if let (Some(stack), Some(navigation)) = (nav.stack, nav.navigation)
-            && !navigations
-                .get(stack)
-                .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
-        {
-            if let Some(response) = crate::host::PageOpenResponse::from_result(
-                Some(nav.request_id),
-                Err("navigation snapshot superseded by a newer page".to_string()),
-            ) {
-                service_requests.write(response);
-            }
-            commands.entity(entity).despawn();
-            continue;
-        }
-        let elapsed_dur = now.saturating_sub(nav.started);
-        let timed_out = elapsed_dur >= timeout_threshold;
-        let alive = alive_q.contains(nav.webview);
-        if alive && transitioning.contains(nav.webview) && !timed_out {
-            if deadline.is_none()
-                && let Some(clock) = clock.as_deref()
-            {
-                let remaining = timeout_threshold.saturating_sub(elapsed_dur);
-                commands
-                    .entity(entity)
-                    .insert(Deadline::<NavSnapshotDeadline>::after(clock, remaining));
-            }
-            continue;
-        }
-        let ready = ready_q.contains(nav.webview);
-        let loading = loading_q.contains(nav.webview);
-        if loading {
-            nav.saw_loading = true;
-        }
-        let settled = nav.saw_loading && !loading;
-        let assume_instant = !nav.saw_loading && elapsed_dur >= instant_threshold;
-        if !alive || ready && (settled || assume_instant) || timed_out {
-            snapshot_writer.write(BrowserSnapshotRequest {
-                request_id: nav.request_id,
-                pane: nav.pane.clone(),
-                webview: Some(nav.webview),
-            });
-            commands
-                .entity(entity)
-                .remove::<(PendingNavigationSnapshot, Deadline<NavSnapshotDeadline>)>()
-                .insert(NavigationSnapshotResponseRoute {
-                    request_id: nav.request_id,
-                });
-        } else if let Some(clock) = clock.as_deref() {
-            let target = if !nav.saw_loading && elapsed_dur < instant_threshold {
-                instant_threshold
-            } else {
-                timeout_threshold
-            };
-            let desired =
-                vmux_ecs::time::ClockOps(clock).deadline(target.saturating_sub(elapsed_dur));
-            if deadline.is_none_or(|current| current.at > desired) {
-                commands
-                    .entity(entity)
-                    .insert(Deadline::<NavSnapshotDeadline>::at(desired));
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
 fn shape_results(
-    mut reader: MessageReader<SnapshotResult>,
-    routes: Query<(Entity, &SnapshotResponseRoute, Option<&SnapshotRouteTarget>)>,
-    navigation_routes: Query<(
-        Entity,
-        &NavigationSnapshotResponseRoute,
-        Option<&SnapshotRouteTarget>,
-    )>,
-    scroll_routes: Query<(
-        Entity,
-        &crate::scroll::ScrollSnapshotResponseRoute,
-        Option<&SnapshotRouteTarget>,
-    )>,
-    interact_routes: Query<(
-        Entity,
-        &crate::scroll::InteractSnapshotResponseRoute,
-        Option<&SnapshotRouteTarget>,
-    )>,
+    mut reader: MessageReader<PageSnapshotCompleted>,
+    routes: SnapshotRouteQueries,
     mut writer: MessageWriter<BrowserSnapshotResponse>,
     mut navigation_writer: MessageWriter<BrowserNavigationSnapshotResponse>,
     mut scroll_writer: MessageWriter<BrowserScrollResponse>,
     mut interact_writer: MessageWriter<BrowserInteractResponse>,
     mut commands: Commands,
 ) {
-    for result in reader.read() {
-        let Some(request_id) = SnapshotResponseRouteOps::decode_id(&result.request_id) else {
+    for completed in reader.read() {
+        let Some(request_id) = SnapshotResponseRouteOps::decode_id(&completed.request_id) else {
             continue;
         };
-        let route_kind = if let Some((entity, _, _)) =
-            navigation_routes.iter().find(|(_, route, target)| {
-                route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
-            }) {
-            Some((0u8, entity))
-        } else if let Some((entity, _, _)) = scroll_routes.iter().find(|(_, route, target)| {
-            route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
-        }) {
-            Some((1u8, entity))
-        } else if let Some((entity, _, _)) = interact_routes.iter().find(|(_, route, target)| {
-            route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
-        }) {
-            Some((2u8, entity))
-        } else {
-            routes
-                .iter()
-                .find(|(_, route, target)| {
-                    route.request_id == request_id && target.is_none_or(|t| t.0 == result.webview)
+        let Some((kind, entity, explicit_target)) =
+            routes.find(request_id, completed.webview, completed.doc_revision)
+        else {
+            continue;
+        };
+        let current_revision = routes
+            .revisions
+            .get(completed.webview)
+            .copied()
+            .unwrap_or_default();
+        let mapped = match &completed.result {
+            Err(error) if error == "no page backend available" => {
+                if kind == 0
+                    && let Some(fallback) = routes.native_vmux_fallback(completed.webview)
+                {
+                    Ok(fallback)
+                } else if explicit_target {
+                    Err("browser target not found".to_string())
+                } else {
+                    Err("no browser page to snapshot".to_string())
+                }
+            }
+            Err(error) => Err(error.clone()),
+            Ok(_) if current_revision != completed.doc_revision => {
+                Err("page navigated before snapshot completed".to_string())
+            }
+            Ok(json) => serde_json::from_str::<RawSnapshot>(json)
+                .map(|raw| {
+                    let snapshot = Snapshot::from(raw);
+                    let refs: HashMap<u32, [i32; 4]> = snapshot
+                        .nodes
+                        .iter()
+                        .map(|node| (node.reference, node.bbox))
+                        .collect();
+                    let viewport = snapshot
+                        .viewport
+                        .as_ref()
+                        .map(|viewport| (viewport.width, viewport.height));
+                    commands
+                        .entity(completed.webview)
+                        .try_insert(LastSnapshotRefs {
+                            refs,
+                            viewport,
+                            doc_revision: completed.doc_revision,
+                        });
+                    serde_json::to_string(&snapshot).unwrap_or_default()
                 })
-                .map(|(entity, _, _)| (3u8, entity))
+                .map_err(|e| format!("snapshot parse error: {e}")),
         };
-        let Some((kind, entity)) = route_kind else {
-            continue;
-        };
-        let mapped = serde_json::from_str::<RawSnapshot>(&result.json)
-            .map(|raw| {
-                let snapshot = Snapshot::from(raw);
-                let refs: HashMap<u32, [i32; 4]> = snapshot
-                    .nodes
-                    .iter()
-                    .map(|node| (node.reference, node.bbox))
-                    .collect();
-                let viewport = snapshot
-                    .viewport
-                    .as_ref()
-                    .map(|viewport| (viewport.width, viewport.height));
-                commands
-                    .entity(result.webview)
-                    .try_insert(LastSnapshotRefs { refs, viewport });
-                serde_json::to_string(&snapshot).unwrap_or_default()
-            })
-            .map_err(|e| format!("snapshot parse error: {e}"));
         match kind {
             0 => {
                 navigation_writer.write(BrowserNavigationSnapshotResponse {
@@ -452,7 +308,7 @@ fn cancel_missing_routes(
 ) {
     let message = || Err("browser page closed before snapshot completed".to_string());
     for (entity, route, target) in &routes {
-        if !browsers.contains(target.0) {
+        if !browsers.contains(target.webview) {
             writer.write(BrowserSnapshotResponse {
                 request_id: route.request_id,
                 result: message(),
@@ -461,7 +317,7 @@ fn cancel_missing_routes(
         }
     }
     for (entity, route, target) in &navigation_routes {
-        if !browsers.contains(target.0) {
+        if !browsers.contains(target.webview) {
             navigation_writer.write(BrowserNavigationSnapshotResponse {
                 request_id: route.request_id,
                 result: message(),
@@ -470,7 +326,7 @@ fn cancel_missing_routes(
         }
     }
     for (entity, route, target) in &scroll_routes {
-        if !browsers.contains(target.0) {
+        if !browsers.contains(target.webview) {
             scroll_writer.write(BrowserScrollResponse {
                 request_id: route.request_id,
                 result: message(),
@@ -479,7 +335,7 @@ fn cancel_missing_routes(
         }
     }
     for (entity, route, target) in &interact_routes {
-        if !browsers.contains(target.0) {
+        if !browsers.contains(target.webview) {
             interact_writer.write(BrowserInteractResponse {
                 request_id: route.request_id,
                 result: message(),
@@ -492,6 +348,7 @@ fn cancel_missing_routes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::PendingNavigationSnapshot;
     use bevy::ecs::message::Messages;
 
     #[test]
@@ -544,7 +401,7 @@ mod tests {
     fn snapshot_results_follow_the_request_entity_route() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_message::<SnapshotResult>()
+            .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
@@ -574,11 +431,12 @@ mod tests {
             .id();
         for request_id in [navigation_id, query_id, scroll_id] {
             app.world_mut()
-                .resource_mut::<Messages<SnapshotResult>>()
-                .write(SnapshotResult {
+                .resource_mut::<Messages<PageSnapshotCompleted>>()
+                .write(PageSnapshotCompleted {
                     webview: Entity::PLACEHOLDER,
                     request_id: SnapshotResponseRouteOps::encode_id(request_id),
-                    json: "invalid".to_string(),
+                    doc_revision: PageDocRevision::default(),
+                    result: Ok("invalid".to_string()),
                 });
         }
 
@@ -614,7 +472,7 @@ mod tests {
     fn orphaned_snapshot_results_are_discarded() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_message::<SnapshotResult>()
+            .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
@@ -622,11 +480,12 @@ mod tests {
             .add_systems(Update, shape_results);
         let request_id = [9; 16];
         app.world_mut()
-            .resource_mut::<Messages<SnapshotResult>>()
-            .write(SnapshotResult {
+            .resource_mut::<Messages<PageSnapshotCompleted>>()
+            .write(PageSnapshotCompleted {
                 webview: Entity::PLACEHOLDER,
                 request_id: SnapshotResponseRouteOps::encode_id(request_id),
-                json: "invalid".to_string(),
+                doc_revision: PageDocRevision::default(),
+                result: Ok("invalid".to_string()),
             });
 
         app.update();
@@ -641,21 +500,29 @@ mod tests {
     }
 
     #[test]
-    fn valid_native_vmux_snapshot_shapes_nodes_and_records_last_refs() {
+    fn valid_snapshot_shapes_nodes_and_rejects_stale_doc_revisions() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
-            .add_message::<SnapshotResult>()
+            .add_message::<PageSnapshotCompleted>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_systems(Update, shape_results);
 
-        let webview = app.world_mut().spawn(Browser).id();
+        let rev = PageDocRevision {
+            surface_generation: 1,
+            navigation_revision: 3,
+        };
+        let webview = app.world_mut().spawn((Browser, rev)).id();
         let request_id = [4; 16];
         app.world_mut().spawn((
             SnapshotResponseRoute { request_id },
-            SnapshotRouteTarget(webview),
+            SnapshotRouteTarget {
+                webview,
+                doc_revision: rev,
+                explicit_target: false,
+            },
         ));
         let raw_json = serde_json::json!({
             "url": "vmux://projects/",
@@ -680,11 +547,12 @@ mod tests {
         })
         .to_string();
         app.world_mut()
-            .resource_mut::<Messages<SnapshotResult>>()
-            .write(SnapshotResult {
+            .resource_mut::<Messages<PageSnapshotCompleted>>()
+            .write(PageSnapshotCompleted {
                 webview,
                 request_id: SnapshotResponseRouteOps::encode_id(request_id),
-                json: raw_json,
+                doc_revision: rev,
+                result: Ok(raw_json.clone()),
             });
 
         app.update();
@@ -706,5 +574,39 @@ mod tests {
             .expect("last snapshot refs recorded");
         assert_eq!(refs.refs.get(&0), Some(&[40, 20, 120, 32]));
         assert_eq!(refs.viewport, Some((1280, 720)));
+        assert_eq!(refs.doc_revision, rev);
+
+        let stale_id = [5; 16];
+        let old_rev = PageDocRevision {
+            surface_generation: 1,
+            navigation_revision: 2,
+        };
+        app.world_mut().spawn((
+            SnapshotResponseRoute {
+                request_id: stale_id,
+            },
+            SnapshotRouteTarget {
+                webview,
+                doc_revision: old_rev,
+                explicit_target: false,
+            },
+        ));
+        app.world_mut()
+            .resource_mut::<Messages<PageSnapshotCompleted>>()
+            .write(PageSnapshotCompleted {
+                webview,
+                request_id: SnapshotResponseRouteOps::encode_id(stale_id),
+                doc_revision: old_rev,
+                result: Ok(raw_json),
+            });
+        app.update();
+
+        let stale_responses = app
+            .world_mut()
+            .resource_mut::<Messages<BrowserSnapshotResponse>>()
+            .drain()
+            .collect::<Vec<_>>();
+        assert_eq!(stale_responses.len(), 1);
+        assert!(stale_responses[0].result.is_err());
     }
 }

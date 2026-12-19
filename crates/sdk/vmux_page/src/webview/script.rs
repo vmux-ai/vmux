@@ -1,8 +1,49 @@
-use tracing::error;
+use std::cell::Cell;
+use std::rc::Rc;
 
-use super::WebView;
+use tracing::error;
+#[cfg(target_os = "macos")]
+use wry::WebViewBuilderExtMacos;
+
+use crate::page::Page;
+
+use super::route::PageRoutes;
+use super::shim::Shim;
+use super::{Appearance, WebView};
 
 impl WebView {
+    pub(super) fn configure_builder<'a>(
+        page: &'static Page,
+        appearance: Appearance,
+        frame_capability_script: &str,
+        navigation_page: Rc<Cell<&'static Page>>,
+        routes: Rc<PageRoutes>,
+    ) -> wry::WebViewBuilder<'a> {
+        let builder = wry::WebViewBuilder::new();
+        #[cfg(target_os = "macos")]
+        let builder = match super::macos::SharedWebProcess::configuration() {
+            Some(config) => builder.with_webview_configuration(config),
+            None => builder,
+        };
+        let mut builder = builder
+            .with_transparent(page.transparent)
+            .with_background_color(appearance.surface_rgba(page.transparent))
+            .with_visible(false)
+            .with_initialization_script(frame_capability_script)
+            .with_initialization_script(Shim::source())
+            .with_navigation_handler(move |url| {
+                PageRoutes::serves_document(&url, navigation_page.get())
+            });
+        for scheme in PageRoutes::custom_schemes(page) {
+            let routes = routes.clone();
+            builder =
+                builder.with_asynchronous_custom_protocol(scheme.into(), move |_, req, res| {
+                    routes.serve(req, res);
+                });
+        }
+        builder
+    }
+
     pub fn evaluate_script(&self, script: &str) -> bool {
         self.webview
             .evaluate_script(script)

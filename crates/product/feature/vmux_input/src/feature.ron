@@ -17,12 +17,12 @@
     tools: [
         (
             name: "screenshot",
-            description: r#"Capture the vmux window as a PNG and return it inline so you can SEE the current UI (use it to verify your own UI changes). Captures the whole window exactly as it appears on screen - all visible panes (browser, terminal, editor) and layout UI. Optionally pass `pane` (a pane:<id> or stack:<id> from read_layout) to crop to just that region. The full-resolution image is saved under the active vmux profile's recording directory and a downscaled copy is returned inline. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
+            description: r#"Capture the vmux window as a PNG and return it inline so you can SEE the current UI (use it to verify your own UI changes). Captures the whole window exactly as it appears on screen - all visible panes (browser, terminal, editor) and layout UI. Optionally pass `target` (a pane:<id> or stack:<id> from read_layout) to crop to just that region. The full-resolution image is saved under the active vmux profile's recording directory and a downscaled copy is returned inline. macOS only; the first call may prompt for Screen Recording permission - grant it in System Settings > Privacy & Security > Screen Recording, then call again."#,
             group: Some("capture"),
             input_schema: (
                 type: Object,
                 properties: {
-                    "pane": (
+                    "target": (
                         type: String,
                         description: Some("Optional pane:<id> or stack:<id> to crop to; whole window if omitted."),
                     ),
@@ -44,7 +44,7 @@
                         type: Integer,
                         description: Some("Auto-stop cap in seconds (default 600)."),
                     ),
-                    "pane": (
+                    "target": (
                         type: String,
                         description: Some("Optional pane:<id> or stack:<id> to crop to; whole window if omitted."),
                     ),

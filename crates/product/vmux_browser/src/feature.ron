@@ -178,7 +178,10 @@
                     required: ["url"],
                     properties: {
                         "url": (type: String),
-                        "pane": (type: String),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
                     },
                 ),
             ),
@@ -187,7 +190,12 @@
                 description: "Navigate the active or specified browser pane back one page in history.",
                 input_schema: (
                     type: Object,
-                    properties: {"pane": (type: String)},
+                    properties: {
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
                 ),
             ),
             (
@@ -195,7 +203,12 @@
                 description: "Navigate the active or specified browser pane forward one page in history.",
                 input_schema: (
                     type: Object,
-                    properties: {"pane": (type: String)},
+                    properties: {
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
                 ),
             ),
             (
@@ -244,7 +257,7 @@
             ),
             (
                 name: "browser_scroll",
-                description: r#"Scroll the visible browser page so the user can watch, then return the post-scroll snapshot (same shape as browser_snapshot, including viewport + inViewport flags). Pass exactly one of `to` ("top" or "bottom") or `delta` (pixels; positive = down, e.g. one screen is about the snapshot's viewport.height). Pass `target` = pane:<id> or stack:<id> to pick a page; defaults to the focused page. Prefer scrolling to read long pages instead of assuming off-screen content."#,
+                description: r#"Scroll the visible browser page or its primary scrollable container (or the closest scrollable ancestor of `ref`) so the user can watch, then return the post-scroll snapshot (same shape as browser_snapshot, including viewport + inViewport flags). Pass exactly one of `to` ("top" or "bottom") or `delta` (pixels; positive = down, e.g. one screen is about the snapshot's viewport.height). Pass `target` = pane:<id> or stack:<id> to pick a page; defaults to the focused page. Prefer scrolling to read long pages instead of assuming off-screen content."#,
                 input_schema: (
                     one_of: [
                         (
@@ -255,6 +268,11 @@
                                     type: String,
                                     description: Some("Scroll to page top or bottom."),
                                     values: ["top", "bottom"],
+                                ),
+                                "ref": (
+                                    type: Integer,
+                                    minimum: Some(0),
+                                    description: Some("Optional element `ref` from `browser_snapshot` to scroll its nearest scrollable container."),
                                 ),
                                 "target": (
                                     type: String,
@@ -271,6 +289,11 @@
                                     description: Some("Scroll by pixels; positive = down."),
                                     minimum: Some(-2147483648),
                                     maximum: Some(2147483647),
+                                ),
+                                "ref": (
+                                    type: Integer,
+                                    minimum: Some(0),
+                                    description: Some("Optional element `ref` from `browser_snapshot` to scroll its nearest scrollable container."),
                                 ),
                                 "target": (
                                     type: String,
@@ -319,6 +342,117 @@
                         "submit": (
                             type: Boolean,
                             description: Some("If true, submit the enclosing form or press Enter after filling."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_press_key",
+                description: r#"Press a keyboard key or shortcut chord (e.g. "Enter", "Escape", "Tab", "ArrowDown", "Meta+k", "Control+a") on the focused element or an optional `ref` element, then return the updated semantic snapshot."#,
+                input_schema: (
+                    type: Object,
+                    required: ["key"],
+                    properties: {
+                        "key": (
+                            type: String,
+                            min_length: Some(1),
+                            description: Some("Key name or modifier chord such as Enter, Escape, Tab, ArrowDown, or Meta+k."),
+                        ),
+                        "ref": (
+                            type: Integer,
+                            minimum: Some(0),
+                            description: Some("Optional element `ref` from `browser_snapshot` to focus before dispatching the key."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_hover",
+                description: r#"Hover over an element identified by its `ref` id from the latest `browser_snapshot` to reveal tooltips or menus, then return the updated semantic snapshot."#,
+                input_schema: (
+                    type: Object,
+                    required: ["ref"],
+                    properties: {
+                        "ref": (
+                            type: Integer,
+                            minimum: Some(0),
+                            description: Some("Element `ref` number returned by `browser_snapshot`."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_select",
+                description: r#"Select an option in a `<select>` element identified by its `ref` id from the latest `browser_snapshot` by option `value` or visible label, then return the updated semantic snapshot."#,
+                input_schema: (
+                    type: Object,
+                    required: ["ref", "value"],
+                    properties: {
+                        "ref": (
+                            type: Integer,
+                            minimum: Some(0),
+                            description: Some("Element `ref` number returned by `browser_snapshot`."),
+                        ),
+                        "value": (
+                            type: String,
+                            description: Some("Option value or visible text label to select."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_wait_for",
+                description: r#"Wait until `text` appears on the target page (or until the page snapshot settles if `text` is omitted), then return the semantic snapshot. Fails if `timeout_ms` elapses (default 5000, max 30000)."#,
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "text": (
+                            type: String,
+                            description: Some("Optional case-insensitive substring to wait for in page text, labels, title, or URL."),
+                        ),
+                        "timeout_ms": (
+                            type: Integer,
+                            minimum: Some(100),
+                            maximum: Some(30000),
+                            description: Some("Timeout in milliseconds (default 5000, max 30000)."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_console_messages",
+                description: r#"Read recent JavaScript console messages captured from the target browser or native vmux:// page. Optionally filter by `level` (error, warn, info, log, debug) or clear the buffer."#,
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "level": (
+                            type: String,
+                            values: ["error", "warn", "info", "log", "debug"],
+                            description: Some("Optional severity filter."),
+                        ),
+                        "clear": (
+                            type: Boolean,
+                            description: Some("If true, clear buffered console messages after reading (default false)."),
                         ),
                         "target": (
                             type: String,

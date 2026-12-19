@@ -1,0 +1,169 @@
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query};
+use serde::Deserialize;
+use vmux_api::protocol::AgentRequest;
+use vmux_ecs::ProcessAnchor;
+use vmux_tool::ToolQuery;
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserSnapshot {
+    pub pane: Option<String>,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserReadPage {
+    pub pane: Option<String>,
+    pub max_steps: u8,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserWaitFor {
+    pub pane: Option<String>,
+    pub text: Option<String>,
+    pub timeout_ms: u32,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_api::agent(Eq)]
+pub(crate) struct AgentBrowserConsoleMessages {
+    pub pane: Option<String>,
+    pub level: Option<String>,
+    pub clear: bool,
+    pub anchor: Option<vmux_ecs::ProcessId>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BrowserSnapshotTool {
+    target: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BrowserReadPageTool {
+    target: Option<String>,
+    max_steps: Option<u8>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BrowserWaitForTool {
+    text: Option<String>,
+    timeout_ms: Option<u32>,
+    target: Option<String>,
+}
+
+#[vmux_tool::input]
+#[derive(Component, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BrowserConsoleMessagesTool {
+    level: Option<String>,
+    #[serde(default)]
+    clear: bool,
+    target: Option<String>,
+}
+
+pub(super) fn snapshot(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserSnapshotTool),
+        Added<BrowserSnapshotTool>,
+    >,
+) {
+    for (entity, anchor, args) in &requests {
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserSnapshot {
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                anchor: anchor.map(|anchor| anchor.0),
+            })));
+    }
+}
+
+pub(super) fn read_page(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserReadPageTool),
+        Added<BrowserReadPageTool>,
+    >,
+) {
+    for (entity, anchor, args) in &requests {
+        commands
+            .entity(entity)
+            .insert(ToolQuery(AgentRequest::encode(&AgentBrowserReadPage {
+                pane: args
+                    .target
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_string),
+                max_steps: args.max_steps.unwrap_or(10).clamp(1, 20),
+                anchor: anchor.map(|anchor| anchor.0),
+            })));
+    }
+}
+
+pub(super) fn wait_for(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserWaitForTool),
+        Added<BrowserWaitForTool>,
+    >,
+) {
+    for (entity, anchor, args) in &requests {
+        let query = AgentRequest::encode(&AgentBrowserWaitFor {
+            pane: args
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            text: args
+                .text
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            timeout_ms: args.timeout_ms.unwrap_or(5_000).clamp(100, 30_000),
+            anchor: anchor.map(|anchor| anchor.0),
+        });
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}
+
+pub(super) fn console_messages(
+    mut commands: Commands,
+    requests: Query<
+        (Entity, Option<&ProcessAnchor>, &BrowserConsoleMessagesTool),
+        Added<BrowserConsoleMessagesTool>,
+    >,
+) {
+    for (entity, anchor, args) in &requests {
+        let query = AgentRequest::encode(&AgentBrowserConsoleMessages {
+            pane: args
+                .target
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            level: args
+                .level
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string),
+            clear: args.clear,
+            anchor: anchor.map(|anchor| anchor.0),
+        });
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}

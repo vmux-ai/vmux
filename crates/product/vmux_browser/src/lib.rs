@@ -97,6 +97,10 @@ mod native_focus;
 mod navigation;
 #[cfg(feature = "host")]
 mod page;
+#[cfg(feature = "host")]
+mod page_backend;
+#[cfg(feature = "host")]
+mod page_console;
 #[cfg(all(feature = "host", target_os = "macos"))]
 mod page_discovery;
 #[cfg(feature = "host")]
@@ -107,6 +111,10 @@ mod page_lifecycle;
 mod page_mailbox;
 #[cfg(feature = "host")]
 mod page_read;
+#[cfg(feature = "host")]
+mod page_scripts;
+#[cfg(feature = "host")]
+mod page_wait;
 #[cfg(feature = "host")]
 mod platform;
 #[cfg(all(feature = "host", not(target_os = "macos")))]
@@ -121,8 +129,6 @@ mod scroll;
 mod snapshot;
 #[cfg(feature = "host")]
 mod state;
-#[cfg(feature = "host")]
-mod surface_bridge;
 #[cfg(feature = "tool")]
 mod tool;
 #[cfg(feature = "host")]
@@ -346,9 +352,9 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                 navigation::NavigationPlugin,
                 present::PresentPlugin,
                 page::PagePlugin,
+                page_backend::PageBackendPlugin,
                 state::StatePlugin,
                 snapshot::SnapshotPlugin,
-                page_read::PageReadPlugin,
                 scroll::ScrollPlugin,
                 window_drag::WindowDragPlugin,
             ));

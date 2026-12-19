@@ -16,8 +16,9 @@ use crate::page_discovery::{PageDiscoveryPlugin, PageDiscoverySet};
 use crate::page_lifecycle::{PageLifecyclePlugin, PageLifecycleSet};
 #[cfg(target_os = "macos")]
 use crate::page_mailbox::{
-    PageLifecycleMailbox, PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox,
-    PageMetadataReceiver, PageMetadataSender,
+    PageConsoleMailbox, PageConsoleReceiver, PageConsoleSender, PageLifecycleMailbox,
+    PageLifecycleReceiver, PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver,
+    PageMetadataSender,
 };
 #[cfg(target_os = "macos")]
 use embedder::PageWaker;
@@ -60,7 +61,8 @@ impl Plugin for MacosBrowserPlugin {
     fn build(&self, app: &mut App) {
         let metadata = PageMetadataMailbox::default();
         let lifecycle = PageLifecycleMailbox::default();
-        let startup = Mutex::new(Some((metadata, lifecycle)));
+        let console = PageConsoleMailbox::default();
+        let startup = Mutex::new(Some((metadata, lifecycle, console)));
         app.configure_sets(
             PostUpdate,
             vmux_ecs::UiStateFlushSet
@@ -100,7 +102,7 @@ impl Plugin for MacosBrowserPlugin {
             PageRendererPlugin,
         ))
         .add_systems(Startup, move |mut commands: Commands| {
-            let (metadata, lifecycle) = startup
+            let (metadata, lifecycle, console) = startup
                 .lock()
                 .unwrap()
                 .take()
@@ -111,6 +113,8 @@ impl Plugin for MacosBrowserPlugin {
                 PageMetadataReceiver(metadata),
                 PageLifecycleSender(lifecycle.clone()),
                 PageLifecycleReceiver(lifecycle),
+                PageConsoleSender(console.clone()),
+                PageConsoleReceiver(console),
             ));
         })
         .add_systems(First, accept_wakes)

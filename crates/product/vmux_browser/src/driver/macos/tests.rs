@@ -408,6 +408,9 @@ fn a_navigated_page_emits_from_its_new_url() {
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata),
+        console: crate::page_mailbox::PageConsoleSender(
+            crate::page_mailbox::PageConsoleMailbox::default(),
+        ),
         waker: PageWaker::from_proxy(None),
     };
 
@@ -450,6 +453,9 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         navigation_revision: std::rc::Rc::new(std::cell::Cell::new(1)),
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata),
+        console: crate::page_mailbox::PageConsoleSender(
+            crate::page_mailbox::PageConsoleMailbox::default(),
+        ),
         waker: PageWaker::from_proxy(None),
     };
 

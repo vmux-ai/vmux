@@ -2,15 +2,11 @@ use crate::page::Page;
 use crate::webview::dom::Dom;
 use crate::webview::report::PageMessage;
 use crate::webview::route::PageRoutes;
-use crate::webview::shim::Shim;
 pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
 pub(crate) use frame::InitialFrame;
 use std::cell::Cell;
 use std::rc::Rc;
 use tracing::error;
-
-#[cfg(target_os = "macos")]
-use wry::WebViewBuilderExtMacos;
 
 mod dom;
 mod dom_request;
@@ -119,28 +115,13 @@ impl WebView {
             "globalThis.__vmuxFrameCapability='{}';",
             dom.frame_capability()
         );
-        let builder = wry::WebViewBuilder::new();
-        #[cfg(target_os = "macos")]
-        let builder = match macos::SharedWebProcess::configuration() {
-            Some(config) => builder.with_webview_configuration(config),
-            None => builder,
-        };
-        let mut builder = builder
-            .with_transparent(page.transparent)
-            .with_background_color(appearance.surface_rgba(page.transparent))
-            .with_visible(false)
-            .with_initialization_script(&frame_capability_script)
-            .with_initialization_script(Shim::source())
-            .with_navigation_handler(move |url| {
-                PageRoutes::serves_document(&url, navigation_page.get())
-            });
-        for scheme in PageRoutes::custom_schemes(page) {
-            let routes = routes.clone();
-            builder =
-                builder.with_asynchronous_custom_protocol(scheme.into(), move |_, req, res| {
-                    routes.serve(req, res);
-                });
-        }
+        let builder = Self::configure_builder(
+            page,
+            appearance,
+            &frame_capability_script,
+            navigation_page,
+            routes,
+        );
         let webview = builder
             .with_on_page_load_handler(move |event, url| {
                 if matches!(

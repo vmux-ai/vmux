@@ -23,6 +23,15 @@ pub struct WebviewCefStateEvent {
 
 pub type WebviewCefStateSenderInner = Sender<WebviewCefStateEvent>;
 
+#[derive(Clone, Debug)]
+pub struct CefConsoleEvent {
+    pub webview: Entity,
+    pub level: String,
+    pub text: String,
+}
+
+pub type CefConsoleSenderInner = Sender<CefConsoleEvent>;
+
 fn first_favicon_url(icon_urls: Option<&mut CefStringList>) -> Option<String> {
     let list = icon_urls?;
     let raw: *mut cef_dll_sys::_cef_string_list_t = list.into();
@@ -50,6 +59,7 @@ pub struct DisplayHandlerBuilder {
     webview: Entity,
     cursor_icon: SystemCursorIconSenderInner,
     cef_tx: WebviewCefStateSenderInner,
+    console_tx: CefConsoleSenderInner,
     wake: Option<crate::browser_process::TextureWake>,
 }
 
@@ -58,6 +68,7 @@ impl DisplayHandlerBuilder {
         webview: Entity,
         cursor_icon: SystemCursorIconSenderInner,
         cef_tx: WebviewCefStateSenderInner,
+        console_tx: CefConsoleSenderInner,
         wake: Option<crate::browser_process::TextureWake>,
     ) -> cef::DisplayHandler {
         cef::DisplayHandler::new(Self {
@@ -65,6 +76,7 @@ impl DisplayHandlerBuilder {
             webview,
             cursor_icon,
             cef_tx,
+            console_tx,
             wake,
         })
     }
@@ -91,6 +103,7 @@ impl Clone for DisplayHandlerBuilder {
             webview: self.webview,
             cursor_icon: self.cursor_icon.clone(),
             cef_tx: self.cef_tx.clone(),
+            console_tx: self.console_tx.clone(),
             wake: self.wake.clone(),
         }
     }
@@ -165,20 +178,29 @@ impl ImplDisplayHandler for DisplayHandlerBuilder {
             message.map(|m| m.to_string()).unwrap_or_default()
         );
         let raw_level = level.into_raw();
-        match raw_level {
+        let level_name = match raw_level {
             cef_log_severity_t::LOGSEVERITY_ERROR => {
                 error!("{message}");
+                "error"
             }
             cef_log_severity_t::LOGSEVERITY_WARNING => {
                 warn!("{message}");
+                "warn"
             }
             cef_log_severity_t::LOGSEVERITY_VERBOSE => {
                 trace!("{message}");
+                "debug"
             }
             _ => {
                 info!("{message}");
+                "info"
             }
-        }
+        };
+        let _ = self.console_tx.try_send(CefConsoleEvent {
+            webview: self.webview,
+            level: level_name.to_string(),
+            text: message,
+        });
         1
     }
 

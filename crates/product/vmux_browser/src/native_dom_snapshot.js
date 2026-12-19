@@ -18,14 +18,55 @@
       'checked',
     ];
     const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'template']);
+    const ELIGIBLE_TAGS = new Set([
+      'a',
+      'button',
+      'input',
+      'select',
+      'textarea',
+      'option',
+      'summary',
+      'label',
+      'nav',
+      'main',
+      'header',
+      'footer',
+      'aside',
+      'h1',
+      'h2',
+      'h3',
+      'h4',
+      'h5',
+      'h6',
+      'p',
+      'li',
+      'blockquote',
+      'pre',
+      'code',
+      'article',
+      'section',
+      'td',
+      'th',
+      'dt',
+      'dd',
+      'figcaption',
+    ]);
     const NAME_CAP = 200;
     const RAW_NODE_CAP = 6000;
     const MAX_WALK_DEPTH = 2048;
     const round = (value) => (Number.isFinite(value) ? Math.round(value) : 0);
+    const hasAttr = (el, key) => typeof el.hasAttribute === 'function' && el.hasAttribute(key);
+    const isEligible = (el, tag) =>
+      ELIGIBLE_TAGS.has(tag) || hasAttr(el, 'role') || hasAttr(el, 'tabindex') || hasAttr(el, 'aria-label');
     const nodes = [];
+    let truncated = false;
 
     const walk = (element, depth) => {
-      if (!element || nodes.length >= RAW_NODE_CAP || depth >= MAX_WALK_DEPTH) {
+      if (!element || truncated) {
+        return;
+      }
+      if (depth >= MAX_WALK_DEPTH) {
+        truncated = true;
         return;
       }
       const tag = String(element.tagName || '').toLowerCase();
@@ -39,7 +80,13 @@
       const bounds = rect
         ? [round(rect.left), round(rect.top), round(rect.width), round(rect.height)]
         : [0, 0, 0, 0];
-      if (bounds[2] > 0 && bounds[3] > 0) {
+      const style = typeof getComputedStyle === 'function' ? getComputedStyle(element) : null;
+      const visible = !style || (style.visibility !== 'hidden' && style.visibility !== 'collapse');
+      if (bounds[2] > 0 && bounds[3] > 0 && visible && isEligible(element, tag)) {
+        if (nodes.length >= RAW_NODE_CAP) {
+          truncated = true;
+          return;
+        }
         const attrs = [];
         for (const key of SNAPSHOT_ATTRS) {
           if (key === 'checked' && tag === 'input') {
@@ -54,7 +101,7 @@
             }
             continue;
           }
-          if (typeof element.hasAttribute === 'function' && element.hasAttribute(key)) {
+          if (hasAttr(element, key)) {
             attrs.push([key, String(element.getAttribute(key) ?? '')]);
           }
         }
@@ -77,7 +124,7 @@
         nodes.push({ tag, text, value, attrs, bounds });
       }
       let child = element.firstElementChild;
-      while (child && nodes.length < RAW_NODE_CAP) {
+      while (child && !truncated) {
         walk(child, depth + 1);
         child = child.nextElementSibling;
       }
@@ -104,8 +151,9 @@
       title: String(document.title || ''),
       nodes,
       viewport,
+      truncated,
     });
   } catch (_) {
-    return '{"url":"","title":"","nodes":[]}';
+    return '';
   }
 })()

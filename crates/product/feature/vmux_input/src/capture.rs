@@ -122,7 +122,7 @@ pub struct RecordStopResponse {
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScreenshotTool {
-    pane: Option<String>,
+    target: Option<String>,
 }
 
 #[vmux_tool::input]
@@ -132,7 +132,7 @@ struct RecordStartTool {
     #[serde(default)]
     gif: bool,
     max_secs: Option<u32>,
-    pane: Option<String>,
+    target: Option<String>,
     show_cursor: Option<bool>,
 }
 
@@ -156,7 +156,7 @@ fn screenshot(
     requests: Query<(Entity, &ScreenshotTool), AddedTool<ScreenshotTool>>,
 ) {
     for (entity, args) in &requests {
-        let pane = match &args.pane {
+        let pane = match &args.target {
             Some(value) => {
                 let value = value.trim();
                 if value.is_empty() {
@@ -178,7 +178,7 @@ fn record_start(
     requests: Query<(Entity, &RecordStartTool), AddedTool<RecordStartTool>>,
 ) {
     for (entity, args) in &requests {
-        let pane = match &args.pane {
+        let pane = match &args.target {
             Some(value) => {
                 let value = value.trim();
                 if value.is_empty() {
@@ -435,7 +435,8 @@ mod tests {
             Some(AgentScreenshot { pane: None })
         );
         let request =
-            CaptureFixture::dispatch("screenshot", serde_json::json!({"pane": "pane:7"})).unwrap();
+            CaptureFixture::dispatch("screenshot", serde_json::json!({"target": "pane:7"}))
+                .unwrap();
         assert_eq!(
             request.decode::<AgentScreenshot>().unwrap(),
             Some(AgentScreenshot {
@@ -458,7 +459,7 @@ mod tests {
         );
         let request = CaptureFixture::dispatch(
             "record_start",
-            serde_json::json!({"gif": true, "max_secs": 30, "pane": "pane:3", "show_cursor": false}),
+            serde_json::json!({"gif": true, "max_secs": 30, "target": "pane:3", "show_cursor": false}),
         )
         .unwrap();
         assert_eq!(
