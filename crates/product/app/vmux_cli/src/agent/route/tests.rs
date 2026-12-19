@@ -42,8 +42,14 @@ struct TypedSampleCommand {
 }
 
 fn dispatch(command: &str, pairs: &[(&str, &[&str])]) -> (App, Entity) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
     let mut app = App::new();
-    app.add_plugins(RoutePlugin);
+    app.insert_resource(vmux_ecs::cli::CliWake::current())
+        .add_plugins((vmux_app::VmuxToolPlugin, RoutePlugin));
     let mut arguments = BTreeMap::new();
     for (key, values) in pairs {
         arguments.insert(

@@ -1,42 +1,16 @@
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use heck::{ToShoutySnakeCase, ToSnakeCase, ToUpperCamelCase};
+use heck::{ToSnakeCase, ToUpperCamelCase};
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use serde::Deserialize;
 use syn::{Ident, LitStr, Path as SynPath, Visibility};
 
-use cli::CliCodegen;
-use commands::CommandsCodegen;
-use tool_inputs::ToolsCodegen;
-
-mod cli;
-mod commands;
-mod tool_inputs;
-
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub(crate) struct GenTargets {
-    pub(crate) cli: bool,
-    pub(crate) tools: bool,
-    pub(crate) commands: bool,
-}
-
-impl GenTargets {
-    pub(crate) fn is_empty(self) -> bool {
-        !self.cli && !self.tools && !self.commands
-    }
-}
-
 #[derive(Default, Deserialize)]
 pub(crate) struct ManifestFile {
     #[serde(default)]
     pub(crate) cli: Option<CliSection>,
-    #[serde(default)]
-    pub(crate) tools: Vec<ToolEntry>,
-    #[serde(default)]
-    pub(crate) commands: Vec<CommandEntry>,
 }
 
 #[derive(Default, Deserialize)]
@@ -81,48 +55,6 @@ pub(crate) struct CliArgumentEntry {
     pub(crate) arg_type: CliArgKind,
     #[serde(default)]
     pub(crate) tool_arg: Option<String>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct ToolEntry {
-    pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) input_schema: ToolSchema,
-}
-
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-pub(crate) enum SchemaKind {
-    Object,
-    String,
-    Integer,
-    Number,
-    Boolean,
-    Array,
-}
-
-#[derive(Clone, Default, Deserialize)]
-pub(crate) struct ToolSchema {
-    #[serde(rename = "type", default)]
-    pub(crate) schema_type: Option<SchemaKind>,
-    #[serde(default)]
-    pub(crate) required: Vec<String>,
-    #[serde(default)]
-    pub(crate) properties: BTreeMap<String, ToolSchema>,
-    #[serde(default)]
-    pub(crate) additional_properties: bool,
-    #[serde(default)]
-    pub(crate) minimum: Option<i64>,
-    #[serde(default)]
-    pub(crate) items: Option<Box<ToolSchema>>,
-    #[serde(default)]
-    pub(crate) one_of: Vec<ToolSchema>,
-    #[serde(default)]
-    pub(crate) any_of: Vec<ToolSchema>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct CommandEntry {
-    pub(crate) id: String,
 }
 
 pub(crate) struct ManifestSource<'a>(pub(crate) &'a LitStr);
@@ -224,39 +156,18 @@ impl IdentName<'_> {
         Ident::new(&safe, Span::call_site())
     }
 
-    pub(crate) fn const_ident(&self) -> Ident {
-        let normalized = self
-            .0
-            .replace(['.', '-', '/', ':'], "_")
-            .to_shouty_snake_case();
-        let safe = if normalized.is_empty()
-            || normalized
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_digit())
-        {
-            format!("_{normalized}")
-        } else {
-            normalized
-        };
-        Ident::new(&safe, Span::call_site())
-    }
-
-    pub(crate) fn field_ident(&self) -> (Ident, bool) {
+    pub(crate) fn field_ident(&self) -> Ident {
         let snake = self.0.replace(['-', '.', '/', ':'], "_").to_snake_case();
-        let needs_prefix =
-            snake.is_empty() || snake.chars().next().is_some_and(|ch| ch.is_ascii_digit());
-        if needs_prefix {
-            return (Ident::new(&format!("_{snake}"), Span::call_site()), true);
+        if snake.is_empty() || snake.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+            return Ident::new(&format!("_{snake}"), Span::call_site());
         }
         if matches!(snake.as_str(), "self" | "Self" | "super" | "crate") {
-            return (Ident::new(&format!("{snake}_"), Span::call_site()), true);
+            return Ident::new(&format!("{snake}_"), Span::call_site());
         }
         if Self::is_keyword(&snake) {
-            return (Ident::new_raw(&snake, Span::call_site()), true);
+            return Ident::new_raw(&snake, Span::call_site());
         }
-        let renamed = snake != self.0;
-        (Ident::new(&snake, Span::call_site()), renamed)
+        Ident::new(&snake, Span::call_site())
     }
 
     fn is_keyword(ident: &str) -> bool {
@@ -271,39 +182,187 @@ impl IdentName<'_> {
     }
 }
 
-pub(crate) struct ManifestCodegen<'a> {
-    manifest: &'a ManifestFile,
-    vis: &'a Visibility,
-    crate_path: &'a SynPath,
+pub(crate) struct CliCodegen<'a> {
+    pub(crate) manifest: &'a ManifestFile,
+    pub(crate) vis: &'a Visibility,
+    pub(crate) crate_path: &'a SynPath,
 }
 
-impl<'a> ManifestCodegen<'a> {
-    pub(crate) fn new(
-        manifest: &'a ManifestFile,
-        vis: &'a Visibility,
-        crate_path: &'a SynPath,
-    ) -> Self {
-        Self {
-            manifest,
-            vis,
-            crate_path,
+impl CliCodegen<'_> {
+    pub(crate) fn generate(&self) -> TokenStream {
+        let Some(cli) = &self.manifest.cli else {
+            return TokenStream::new();
+        };
+        let mut items = Vec::new();
+        self.collect(&cli.commands, &mut items);
+        if items.is_empty() {
+            return TokenStream::new();
+        }
+        let vis = self.vis;
+        quote! {
+            #[allow(dead_code)]
+            #vis mod cli_commands {
+                #(#items)*
+            }
         }
     }
 
-    pub(crate) fn generate(&self, targets: GenTargets) -> TokenStream {
-        let mut sections = Vec::new();
-        if targets.cli
-            && let Some(cli) = &self.manifest.cli
-        {
-            sections.push(CliCodegen::new(cli, self.vis, self.crate_path).expand());
+    fn collect(&self, commands: &[CliCommandEntry], out: &mut Vec<TokenStream>) {
+        for command in commands {
+            if !command.subcommand_required && command.tool.is_none() {
+                out.push(self.expand_command(command));
+            }
+            self.collect(&command.commands, out);
         }
-        if targets.tools {
-            sections.push(ToolsCodegen::new(&self.manifest.tools, self.vis).expand());
+    }
+
+    fn expand_command(&self, command: &CliCommandEntry) -> TokenStream {
+        let ident = IdentName(&command.id).type_ident();
+        let command_lit = LitStr::new(&command.id, Span::call_site());
+        let crate_path = self.crate_path;
+        let private = quote!(#crate_path::__private);
+        let args: Vec<&CliArgumentEntry> = command
+            .arguments
+            .iter()
+            .filter(|arg| {
+                arg.tool_arg.is_some() || !matches!(arg.id.as_str(), "json" | "anchor" | "profile")
+            })
+            .collect();
+        let (definition, parse_body) = if args.is_empty() {
+            (
+                quote! {
+                    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+                    pub struct #ident;
+                },
+                quote! {
+                    let _ = invocation;
+                    ::core::result::Result::Ok(Self)
+                },
+            )
+        } else {
+            let mut fields = Vec::with_capacity(args.len());
+            let mut inits = Vec::with_capacity(args.len());
+            for arg in args {
+                let field_ident = IdentName(&arg.id).field_ident();
+                let (field_ty, parse_expr) = CliArgMapper(arg).map();
+                fields.push(quote! { pub #field_ident: #field_ty });
+                inits.push(quote! { #field_ident: #parse_expr });
+            }
+            (
+                quote! {
+                    #[derive(Clone, Debug, PartialEq, Eq)]
+                    pub struct #ident { #(#fields,)* }
+                },
+                quote! {
+                    let ops = #private::CliInvocationOps(invocation);
+                    ::core::result::Result::Ok(Self { #(#inits,)* })
+                },
+            )
+        };
+        quote! {
+            #definition
+            impl #private::Component for #ident {
+                const STORAGE_TYPE: #private::StorageType = #private::StorageType::Table;
+                type Mutability = #private::Mutable;
+            }
+            impl ::core::convert::TryFrom<&#private::CliInvocation> for #ident {
+                type Error = ::std::string::String;
+                fn try_from(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, Self::Error> {
+                    #parse_body
+                }
+            }
+            impl #crate_path::cli::CliCommandInput for #ident {
+                const COMMAND: &'static str = #command_lit;
+                fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, ::std::string::String> {
+                    <Self as ::core::convert::TryFrom<&#private::CliInvocation>>::try_from(invocation)
+                }
+            }
+            #private::inventory::submit! {
+                #crate_path::cli::CliCommandRegistration {
+                    command: #command_lit,
+                    insert: <#ident as #crate_path::cli::CliCommandInput>::insert_parsed,
+                }
+            }
         }
-        if targets.commands {
-            sections.push(CommandsCodegen::new(&self.manifest.commands, self.vis).expand());
+    }
+}
+
+struct CliArgMapper<'a>(&'a CliArgumentEntry);
+
+impl CliArgMapper<'_> {
+    fn map(&self) -> (TokenStream, TokenStream) {
+        let arg = self.0;
+        let id = LitStr::new(&arg.id, Span::call_site());
+        if arg.flag || arg.arg_type == CliArgKind::Flag {
+            return (quote! { bool }, quote! { ops.flag(#id) });
         }
-        quote! { #(#sections)* }
+        let scalar = self.scalar_type();
+        if arg.multiple {
+            let expr = if arg.arg_type == CliArgKind::String {
+                quote! {
+                    ops.values(#id)
+                        .into_iter()
+                        .map(::std::string::ToString::to_string)
+                        .collect::<::std::vec::Vec<_>>()
+                }
+            } else {
+                quote! {
+                    ops.values(#id)
+                        .into_iter()
+                        .map(|raw| {
+                            raw.parse::<#scalar>()
+                                .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))
+                        })
+                        .collect::<::core::result::Result<::std::vec::Vec<_>, _>>()?
+                }
+            };
+            return (quote! { ::std::vec::Vec<#scalar> }, expr);
+        }
+        if arg.required {
+            let expr = if arg.arg_type == CliArgKind::String {
+                quote! {
+                    ops.value(#id)
+                        .map(::std::string::ToString::to_string)
+                        .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?
+                }
+            } else {
+                quote! {
+                    {
+                        let raw = ops
+                            .value(#id)
+                            .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?;
+                        raw.parse::<#scalar>()
+                            .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?
+                    }
+                }
+            };
+            return (scalar, expr);
+        }
+        let expr = if arg.arg_type == CliArgKind::String {
+            quote! {
+                ops.value(#id).map(::std::string::ToString::to_string)
+            }
+        } else {
+            quote! {
+                match ops.value(#id) {
+                    ::core::option::Option::Some(raw) => ::core::option::Option::Some(
+                        raw.parse::<#scalar>()
+                            .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?,
+                    ),
+                    ::core::option::Option::None => ::core::option::Option::None,
+                }
+            }
+        };
+        (quote! { ::core::option::Option<#scalar> }, expr)
+    }
+
+    fn scalar_type(&self) -> TokenStream {
+        match self.0.arg_type {
+            CliArgKind::String => quote! { ::std::string::String },
+            CliArgKind::Int => quote! { i64 },
+            CliArgKind::Uint => quote! { u64 },
+            CliArgKind::Bool | CliArgKind::Flag => quote! { bool },
+        }
     }
 }
 
@@ -313,47 +372,6 @@ mod tests {
     use syn::parse_quote;
 
     const SAMPLE_MANIFEST: &str = r#"(
-        commands: [
-            (id: "browser_reload", label: "Reload", group: "Browser"),
-            (id: "tab.close-all", label: "Close All", group: "Tabs"),
-        ],
-        tools: [
-            (
-                name: "bookmark_list",
-                description: "List",
-                input_schema: (type: Object),
-            ),
-            (
-                name: "browser_click",
-                description: "Click",
-                input_schema: (
-                    type: Object,
-                    required: ["ref"],
-                    properties: {
-                        "ref": (type: Integer, minimum: 0),
-                        "target": (type: String),
-                        "flags": (type: Array, items: (type: String)),
-                    },
-                ),
-            ),
-            (
-                name: "bookmark_pin",
-                description: "Pin",
-                input_schema: (
-                    one_of: [
-                        (type: Object, required: ["uuid"], properties: {"uuid": (type: String)}),
-                        (
-                            type: Object,
-                            required: ["url"],
-                            properties: {
-                                "url": (type: String),
-                                "type": (type: String),
-                            },
-                        ),
-                    ],
-                ),
-            ),
-        ],
         cli: Some((
             commands: [
                 (
@@ -395,22 +413,26 @@ mod tests {
     )"#;
 
     #[test]
-    fn generates_cli_tools_and_commands_from_shared_manifest_schema() {
+    fn generates_cli_commands_and_skips_declarative_only_manifests() {
         let span = LitStr::new("feature.ron", Span::call_site());
         let manifest = ManifestSource(&span).parse(SAMPLE_MANIFEST).unwrap();
         let vis: Visibility = parse_quote!(pub(crate));
         let crate_path: SynPath = parse_quote!(::vmux_feature);
 
-        let output = ManifestCodegen::new(&manifest, &vis, &crate_path)
-            .generate(GenTargets {
-                cli: true,
-                tools: true,
-                commands: true,
-            })
-            .to_string();
+        let output = CliCodegen {
+            manifest: &manifest,
+            vis: &vis,
+            crate_path: &crate_path,
+        }
+        .generate()
+        .to_string();
 
         assert!(output.contains("pub (crate) mod cli_commands"));
         assert!(output.contains("pub struct AgentBookmarkList ;"));
+        assert!(
+            output.contains("impl :: vmux_feature :: __private :: Component for AgentBookmarkList")
+        );
+        assert!(output.contains(":: vmux_feature :: __private :: CliInvocation"));
         assert!(output.contains("pub struct AgentBookmarkPin"));
         assert!(!output.contains("pub struct AgentBookmarkAdd"));
         assert!(output.contains("pub r#ref : :: core :: option :: Option < u64 >"));
@@ -423,24 +445,33 @@ mod tests {
         );
         assert!(!output.contains("pub anchor :"));
 
-        assert!(output.contains("pub (crate) mod tool_inputs"));
-        assert!(output.contains("pub struct BookmarkList { }"));
-        assert!(output.contains("pub struct BrowserClick"));
-        assert!(output.contains("# [serde (rename = \"ref\")] pub r#ref : u64"));
-        assert!(output.contains("pub flags : :: core :: option :: Option < :: std :: vec :: Vec < :: std :: string :: String > >"));
-        assert!(output.contains("pub struct BookmarkPin"));
+        let declarative_only = ManifestSource(&span)
+            .parse(
+                r#"(
+                    cli: Some((
+                        commands: [(
+                            id: "agent.vault",
+                            name: "vault",
+                            subcommand_required: true,
+                            commands: [(
+                                id: "agent.vault.status",
+                                name: "status",
+                                tool: Some("vault_status"),
+                            )],
+                        )],
+                    )),
+                )"#,
+            )
+            .unwrap();
         assert!(
-            output
-                .contains("pub uuid : :: core :: option :: Option < :: std :: string :: String >")
+            CliCodegen {
+                manifest: &declarative_only,
+                vis: &vis,
+                crate_path: &crate_path,
+            }
+            .generate()
+            .is_empty()
         );
-        assert!(output.contains("# [serde (rename = \"type\")] pub r#type : :: core :: option :: Option < :: std :: string :: String >"));
-        assert!(output.contains("pub const BROWSER_CLICK : & 'static str = \"browser_click\""));
-
-        assert!(output.contains("pub (crate) mod commands"));
-        assert!(output.contains("pub struct BrowserReload ;"));
-        assert!(output.contains("pub const ID : & 'static str = \"browser_reload\""));
-        assert!(output.contains("pub struct TabCloseAll ;"));
-        assert!(output.contains("pub const TAB_CLOSE_ALL : & 'static str = \"tab.close-all\""));
     }
 
     #[test]
@@ -449,22 +480,13 @@ mod tests {
             IdentName("agent.bookmark.pin").type_ident().to_string(),
             "AgentBookmarkPin"
         );
+        assert_eq!(IdentName("ref").field_ident().to_string(), "r#ref");
+        assert_eq!(IdentName("self").field_ident().to_string(), "self_");
         assert_eq!(
-            IdentName("tab.close-all").const_ident().to_string(),
-            "TAB_CLOSE_ALL"
+            IdentName("max-steps").field_ident().to_string(),
+            "max_steps"
         );
-        let (ref_ident, ref_renamed) = IdentName("ref").field_ident();
-        assert_eq!(ref_ident.to_string(), "r#ref");
-        assert!(ref_renamed);
-        let (self_ident, self_renamed) = IdentName("self").field_ident();
-        assert_eq!(self_ident.to_string(), "self_");
-        assert!(self_renamed);
-        let (dash_ident, dash_renamed) = IdentName("max-steps").field_ident();
-        assert_eq!(dash_ident.to_string(), "max_steps");
-        assert!(dash_renamed);
-        let (plain_ident, plain_renamed) = IdentName("target").field_ident();
-        assert_eq!(plain_ident.to_string(), "target");
-        assert!(!plain_renamed);
+        assert_eq!(IdentName("target").field_ident().to_string(), "target");
     }
 
     #[test]
@@ -481,12 +503,12 @@ mod tests {
         let nested_manifest = nested_dir.join("feature.ron");
         std::fs::write(
             &root_manifest,
-            r#"(commands: [(id: "root_cmd", label: "Root", group: "Test")])"#,
+            r#"(cli: Some((commands: [(id: "root.cmd", name: "root")])))"#,
         )
         .unwrap();
         std::fs::write(
             &nested_manifest,
-            r#"(commands: [(id: "nested_cmd", label: "Nested", group: "Test")])"#,
+            r#"(cli: Some((commands: [(id: "nested.cmd", name: "nested")])))"#,
         )
         .unwrap();
 
@@ -497,55 +519,8 @@ mod tests {
             .unwrap();
         assert_eq!(resolved, nested_manifest);
         let loaded = ManifestSource(&span).load(Some(&call_site)).unwrap();
-        assert_eq!(loaded.commands[0].id, "nested_cmd");
+        assert_eq!(loaded.cli.unwrap().commands[0].id, "nested.cmd");
 
         let _ = std::fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn one_of_conflicting_property_types_fall_back_to_json_value() {
-        let source = r#"(
-            tools: [(
-                name: "set_value",
-                description: "Set value",
-                input_schema: (
-                    one_of: [
-                        (
-                            type: Object,
-                            required: ["value", "optional_mixed"],
-                            properties: {
-                                "value": (type: String),
-                                "optional_mixed": (type: String),
-                            },
-                        ),
-                        (
-                            type: Object,
-                            required: ["value"],
-                            properties: {
-                                "value": (type: Integer),
-                                "optional_mixed": (type: Integer),
-                            },
-                        ),
-                    ],
-                ),
-            )],
-        )"#;
-        let span = LitStr::new("feature.ron", Span::call_site());
-        let manifest = ManifestSource(&span).parse(source).unwrap();
-        let vis: Visibility = parse_quote!(pub(crate));
-        let crate_path: SynPath = parse_quote!(::vmux_feature);
-
-        let output = ManifestCodegen::new(&manifest, &vis, &crate_path)
-            .generate(GenTargets {
-                cli: false,
-                tools: true,
-                commands: false,
-            })
-            .to_string();
-
-        assert!(output.contains("pub value : :: serde_json :: Value"));
-        assert!(output.contains(
-            "pub optional_mixed : :: core :: option :: Option < :: serde_json :: Value >"
-        ));
     }
 }

@@ -74,8 +74,8 @@ impl Plugin for SessionDomainPlugin {
 }
 
 #[cfg(any(host, feature = "app"))]
-#[vmux_feature::manifest("feature.ron")]
-pub(crate) struct Feature;
+#[vmux_feature::manifest]
+pub struct Feature;
 
 #[cfg(feature = "app")]
 pub mod activity;

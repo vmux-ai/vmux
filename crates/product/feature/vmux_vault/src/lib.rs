@@ -7,7 +7,7 @@ pub use host::VaultPlugin;
 pub use tool::VaultToolPlugin;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron")]
+#[vmux_feature::manifest]
 pub(crate) struct Feature;
 
 #[cfg(all(host, feature = "host"))]

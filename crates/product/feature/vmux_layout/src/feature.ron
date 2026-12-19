@@ -736,4 +736,66 @@
                 hidden: true,
             ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.layout",
+                name: "layout",
+                about: Some("Inspect and modify Vmux tabs, panes, and pages"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.layout.read",
+                        name: "read",
+                        about: Some("Read the current layout tree as JSON"),
+                        tool: Some("read_layout"),
+                    ),
+                    (
+                        id: "agent.layout.update",
+                        name: "update",
+                        about: Some("Submit a desired layout JSON tree (arg, --file, or stdin)"),
+                        arguments: [
+                            (id: "payload", index: Some(1), value_name: Some("JSON")),
+                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.open_page",
+                        name: "open-page",
+                        about: Some("Open a URL using auto placement or a target container"),
+                        arguments: [
+                            (id: "url", index: Some(1), value_name: Some("URL")),
+                            (id: "target", long: Some("in"), values: ["auto", "place", "stack", "tab", "space"], default: Some("auto"), value_name: Some("TARGET")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.open_file",
+                        name: "open-file",
+                        about: Some("Open a local file or directory in the Vmux editor"),
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                        ],
+                    ),
+                    (
+                        id: "agent.layout.select_tab",
+                        name: "select-tab",
+                        about: Some("Select a tab by 1-based index (1-8)"),
+                        tool: Some("select_tab"),
+                        arguments: [
+                            (id: "index", index: Some(1), required: true, arg_type: Uint, value_name: Some("INDEX")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

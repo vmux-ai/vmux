@@ -2,11 +2,12 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::CliToolRequest;
 use crate::driver::CliIo;
-use crate::plugin::cli_commands::{AgentRecordStop, AgentScreenshot, AgentSimulatorScreenshot};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
+use vmux_app::input::cli_commands::{AgentRecordStop, AgentScreenshot};
+use vmux_app::simulator::cli_commands::AgentSimulatorScreenshot;
 use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct CaptureCliPlugin;

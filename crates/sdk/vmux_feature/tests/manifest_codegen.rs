@@ -3,11 +3,10 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
-use serde_json::json;
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::CliCommandInput;
 
-#[vmux_feature::manifest("fixtures/codegen.ron", gen(cli, tools, commands))]
+#[vmux_feature::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
 
 fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
@@ -26,6 +25,8 @@ fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
 
 #[test]
 fn generated_cli_components_parse_typed_arguments_and_register_inventory() {
+    let manifest = vmux_feature::manifest::FeatureManifestOps::of::<CodegenFeature>();
+    assert!(manifest.cli.is_some());
     assert_eq!(
         cli_commands::SampleBookmarkList::COMMAND,
         "sample.bookmark.list"
@@ -91,55 +92,4 @@ fn generated_cli_components_parse_typed_arguments_and_register_inventory() {
     assert!(registered.contains(&"sample.bookmark.pin"));
     assert!(registered.contains(&"sample.ask"));
     assert!(!registered.contains(&"sample.bookmark.add"));
-}
-
-#[test]
-fn generated_tool_inputs_deserialize_typed_fields_keywords_and_one_of() {
-    assert_eq!(tool_inputs::BookmarkList::NAME, "bookmark_list");
-    assert_eq!(tool_inputs::names::BROWSER_CLICK, "browser_click");
-    assert_eq!(tool_inputs::BookmarkPin::NAME, "bookmark_pin");
-
-    let empty: tool_inputs::BookmarkList = serde_json::from_value(json!({})).unwrap();
-    assert_eq!(empty, tool_inputs::BookmarkList {});
-
-    let click: tool_inputs::BrowserClick = serde_json::from_value(json!({
-        "ref": 7,
-        "target": "pane:1",
-        "tags": ["primary", "cta"],
-    }))
-    .unwrap();
-    assert_eq!(click.r#ref, 7);
-    assert_eq!(click.target.as_deref(), Some("pane:1"));
-    assert_eq!(
-        click.tags,
-        Some(vec!["primary".to_string(), "cta".to_string()])
-    );
-    assert!(
-        serde_json::from_value::<tool_inputs::BrowserClick>(json!({ "ref": 1, "extra": true }))
-            .is_err()
-    );
-
-    let pin_uuid: tool_inputs::BookmarkPin =
-        serde_json::from_value(json!({ "uuid": "bm-1" })).unwrap();
-    assert_eq!(pin_uuid.uuid.as_deref(), Some("bm-1"));
-    assert_eq!(pin_uuid.url, None);
-
-    let pin_url: tool_inputs::BookmarkPin = serde_json::from_value(json!({
-        "url": "https://example.com",
-        "type": "web",
-    }))
-    .unwrap();
-    assert_eq!(pin_url.url.as_deref(), Some("https://example.com"));
-    assert_eq!(pin_url.r#type.as_deref(), Some("web"));
-}
-
-#[test]
-fn generated_command_markers_expose_canonical_ids() {
-    let manifest = vmux_feature::manifest::FeatureManifestOps::of::<CodegenFeature>();
-    assert_eq!(manifest.commands.len(), 2);
-    assert_eq!(commands::BrowserReload::ID, "browser_reload");
-    assert_eq!(commands::ids::BROWSER_RELOAD, "browser_reload");
-    assert_eq!(commands::TabCloseAll::ID, "tab.close-all");
-    assert_eq!(commands::ids::TAB_CLOSE_ALL, "tab.close-all");
-    assert_eq!(commands::BrowserReload, commands::BrowserReload);
 }

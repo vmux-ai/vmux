@@ -15,8 +15,8 @@ pub use wheel::{
     NativeWheelInput, WheelInbox, WheelInboxHandle, WheelInputSet, WheelPhase, WheelPlugin,
 };
 
-#[vmux_feature::manifest("feature.ron")]
-pub(crate) struct Feature;
+#[vmux_feature::manifest]
+pub struct Feature;
 
 mod capture;
 #[cfg(target_os = "macos")]

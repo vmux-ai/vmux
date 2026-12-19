@@ -74,4 +74,53 @@
             ),
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.screenshot",
+                name: "screenshot",
+                about: Some("Capture the Vmux window or a pane as PNG"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                    (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                ],
+            ),
+            (
+                id: "agent.record",
+                name: "record",
+                about: Some("Record the Vmux window to video"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.record.start",
+                        name: "start",
+                        about: Some("Start recording the Vmux window"),
+                        tool: Some("record_start"),
+                        arguments: [
+                            (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
+                            (id: "gif", long: Some("gif"), flag: true, arg_type: Flag),
+                            (id: "max_secs", long: Some("max-secs"), arg_type: Uint, value_name: Some("SECONDS")),
+                        ],
+                    ),
+                    (
+                        id: "agent.record.stop",
+                        name: "stop",
+                        about: Some("Stop the active recording and write output files"),
+                        arguments: [
+                            (id: "dir", long: Some("dir"), value_name: Some("DIRECTORY")),
+                            (id: "name", long: Some("name"), value_name: Some("BASENAME")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

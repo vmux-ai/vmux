@@ -71,4 +71,73 @@
                 ),
             ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.bookmark",
+                name: "bookmark",
+                about: Some("Manage pins and bookmarks"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (id: "agent.bookmark.list", name: "list", about: Some("List pins and bookmarks")),
+                    (
+                        id: "agent.bookmark.add",
+                        name: "add",
+                        about: Some("Save a page as a bookmark"),
+                        tool: Some("bookmark_add"),
+                        arguments: [
+                            (id: "url", index: Some(1), required: true, value_name: Some("URL")),
+                            (id: "title", long: Some("title"), value_name: Some("TITLE")),
+                            (id: "favicon_url", long: Some("favicon-url"), value_name: Some("URL")),
+                            (id: "folder", long: Some("folder"), value_name: Some("FOLDER_UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.remove",
+                        name: "remove",
+                        about: Some("Remove a bookmark by UUID"),
+                        tool: Some("bookmark_remove"),
+                        arguments: [
+                            (id: "uuid", index: Some(1), required: true, value_name: Some("UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.pin",
+                        name: "pin",
+                        about: Some("Pin an existing bookmark UUID or a page URL"),
+                        arguments: [
+                            (id: "target", index: Some(1), value_name: Some("UUID_OR_URL")),
+                            (id: "uuid", long: Some("uuid"), value_name: Some("UUID")),
+                            (id: "url", long: Some("url"), value_name: Some("URL")),
+                            (id: "title", long: Some("title"), value_name: Some("TITLE")),
+                            (id: "favicon_url", long: Some("favicon-url"), value_name: Some("URL")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.unpin",
+                        name: "unpin",
+                        about: Some("Unpin a pin by UUID"),
+                        tool: Some("bookmark_unpin"),
+                        arguments: [
+                            (id: "uuid", index: Some(1), required: true, value_name: Some("UUID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.bookmark.folder_create",
+                        name: "folder-create",
+                        about: Some("Create a bookmark folder"),
+                        tool: Some("bookmark_folder_create"),
+                        arguments: [
+                            (id: "name", index: Some(1), required: true, value_name: Some("NAME")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

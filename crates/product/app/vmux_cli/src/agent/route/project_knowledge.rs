@@ -2,12 +2,11 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::SpaceListFormat;
 use crate::driver::CliIo;
-use crate::plugin::cli_commands::{
-    AgentKnowledgeWrite, AgentProjectSelect, AgentProjectWorktree, AgentSpaceList,
-};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
+use vmux_app::knowledge::cli_commands::AgentKnowledgeWrite;
+use vmux_app::space::cli_commands::{AgentProjectSelect, AgentProjectWorktree, AgentSpaceList};
 use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct ProjectKnowledgePlugin;

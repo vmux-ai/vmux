@@ -2,13 +2,12 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::RunFormat;
 use crate::driver::CliIo;
-use crate::plugin::cli_commands::{
-    AgentLayoutOpenFile, AgentLayoutOpenPage, AgentLayoutUpdate, AgentTerminalRun,
-};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
+use vmux_app::layout::cli_commands::{AgentLayoutOpenFile, AgentLayoutOpenPage, AgentLayoutUpdate};
+use vmux_app::terminal::cli_commands::AgentTerminalRun;
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::CliInvocation;
 use vmux_mcp::protocol::McpRequest;

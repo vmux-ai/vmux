@@ -18,8 +18,9 @@ pub use host::{
 #[cfg(host)]
 pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};
 
-#[vmux_feature::manifest("feature.ron")]
-pub(crate) struct Feature;
+#[cfg(host)]
+#[vmux_feature::manifest]
+pub struct Feature;
 
 pub mod event;
 #[cfg(any(ui, test))]
