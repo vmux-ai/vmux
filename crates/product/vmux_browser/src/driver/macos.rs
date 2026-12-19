@@ -4,9 +4,9 @@ use std::sync::Mutex;
 #[cfg(target_os = "macos")]
 use bevy::prelude::*;
 #[cfg(target_os = "macos")]
-use bevy_cef::core::prelude::BinIpcEpoch;
-#[cfg(target_os = "macos")]
 use vmux_ecs::PageOpenSet;
+#[cfg(target_os = "macos")]
+use vmux_page::{WryWebViewPlugin, WryWebViewSet};
 
 #[cfg(target_os = "macos")]
 use crate::native_focus::NativeFocusPlugin;
@@ -25,7 +25,7 @@ use embedder::PageWaker;
 #[cfg(target_os = "macos")]
 use presentation::SurfacePresentationPlugin;
 #[cfg(target_os = "macos")]
-use renderer::{PageRenderer, PageRendererPlugin};
+use renderer::PageRendererPlugin;
 #[cfg(target_os = "macos")]
 use surface_open::SurfaceOpenPlugin;
 
@@ -49,7 +49,6 @@ mod surface_state;
 pub(super) enum MacosUpdateSet {
     Retire,
     Open,
-    Interaction,
     Appearance,
 }
 
@@ -64,6 +63,10 @@ impl Plugin for MacosBrowserPlugin {
         let console = PageConsoleMailbox::default();
         let startup = Mutex::new(Some((metadata, lifecycle, console)));
         app.configure_sets(
+            PostUpdate,
+            WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
+        )
+        .configure_sets(
             PostUpdate,
             vmux_ecs::UiStateFlushSet
                 .after(crate::BrowserSystemSet::SyncWindowedFrames)
@@ -80,7 +83,7 @@ impl Plugin for MacosBrowserPlugin {
                 PageDiscoverySet,
                 MacosUpdateSet::Retire,
                 MacosUpdateSet::Open,
-                MacosUpdateSet::Interaction,
+                PageLifecycleSet::Interaction,
                 PageLifecycleSet::Apply,
                 PageLifecycleSet::Metadata,
                 PageLifecycleSet::Dropdowns,
@@ -94,6 +97,7 @@ impl Plugin for MacosBrowserPlugin {
         .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
         .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
         .add_plugins((
+            WryWebViewPlugin,
             NativeFocusPlugin,
             SurfacePresentationPlugin,
             PageLifecyclePlugin,
@@ -117,59 +121,13 @@ impl Plugin for MacosBrowserPlugin {
                 PageConsoleReceiver(console),
             ));
         })
-        .add_systems(First, accept_wakes)
-        .add_systems(
-            Update,
-            sync_surface_interaction.in_set(MacosUpdateSet::Interaction),
-        );
+        .add_systems(First, accept_wakes);
     }
 }
 
 #[cfg(target_os = "macos")]
 fn accept_wakes(_: bevy::ecs::system::NonSendMarker) {
     PageWaker::accept_wakes();
-}
-
-#[cfg(target_os = "macos")]
-fn sync_surface_interaction(
-    blocked: Query<
-        Entity,
-        Or<(
-            Added<vmux_layout::hosted_page::SurfaceBlocked>,
-            Added<vmux_ecs::PageTransition>,
-        )>,
-    >,
-    restore: Query<
-        Entity,
-        (
-            With<vmux_layout::hosted_page::SurfaceInteractionRestore>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
-            Without<vmux_ecs::PageTransition>,
-        ),
-    >,
-    renderer: Option<NonSend<PageRenderer>>,
-    mut commands: Commands,
-) {
-    let Some(renderer) = renderer else {
-        return;
-    };
-    for entity in &blocked {
-        if let Some(surface) = renderer.active.get(&entity) {
-            let epoch = surface.set_interactive(false);
-            commands.entity(entity).try_insert(BinIpcEpoch(epoch));
-        }
-    }
-    for entity in &restore {
-        let mut entity_commands = commands.entity(entity);
-        if let Some(surface) = renderer.active.get(&entity) {
-            let epoch = surface.set_interactive(true);
-            entity_commands.try_insert(BinIpcEpoch(epoch));
-        }
-        entity_commands.try_remove::<vmux_layout::hosted_page::SurfaceInteractionRestore>();
-        commands.queue_silenced(bevy::ecs::system::command::trigger(
-            vmux_ecs::page::PageActivated::new(entity),
-        ));
-    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

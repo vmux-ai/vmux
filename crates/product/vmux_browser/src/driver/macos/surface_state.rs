@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_page::{SiblingOrder, WebView};
+use vmux_page::{PlatformWebView, SiblingOrder, WryWebView};
 
 use crate::present::{FocusRing, PaneFrame};
 
@@ -22,10 +22,13 @@ pub(super) enum SurfacePresentation {
 }
 
 impl SurfacePresentation {
-    pub(super) fn settle(self, surface: &WebView, retain_visible: bool, pending: bool) -> bool {
+    pub(super) fn settle(self, surface: &WryWebView, retain_visible: bool, pending: bool) -> bool {
         match self {
             Self::Hidden => {
-                surface.set_visible(false);
+                let _ = surface
+                    .raw
+                    .set_visible(false)
+                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
                 true
             }
             Self::Visible { frame, opacity, .. } => {
@@ -33,20 +36,30 @@ impl SurfacePresentation {
                     position: wry::dpi::LogicalPosition::new(frame.left, frame.top).into(),
                     size: wry::dpi::LogicalSize::new(frame.width, frame.height).into(),
                 };
-                if !PaneFrameOps(&frame).matches(surface.bounds()) {
-                    surface.set_bounds(bounds);
+                let native = PlatformWebView(&surface.raw);
+                if !PaneFrameOps(&frame).matches(native.bounds()) {
+                    let _ = surface
+                        .raw
+                        .set_bounds(bounds)
+                        .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
                 }
-                let settled = PaneFrameOps(&frame).matches(surface.bounds());
-                surface.set_visible(settled || retain_visible);
-                settled && (!pending || surface.presentation_settled(opacity))
+                let settled = PaneFrameOps(&frame).matches(native.bounds());
+                let _ = surface
+                    .raw
+                    .set_visible(settled || retain_visible)
+                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
+                settled && (!pending || native.presentation_settled(opacity))
             }
         }
     }
 
-    pub(super) fn apply(self, surface: &WebView, retain_visible: bool, pending: bool) -> bool {
+    pub(super) fn apply(self, surface: &WryWebView, retain_visible: bool, pending: bool) -> bool {
         match self {
             Self::Hidden => {
-                surface.set_visible(false);
+                let _ = surface
+                    .raw
+                    .set_visible(false)
+                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
                 true
             }
             Self::Visible {
@@ -57,11 +70,12 @@ impl SurfacePresentation {
                 ring,
                 order,
             } => {
-                surface.set_corner_radius(radius, all_corners);
-                surface.set_focus_ring(ring.width as f64, ring.rgb);
-                surface.set_opacity(opacity);
+                let native = PlatformWebView(&surface.raw);
+                native.set_corner_radius(radius, all_corners);
+                native.set_focus_ring(ring.width as f64, ring.rgb);
+                native.set_opacity(opacity);
                 if let Some(order) = order {
-                    surface.order_among_siblings(order);
+                    native.order_among_siblings(order);
                 }
                 Self::Visible {
                     frame,

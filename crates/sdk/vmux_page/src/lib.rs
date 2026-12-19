@@ -18,7 +18,9 @@ pub use vmux_macro::page;
 #[cfg(native_webview)]
 pub use webview::{
     Appearance, AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox,
-    SiblingOrder, Wake, WebView,
+    PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
+    PlatformWebView, SiblingOrder, Wake, WebViewLoadEvent, WryWebView, WryWebViewBuilder,
+    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
 #[cfg(native_webview)]

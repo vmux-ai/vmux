@@ -1,10 +1,10 @@
 use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
-#[cfg(native_host)]
-use bevy_ecs::prelude::NonSendMut;
 use bevy_ecs::prelude::{
     Changed, ChildOf, Commands, Entity, Has, IntoScheduleConfigs, MessageWriter, Query, Res,
     ResMut, With, Without,
 };
+#[cfg(native_host)]
+use bevy_ecs::prelude::{NonSend, NonSendMut};
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
 use vmux_ecs::UiPageReady;
@@ -48,6 +48,10 @@ impl Plugin for PageHostPlugin {
         if !app.is_plugin_added::<WindowViewportPlugin>() {
             app.add_plugins(WindowViewportPlugin);
         }
+        #[cfg(native_host)]
+        if !app.is_plugin_added::<crate::WryWebViewPlugin>() {
+            app.add_plugins(crate::WryWebViewPlugin);
+        }
         let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
@@ -69,12 +73,20 @@ impl Plugin for PageHostPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (sync_bounds, sync_appearance, render)
-                    .chain()
-                    .in_set(PageHostSet::Present),
+                (sync_bounds, render).chain().in_set(PageHostSet::Present),
             );
         #[cfg(native_host)]
-        app.init_non_send::<crate::driver::NativeRenderer>();
+        app.init_non_send::<crate::driver::NativeRenderer>()
+            .configure_sets(
+                PostUpdate,
+                PageHostSet::Present.after(crate::WryWebViewSet::Render),
+            )
+            .add_systems(
+                PostUpdate,
+                sync_appearance.before(crate::WryWebViewSet::Sync),
+            );
+        #[cfg(not(native_host))]
+        app.add_systems(PostUpdate, sync_appearance.in_set(PageHostSet::Present));
     }
 }
 
@@ -143,6 +155,7 @@ fn mount(
     mode: Res<BackendMode>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] mut views: NonSendMut<crate::WryWebViews>,
     mut commands: Commands,
 ) {
     let native = mode.0;
@@ -188,8 +201,9 @@ fn mount(
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
-            match crate::driver::mount_page(
+            match crate::driver::NativeRendererDriver::mount_page(
                 &mut renderer,
+                &mut views,
                 entity,
                 window_entity,
                 hosted.page,
@@ -201,7 +215,8 @@ fn mount(
                 asset_dir.map(|path| vmux_ecs::FilePathOps(path).as_path().to_path_buf()),
                 event_proxy,
             ) {
-                Ok((nav_rev, ipc_epoch)) => {
+                Ok((nav_rev, webview_state)) => {
+                    let ipc_epoch = webview_state.interactive.ipc_epoch.max(1);
                     generation.0 = next_generation;
                     revision.0 = nav_rev;
                     epoch.0 = ipc_epoch;
@@ -209,7 +224,9 @@ fn mount(
                     lifecycle.mounted = true;
                     lifecycle.mount_generation = next_generation;
                     lifecycle.navigation_revision = nav_rev;
-                    commands.entity(entity).try_insert(UiIpcReady);
+                    commands
+                        .entity(entity)
+                        .try_insert((webview_state, UiIpcReady));
                 }
                 Err(error) => {
                     tracing::debug!("vmux_page: deferring mount for {entity:?}: {error}");
@@ -239,6 +256,7 @@ fn unmount_retired(
     windows: TargetWindows,
     mode: Res<BackendMode>,
     mut renderer: NonSendMut<crate::driver::NativeRenderer>,
+    mut views: NonSendMut<crate::WryWebViews>,
     mut commands: Commands,
 ) {
     if !mode.0 {
@@ -255,12 +273,20 @@ fn unmount_retired(
                 window_missing || target_changed
             }
         };
-        if should_unmount && crate::driver::unmount_page(&mut renderer, entity) {
+        if should_unmount
+            && crate::driver::NativeRendererDriver::unmount_page(&mut renderer, &mut views, entity)
+        {
             if let Ok((_, _, Some(mut lifecycle))) = live.get_mut(entity) {
                 lifecycle.mounted = false;
             }
             if let Ok(mut entity_commands) = commands.get_entity(entity) {
-                entity_commands.try_remove::<UiIpcReady>();
+                entity_commands.try_remove::<(
+                    UiIpcReady,
+                    crate::PageRouteState,
+                    crate::PageSurfaceAppearance,
+                    crate::PageInteractiveState,
+                    crate::PageNavigationCommitted,
+                )>();
             }
         }
     }
@@ -287,6 +313,7 @@ fn sync_bounds(
     windows: TargetWindows,
     mode: Res<BackendMode>,
     #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     for (entity, child_of, computed, is_root, mut bounds) in &mut pages {
         let next = if let Some(node) =
@@ -306,13 +333,30 @@ fn sync_bounds(
             *bounds = next;
             #[cfg(native_host)]
             if mode.0 {
-                crate::driver::set_page_bounds(&mut renderer, entity, next);
+                crate::driver::NativeRendererDriver::set_page_bounds(
+                    &mut renderer,
+                    &views,
+                    entity,
+                    next,
+                );
             }
             let _ = (entity, &mode);
         }
     }
 }
 
+#[cfg(native_host)]
+type ChangedAppearanceQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PageAppearance,
+        &'static mut crate::PageSurfaceAppearance,
+    ),
+    (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
+>;
+
+#[cfg(not(native_host))]
 type ChangedAppearanceQuery<'w, 's> = Query<
     'w,
     's,
@@ -320,16 +364,22 @@ type ChangedAppearanceQuery<'w, 's> = Query<
     (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
 >;
 
-fn sync_appearance(
-    pages: ChangedAppearanceQuery,
-    mode: Res<BackendMode>,
-    #[cfg(native_host)] mut renderer: NonSendMut<crate::driver::NativeRenderer>,
-) {
-    for (entity, appearance) in &pages {
-        #[cfg(native_host)]
-        if mode.0 {
-            crate::driver::set_page_appearance(&mut renderer, entity, *appearance);
+#[cfg(native_host)]
+fn sync_appearance(mut pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
+    if !mode.0 {
+        return;
+    }
+    for (appearance, mut surface_appearance) in &mut pages {
+        let next = crate::driver::NativeRendererDriver::to_webview_appearance(*appearance);
+        if surface_appearance.0 != next {
+            surface_appearance.0 = next;
         }
+    }
+}
+
+#[cfg(not(native_host))]
+fn sync_appearance(pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
+    for (entity, appearance) in &pages {
         let _ = (entity, appearance, &mode);
     }
 }
@@ -337,11 +387,13 @@ fn sync_appearance(
 fn render(
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     #[cfg(native_host)]
     if mode.0 {
-        renderer.render_all();
+        for view in views.active.values() {
+            view.flush_dom();
+        }
     }
     let _ = &mode;
     for mut lifecycle in &mut lifecycles {

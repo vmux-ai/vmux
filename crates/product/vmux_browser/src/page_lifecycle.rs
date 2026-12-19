@@ -5,7 +5,7 @@ use vmux_api::PageIcon;
 use vmux_ecs::PageMetadata;
 use vmux_layout::LayoutCef;
 use vmux_layout::overlay::{LayoutOverlayDismissRevision, LayoutOverlayOpened};
-use vmux_page::LifecycleUpdate;
+use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_mailbox::{
@@ -26,12 +26,17 @@ impl Plugin for PageLifecyclePlugin {
             .configure_sets(
                 Update,
                 (
+                    PageLifecycleSet::Interaction,
                     PageLifecycleSet::Apply,
                     PageLifecycleSet::Metadata,
                     PageLifecycleSet::Dropdowns,
                     PageLifecycleSet::Paint,
                 )
                     .chain(),
+            )
+            .add_systems(
+                Update,
+                sync_interaction.in_set(PageLifecycleSet::Interaction),
             )
             .add_systems(
                 Update,
@@ -50,6 +55,7 @@ impl Plugin for PageLifecyclePlugin {
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PageLifecycleSet {
+    Interaction,
     Apply,
     Metadata,
     Dropdowns,
@@ -421,6 +427,46 @@ fn mark_handoff_painted(
         commands
             .entity(entity)
             .insert(vmux_layout::hosted_page::SurfacePaintReady);
+    }
+}
+
+fn sync_interaction(
+    blocked: Query<
+        Entity,
+        Or<(
+            Added<vmux_layout::hosted_page::SurfaceBlocked>,
+            Added<vmux_ecs::PageTransition>,
+        )>,
+    >,
+    restore: Query<
+        Entity,
+        (
+            With<vmux_layout::hosted_page::SurfaceInteractionRestore>,
+            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<vmux_ecs::PageTransition>,
+        ),
+    >,
+    mut states: Query<&mut PageInteractiveState>,
+    mut commands: Commands,
+) {
+    for entity in &blocked {
+        if let Ok(mut state) = states.get_mut(entity) {
+            *state = state.with_interactive(false);
+            commands
+                .entity(entity)
+                .try_insert(BinIpcEpoch(state.ipc_epoch));
+        }
+    }
+    for entity in &restore {
+        let mut entity_commands = commands.entity(entity);
+        if let Ok(mut state) = states.get_mut(entity) {
+            *state = state.with_interactive(true);
+            entity_commands.try_insert(BinIpcEpoch(state.ipc_epoch));
+        }
+        entity_commands.try_remove::<vmux_layout::hosted_page::SurfaceInteractionRestore>();
+        commands.queue_silenced(bevy::ecs::system::command::trigger(
+            vmux_ecs::page::PageActivated::new(entity),
+        ));
     }
 }
 

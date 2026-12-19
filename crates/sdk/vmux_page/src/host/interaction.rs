@@ -1,7 +1,9 @@
 use bevy_app::{App, Plugin};
 #[cfg(native_host)]
-use bevy_ecs::prelude::NonSendMut;
+use bevy_ecs::prelude::NonSend;
 use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Res, With};
+#[cfg(native_host)]
+use tracing::error;
 use vmux_api::UiEventPermissions;
 use vmux_ecs::{
     PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
@@ -43,7 +45,7 @@ fn deliver(
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let event = trigger.event();
     let entity = event.target;
@@ -66,7 +68,17 @@ fn deliver(
     let delivered = {
         #[cfg(native_host)]
         if mode.0 {
-            renderer.deliver_event(entity, event)
+            let Some(view) = views.active.get(&entity) else {
+                return;
+            };
+            let ok = match vmux_ecs::UiEmitEventOps(event).typed_payload() {
+                Some(typed) if view.deliver_typed(event.id, typed.as_ref()) => true,
+                _ => view.deliver(event.id, vmux_ecs::UiEmitEventOps(event).payload()),
+            };
+            if ok {
+                view.flush_dom();
+            }
+            ok
         } else {
             true
         }
@@ -86,7 +98,7 @@ fn evaluate_script(
     trigger: On<PageScriptRequest>,
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let request = trigger.event();
     let Ok(mut lifecycle) = lifecycles.get_mut(request.page) else {
@@ -95,7 +107,12 @@ fn evaluate_script(
     let evaluated = {
         #[cfg(native_host)]
         if mode.0 {
-            renderer.evaluate_script(request.page, &request.script)
+            views.active.get(&request.page).is_some_and(|view| {
+                view.raw
+                    .evaluate_script(&request.script)
+                    .inspect_err(|e| error!("vmux_page: script evaluation failed: {e}"))
+                    .is_ok()
+            })
         } else {
             true
         }
@@ -114,15 +131,20 @@ fn focus(
     trigger: On<PageFocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
+    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
 ) {
     let entity = trigger.event().page;
     if !pages.contains(entity) {
         return;
     }
     #[cfg(native_host)]
-    if mode.0 {
-        renderer.focus(entity);
+    if mode.0
+        && let Some(view) = views.active.get(&entity)
+    {
+        let _ = view
+            .raw
+            .focus()
+            .inspect_err(|e| error!("vmux_page: focus failed: {e}"));
     }
     let _ = (entity, &mode);
 }
@@ -130,8 +152,8 @@ fn focus(
 fn block(
     trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {
@@ -139,8 +161,9 @@ fn block(
     };
     #[cfg(native_host)]
     if mode.0 {
-        if let Some(next) = renderer.set_interactive(entity, false) {
-            epoch.0 = next;
+        if let Ok(mut state) = states.get_mut(entity) {
+            *state = state.with_interactive(false);
+            epoch.0 = state.ipc_epoch;
         }
         return;
     }
@@ -151,8 +174,8 @@ fn block(
 fn restore(
     trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
     mode: Res<BackendMode>,
-    #[cfg(native_host)] renderer: NonSendMut<crate::driver::NativeRenderer>,
 ) {
     let entity = trigger.event_target();
     let Ok(mut epoch) = epochs.get_mut(entity) else {
@@ -160,8 +183,9 @@ fn restore(
     };
     #[cfg(native_host)]
     if mode.0 {
-        if let Some(next) = renderer.set_interactive(entity, true) {
-            epoch.0 = next;
+        if let Ok(mut state) = states.get_mut(entity) {
+            *state = state.with_interactive(true);
+            epoch.0 = state.ipc_epoch;
         }
         return;
     }

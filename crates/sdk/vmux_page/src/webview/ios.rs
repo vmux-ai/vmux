@@ -1,12 +1,25 @@
 use objc2_ui_kit::{UIUserInterfaceStyle, UIView};
-use tracing::warn;
+use tracing::{error, warn};
 use wry::WebViewExtIOS;
 
-use super::{Appearance, SiblingOrder, WebView};
+use super::{Appearance, SiblingOrder};
 
-impl WebView {
+pub struct IosWebView<'a>(pub &'a wry::WebView);
+
+impl IosWebView<'_> {
+    pub fn reload_ignore_cache(&self) -> bool {
+        self.0
+            .reload()
+            .inspect_err(|e| error!("vmux_page: reload failed on iOS: {e}"))
+            .is_ok()
+    }
+
+    pub fn bounds(&self) -> Option<wry::Rect> {
+        self.0.bounds().ok()
+    }
+
     pub fn order_among_siblings(&self, order: SiblingOrder) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &UIView = &wk;
         let Some(parent) = view.superview() else {
             return;
@@ -26,25 +39,24 @@ impl WebView {
     }
 
     pub fn raise_above_layers(&self) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &UIView = &wk;
         view.layer().setZPosition(500.0);
     }
 
-    pub fn set_appearance(&self, appearance: Appearance) {
-        self.appearance.set(appearance);
+    pub fn set_appearance(&self, appearance: Appearance, _transparent: bool) {
         let style = match appearance {
             Appearance::Light => UIUserInterfaceStyle::Light,
             Appearance::Dark => UIUserInterfaceStyle::Dark,
             Appearance::System => UIUserInterfaceStyle::Unspecified,
         };
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &UIView = &wk;
         view.setOverrideUserInterfaceStyle(style);
     }
 
     pub fn take_first_responder(&self) -> bool {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &UIView = &wk;
         if view.isFirstResponder() {
             return true;

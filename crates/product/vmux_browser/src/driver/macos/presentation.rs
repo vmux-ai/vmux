@@ -7,7 +7,7 @@ use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
 use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
-use vmux_page::{PagePlacement, SiblingOrder};
+use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 use vmux_setting::AppSettings;
 
 use super::renderer::PageRenderer;
@@ -213,25 +213,27 @@ fn retire_history<T: Component>(removed: On<Remove<T>>, mut commands: Commands) 
 }
 
 fn collect(
+    views: Option<NonSendMut<WryWebViews>>,
     renderer: Option<NonSendMut<PageRenderer>>,
     all_hosted: Query<(), With<HostsPage>>,
     histories: Query<Entity, With<SurfaceHistory>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    let Some(mut renderer) = renderer else {
+    let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
     };
     let now = std::time::Instant::now();
-    let stale = renderer
+    let stale = views
         .active
         .keys()
         .filter(|entity| !all_hosted.contains(**entity))
         .copied()
         .collect::<Vec<_>>();
-    let held = renderer.active.len();
+    let held = views.active.len();
     for entity in stale {
         super::renderer::PageRendererDriver::retire_page(
+            &mut views,
             &mut renderer,
             entity,
             now,
@@ -240,11 +242,11 @@ fn collect(
     }
     super::renderer::PageRendererDriver::collect_retired(&mut renderer, now, proxy.as_deref());
     for entity in &histories {
-        if !renderer.active.contains_key(&entity) {
+        if !views.active.contains_key(&entity) {
             commands.entity(entity).try_remove::<SurfaceHistory>();
         }
     }
-    if renderer.active.len() != held
+    if views.active.len() != held
         && let Some(proxy) = proxy.as_ref()
     {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -252,13 +254,13 @@ fn collect(
 }
 
 fn place(
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
     mut hosted: HostedPresentations,
     lookup: Placement,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     let now = ClockOps(&clock).now();
@@ -277,9 +279,10 @@ fn place(
         revealing,
     ) in &mut hosted
     {
-        let Some(surface) = renderer.active.get(&entity) else {
+        let Some(surface) = views.active.get(&entity) else {
             continue;
         };
+        let native = PlatformWebView(&surface.raw);
         let pending = handoff.is_some_and(|h| !SurfaceHandoffOps(h).retain_visible());
         let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
         let reusable = ready
@@ -288,7 +291,7 @@ fn place(
             && !blocked
             && !transitioning
             && !revealing
-            && !renderer.replacements.contains_key(&entity);
+            && !views.replacements.contains_key(&entity);
         let cached = reusable
             && lookup.frame_queries.presentation(entity) == PresentationLayer::Incoming
             && history.cached.is_some_and(|cached| {
@@ -296,7 +299,7 @@ fn place(
                     generation.0,
                     surface.navigation_revision(),
                     next,
-                    surface.bounds(),
+                    native.bounds(),
                 )
             });
         let previous = history.applied;
@@ -305,7 +308,7 @@ fn place(
         let native_settled = match next {
             SurfacePresentation::Hidden => true,
             SurfacePresentation::Visible { opacity, .. } => {
-                !pending || surface.presentation_settled(opacity)
+                !pending || native.presentation_settled(opacity)
             }
         };
         let retain_visible = matches!(previous, Some(AppliedSurfacePresentation { generation: current, presentation: SurfacePresentation::Visible { .. }, .. }) if current == generation.0);
@@ -344,7 +347,7 @@ fn place(
             ));
             continue;
         }
-        surface.set_visible(false);
+        SurfacePresentation::Hidden.settle(surface, false, false);
         target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
@@ -414,6 +417,7 @@ fn confirm(
         ),
         With<HostedSurface>,
     >,
+    views: Option<NonSendMut<WryWebViews>>,
     renderer: Option<NonSendMut<PageRenderer>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut readiness: ReadinessSync,
@@ -441,13 +445,14 @@ fn confirm(
         presentation_ready,
         transition_ready,
     );
-    let Some(mut renderer) = renderer else {
+    let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
     };
-    let Some(surface) = renderer.active.get(&entity) else {
+    let Some(surface) = views.active.get(&entity) else {
         return;
     };
-    if completed.cached && surface.presentation_settled(1.0) {
+    let native = PlatformWebView(&surface.raw);
+    if completed.cached && native.presentation_settled(1.0) {
         readiness
             .commands
             .write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
@@ -463,11 +468,11 @@ fn confirm(
             generation.0,
             surface.navigation_revision(),
             applied.presentation,
-            surface.bounds(),
-            surface.presentation_settled(1.0),
+            native.bounds(),
+            native.presentation_settled(1.0),
         );
     }
-    if renderer.replacements.contains_key(&entity)
+    if views.replacements.contains_key(&entity)
         && (handoff.is_none() || paint_ready)
         && matches!(
             applied.presentation,
@@ -476,6 +481,7 @@ fn confirm(
     {
         let now = std::time::Instant::now();
         super::renderer::PageRendererDriver::commit_replacement(
+            &mut views,
             &mut renderer,
             entity,
             now,

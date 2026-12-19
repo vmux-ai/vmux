@@ -1,15 +1,17 @@
+use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageWaker};
 use super::presentation::{Placement, PresentationCompleted, SurfacePresentationPlugin};
-use super::renderer::PageRenderer;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, PaneFrameOps, SURFACE_SETTLE_TIMEOUT,
     SurfaceHistory, SurfaceHistoryMut, SurfacePresentation, SurfaceSettleDeadline,
 };
-use super::{MacosBrowserPlugin, sync_surface_interaction};
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_lifecycle::PageLifecyclePlugin;
-use crate::page_mailbox::{PageMetadataMailbox, PageMetadataReceiver, PageMetadataSender};
+use crate::page_mailbox::{
+    PageLifecycleMailbox, PageLifecycleReceiver, PageMetadataMailbox, PageMetadataReceiver,
+    PageMetadataSender,
+};
 use crate::present::PaneFrame;
 use bevy::ecs::schedule::Schedules;
 use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
@@ -91,10 +93,14 @@ fn despawn_restoring_surface(
 #[test]
 fn interaction_restore_ignores_an_already_despawned_surface() {
     let mut app = App::new();
-    app.init_non_send::<PageRenderer>().add_systems(
+    app.add_plugins(PageLifecyclePlugin).add_systems(
         Update,
-        (despawn_restoring_surface, sync_surface_interaction).chain(),
+        despawn_restoring_surface.before(crate::page_lifecycle::PageLifecycleSet::Interaction),
     );
+    app.world_mut().spawn((
+        PageLifecycleReceiver(PageLifecycleMailbox::default()),
+        PageMetadataReceiver(PageMetadataMailbox::default()),
+    ));
     let surface = app
         .world_mut()
         .spawn(vmux_layout::hosted_page::SurfaceInteractionRestore)

@@ -8,7 +8,11 @@ use bevy_cef::prelude::BinIpcEventRawSender;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_layout::hosted_page::{SurfaceHandoffMut, SurfaceHandoffOps};
-use vmux_page::{Appearance, PagePlacement, PageRegistration, PageRegistrationOps, WebView};
+use vmux_page::{
+    Appearance, PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRegistration,
+    PageRegistrationOps, PageRouteState, PageSurfaceAppearance, PlatformWebView, WryWebViewBuilder,
+    WryWebViews,
+};
 use vmux_setting::ResolvedColorScheme;
 
 use super::MacosUpdateSet;
@@ -19,6 +23,19 @@ use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_discovery::{OpenScratch, PageClaims};
 use crate::page_mailbox::{PageConsoleSender, PageLifecycleSender, PageMetadataSender};
 use crate::present::WindowFrameQueries;
+
+type ReplacedSurfaceComponents = (
+    HostedSurface,
+    HostedSurfaceGeneration,
+    crate::HostedPageLifecycle,
+    BinIpcEpoch,
+    BinIpcSurfaceGeneration,
+    BinIpcNavigationRevision,
+    PageReady,
+    vmux_layout::hosted_page::SurfacePaintReady,
+    vmux_layout::hosted_page::SurfacePresentationReady,
+    vmux_layout::hosted_page::SurfaceTransitionReady,
+);
 
 pub(super) struct SurfaceOpenPlugin;
 
@@ -44,7 +61,18 @@ struct SurfaceOpenContext<'w, 's> {
         's,
         (
             PageClaims<'w, 's>,
-            NonSendMut<'w, PageRenderer>,
+            (
+                NonSendMut<'w, WryWebViews>,
+                NonSendMut<'w, PageRenderer>,
+                Query<
+                    'w,
+                    's,
+                    (
+                        &'static mut PageRouteState,
+                        &'static mut PageInteractiveState,
+                    ),
+                >,
+            ),
             NonSendMut<'w, Browsers>,
             Query<'w, 's, &'static mut vmux_layout::hosted_page::SurfaceHandoff>,
         ),
@@ -145,6 +173,7 @@ impl SurfaceOpenContext<'_, '_> {
         if fragment_only && !reactivating && !instance_changed {
             self.state
                 .p1()
+                .0
                 .active
                 .get(&entity)
                 .expect("the page was just found")
@@ -158,17 +187,16 @@ impl SurfaceOpenContext<'_, '_> {
                 PageRegistrationOps(registration).instance(candidate)
             };
             let remounted = {
-                let renderer = self.state.p1();
-                let surface = renderer
-                    .active
-                    .get(&entity)
-                    .expect("the page was just found");
-                let ipc_epoch = if blocked {
-                    surface.set_interactive(false)
-                } else {
-                    surface.ipc_epoch()
+                let (views, _, mut webview_states) = self.state.p1();
+                let surface = views.active.get(&entity).expect("the page was just found");
+                let Ok((mut route, mut interactive)) = webview_states.get_mut(entity) else {
+                    return true;
                 };
-                let remounted = surface.navigate(page, url, instance);
+                if blocked {
+                    *interactive = interactive.with_interactive(false);
+                }
+                let ipc_epoch = interactive.ipc_epoch;
+                let remounted = surface.navigate(&mut route, page, url, instance);
                 self.commands.entity(entity).insert((
                     BinIpcNavigationRevision(surface.navigation_revision()),
                     BinIpcEpoch(ipc_epoch),
@@ -229,15 +257,17 @@ impl SurfaceOpenContext<'_, '_> {
         let built = WINIT_WINDOWS.with(|winit_windows| {
             let winit_windows = winit_windows.borrow();
             let window = winit_windows.get_window(window_entity)?;
-            Some(WebView::build(
-                page,
-                &**window,
-                bounds,
-                embedder.embed(entity, &url, generation),
-                instance,
-                appearance,
-                !blocked,
-            ))
+            Some(
+                WryWebViewBuilder {
+                    page,
+                    bounds,
+                    embed: embedder.embed(entity, &url, generation),
+                    instance,
+                    appearance,
+                    interactive: !blocked,
+                }
+                .build(&**window),
+            )
         });
         match built {
             None => {
@@ -245,43 +275,34 @@ impl SurfaceOpenContext<'_, '_> {
                 crate::page_discovery::OpenScratchMut(&mut self.scratch)
                     .report_waiting("primary window has no winit window yet");
             }
-            Some(Ok(surface)) => {
+            Some(Ok((surface, mut webview_state))) => {
                 if replacing {
-                    self.commands.entity(entity).remove::<(
-                        HostedSurface,
-                        HostedSurfaceGeneration,
-                        crate::HostedPageLifecycle,
-                        BinIpcEpoch,
-                        BinIpcSurfaceGeneration,
-                        BinIpcNavigationRevision,
-                        PageReady,
-                        vmux_layout::hosted_page::SurfacePaintReady,
-                        vmux_layout::hosted_page::SurfacePresentationReady,
-                        vmux_layout::hosted_page::SurfaceTransitionReady,
-                    )>();
+                    self.commands
+                        .entity(entity)
+                        .remove::<ReplacedSurfaceComponents>();
                 }
-                let ipc_epoch = if blocked {
-                    surface.set_interactive(false)
-                } else {
-                    surface.ipc_epoch()
-                };
+                webview_state.interactive.sync_pending |= blocked;
+                let ipc_epoch = webview_state.interactive.ipc_epoch;
                 let navigation_revision = surface.navigation_revision();
                 if Placement::paints_in_front(placement) {
-                    surface.raise_above_layers();
+                    PlatformWebView(&surface.raw).raise_above_layers();
                 }
                 self.state.p2().set_externally_hosted(entity);
                 info!(
                     "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
                     page.url
                 );
+                let (mut views, mut renderer, _) = self.state.p1();
                 super::renderer::PageRendererDriver::install_page(
-                    &mut self.state.p1(),
+                    &mut views,
+                    &mut renderer,
                     entity,
                     surface,
                     std::time::Instant::now(),
                     self.proxy.as_deref(),
                 );
                 self.commands.entity(entity).insert((
+                    webview_state,
                     HostedSurface {
                         placement,
                         page,
@@ -358,7 +379,7 @@ fn open_wanted(
         else {
             continue;
         };
-        let has_surface = open.state.p1().active.contains_key(&entity);
+        let has_surface = open.state.p1().0.active.contains_key(&entity);
         if !has_surface
             && placement == PagePlacement::Pane
             && !frame_queries.page_is_active(entity)
@@ -395,6 +416,7 @@ fn open_wanted(
 }
 
 fn retire_released_surfaces(
+    mut views: NonSendMut<WryWebViews>,
     mut renderer: NonSendMut<PageRenderer>,
     mut browsers: NonSendMut<Browsers>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
@@ -408,6 +430,7 @@ fn retire_released_surfaces(
     let now = std::time::Instant::now();
     for entity in &released {
         super::renderer::PageRendererDriver::retire_page(
+            &mut views,
             &mut renderer,
             *entity,
             now,
@@ -418,16 +441,11 @@ fn retire_released_surfaces(
     for entity in released {
         scratch.active_waiting.remove(&entity);
         commands.entity(entity).try_remove::<(
-            HostedSurface,
-            HostedSurfaceGeneration,
-            crate::HostedPageLifecycle,
-            BinIpcEpoch,
-            BinIpcSurfaceGeneration,
-            BinIpcNavigationRevision,
-            PageReady,
-            vmux_layout::hosted_page::SurfacePaintReady,
-            vmux_layout::hosted_page::SurfacePresentationReady,
-            vmux_layout::hosted_page::SurfaceTransitionReady,
+            ReplacedSurfaceComponents,
+            PageRouteState,
+            PageSurfaceAppearance,
+            PageInteractiveState,
+            PageNavigationCommitted,
         )>();
     }
 }

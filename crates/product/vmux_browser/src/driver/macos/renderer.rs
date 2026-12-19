@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 
@@ -9,7 +8,10 @@ use bevy_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCach
 use vmux_api::UiEventPermissions;
 use vmux_ecs::page::PageReady;
 use vmux_job::blocking::BlockingPool;
-use vmux_page::{Appearance, WebView};
+use vmux_page::{
+    Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewPlugin,
+    WryWebViewSet, WryWebViews,
+};
 use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
 
 use super::MacosUpdateSet;
@@ -27,6 +29,9 @@ pub(super) struct PageRendererPlugin;
 
 impl Plugin for PageRendererPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<WryWebViewPlugin>() {
+            app.add_plugins(WryWebViewPlugin);
+        }
         app.init_non_send::<PageRenderer>()
             .add_systems(Update, dismiss_popups)
             .add_systems(
@@ -37,7 +42,9 @@ impl Plugin for PageRendererPlugin {
             )
             .add_systems(
                 PostUpdate,
-                render.after(vmux_layout::presentation::NativePresentationSet::Finalize),
+                render
+                    .after(vmux_layout::presentation::NativePresentationSet::Finalize)
+                    .after(WryWebViewSet::Sync),
             )
             .add_systems(PostUpdate, focus.in_set(FocusSet::Apply))
             .add_observer(close_dropdowns)
@@ -49,8 +56,6 @@ impl Plugin for PageRendererPlugin {
 }
 
 pub(crate) struct PageRenderer {
-    pub(crate) active: HashMap<Entity, WebView>,
-    pub(super) replacements: HashMap<Entity, WebView>,
     retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,
 }
@@ -58,8 +63,6 @@ pub(crate) struct PageRenderer {
 impl Default for PageRenderer {
     fn default() -> Self {
         Self {
-            active: HashMap::new(),
-            replacements: HashMap::new(),
             retired: Vec::new(),
             retirement_wake_pending: Arc::new(AtomicBool::new(false)),
         }
@@ -67,15 +70,18 @@ impl Default for PageRenderer {
 }
 
 struct RetiredPage {
-    _surface: WebView,
+    _surface: WryWebView,
     expires_at: std::time::Instant,
 }
 
 impl RetiredPage {
     const LIFETIME: std::time::Duration = std::time::Duration::from_millis(500);
 
-    fn new(surface: WebView, now: std::time::Instant) -> Self {
-        surface.set_visible(false);
+    fn new(surface: WryWebView, now: std::time::Instant) -> Self {
+        let _ = surface
+            .raw
+            .set_visible(false)
+            .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
         Self {
             _surface: surface,
             expires_at: now + Self::LIFETIME,
@@ -96,17 +102,18 @@ pub(super) struct PageRendererDriver;
 
 impl PageRendererDriver {
     pub(super) fn retire_page(
+        views: &mut WryWebViews,
         renderer: &mut PageRenderer,
         entity: Entity,
         now: std::time::Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) -> bool {
         let mut retired = false;
-        if let Some(surface) = renderer.replacements.remove(&entity) {
+        if let Some(surface) = views.replacements.remove(&entity) {
             Self::hold_retired(renderer, surface, now);
             retired = true;
         }
-        if let Some(surface) = renderer.active.remove(&entity) {
+        if let Some(surface) = views.active.remove(&entity) {
             Self::hold_retired(renderer, surface, now);
             retired = true;
         }
@@ -117,17 +124,18 @@ impl PageRendererDriver {
     }
 
     pub(super) fn install_page(
+        views: &mut WryWebViews,
         renderer: &mut PageRenderer,
         entity: Entity,
-        surface: WebView,
+        surface: WryWebView,
         now: std::time::Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) {
-        let Some(current) = renderer.active.insert(entity, surface) else {
+        let Some(current) = views.active.insert(entity, surface) else {
             return;
         };
-        current.set_interactive(false);
-        if let std::collections::hash_map::Entry::Vacant(e) = renderer.replacements.entry(entity) {
+        current.disable_interaction();
+        if let std::collections::hash_map::Entry::Vacant(e) = views.replacements.entry(entity) {
             e.insert(current);
         } else {
             Self::hold_retired(renderer, current, now);
@@ -136,19 +144,20 @@ impl PageRendererDriver {
     }
 
     pub(super) fn commit_replacement(
+        views: &mut WryWebViews,
         renderer: &mut PageRenderer,
         entity: Entity,
         now: std::time::Instant,
         proxy: Option<&EventLoopProxyWrapper>,
     ) {
-        let Some(surface) = renderer.replacements.remove(&entity) else {
+        let Some(surface) = views.replacements.remove(&entity) else {
             return;
         };
         Self::hold_retired(renderer, surface, now);
         Self::schedule_retirement_wake(renderer, now, proxy);
     }
 
-    fn hold_retired(renderer: &mut PageRenderer, surface: WebView, now: std::time::Instant) {
+    fn hold_retired(renderer: &mut PageRenderer, surface: WryWebView, now: std::time::Instant) {
         renderer.retired.push(RetiredPage::new(surface, now));
     }
 
@@ -202,15 +211,19 @@ impl PageRendererDriver {
 
 fn reload(
     event: On<RequestReload>,
-    surfaces: Query<(), With<HostedSurface>>,
-    renderer: NonSend<PageRenderer>,
+    surfaces: Query<&HostedSurface>,
+    views: NonSend<WryWebViews>,
     mut commands: Commands,
 ) {
-    if !surfaces.contains(event.webview) {
+    let Ok(hosted) = surfaces.get(event.webview) else {
         return;
-    }
-    if let Some(surface) = renderer.active.get(&event.webview)
-        && surface.reload()
+    };
+    if let Some(surface) = views.active.get(&event.webview)
+        && surface
+            .raw
+            .reload()
+            .inspect_err(|e| error!("vmux_page: reload failed for {}: {e}", hosted.page.url))
+            .is_ok()
     {
         commands
             .entity(event.webview)
@@ -222,14 +235,14 @@ fn reload(
 fn hard_reload(
     event: On<RequestReloadIgnoreCache>,
     surfaces: Query<(), With<HostedSurface>>,
-    renderer: NonSend<PageRenderer>,
+    views: NonSend<WryWebViews>,
     mut commands: Commands,
 ) {
     if !surfaces.contains(event.webview) {
         return;
     }
-    if let Some(surface) = renderer.active.get(&event.webview)
-        && surface.reload_ignore_cache()
+    if let Some(surface) = views.active.get(&event.webview)
+        && PlatformWebView(&surface.raw).reload_ignore_cache()
     {
         commands
             .entity(event.webview)
@@ -240,32 +253,41 @@ fn hard_reload(
 
 fn dismiss_popups(
     mut requests: MessageReader<vmux_ecs::overlay::PopupDismissRequest>,
-    renderer: NonSend<PageRenderer>,
+    views: NonSend<WryWebViews>,
 ) {
     if requests.read().count() == 0 {
         return;
     }
-    for surface in renderer.active.values() {
-        surface.evaluate_script("window.dispatchEvent(new Event('vmux-deactivated'));");
+    for surface in views.active.values() {
+        let _ = surface
+            .raw
+            .evaluate_script("window.dispatchEvent(new Event('vmux-deactivated'));")
+            .inspect_err(|e| error!("vmux_page: script evaluation failed: {e}"));
     }
 }
 
 fn close_dropdowns(
     request: On<crate::page_lifecycle::ClosePageDropdownsRequested>,
-    renderer: NonSend<PageRenderer>,
+    views: NonSend<WryWebViews>,
 ) {
-    if let Some(surface) = renderer.active.get(&request.surface) {
-        surface.evaluate_script(CLOSE_PAGE_DROPDOWNS);
+    if let Some(surface) = views.active.get(&request.surface) {
+        let _ = surface
+            .raw
+            .evaluate_script(CLOSE_PAGE_DROPDOWNS)
+            .inspect_err(|e| error!("vmux_page: script evaluation failed: {e}"));
     }
 }
 
 fn stop_loading(
     request: On<crate::command::StopLoadingRequested>,
-    renderer: NonSend<PageRenderer>,
+    views: NonSend<WryWebViews>,
     mut commands: Commands,
 ) {
-    if let Some(surface) = renderer.active.get(&request.event().webview) {
-        surface.evaluate_script("window.stop();");
+    if let Some(surface) = views.active.get(&request.event().webview) {
+        let _ = surface
+            .raw
+            .evaluate_script("window.stop();")
+            .inspect_err(|e| error!("vmux_page: script evaluation failed: {e}"));
         commands
             .entity(request.event().webview)
             .remove::<vmux_layout::Loading>();
@@ -273,10 +295,10 @@ fn stop_loading(
 }
 
 fn render(
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
     ready_spares: Query<(), (With<vmux_layout::warm_page::WarmPageSpare>, With<PageReady>)>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     let mut dirty = Vec::new();
@@ -287,27 +309,26 @@ fn render(
         dirty.extend(pending.drain());
     }
     for entity in dirty.drain(..) {
-        let Some(surface) = renderer.active.get(&entity) else {
+        let Some(surface) = views.active.get(&entity) else {
             continue;
         };
-        surface.sync_interactive_state();
         if ready_spares.contains(entity) {
             continue;
         }
-        surface.render();
+        surface.flush_dom();
     }
 }
 
 fn focus(
     mut requested: MessageReader<ResponderRequested>,
     attempts: Query<&FocusAttempt>,
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
     mut completed: MessageWriter<ResponderCompleted>,
 ) {
     for request in requested.read() {
-        let accepted = match (attempts.get(request.attempt), renderer.as_deref()) {
-            (Ok(attempt), Some(renderer)) => match renderer.active.get(&attempt.surface) {
-                Some(surface) => surface.take_first_responder(),
+        let accepted = match (attempts.get(request.attempt), views.as_deref()) {
+            (Ok(attempt), Some(views)) => match views.active.get(&attempt.surface) {
+                Some(surface) => PlatformWebView(&surface.raw).take_first_responder(),
                 None => false,
             },
             _ => false,
@@ -321,7 +342,7 @@ fn focus(
 
 fn forward_host_emit(
     host_emit: On<BinHostEmitEvent>,
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
     hosted: Query<&HostedSurface>,
     authority: Query<(
         &BinIpcSurfaceGeneration,
@@ -331,13 +352,13 @@ fn forward_host_emit(
     permissions: Query<&UiEventPermissions>,
     blocked: Query<(), With<vmux_layout::hosted_page::SurfaceBlocked>>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     let Ok(page) = hosted.get(host_emit.webview()) else {
         return;
     };
-    let Some(surface) = renderer.active.get(&host_emit.webview()) else {
+    let Some(surface) = views.active.get(&host_emit.webview()) else {
         return;
     };
     let Ok((surface_generation, navigation_revision, ipc_epoch)) =
@@ -373,39 +394,41 @@ fn forward_host_emit(
 }
 
 fn sync_appearance(
-    renderer: Option<NonSend<PageRenderer>>,
+    mut surfaces: Query<&mut PageSurfaceAppearance>,
     appearance: Single<Ref<ResolvedColorScheme>>,
 ) {
     if !appearance.is_changed() {
         return;
     }
-    let Some(renderer) = renderer else {
-        return;
-    };
-    let appearance = PageRenderer::appearance(appearance.0);
-    info!("browser_platform: colour scheme set to {appearance:?}");
-    for surface in renderer.active.values() {
-        surface.set_appearance(appearance);
-    }
-    for surface in renderer.replacements.values() {
-        surface.set_appearance(appearance);
+    let next = PageRenderer::appearance(appearance.0);
+    info!("browser_platform: colour scheme set to {next:?}");
+    for mut surface in &mut surfaces {
+        if surface.0 != next {
+            surface.0 = next;
+        }
     }
 }
 
 fn sync_scale(
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
     zoom: Query<(Entity, &ZoomLevel), Changed<ZoomLevel>>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     for (entity, level) in zoom.iter() {
         let scale = 1.2f64.powf(level.0);
-        if let Some(surface) = renderer.active.get(&entity) {
-            surface.set_page_scale(scale);
+        if let Some(surface) = views.active.get(&entity) {
+            let _ = surface
+                .raw
+                .zoom(scale)
+                .inspect_err(|e| error!("vmux_page: zoom failed: {e}"));
         }
-        if let Some(surface) = renderer.replacements.get(&entity) {
-            surface.set_page_scale(scale);
+        if let Some(surface) = views.replacements.get(&entity) {
+            let _ = surface
+                .raw
+                .zoom(scale)
+                .inspect_err(|e| error!("vmux_page: zoom failed: {e}"));
         }
     }
 }
