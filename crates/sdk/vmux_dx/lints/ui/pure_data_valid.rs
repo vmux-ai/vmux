@@ -78,9 +78,61 @@ impl CounterAccess<'_, '_> {
     }
 }
 
+struct CounterDisplay<'a>(&'a Counter);
+
+impl<'a> CounterDisplay<'a> {
+    fn new(counter: &'a Counter) -> Self {
+        Self(counter)
+    }
+}
+
+impl fmt::Display for CounterDisplay<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}", self.0.0)
+    }
+}
+
+struct CounterConversion<'a>(&'a Counter);
+
+impl From<CounterConversion<'_>> for u32 {
+    fn from(value: CounterConversion<'_>) -> Self {
+        value.0.0
+    }
+}
+
+struct CounterCursor<'a> {
+    counter: &'a Counter,
+    step: u32,
+}
+
+impl CounterCursor<'_> {
+    fn next_value(&self) -> u32 {
+        self.counter.0 + self.step
+    }
+}
+
+struct PlainData(u32);
+
+struct PlainView<'a>(&'a PlainData);
+
+impl PlainView<'_> {
+    fn doubled(&self) -> u32 {
+        self.0.0 * 2
+    }
+}
+
 fn step(mut access: CounterAccess, _guard: Res<Guard>, mut commands: Commands) {
     let _ = Counter::INITIAL;
-    let _ = Counter::new(1).with_offset(2);
+    let counter = Counter::new(1).with_offset(2);
+    let _ = format!("{}", CounterDisplay::new(&counter));
+    let _ = u32::from(CounterConversion(&counter));
+    let _ = CounterCursor {
+        counter: &counter,
+        step: 1,
+    }
+    .next_value();
+    let plain = PlainData(3);
+    let _ = PlainView(&plain).doubled();
     let _ = Counter::checked(3);
     commands.spawn(Counter::bundle("counter", 4));
     let _ = Counter::from(1);

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
@@ -14,6 +15,15 @@ use rustc_trait_selection::traits::type_known_to_meet_bound_modulo_regions;
 use crate::VMUX_ECS_PURE_DATA;
 use crate::ownership::Ownership;
 
+static REF_WRAPPER_BASELINE: OnceLock<HashSet<&'static str>> = OnceLock::new();
+
+#[derive(Default)]
+struct EcsTraits {
+    bundle: Option<DefId>,
+    data: Vec<DefId>,
+    excluded: Vec<DefId>,
+}
+
 #[derive(Default)]
 pub(super) struct PureData {
     driver_spawns: HashMap<DefId, Vec<rustc_span::Span>>,
@@ -21,6 +31,20 @@ pub(super) struct PureData {
 }
 
 impl PureData {
+    fn ref_wrapper_baseline() -> &'static HashSet<&'static str> {
+        REF_WRAPPER_BASELINE.get_or_init(|| {
+            include_str!("../ref_wrapper.baseline")
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect()
+        })
+    }
+
+    fn is_baseline_ref_wrapper(key: &str) -> bool {
+        Self::ref_wrapper_baseline().contains(key)
+    }
+
     fn current_crate_name(cx: &LateContext<'_>) -> String {
         cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned()
     }
@@ -93,7 +117,7 @@ impl PureData {
         ownership: &Ownership<'tcx>,
         crate_name: &str,
     ) -> HashSet<DefId> {
-        let bundle_trait = Self::find_bundle_trait(cx);
+        let ecs_traits = Self::find_ecs_traits(cx);
         let mut mutable_driver_structs = HashSet::new();
         for local in cx.tcx.hir_crate_items(()).definitions() {
             let def_id = local.to_def_id();
@@ -102,78 +126,260 @@ impl PureData {
             {
                 continue;
             }
-            let ty = cx
-                .tcx
-                .type_of(def_id)
-                .instantiate_identity()
-                .skip_norm_wip();
-            let TyKind::Adt(adt, _) = ty.kind() else {
-                continue;
-            };
-            if !adt.did().is_local() {
-                continue;
-            }
-            let is_ecs_data = Self::is_ecs_data_type(ownership, adt.did());
-            let is_component = ownership.has_role(adt.did(), "component");
-            let mut has_behavior_method = false;
-            let mut has_mut_self = false;
-            for item in cx.tcx.associated_items(def_id).in_definition_order() {
-                if !matches!(item.kind, AssocKind::Fn { .. })
-                    || cx.tcx.def_span(item.def_id).from_expansion()
-                {
-                    continue;
-                }
-                if is_ecs_data
-                    && !Self::is_init_or_builder_method(
-                        cx,
-                        item,
-                        adt.did(),
-                        is_component,
-                        bundle_trait,
-                    )
-                {
-                    has_behavior_method = true;
-                }
-                if Self::takes_mut_self(cx, item.def_id, adt.did()) {
-                    has_mut_self = true;
-                }
-            }
-            if is_ecs_data && has_behavior_method {
-                let key = format!("impl|{crate_name}::{}", cx.tcx.def_path_str(adt.did()));
-                self.emit(
-                    cx,
-                    def_id,
-                    "impl",
-                    format!(
-                        "ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
-                        cx.tcx.item_name(adt.did())
-                    ),
-                    "keep Component/Resource/Message types as pure data; constructors, `self -> Self` builders, and From/TryFrom conversions are allowed, while behavior belongs in private Bevy systems or SystemParam methods",
-                    &key,
-                );
-            } else if !is_ecs_data
-                && has_mut_self
-                && Ownership::is_driver_file(cx, adt.did())
-                && Self::is_auditable_driver_struct(cx, ownership, adt.did())
+            if let Some(driver_struct) =
+                self.check_inherent_impl(cx, ownership, crate_name, def_id, &ecs_traits)
             {
-                mutable_driver_structs.insert(adt.did());
+                mutable_driver_structs.insert(driver_struct);
             }
         }
         mutable_driver_structs
     }
 
-    fn find_bundle_trait(cx: &LateContext<'_>) -> Option<DefId> {
-        for package in cx.tcx.crates(()).iter().copied() {
-            if cx.tcx.crate_name(package).as_str() != "bevy_ecs" {
+    fn check_inherent_impl<'tcx>(
+        &mut self,
+        cx: &LateContext<'tcx>,
+        ownership: &Ownership<'tcx>,
+        crate_name: &str,
+        def_id: DefId,
+        ecs_traits: &EcsTraits,
+    ) -> Option<DefId> {
+        let ty = cx
+            .tcx
+            .type_of(def_id)
+            .instantiate_identity()
+            .skip_norm_wip();
+        let TyKind::Adt(adt, _) = ty.kind() else {
+            return None;
+        };
+        if !adt.did().is_local() {
+            return None;
+        }
+        let is_ecs_data = Self::is_ecs_data_type(ownership, adt.did());
+        let is_component = ownership.has_role(adt.did(), "component");
+        let wrapped_ecs = if !is_ecs_data
+            && !Ownership::is_driver_file(cx, adt.did())
+            && !Ownership::is_driver_file(cx, def_id)
+            && Self::is_auditable_ref_wrapper(cx, ownership, adt.did())
+        {
+            Self::wrapped_ecs_data_type(cx, ownership, adt.did(), ecs_traits)
+        } else {
+            None
+        };
+        let mut has_behavior_method = false;
+        let mut has_wrapper_behavior = false;
+        let mut has_mut_self = false;
+        for item in cx.tcx.associated_items(def_id).in_definition_order() {
+            if !matches!(item.kind, AssocKind::Fn { .. })
+                || cx.tcx.def_span(item.def_id).from_expansion()
+            {
                 continue;
             }
-            for interface in cx.tcx.traits(package) {
-                if cx.tcx.item_name(*interface).as_str() == "Bundle" {
-                    return Some(*interface);
-                }
+            if is_ecs_data
+                && !Self::is_init_or_builder_method(
+                    cx,
+                    item,
+                    adt.did(),
+                    is_component,
+                    ecs_traits.bundle,
+                )
+            {
+                has_behavior_method = true;
+            }
+            if wrapped_ecs.is_some() && !Self::is_ref_wrapper_constructor(cx, item, adt.did()) {
+                has_wrapper_behavior = true;
+            }
+            if Self::takes_mut_self(cx, item.def_id, adt.did()) {
+                has_mut_self = true;
             }
         }
+        if is_ecs_data && has_behavior_method {
+            let key = format!("impl|{crate_name}::{}", cx.tcx.def_path_str(adt.did()));
+            self.emit(
+                cx,
+                def_id,
+                "impl",
+                format!(
+                    "ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
+                    cx.tcx.item_name(adt.did())
+                ),
+                "keep Component/Resource/Message types as pure data; constructors, `self -> Self` builders, and From/TryFrom conversions are allowed, while behavior belongs in private Bevy systems or SystemParam methods",
+                &key,
+            );
+        } else if let Some(target) = wrapped_ecs
+            && has_wrapper_behavior
+        {
+            self.emit_ref_wrapper(cx, crate_name, def_id, adt.did(), target);
+        } else if !is_ecs_data
+            && has_mut_self
+            && Ownership::is_driver_file(cx, adt.did())
+            && Self::is_auditable_driver_struct(cx, ownership, adt.did())
+        {
+            return Some(adt.did());
+        }
         None
+    }
+
+    fn emit_ref_wrapper(
+        &mut self,
+        cx: &LateContext<'_>,
+        crate_name: &str,
+        def_id: DefId,
+        wrapper: DefId,
+        target: DefId,
+    ) {
+        let key = format!("ref_wrapper|{crate_name}::{}", cx.tcx.def_path_str(wrapper));
+        if Self::is_baseline_ref_wrapper(&key) {
+            return;
+        }
+        self.emit(
+            cx,
+            def_id,
+            "ref_wrapper",
+            format!(
+                "borrowed-reference wrapper `{}` around ECS data type `{}` must not define inherent behavior methods; move behavior into private Bevy systems or From/TryFrom converters",
+                cx.tcx.item_name(wrapper),
+                cx.tcx.item_name(target)
+            ),
+            "do not bypass VMUX_ECS_PURE_DATA with borrowed-reference wrapper structs around Component/Resource/Message types; move behavior into private Bevy systems, SystemParam methods, or trait conversions",
+            &key,
+        );
+    }
+
+    fn find_ecs_traits(cx: &LateContext<'_>) -> EcsTraits {
+        let mut traits = EcsTraits::default();
+        for package in cx.tcx.crates(()).iter().copied() {
+            let crate_name = cx.tcx.crate_name(package);
+            match crate_name.as_str() {
+                "bevy_ecs" => {
+                    for interface in cx.tcx.traits(package) {
+                        match cx.tcx.item_name(*interface).as_str() {
+                            "Bundle" => traits.bundle = Some(*interface),
+                            "Component" | "Resource" | "Message" | "Event" | "EntityEvent" => {
+                                traits.data.push(*interface);
+                            }
+                            "SystemParam" | "QueryData" | "Command" => {
+                                traits.excluded.push(*interface);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                "bevy_app" => {
+                    for interface in cx.tcx.traits(package) {
+                        if matches!(
+                            cx.tcx.item_name(*interface).as_str(),
+                            "Plugin" | "PluginGroup"
+                        ) {
+                            traits.excluded.push(*interface);
+                        }
+                    }
+                }
+                "vmux_job" => {
+                    for interface in cx.tcx.traits(package) {
+                        if cx.tcx.item_name(*interface).as_str() == "Job" {
+                            traits.excluded.push(*interface);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        traits
+    }
+
+    fn is_auditable_ref_wrapper(
+        cx: &LateContext<'_>,
+        ownership: &Ownership<'_>,
+        def_id: DefId,
+    ) -> bool {
+        Self::is_auditable_driver_struct(cx, ownership, def_id)
+            && !ownership.has_role(def_id, "query")
+            && !ownership.has_role(def_id, "bundle")
+    }
+
+    fn wrapped_ecs_data_type<'tcx>(
+        cx: &LateContext<'tcx>,
+        ownership: &Ownership<'tcx>,
+        def_id: DefId,
+        traits: &EcsTraits,
+    ) -> Option<DefId> {
+        let ty = cx
+            .tcx
+            .type_of(def_id)
+            .instantiate_identity()
+            .skip_norm_wip();
+        let TyKind::Adt(adt, args) = ty.kind() else {
+            return None;
+        };
+        if !adt.is_struct() {
+            return None;
+        }
+        let mut has_field = false;
+        let mut wrapped = None;
+        for field in adt.all_fields() {
+            has_field = true;
+            let field_ty = field.ty(cx.tcx, args).skip_norm_wip();
+            let TyKind::Ref(_, inner, _) = field_ty.kind() else {
+                return None;
+            };
+            if wrapped.is_none() {
+                wrapped = Self::is_ecs_data_ty(cx, ownership, *inner, def_id, traits);
+            }
+        }
+        if !has_field {
+            return None;
+        }
+        wrapped
+    }
+
+    fn is_ecs_data_ty<'tcx>(
+        cx: &LateContext<'tcx>,
+        ownership: &Ownership<'tcx>,
+        ty: Ty<'tcx>,
+        context: DefId,
+        traits: &EcsTraits,
+    ) -> Option<DefId> {
+        let TyKind::Adt(adt, _) = ty.kind() else {
+            return None;
+        };
+        if adt.did().is_local() {
+            return Self::is_ecs_data_type(ownership, adt.did()).then_some(adt.did());
+        }
+        if traits.data.is_empty() {
+            return None;
+        }
+        let (inference, environment) = cx
+            .tcx
+            .infer_ctxt()
+            .build_with_typing_env(TypingEnv::post_analysis(cx.tcx, context));
+        let erased = cx.tcx.erase_and_anonymize_regions(ty);
+        let is_data = traits.data.iter().any(|trait_id| {
+            type_known_to_meet_bound_modulo_regions(&inference, environment, erased, *trait_id)
+        });
+        if !is_data {
+            return None;
+        }
+        let is_excluded = traits.excluded.iter().any(|trait_id| {
+            type_known_to_meet_bound_modulo_regions(&inference, environment, erased, *trait_id)
+        });
+        (!is_excluded).then_some(adt.did())
+    }
+
+    fn is_ref_wrapper_constructor<'tcx>(
+        cx: &LateContext<'tcx>,
+        item: &AssocItem,
+        owner: DefId,
+    ) -> bool {
+        if item.is_method() {
+            return false;
+        }
+        let sig = cx
+            .tcx
+            .fn_sig(item.def_id)
+            .instantiate_identity()
+            .skip_norm_wip();
+        let sig = cx.tcx.instantiate_bound_regions_with_erased(sig);
+        Self::is_init_return_ty(cx, item.def_id, sig.output(), owner, false, None)
     }
 
     fn is_init_or_builder_method<'tcx>(
