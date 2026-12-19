@@ -2,11 +2,16 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
-use bevy_cef::prelude::{Browsers, CefConsoleReceiver, SnapshotResult};
+use bevy_cef::prelude::{
+    Browsers, CefConsoleReceiver, CefEvalResultEvent, CefEvalResultReceiver, CefNetworkReceiver,
+    SnapshotResult,
+};
 
 use super::{
-    PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded, PageDispatchedSnapshots,
-    PageDocRevision, PageScriptDispatch, PageSnapshotCompleted, PageSnapshotDispatch,
+    PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded, PageDispatchedEvals,
+    PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted, PageEvalDispatch,
+    PageNetworkBuffer, PageNetworkRecorded, PageScriptDispatch, PageSnapshotCompleted,
+    PageSnapshotDispatch,
 };
 
 #[derive(Resource, Default)]
@@ -14,20 +19,100 @@ struct CefPendingSnapshots {
     pending: HashMap<String, (Entity, PageDocRevision)>,
 }
 
+#[derive(Resource, Default)]
+struct CefPendingEvals {
+    pending: HashMap<(Entity, i32), String>,
+}
+
+impl From<(String, CefEvalResultEvent)> for PageEvalCompleted {
+    fn from((request_id, raw): (String, CefEvalResultEvent)) -> Self {
+        if !raw.success {
+            let error = serde_json::from_str::<serde_json::Value>(&raw.result_json)
+                .ok()
+                .and_then(|v| {
+                    v.get("message")
+                        .and_then(|m| m.as_str())
+                        .map(str::to_string)
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| {
+                    if raw.result_json.trim().is_empty() {
+                        "browser_evaluate: DevTools Runtime.evaluate failed".to_string()
+                    } else {
+                        raw.result_json
+                    }
+                });
+            return Self {
+                request_id,
+                webview: raw.webview,
+                result: Err(error),
+            };
+        }
+        let parsed: serde_json::Value = match serde_json::from_str(&raw.result_json) {
+            Ok(value) => value,
+            Err(error) => {
+                return Self {
+                    request_id,
+                    webview: raw.webview,
+                    result: Err(format!("browser_evaluate parse error: {error}")),
+                };
+            }
+        };
+        if let Some(details) = parsed.get("exceptionDetails") {
+            let message = details
+                .pointer("/exception/description")
+                .and_then(|v| v.as_str())
+                .or_else(|| details.get("text").and_then(|v| v.as_str()))
+                .unwrap_or("JavaScript exception")
+                .to_string();
+            return Self {
+                request_id,
+                webview: raw.webview,
+                result: Err(message),
+            };
+        }
+        let value = match parsed.get("result") {
+            Some(result) => {
+                if let Some(val) = result.get("value") {
+                    val.clone()
+                } else if let Some(unserializable) = result.get("unserializableValue") {
+                    unserializable.clone()
+                } else if result.get("type").and_then(|v| v.as_str()) == Some("undefined") {
+                    serde_json::Value::Null
+                } else if let Some(desc) = result.get("description") {
+                    desc.clone()
+                } else {
+                    serde_json::Value::Null
+                }
+            }
+            None => serde_json::Value::Null,
+        };
+        let encoded = serde_json::to_string(&value).unwrap_or_else(|_| "null".to_string());
+        Self {
+            request_id,
+            webview: raw.webview,
+            result: Ok(encoded),
+        }
+    }
+}
+
 pub(super) struct CefPageBackendPlugin;
 
 impl Plugin for CefPageBackendPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CefPendingSnapshots>().add_systems(
-            Update,
-            (
-                sync_revisions.before(PageAutomationSet::Prepare),
-                (dispatch_scripts, dispatch_snapshots)
-                    .chain()
-                    .in_set(PageAutomationSet::Dispatch),
-                (drain_snapshots, drain_console).in_set(PageAutomationSet::Drain),
-            ),
-        );
+        app.init_resource::<CefPendingSnapshots>()
+            .init_resource::<CefPendingEvals>()
+            .add_systems(
+                Update,
+                (
+                    sync_revisions.before(PageAutomationSet::Prepare),
+                    (dispatch_scripts, dispatch_snapshots, dispatch_evals)
+                        .chain()
+                        .in_set(PageAutomationSet::Dispatch),
+                    (drain_snapshots, drain_evals, drain_console, drain_network)
+                        .in_set(PageAutomationSet::Drain),
+                ),
+            );
     }
 }
 
@@ -35,6 +120,7 @@ fn sync_revisions(
     mut committed: MessageReader<WebviewCommittedNavigationEvent>,
     mut revisions: Query<&mut PageDocRevision>,
     mut consoles: Query<&mut PageConsoleBuffer>,
+    mut networks: Query<&mut PageNetworkBuffer>,
     mut commands: Commands,
 ) {
     for event in committed.read() {
@@ -53,6 +139,9 @@ fn sync_revisions(
             .entity(event.webview)
             .try_remove::<crate::snapshot::LastSnapshotRefs>();
         if let Ok(mut buffer) = consoles.get_mut(event.webview) {
+            buffer.entries.clear();
+        }
+        if let Ok(mut buffer) = networks.get_mut(event.webview) {
             buffer.entries.clear();
         }
     }
@@ -95,6 +184,32 @@ fn dispatch_snapshots(
     }
 }
 
+fn dispatch_evals(
+    mut requests: MessageReader<PageEvalDispatch>,
+    cef_browsers: Option<NonSend<Browsers>>,
+    mut dispatched: ResMut<PageDispatchedEvals>,
+    mut pending: ResMut<CefPendingEvals>,
+) {
+    let Some(cef_browsers) = cef_browsers else {
+        return;
+    };
+    for request in requests.read() {
+        if dispatched.claimed.contains(&request.request_id) {
+            continue;
+        }
+        let wrapped = format!(
+            "(async()=>{{const __v=(\n{}\n);return typeof __v==='function'?await __v():await __v;}})()",
+            request.expression
+        );
+        if let Some(message_id) = cef_browsers.evaluate_js_with_result(&request.webview, &wrapped) {
+            dispatched.claimed.insert(request.request_id.clone());
+            pending
+                .pending
+                .insert((request.webview, message_id), request.request_id.clone());
+        }
+    }
+}
+
 fn drain_snapshots(
     mut results: MessageReader<SnapshotResult>,
     mut pending: ResMut<CefPendingSnapshots>,
@@ -116,6 +231,22 @@ fn drain_snapshots(
     }
 }
 
+fn drain_evals(
+    receiver: Option<Res<CefEvalResultReceiver>>,
+    mut pending: ResMut<CefPendingEvals>,
+    mut completed: MessageWriter<PageEvalCompleted>,
+) {
+    let Some(receiver) = receiver else {
+        return;
+    };
+    while let Ok(event) = receiver.0.try_recv() {
+        let Some(request_id) = pending.pending.remove(&(event.webview, event.message_id)) else {
+            continue;
+        };
+        completed.write(PageEvalCompleted::from((request_id, event)));
+    }
+}
+
 fn drain_console(
     receiver: Option<Res<CefConsoleReceiver>>,
     mut recorded: MessageWriter<PageConsoleRecorded>,
@@ -129,5 +260,71 @@ fn drain_console(
             level: event.level,
             text: event.text,
         });
+    }
+}
+
+fn drain_network(
+    receiver: Option<Res<CefNetworkReceiver>>,
+    mut recorded: MessageWriter<PageNetworkRecorded>,
+) {
+    let Some(receiver) = receiver else {
+        return;
+    };
+    while let Ok(event) = receiver.0.try_recv() {
+        recorded.write(PageNetworkRecorded {
+            webview: event.webview,
+            url: event.url,
+            method: event.method,
+            resource_type: event.resource_type,
+            status: event.status,
+            status_text: event.status_text,
+            bytes: event.bytes,
+            failed: event.failed,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cef_eval_raw_extracts_value_and_exception_details() {
+        let ok = PageEvalCompleted::from((
+            "eval-1".into(),
+            CefEvalResultEvent {
+                webview: Entity::PLACEHOLDER,
+                message_id: 1,
+                success: true,
+                result_json: r#"{"result":{"type":"object","value":{"count":3,"ok":true}}}"#.into(),
+            },
+        ));
+        assert_eq!(ok.result.unwrap(), r#"{"count":3,"ok":true}"#);
+
+        let undef = PageEvalCompleted::from((
+            "eval-2".into(),
+            CefEvalResultEvent {
+                webview: Entity::PLACEHOLDER,
+                message_id: 2,
+                success: true,
+                result_json: r#"{"result":{"type":"undefined"}}"#.into(),
+            },
+        ));
+        assert_eq!(undef.result.unwrap(), "null");
+
+        let exc = PageEvalCompleted::from((
+            "eval-3".into(),
+            CefEvalResultEvent {
+                webview: Entity::PLACEHOLDER,
+                message_id: 3,
+                success: true,
+                result_json: r#"{"exceptionDetails":{"text":"Uncaught","exception":{"description":"ReferenceError: nope is not defined"}}}"#.into(),
+            },
+        ));
+        assert!(
+            exc.result
+                .unwrap_err()
+                .contains("ReferenceError: nope is not defined")
+        );
     }
 }

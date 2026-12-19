@@ -48,12 +48,13 @@ pub mod prelude {
     pub use crate::core::prelude::{
         BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
         CefAcceptLanguageList, CefColorMode, CefColorScheme, CefConsoleEvent, CefDiskProfileRoot,
-        CefEmbeddedHost, CefEmbeddedHosts, CefEmbeddedPageConfig, CefExtensions, CefSchemeRoute,
-        CefTransitionCore, CefTransitionQualifiers, CommandLineConfig, MediaAllowlistLease,
-        MediaPermissionRequest, PointerButton, WebviewCefStateEvent,
-        WebviewCommittedNavigationEvent, WebviewLoadingStateEvent, WebviewPopupEvent,
-        expire_pending_permissions, resolve_media_permission, resolved_cef_embedded_page_config,
-        revoke_all_permissions, revoke_webview_permissions, set_media_allowlist,
+        CefEmbeddedHost, CefEmbeddedHosts, CefEmbeddedPageConfig, CefEvalResultEvent,
+        CefExtensions, CefNetworkEvent, CefSchemeRoute, CefTransitionCore, CefTransitionQualifiers,
+        CommandLineConfig, MediaAllowlistLease, MediaPermissionRequest, PointerButton,
+        WebviewCefStateEvent, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent,
+        WebviewPopupEvent, expire_pending_permissions, resolve_media_permission,
+        resolved_cef_embedded_page_config, revoke_all_permissions, revoke_webview_permissions,
+        set_media_allowlist,
     };
     #[cfg(all(target_os = "macos", feature = "debug"))]
     pub use crate::debug::*;

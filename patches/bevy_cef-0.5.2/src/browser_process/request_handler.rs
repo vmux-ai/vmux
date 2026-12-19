@@ -4,10 +4,130 @@ use crate::util::IntoString;
 use bevy::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
-    Browser, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler, Request, RequestHandler,
-    TerminationStatus, WindowOpenDisposition, WrapRequestHandler, sys,
+    Browser, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler,
+    ImplResourceRequestHandler, ImplResponse, Request, RequestHandler, ResourceRequestHandler,
+    ResourceType, Response, TerminationStatus, UrlrequestStatus, WindowOpenDisposition,
+    WrapRequestHandler, WrapResourceRequestHandler, sys,
 };
 use std::os::raw::c_int;
+
+#[derive(Clone, Debug)]
+pub struct CefNetworkEvent {
+    pub webview: Entity,
+    pub url: String,
+    pub method: String,
+    pub resource_type: String,
+    pub status: i32,
+    pub status_text: String,
+    pub bytes: i64,
+    pub failed: bool,
+}
+
+pub type CefNetworkSenderInner = async_channel::Sender<CefNetworkEvent>;
+
+struct NetworkResourceRequestHandler {
+    object: *mut RcImpl<sys::_cef_resource_request_handler_t, Self>,
+    webview: Entity,
+    network_tx: CefNetworkSenderInner,
+}
+
+impl NetworkResourceRequestHandler {
+    fn build(webview: Entity, network_tx: CefNetworkSenderInner) -> ResourceRequestHandler {
+        ResourceRequestHandler::new(Self {
+            object: core::ptr::null_mut(),
+            webview,
+            network_tx,
+        })
+    }
+
+    fn resource_type_name(kind: ResourceType) -> &'static str {
+        match kind {
+            ResourceType::MAIN_FRAME | ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME => "document",
+            ResourceType::SUB_FRAME | ResourceType::NAVIGATION_PRELOAD_SUB_FRAME => "subframe",
+            ResourceType::STYLESHEET => "stylesheet",
+            ResourceType::SCRIPT => "script",
+            ResourceType::IMAGE | ResourceType::FAVICON => "image",
+            ResourceType::FONT_RESOURCE => "font",
+            ResourceType::MEDIA => "media",
+            ResourceType::XHR => "xhr",
+            ResourceType::WORKER | ResourceType::SHARED_WORKER | ResourceType::SERVICE_WORKER => {
+                "worker"
+            }
+            ResourceType::PREFETCH => "prefetch",
+            ResourceType::PING => "ping",
+            ResourceType::CSP_REPORT => "csp",
+            _ => "other",
+        }
+    }
+}
+
+impl Rc for NetworkResourceRequestHandler {
+    fn as_base(&self) -> &sys::cef_base_ref_counted_t {
+        unsafe {
+            let base = &*self.object;
+            core::mem::transmute(&base.cef_object)
+        }
+    }
+}
+
+impl Clone for NetworkResourceRequestHandler {
+    fn clone(&self) -> Self {
+        let object = unsafe {
+            let rc_impl = &mut *self.object;
+            rc_impl.interface.add_ref();
+            rc_impl
+        };
+        Self {
+            object,
+            webview: self.webview,
+            network_tx: self.network_tx.clone(),
+        }
+    }
+}
+
+impl WrapResourceRequestHandler for NetworkResourceRequestHandler {
+    fn wrap_rc(&mut self, object: *mut RcImpl<sys::_cef_resource_request_handler_t, Self>) {
+        self.object = object;
+    }
+}
+
+impl ImplResourceRequestHandler for NetworkResourceRequestHandler {
+    fn on_resource_load_complete(
+        &self,
+        _browser: Option<&mut Browser>,
+        _frame: Option<&mut Frame>,
+        request: Option<&mut Request>,
+        response: Option<&mut Response>,
+        status: UrlrequestStatus,
+        received_content_length: i64,
+    ) {
+        let Some(request) = request else {
+            return;
+        };
+        let url = request.url().into_string();
+        let method = request.method().into_string();
+        let resource_type = Self::resource_type_name(request.resource_type()).to_string();
+        let (http_status, status_text) = match response {
+            Some(response) => (response.status(), response.status_text().into_string()),
+            None => (0, String::new()),
+        };
+        let failed = status != UrlrequestStatus::SUCCESS || http_status == 0 || http_status >= 400;
+        let _ = self.network_tx.try_send(CefNetworkEvent {
+            webview: self.webview,
+            url,
+            method,
+            resource_type,
+            status: http_status,
+            status_text,
+            bytes: received_content_length.max(0),
+            failed,
+        });
+    }
+
+    fn get_raw(&self) -> *mut sys::_cef_resource_request_handler_t {
+        self.object.cast()
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct WebviewRendererTerminatedEvent {
@@ -25,6 +145,7 @@ pub struct RequestHandlerBuilder {
     webview: Entity,
     tx: WebviewPopupSenderInner,
     renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
+    network_tx: CefNetworkSenderInner,
     wake: Option<TextureWake>,
 }
 
@@ -33,6 +154,7 @@ impl RequestHandlerBuilder {
         webview: Entity,
         tx: WebviewPopupSenderInner,
         renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
+        network_tx: CefNetworkSenderInner,
         wake: Option<TextureWake>,
     ) -> RequestHandler {
         RequestHandler::new(Self {
@@ -40,6 +162,7 @@ impl RequestHandlerBuilder {
             webview,
             tx,
             renderer_terminated_tx,
+            network_tx,
             wake,
         })
     }
@@ -66,6 +189,7 @@ impl Clone for RequestHandlerBuilder {
             webview: self.webview,
             tx: self.tx.clone(),
             renderer_terminated_tx: self.renderer_terminated_tx.clone(),
+            network_tx: self.network_tx.clone(),
             wake: self.wake.clone(),
         }
     }
@@ -78,6 +202,22 @@ impl WrapRequestHandler for RequestHandlerBuilder {
 }
 
 impl ImplRequestHandler for RequestHandlerBuilder {
+    fn resource_request_handler(
+        &self,
+        _browser: Option<&mut Browser>,
+        _frame: Option<&mut Frame>,
+        _request: Option<&mut Request>,
+        _is_navigation: c_int,
+        _is_download: c_int,
+        _request_initiator: Option<&CefString>,
+        _disable_default_handling: Option<&mut c_int>,
+    ) -> Option<ResourceRequestHandler> {
+        Some(NetworkResourceRequestHandler::build(
+            self.webview,
+            self.network_tx.clone(),
+        ))
+    }
+
     fn on_before_browse(
         &self,
         _browser: Option<&mut Browser>,

@@ -162,6 +162,26 @@
                             (id: "source", index: Some(1), required: true, value_name: Some("URL_OR_ID")),
                         ],
                     ),
+                    (
+                        id: "agent.browser.network",
+                        name: "network",
+                        about: Some("Read recent network requests from the target browser page"),
+                        arguments: [
+                            (id: "resource_type", long: Some("resource-type"), values: ["document", "subframe", "xhr", "script", "stylesheet", "image", "font", "media", "worker", "prefetch", "ping", "csp", "other"], value_name: Some("TYPE")),
+                            (id: "failed_only", long: Some("failed-only"), flag: true),
+                            (id: "clear", long: Some("clear"), flag: true),
+                            (id: "target", long: Some("target"), value_name: Some("TARGET")),
+                        ],
+                    ),
+                    (
+                        id: "agent.browser.eval",
+                        name: "eval",
+                        about: Some("Evaluate a JavaScript expression in the target browser or vmux:// page"),
+                        arguments: [
+                            (id: "expression", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("JS")),
+                            (id: "target", long: Some("target"), value_name: Some("TARGET")),
+                        ],
+                    ),
                 ],
             ),
             (
