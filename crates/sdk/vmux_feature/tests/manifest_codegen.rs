@@ -7,7 +7,7 @@ use serde_json::json;
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::CliCommandInput;
 
-#[vmux_feature::manifest("fixtures/codegen.ron", gen(cli, tools, commands))]
+#[vmux_feature::manifest("fixtures/codegen.ron", gen(tools, commands))]
 struct CodegenFeature;
 
 fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {

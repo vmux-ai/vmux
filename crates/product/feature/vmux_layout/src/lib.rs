@@ -61,7 +61,7 @@ mod topology;
 pub mod workspace;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron", gen(cli))]
+#[vmux_feature::manifest]
 pub struct Feature;
 
 #[cfg(feature = "contracts")]

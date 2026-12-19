@@ -22,6 +22,9 @@ impl<'a> CliCodegen<'a> {
     pub(super) fn expand(&self) -> TokenStream {
         let mut items = Vec::new();
         self.collect(&self.cli.commands, &mut items);
+        if items.is_empty() {
+            return TokenStream::new();
+        }
         let vis = self.vis;
         quote! {
             #[allow(dead_code)]
@@ -44,6 +47,7 @@ impl<'a> CliCodegen<'a> {
         let ident = IdentName(&command.id).type_ident();
         let command_lit = LitStr::new(&command.id, Span::call_site());
         let crate_path = self.crate_path;
+        let private = quote!(#crate_path::__private);
         let args: Vec<&CliArgumentEntry> = command
             .arguments
             .iter()
@@ -51,11 +55,10 @@ impl<'a> CliCodegen<'a> {
                 arg.tool_arg.is_some() || !matches!(arg.id.as_str(), "json" | "anchor" | "profile")
             })
             .collect();
-
         let (definition, parse_body) = if args.is_empty() {
             (
                 quote! {
-                    #[derive(::bevy_ecs::prelude::Component, Clone, Copy, Debug, PartialEq, Eq)]
+                    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
                     pub struct #ident;
                 },
                 quote! {
@@ -74,46 +77,34 @@ impl<'a> CliCodegen<'a> {
             }
             (
                 quote! {
-                    #[derive(::bevy_ecs::prelude::Component, Clone, Debug, PartialEq, Eq)]
-                    pub struct #ident {
-                        #(#fields,)*
-                    }
+                    #[derive(Clone, Debug, PartialEq, Eq)]
+                    pub struct #ident { #(#fields,)* }
                 },
                 quote! {
-                    let ops = ::vmux_ecs::cli::CliInvocationOps(invocation);
-                    ::core::result::Result::Ok(Self {
-                        #(#inits,)*
-                    })
+                    let ops = #private::CliInvocationOps(invocation);
+                    ::core::result::Result::Ok(Self { #(#inits,)* })
                 },
             )
         };
-
         quote! {
             #definition
-
-            impl ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation> for #ident {
+            impl #private::Component for #ident {
+                const STORAGE_TYPE: #private::StorageType = #private::StorageType::Table;
+                type Mutability = #private::Mutable;
+            }
+            impl ::core::convert::TryFrom<&#private::CliInvocation> for #ident {
                 type Error = ::std::string::String;
-
-                fn try_from(
-                    invocation: &::vmux_ecs::cli::CliInvocation,
-                ) -> ::core::result::Result<Self, Self::Error> {
+                fn try_from(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, Self::Error> {
                     #parse_body
                 }
             }
-
             impl #crate_path::cli::CliCommandInput for #ident {
                 const COMMAND: &'static str = #command_lit;
-
-                fn parse_invocation(
-                    invocation: &::vmux_ecs::cli::CliInvocation,
-                ) -> ::core::result::Result<Self, ::std::string::String> {
-                    <Self as ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation>>::try_from(
-                        invocation,
-                    )
+                fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, ::std::string::String> {
+                    <Self as ::core::convert::TryFrom<&#private::CliInvocation>>::try_from(invocation)
                 }
             }
-
-            #crate_path::__private::inventory::submit! {
+            #private::inventory::submit! {
                 #crate_path::cli::CliCommandRegistration {
                     command: #command_lit,
                     insert: <#ident as #crate_path::cli::CliCommandInput>::insert_parsed,

@@ -16,7 +16,7 @@ pub use host::{
 pub use vmux_api::space as event;
 
 #[cfg(host)]
-#[vmux_feature::manifest("feature.ron", gen(cli))]
+#[vmux_feature::manifest]
 pub struct Feature;
 
 pub mod model;

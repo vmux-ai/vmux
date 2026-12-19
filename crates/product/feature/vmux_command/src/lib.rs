@@ -34,7 +34,7 @@ pub mod __private {
 extern crate self as vmux_command;
 
 #[cfg(all(host, feature = "host"))]
-#[vmux_feature::manifest("feature.ron", gen(cli))]
+#[vmux_feature::manifest]
 pub struct Feature;
 
 #[cfg(ui)]

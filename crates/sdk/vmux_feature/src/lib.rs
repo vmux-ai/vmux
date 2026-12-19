@@ -60,7 +60,11 @@ mod serde_map;
 pub mod snapshot;
 #[cfg(feature = "manifest")]
 pub mod __private {
+    #[cfg(feature = "ecs")]
+    pub use bevy_ecs::component::{Component, Mutable, StorageType};
     pub use inventory;
+    #[cfg(feature = "ecs")]
+    pub use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 }
 #[cfg(feature = "page")]
 pub mod state;

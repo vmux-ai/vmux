@@ -18,15 +18,8 @@ mod tool_inputs;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub(crate) struct GenTargets {
-    pub(crate) cli: bool,
     pub(crate) tools: bool,
     pub(crate) commands: bool,
-}
-
-impl GenTargets {
-    pub(crate) fn is_empty(self) -> bool {
-        !self.cli && !self.tools && !self.commands
-    }
 }
 
 #[derive(Default, Deserialize)]
@@ -292,10 +285,11 @@ impl<'a> ManifestCodegen<'a> {
 
     pub(crate) fn generate(&self, targets: GenTargets) -> TokenStream {
         let mut sections = Vec::new();
-        if targets.cli
-            && let Some(cli) = &self.manifest.cli
-        {
-            sections.push(CliCodegen::new(cli, self.vis, self.crate_path).expand());
+        if let Some(cli) = &self.manifest.cli {
+            let cli_tokens = CliCodegen::new(cli, self.vis, self.crate_path).expand();
+            if !cli_tokens.is_empty() {
+                sections.push(cli_tokens);
+            }
         }
         if targets.tools {
             sections.push(ToolsCodegen::new(&self.manifest.tools, self.vis).expand());
@@ -403,7 +397,6 @@ mod tests {
 
         let output = ManifestCodegen::new(&manifest, &vis, &crate_path)
             .generate(GenTargets {
-                cli: true,
                 tools: true,
                 commands: true,
             })
@@ -411,6 +404,10 @@ mod tests {
 
         assert!(output.contains("pub (crate) mod cli_commands"));
         assert!(output.contains("pub struct AgentBookmarkList ;"));
+        assert!(
+            output.contains("impl :: vmux_feature :: __private :: Component for AgentBookmarkList")
+        );
+        assert!(output.contains(":: vmux_feature :: __private :: CliInvocation"));
         assert!(output.contains("pub struct AgentBookmarkPin"));
         assert!(!output.contains("pub struct AgentBookmarkAdd"));
         assert!(output.contains("pub r#ref : :: core :: option :: Option < u64 >"));
@@ -422,6 +419,29 @@ mod tests {
             output.contains("pub options : :: std :: vec :: Vec < :: std :: string :: String >")
         );
         assert!(!output.contains("pub anchor :"));
+
+        let declarative_only = ManifestSource(&span)
+            .parse(
+                r#"(
+                    cli: Some((
+                        commands: [(
+                            id: "agent.vault",
+                            name: "vault",
+                            subcommand_required: true,
+                            commands: [(
+                                id: "agent.vault.status",
+                                name: "status",
+                                tool: Some("vault_status"),
+                            )],
+                        )],
+                    )),
+                )"#,
+            )
+            .unwrap();
+        let empty_output = ManifestCodegen::new(&declarative_only, &vis, &crate_path)
+            .generate(GenTargets::default())
+            .to_string();
+        assert!(empty_output.is_empty());
 
         assert!(output.contains("pub (crate) mod tool_inputs"));
         assert!(output.contains("pub struct BookmarkList { }"));
@@ -537,7 +557,6 @@ mod tests {
 
         let output = ManifestCodegen::new(&manifest, &vis, &crate_path)
             .generate(GenTargets {
-                cli: false,
                 tools: true,
                 commands: false,
             })

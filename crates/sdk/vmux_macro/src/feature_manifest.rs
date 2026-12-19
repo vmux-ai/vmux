@@ -51,17 +51,18 @@ impl Declaration {
         &self,
         call_site_file: Option<&std::path::Path>,
     ) -> syn::Result<TokenStream> {
+        let manifest = ManifestSource(&self.path).load(call_site_file)?;
+        Ok(self.expand_with_manifest(&manifest))
+    }
+
+    fn expand_with_manifest(&self, manifest: &crate::manifest_gen::ManifestFile) -> TokenStream {
         let item = &self.item;
         let name = &item.ident;
         let path = &self.path;
         let crate_path = &self.crate_path;
-        let generated = if self.targets.is_empty() {
-            TokenStream::new()
-        } else {
-            let manifest = ManifestSource(path).load(call_site_file)?;
-            ManifestCodegen::new(&manifest, &item.vis, crate_path).generate(self.targets)
-        };
-        Ok(quote! {
+        let generated =
+            ManifestCodegen::new(manifest, &item.vis, crate_path).generate(self.targets);
+        quote! {
             #item
 
             impl #crate_path::manifest::FeatureManifestSource for #name {
@@ -69,7 +70,7 @@ impl Declaration {
             }
 
             #generated
-        })
+        }
     }
 }
 
@@ -112,18 +113,12 @@ impl Arguments {
             if content.is_empty() {
                 return Err(syn::Error::new_spanned(
                     key,
-                    "gen(...) requires at least one of: cli, tools, commands",
+                    "gen(...) requires at least one of: tools, commands",
                 ));
             }
             while !content.is_empty() {
                 let target: Ident = content.parse()?;
                 match target.to_string().as_str() {
-                    "cli" => {
-                        if self.targets.cli {
-                            return Err(syn::Error::new_spanned(target, "duplicate `cli` target"));
-                        }
-                        self.targets.cli = true;
-                    }
                     "tools" => {
                         if self.targets.tools {
                             return Err(syn::Error::new_spanned(
@@ -145,7 +140,7 @@ impl Arguments {
                     _ => {
                         return Err(syn::Error::new_spanned(
                             target,
-                            "expected `cli`, `tools`, or `commands` inside gen(...)",
+                            "expected `tools` or `commands` inside gen(...)",
                         ));
                     }
                 }
@@ -189,10 +184,10 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub(crate) struct Feature;
         };
+        let empty = crate::manifest_gen::ManifestFile::default();
         let default_output = Declaration::parse(quote!(), item.clone(), "::vmux_feature")
             .unwrap()
-            .expand(None)
-            .unwrap()
+            .expand_with_manifest(&empty)
             .to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
         assert!(
@@ -202,11 +197,11 @@ mod tests {
         assert!(default_output.contains(
             "const SOURCE : & 'static str = :: core :: include_str ! (\"feature.ron\") ;"
         ));
+        assert!(!default_output.contains("mod cli_commands"));
 
         let relative_output = Declaration::parse(quote!("../feature.ron"), item, "::vmux_feature")
             .unwrap()
-            .expand(None)
-            .unwrap()
+            .expand_with_manifest(&empty)
             .to_string();
         assert!(relative_output.contains(":: core :: include_str ! (\"../feature.ron\")"));
     }
@@ -216,14 +211,14 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub struct Feature;
         };
+        let empty = crate::manifest_gen::ManifestFile::default();
         let output = Declaration::parse(
             quote!("ci/feature.ron", crate = crate),
             item,
             "::vmux_feature",
         )
         .unwrap()
-        .expand(None)
-        .unwrap()
+        .expand_with_manifest(&empty)
         .to_string();
         assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
@@ -235,7 +230,7 @@ mod tests {
             pub(crate) struct Feature;
         };
         let parsed = Declaration::parse(
-            quote!("feature.ron", gen(cli, tools, commands)),
+            quote!("feature.ron", gen(tools, commands)),
             item.clone(),
             "::vmux_feature",
         )
@@ -243,7 +238,6 @@ mod tests {
         assert_eq!(
             parsed.targets,
             GenTargets {
-                cli: true,
                 tools: true,
                 commands: true,
             }
@@ -251,7 +245,8 @@ mod tests {
 
         for bad in [
             quote!("feature.ron", gen()),
-            quote!("feature.ron", gen(cli, cli)),
+            quote!("feature.ron", gen(cli)),
+            quote!("feature.ron", gen(tools, tools)),
             quote!("feature.ron", gen(unknown)),
         ] {
             assert!(Declaration::parse(bad, item.clone(), "::vmux_feature").is_err());
