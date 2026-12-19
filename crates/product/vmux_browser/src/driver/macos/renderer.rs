@@ -48,8 +48,8 @@ impl Plugin for PageRendererPlugin {
     }
 }
 
-pub(super) struct PageRenderer {
-    pub(super) active: HashMap<Entity, WebView>,
+pub(crate) struct PageRenderer {
+    pub(crate) active: HashMap<Entity, WebView>,
     pub(super) replacements: HashMap<Entity, WebView>,
     retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,

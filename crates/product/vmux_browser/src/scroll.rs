@@ -83,7 +83,7 @@ fn auto_reject_banners(
 
 fn run_scrolls(
     mut reader: MessageReader<BrowserScrollRequest>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
     mut commands: Commands,
@@ -99,7 +99,7 @@ fn run_scrolls(
                 (_, Some(delta)) => format!("window.scrollBy(0,{delta})"),
                 _ => "void 0".to_string(),
             };
-            cef_browsers.execute_js(&webview, &js);
+            surfaces.execute_js(webview, &js);
         }
         commands.spawn(ScrollSnapshotResponseRoute {
             request_id: request.request_id,
@@ -114,7 +114,7 @@ fn run_scrolls(
 
 fn run_clicks(
     mut reader: MessageReader<BrowserClickRequest>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
     sensitive: SensitivePageGuard,
     refs_q: Query<&LastSnapshotRefs>,
@@ -166,7 +166,7 @@ fn run_clicks(
             continue;
         }
         let js = InteractionScript::click_js(bbox);
-        cef_browsers.execute_js(&webview, &js);
+        surfaces.execute_js(webview, &js);
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
         });
@@ -180,7 +180,7 @@ fn run_clicks(
 
 fn run_fills(
     mut reader: MessageReader<BrowserFillRequest>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
     sensitive: SensitivePageGuard,
     refs_q: Query<&LastSnapshotRefs>,
@@ -232,7 +232,7 @@ fn run_fills(
             continue;
         }
         let js = InteractionScript::fill_js(bbox, &request.value, request.submit);
-        cef_browsers.execute_js(&webview, &js);
+        surfaces.execute_js(webview, &js);
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
         });

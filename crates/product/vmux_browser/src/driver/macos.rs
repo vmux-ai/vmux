@@ -35,7 +35,7 @@ pub(crate) mod map_tile;
 #[cfg(target_os = "macos")]
 mod presentation;
 #[cfg(target_os = "macos")]
-mod renderer;
+pub(crate) mod renderer;
 #[cfg(target_os = "macos")]
 mod simulator_frame;
 #[cfg(target_os = "macos")]

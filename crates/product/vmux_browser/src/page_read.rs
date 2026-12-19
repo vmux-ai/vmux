@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy_cef::prelude::{Browsers, SnapshotResult};
+use bevy_cef::prelude::SnapshotResult;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
@@ -104,7 +104,7 @@ impl PageReadOperationOps<'_> {
 
 fn start(
     mut reader: MessageReader<PageReadRequest>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     targets: BrowserTarget,
     clock: Option<Res<Clock>>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -121,7 +121,7 @@ fn start(
             continue;
         };
         let encoded = PageReadRequestId(request.request_id).encode();
-        if !cef_browsers.request_snapshot(&webview, &encoded) {
+        if !surfaces.request_snapshot(webview, &encoded) {
             service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     AgentRequestId(request.request_id),
@@ -151,7 +151,7 @@ fn start(
 fn step(
     mut reader: MessageReader<SnapshotResult>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,
-    cef_browsers: NonSend<Browsers>,
+    surfaces: crate::surface_bridge::BrowserSurface,
     clock: Option<Res<Clock>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -182,9 +182,9 @@ fn step(
         if let Some(delta) = PageReadOperationOps(&operation).next_scroll_delta(&raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
-            cef_browsers.execute_js(&operation.webview, &format!("window.scrollBy(0,{delta})"));
+            surfaces.execute_js(operation.webview, &format!("window.scrollBy(0,{delta})"));
             let encoded = PageReadRequestId(request_id).encode();
-            if cef_browsers.request_snapshot(&operation.webview, &encoded) {
+            if surfaces.request_snapshot(operation.webview, &encoded) {
                 if let Some(clock) = clock.as_deref() {
                     commands
                         .entity(entity)
@@ -199,10 +199,7 @@ fn step(
         if operation.step > 0
             && let Some(origin_y) = operation.initial_scroll_y
         {
-            cef_browsers.execute_js(
-                &operation.webview,
-                &format!("window.scrollTo(0,{origin_y})"),
-            );
+            surfaces.execute_js(operation.webview, &format!("window.scrollTo(0,{origin_y})"));
         }
         let body = serde_json::to_string(&operation.digest).map_err(|error| error.to_string());
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(

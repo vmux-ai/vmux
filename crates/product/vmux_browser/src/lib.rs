@@ -121,6 +121,8 @@ mod scroll;
 mod snapshot;
 #[cfg(feature = "host")]
 mod state;
+#[cfg(feature = "host")]
+mod surface_bridge;
 #[cfg(feature = "tool")]
 mod tool;
 #[cfg(feature = "host")]
