@@ -540,4 +540,39 @@
             ],
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.settings",
+                name: "settings",
+                about: Some("Read and update Vmux settings"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.settings.get",
+                        name: "get",
+                        about: Some("Get all settings or one dot-path value"),
+                        arguments: [
+                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.settings.set",
+                        name: "set",
+                        about: Some("Update one setting by dot path"),
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "value", index: Some(2), required: true, allow_hyphen_values: true, value_name: Some("VALUE")),
+                            (id: "string", long: Some("string"), flag: true, help: Some("Treat VALUE as a raw string instead of JSON")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

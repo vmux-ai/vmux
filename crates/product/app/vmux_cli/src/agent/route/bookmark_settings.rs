@@ -2,12 +2,11 @@ use super::super::AgentCliSet;
 use super::super::BookmarkListFormat;
 use super::super::CliResponder;
 use super::super::SettingsFormat;
-use crate::plugin::cli_commands::{
-    AgentBookmarkList, AgentBookmarkPin, AgentSettingsGet, AgentSettingsSet,
-};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
+use vmux_app::bookmark::cli_commands::{AgentBookmarkList, AgentBookmarkPin};
+use vmux_app::setting::cli_commands::{AgentSettingsGet, AgentSettingsSet};
 use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct BookmarkSettingsPlugin;

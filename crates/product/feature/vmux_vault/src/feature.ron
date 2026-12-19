@@ -80,4 +80,36 @@
             ],
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.vault",
+                name: "vault",
+                about: Some("Inspect and open Vmux Vault"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.vault.status",
+                        name: "status",
+                        about: Some("Read local Vault sync status"),
+                        tool: Some("vault_status"),
+                    ),
+                    (
+                        id: "agent.vault.open",
+                        name: "open",
+                        about: Some("Open the Vault page"),
+                        tool: Some("open_vault"),
+                        arguments: [
+                            (id: "provider", long: Some("provider"), values: ["overview", "github", "cloud_folder"], value_name: Some("PROVIDER")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

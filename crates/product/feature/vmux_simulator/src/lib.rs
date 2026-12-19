@@ -7,8 +7,9 @@ pub use host::{
     SimulatorTapRequest, SimulatorToolPlugin, SimulatorTypeTextRequest,
 };
 
-#[vmux_feature::manifest("feature.ron")]
-pub(crate) struct Feature;
+#[cfg(host)]
+#[vmux_feature::manifest("feature.ron", gen(cli))]
+pub struct Feature;
 
 pub mod event;
 pub mod url;

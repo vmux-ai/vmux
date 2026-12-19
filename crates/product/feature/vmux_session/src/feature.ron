@@ -439,4 +439,20 @@
             ],
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.ask",
+                name: "ask",
+                about: Some("Present a native multiple-choice prompt in the agent conversation"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "question", index: Some(1), required: true, value_name: Some("QUESTION")),
+                    (id: "options", index: Some(2), required: true, multiple: true, value_name: Some("OPTION")),
+                ],
+            ),
+        ],
+    )),
 )

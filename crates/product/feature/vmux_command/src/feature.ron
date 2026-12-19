@@ -257,4 +257,40 @@
             ],
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.ui",
+                name: "ui",
+                about: Some("List or invoke Vmux UI commands"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "command_id", index: Some(1), value_name: Some("COMMAND_ID")),
+                    (id: "args", long: Some("args"), value_name: Some("JSON")),
+                ],
+                commands: [
+                    (
+                        id: "agent.ui.list",
+                        name: "list",
+                        about: Some("List available Vmux UI command IDs"),
+                    ),
+                ],
+            ),
+            (
+                id: "agent.notify",
+                name: "notify",
+                about: Some("Notify the user that the agent needs attention"),
+                tool: Some("notify"),
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                    (id: "title", long: Some("title"), short: Some('t'), value_name: Some("TITLE")),
+                    (id: "body", long: Some("body"), short: Some('b'), value_name: Some("BODY")),
+                ],
+            ),
+        ],
+    )),
 )

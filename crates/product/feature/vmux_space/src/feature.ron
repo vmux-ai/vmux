@@ -191,4 +191,82 @@
                 )),
             ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.project",
+                name: "project",
+                about: Some("Select projects and manage isolated worktrees"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.project.select",
+                        name: "select",
+                        about: Some("Select a project by path or open the native project picker"),
+                        arguments: [
+                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.project.worktree",
+                        name: "worktree",
+                        about: Some("Reuse or create an isolated Git worktree for the current tab"),
+                        arguments: [
+                            (id: "branch", long: Some("branch"), value_name: Some("BRANCH")),
+                            (id: "path", long: Some("path"), value_name: Some("PATH")),
+                            (id: "task", long: Some("task"), value_name: Some("TASK")),
+                            (id: "create", long: Some("create"), flag: true),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "agent.space",
+                name: "space",
+                about: Some("Manage Vmux spaces"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (id: "agent.space.list", name: "list", about: Some("List all spaces")),
+                    (
+                        id: "agent.space.create",
+                        name: "create",
+                        about: Some("Create a new space and switch to it"),
+                        tool: Some("create_space"),
+                        arguments: [
+                            (id: "name", index: Some(1), value_name: Some("NAME")),
+                        ],
+                    ),
+                    (
+                        id: "agent.space.rename",
+                        name: "rename",
+                        about: Some("Rename a space by ID"),
+                        tool: Some("rename_space"),
+                        arguments: [
+                            (id: "space_id", index: Some(1), required: true, value_name: Some("SPACE_ID")),
+                            (id: "name", index: Some(2), required: true, value_name: Some("NAME")),
+                        ],
+                    ),
+                    (
+                        id: "agent.space.delete",
+                        name: "delete",
+                        about: Some("Delete a space by ID"),
+                        tool: Some("delete_space"),
+                        arguments: [
+                            (id: "space_id", index: Some(1), required: true, value_name: Some("SPACE_ID")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

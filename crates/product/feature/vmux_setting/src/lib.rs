@@ -25,9 +25,9 @@ pub use host::{
 };
 pub use state::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
 
-#[cfg(feature = "host")]
-#[vmux_feature::manifest("feature.ron")]
-pub(crate) struct Feature;
+#[cfg(all(host, feature = "host"))]
+#[vmux_feature::manifest("feature.ron", gen(cli))]
+pub struct Feature;
 
 pub mod event;
 pub mod state;

@@ -47,6 +47,8 @@ pub use vmux_http as http;
 pub use vmux_http::{
     WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet,
 };
+#[cfg(feature = "capture")]
+pub use vmux_input as input;
 #[cfg(feature = "inspect")]
 pub use vmux_inspect as inspect;
 #[cfg(any(feature = "inspector", feature = "inspector-core"))]
@@ -77,10 +79,16 @@ pub use vmux_service as service;
 pub use vmux_session as session;
 #[cfg(any(feature = "setting", feature = "setting-core"))]
 pub use vmux_setting as setting;
+#[cfg(feature = "simulator")]
+pub use vmux_simulator as simulator;
+#[cfg(feature = "space")]
+pub use vmux_space as space;
 #[cfg(feature = "store")]
 pub use vmux_store as store;
 #[cfg(any(feature = "team", feature = "team-core"))]
 pub use vmux_team as team;
+#[cfg(feature = "terminal")]
+pub use vmux_terminal as terminal;
 #[cfg(feature = "test-harness")]
 pub use vmux_test as testing;
 #[cfg(feature = "ui")]

@@ -250,4 +250,56 @@
                 mcp: Some((description: "Open Service Monitor")),
             ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.terminal",
+                name: "terminal",
+                about: Some("Run commands and interact with Vmux terminals"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.terminal.run",
+                        name: "run",
+                        about: Some("Run a command in a visible terminal pane and return its output"),
+                        arguments: [
+                            (id: "command", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("COMMAND")),
+                            (id: "shell", long: Some("shell"), value_name: Some("INTERPRETER")),
+                            (id: "terminal", long: Some("terminal"), value_name: Some("TERMINAL_ID")),
+                            (id: "mode", long: Some("mode"), values: ["auto", "split", "stack"], value_name: Some("MODE")),
+                            (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
+                            (id: "beside", long: Some("beside"), value_name: Some("PAGE_OR_SELF")),
+                            (id: "focus", long: Some("focus"), flag: true),
+                            (id: "timeout", long: Some("timeout"), arg_type: Uint, value_name: Some("SECONDS"), default: Some("600")),
+                        ],
+                    ),
+                    (
+                        id: "agent.terminal.read",
+                        name: "read",
+                        about: Some("Read visible scrollback text of a terminal"),
+                        tool: Some("read_terminal"),
+                        arguments: [
+                            (id: "terminal", index: Some(1), required: true, value_name: Some("TERMINAL_ID")),
+                        ],
+                    ),
+                    (
+                        id: "agent.terminal.send",
+                        name: "send",
+                        about: Some("Send text to a terminal"),
+                        tool: Some("terminal_send"),
+                        arguments: [
+                            (id: "text", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("TEXT")),
+                            (id: "terminal", long: Some("terminal"), value_name: Some("TERMINAL_ID")),
+                            (id: "enter", long: Some("enter"), flag: true, arg_type: Flag),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )

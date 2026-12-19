@@ -180,4 +180,79 @@
             ],
         ),
     ],
+    cli: Some((
+        commands: [
+            (
+                id: "agent.simulator",
+                name: "simulator",
+                about: Some("Control the attached iOS Simulator"),
+                subcommand_required: true,
+                arguments: [
+                    (id: "json", long: Some("json"), flag: true, global: true, help: Some("Output machine-readable JSON")),
+                    (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), global: true, help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
+                ],
+                commands: [
+                    (
+                        id: "agent.simulator.screenshot",
+                        name: "screenshot",
+                        about: Some("Capture the iOS Simulator screen"),
+                        arguments: [
+                            (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.tap",
+                        name: "tap",
+                        about: Some("Tap at pixel coordinates"),
+                        tool: Some("simulator_tap"),
+                        arguments: [
+                            (id: "x", index: Some(1), required: true, arg_type: Uint, value_name: Some("X")),
+                            (id: "y", index: Some(2), required: true, arg_type: Uint, value_name: Some("Y")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.swipe",
+                        name: "swipe",
+                        about: Some("Swipe between pixel coordinates"),
+                        tool: Some("simulator_swipe"),
+                        arguments: [
+                            (id: "start_x", index: Some(1), required: true, arg_type: Uint, value_name: Some("START_X")),
+                            (id: "start_y", index: Some(2), required: true, arg_type: Uint, value_name: Some("START_Y")),
+                            (id: "end_x", index: Some(3), required: true, arg_type: Uint, value_name: Some("END_X")),
+                            (id: "end_y", index: Some(4), required: true, arg_type: Uint, value_name: Some("END_Y")),
+                            (id: "duration_ms", long: Some("duration-ms"), arg_type: Uint, value_name: Some("MS")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.type",
+                        name: "type",
+                        about: Some("Type text into the focused Simulator control"),
+                        tool: Some("simulator_type"),
+                        arguments: [
+                            (id: "text", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("TEXT")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.key",
+                        name: "key",
+                        about: Some("Press one HID keycode"),
+                        tool: Some("simulator_key"),
+                        arguments: [
+                            (id: "keycode", index: Some(1), required: true, arg_type: Uint, value_name: Some("KEYCODE")),
+                        ],
+                    ),
+                    (
+                        id: "agent.simulator.button",
+                        name: "button",
+                        about: Some("Press a hardware button"),
+                        tool: Some("simulator_button"),
+                        arguments: [
+                            (id: "button", index: Some(1), required: true, values: ["home", "lock", "siri"], value_name: Some("BUTTON")),
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    )),
 )
