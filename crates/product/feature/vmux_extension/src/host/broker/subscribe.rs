@@ -7,16 +7,15 @@ use bevy::prelude::*;
 use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
-use crate::protocol::{ApiEvent, BridgeServerMessage, EventSubscribe, ExtensionCallerContext};
+use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
 
 use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::method::ExtensionApiSet;
 use super::super::model::ExtensionModel;
 use super::caller::CallerContextCheck;
-use super::ingress::BridgeSessionReply;
 use super::{
-    BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake, MAX_SUBSCRIPTIONS,
-    MODEL_CHANGED_EVENT, PendingBridgeEvent,
+    BridgeFatalReply, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake,
+    MAX_SUBSCRIPTIONS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
 };
 
 pub(super) struct SubscribePlugin;
@@ -139,23 +138,6 @@ impl Drop for ConformanceWakeScheduler {
     }
 }
 
-struct PendingEventResend<'a>(&'a ExtensionBridgeServer);
-
-impl PendingEventResend<'_> {
-    fn resend(&self, extension_id: &str, mut events: Vec<&PendingBridgeEvent>) {
-        events.sort_unstable_by_key(|event| event.sequence);
-        for event in events {
-            if let Err(error) = ExtensionBridge(self.0).send(
-                extension_id,
-                BridgeServerMessage::Event(ApiEvent::from(event)),
-            ) {
-                bevy::log::warn!("failed to resend extension bridge event: {error}");
-                break;
-            }
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn subscribe(
     requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
@@ -164,8 +146,9 @@ fn subscribe(
     mut wake_timer: Option<Single<&mut ConformanceWakeScheduler>>,
     wake: Option<Res<JobWake>>,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
-    pending: Query<(&crate::Id, &PendingBridgeEvent)>,
     wakes: Query<&crate::Id, With<ConformanceWake>>,
+    mut fatals: MessageWriter<BridgeFatalReply>,
+    mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
 ) {
     let Some(server) = server else {
@@ -180,12 +163,11 @@ fn subscribe(
             match CallerContextCheck(&model).validate(extension_id, &subscription.caller_context) {
                 Ok(caller) => caller,
                 Err(error) => {
-                    BridgeSessionReply(&server).send_fatal(
-                        extension_id,
+                    fatals.write(BridgeFatalReply {
+                        extension_id: extension_id.to_string(),
                         session_id,
-                        &error.code,
-                        &error.message,
-                    );
+                        error,
+                    });
                     continue;
                 }
             };
@@ -201,12 +183,11 @@ fn subscribe(
                 "onCreated" | "onRemoved" | "onFocusChanged" | "onBoundsChanged"
             );
         if !conformance_subscription && !windows_subscription {
-            BridgeSessionReply(&server).send_fatal(
-                extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id: extension_id.to_string(),
                 session_id,
-                "unsupported_event",
-                "bridge event is not supported",
-            );
+                error: ExtensionApiError::new("unsupported_event", "bridge event is not supported"),
+            });
             continue;
         }
         let stored = BridgeSubscription {
@@ -230,12 +211,14 @@ fn subscribe(
         }
         if !updated {
             if count >= MAX_SUBSCRIPTIONS {
-                BridgeSessionReply(&server).send_fatal(
-                    extension_id,
+                fatals.write(BridgeFatalReply {
+                    extension_id: extension_id.to_string(),
                     session_id,
-                    "subscription_limit",
-                    "extension bridge subscription limit reached",
-                );
+                    error: ExtensionApiError::new(
+                        "subscription_limit",
+                        "extension bridge subscription limit reached",
+                    ),
+                });
                 continue;
             }
             commands.spawn((
@@ -244,11 +227,9 @@ fn subscribe(
                 stored,
             ));
         }
-        let pending_events: Vec<_> = pending
-            .iter()
-            .filter_map(|(id, event)| (id.0 == extension_id).then_some(event))
-            .collect();
-        PendingEventResend(&server).resend(extension_id, pending_events);
+        resends.write(ResendPendingEvents {
+            extension_id: extension_id.to_string(),
+        });
         if !conformance_subscription || wakes.iter().any(|id| id.0 == extension_id) {
             continue;
         }

@@ -14,8 +14,9 @@ use super::super::model::ExtensionModel;
 use super::policy::RequestAuthorization;
 use super::subscribe::{AckRequest, SubscribeRequest, UnsubscribeRequest};
 use super::{
-    BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake, ExtensionEnvironment,
-    MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent, SeenBridgeRequest,
+    BridgeFatalReply, BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake,
+    ExtensionEnvironment, MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent,
+    SeenBridgeRequest,
 };
 
 pub(super) struct IngressPlugin;
@@ -36,26 +37,6 @@ struct InboundApiRequest {
     extension_id: String,
     session_id: u64,
     request: ApiRequest,
-}
-
-pub(super) struct BridgeSessionReply<'a>(pub(super) &'a ExtensionBridgeServer);
-
-impl BridgeSessionReply<'_> {
-    pub(super) fn send_fatal(
-        &self,
-        extension_id: &str,
-        session_id: u64,
-        code: &str,
-        message: &str,
-    ) {
-        if let Err(error) = ExtensionBridge(self.0).send_to_session(
-            extension_id,
-            session_id,
-            BridgeServerMessage::Fatal(ExtensionApiError::new(code, message)),
-        ) {
-            bevy::log::warn!("failed to send extension bridge error: {error}");
-        }
-    }
 }
 
 fn revoke(
@@ -105,6 +86,7 @@ fn drain(
     server: Option<Single<&ExtensionBridgeServer>>,
     seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
     wake: Option<Res<JobWake>>,
+    mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
     let Some(server) = server else {
@@ -126,12 +108,14 @@ fn drain(
             continue;
         }
         if bridge.authorization(&extension_id).is_none() {
-            BridgeSessionReply(&server).send_fatal(
-                &extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id,
                 session_id,
-                "unauthorized_extension",
-                "extension association or runtime is no longer authorized",
-            );
+                error: ExtensionApiError::new(
+                    "unauthorized_extension",
+                    "extension association or runtime is no longer authorized",
+                ),
+            });
             continue;
         }
         for (entity, id, record) in &seen {
@@ -142,12 +126,14 @@ fn drain(
         if context_id != crate::protocol::BRIDGE_CONTEXT_ID
             || context_kind != crate::protocol::ExtensionContextKind::BridgePage
         {
-            BridgeSessionReply(&server).send_fatal(
-                &extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id,
                 session_id,
-                "invalid_context",
-                "bridge caller context is not authorized",
-            );
+                error: ExtensionApiError::new(
+                    "invalid_context",
+                    "bridge caller context is not authorized",
+                ),
+            });
             continue;
         }
         match message {
@@ -181,12 +167,13 @@ fn drain(
                     sequence,
                 });
             }
-            BridgeClientMessage::Hello(_) => BridgeSessionReply(&server).send_fatal(
-                &extension_id,
-                session_id,
-                "protocol_error",
-                "unexpected bridge message",
-            ),
+            BridgeClientMessage::Hello(_) => {
+                fatals.write(BridgeFatalReply {
+                    extension_id,
+                    session_id,
+                    error: ExtensionApiError::new("protocol_error", "unexpected bridge message"),
+                });
+            }
         }
         vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         break;
@@ -201,6 +188,7 @@ fn accept(
     model: Single<&ExtensionModel>,
     cached: Query<(&crate::Id, &CachedBridgeResponse)>,
     seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
+    mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
     let Some(server) = server else {
@@ -221,12 +209,14 @@ fn accept(
             continue;
         }
         let Some(authorization) = bridge.authorization(extension_id) else {
-            BridgeSessionReply(&server).send_fatal(
-                extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id: extension_id.to_string(),
                 session_id,
-                "unauthorized_extension",
-                "extension authorization is unavailable",
-            );
+                error: ExtensionApiError::new(
+                    "unauthorized_extension",
+                    "extension authorization is unavailable",
+                ),
+            });
             continue;
         };
         if let Some(response) = cached.iter().find_map(|(id, record)| {

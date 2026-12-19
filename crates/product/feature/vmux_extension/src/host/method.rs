@@ -165,7 +165,7 @@ fn decode(
         let error = if request.namespace == super::broker::CONFORMANCE_NAMESPACE {
             ExtensionApiError::new("unsupported_api", "reserved conformance API is disabled")
         } else if let Some(matrix) = matrix.as_deref() {
-            super::broker::CapabilityFallback(matrix).error(request)
+            ExtensionApiError::from((*matrix, request))
         } else {
             ExtensionApiError::new(
                 "unsupported_api",

@@ -11,11 +11,9 @@ use super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::capability::CapabilityMatrix;
 use super::method::ExtensionMethodPlugin;
 use super::model::ExtensionModelEvent;
-pub(crate) use fallback::CapabilityFallback;
 use subscribe::ConformanceWakeScheduler;
 
 mod caller;
-mod fallback;
 mod ingress;
 mod outbound;
 mod permissions;
@@ -43,14 +41,16 @@ impl Plugin for ExtensionBrokerPlugin {
         if !app.is_plugin_added::<ExtensionMethodPlugin>() {
             app.add_plugins(ExtensionMethodPlugin);
         }
-        app.add_plugins((
-            ingress::IngressPlugin,
-            subscribe::SubscribePlugin,
-            reply::ReplyPlugin,
-            outbound::OutboundPlugin,
-        ))
-        .add_systems(Startup, spawn)
-        .add_systems(Update, arm_bridge_wake);
+        app.add_message::<BridgeFatalReply>()
+            .add_message::<ResendPendingEvents>()
+            .add_plugins((
+                ingress::IngressPlugin,
+                subscribe::SubscribePlugin,
+                reply::ReplyPlugin,
+                outbound::OutboundPlugin,
+            ))
+            .add_systems(Startup, spawn)
+            .add_systems(Update, arm_bridge_wake);
     }
 }
 
@@ -131,6 +131,18 @@ struct SeenBridgeRequest {
 #[derive(Component, Clone, Copy, Debug)]
 struct ConformanceWake {
     deadline: Option<Instant>,
+}
+
+#[derive(Message, Clone, Debug)]
+pub(super) struct BridgeFatalReply {
+    pub(super) extension_id: String,
+    pub(super) session_id: u64,
+    pub(super) error: crate::protocol::ExtensionApiError,
+}
+
+#[derive(Message, Clone, Debug)]
+pub(super) struct ResendPendingEvents {
+    pub(super) extension_id: String,
 }
 
 fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut commands: Commands) {
