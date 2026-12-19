@@ -30,6 +30,8 @@ impl Plugin for AgentCliPlugin {
         app.configure_sets(
             Update,
             (
+                AgentCliSet::Decode.before(AgentCliSet::DecodeFlush),
+                AgentCliSet::DecodeFlush.before(AgentCliSet::Route),
                 AgentCliSet::Route.before(ToolResolveSet),
                 AgentCliSet::RouteFlush
                     .after(AgentCliSet::Route)
@@ -73,6 +75,8 @@ impl Plugin for AgentCliPlugin {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
 pub(super) enum AgentCliSet {
+    Decode,
+    DecodeFlush,
     Route,
     RouteFlush,
     Start,

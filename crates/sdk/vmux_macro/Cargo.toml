@@ -14,11 +14,11 @@ proc-macro = true
 
 [features]
 default = []
-product = ["dep:ron", "dep:serde"]
+product = []
 
 [dependencies]
-ron = { workspace = true, optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
+ron = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 heck = "0.5"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"

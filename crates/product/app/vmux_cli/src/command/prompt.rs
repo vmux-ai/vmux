@@ -386,6 +386,8 @@ mod tests {
             default: None,
             values: vec!["desktop".into(), "web".into(), "macos".into()],
             help: Some("Target platform".into()),
+            arg_type: vmux_feature::cli::CliArgType::String,
+            tool_arg: None,
         }
     }
 

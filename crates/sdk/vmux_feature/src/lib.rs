@@ -2,6 +2,10 @@ extern crate self as vmux_feature;
 
 #[cfg(feature = "manifest")]
 pub use binding::{CommandBindingRegistration, FeaturePageBinding, PageBindingRegistration};
+#[cfg(feature = "ecs")]
+pub use cli::{CliCommandInput, CliCommandRegistration};
+#[cfg(feature = "ecs")]
+pub use vmux_macro::cli_command;
 #[cfg(feature = "manifest")]
 pub use vmux_macro::feature_manifest as manifest;
 

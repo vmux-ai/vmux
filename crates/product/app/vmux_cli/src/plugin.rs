@@ -8,8 +8,8 @@ use vmux_feature::manifest::FeaturePlugin;
 use crate::browser::Open;
 use crate::command::CliRuntimePlugin;
 
-#[vmux_feature::manifest("feature.ron")]
-struct Feature;
+#[vmux_feature::manifest("feature.ron", gen(cli))]
+pub(crate) struct Feature;
 
 pub struct CliPlugin;
 
