@@ -7,67 +7,69 @@ use super::{MAX_WINDOW_DIMENSION, OpenExtensionWindowRequest, WindowUpdatePatch}
 
 const MAX_WINDOWS_PER_EXTENSION: usize = 16;
 
-pub(super) struct CreateSpec<'a>(pub(super) &'a CreateMethod);
+pub(super) struct CreateWindowPlan<'a> {
+    pub(super) focused: bool,
+    pub(super) window_type: &'a str,
+    pub(super) urls: Vec<String>,
+    pub(super) window: ExtensionWindowSnapshot,
+    pub(super) open_request: OpenExtensionWindowRequest,
+}
 
-impl CreateSpec<'_> {
-    pub(super) fn focused(&self) -> bool {
-        self.0.focused.unwrap_or(true)
-    }
+impl<'a>
+    TryFrom<(
+        &'a CreateMethod,
+        &'a str,
+        usize,
+        Option<&'a ExtensionWindowSnapshot>,
+        i32,
+    )> for CreateWindowPlan<'a>
+{
+    type Error = ExtensionApiError;
 
-    pub(super) fn window_type(&self) -> &str {
-        self.0.window_type.as_deref().unwrap_or("normal")
-    }
-
-    pub(super) fn parse_urls(
-        &self,
-        extension_id: &str,
-        active_count: usize,
-    ) -> Result<Vec<String>, ExtensionApiError> {
-        self.validate()?;
+    fn try_from(
+        (method, extension_id, active_count, base, id): (
+            &'a CreateMethod,
+            &'a str,
+            usize,
+            Option<&'a ExtensionWindowSnapshot>,
+            i32,
+        ),
+    ) -> Result<Self, Self::Error> {
+        if method.incognito == Some(true) {
+            return Err(ExtensionApiError::new(
+                "unsupported_option",
+                "incognito extension windows are unavailable",
+            ));
+        }
+        let state = method.state.as_deref().unwrap_or("normal");
+        WindowUpdatePatch::validate_state(state)?;
+        if state != "normal" && method.has_bounds {
+            return Err(ExtensionApiError::new(
+                "invalid_arguments",
+                "window bounds cannot be combined with this state",
+            ));
+        }
+        let window_type = method.window_type.as_deref().unwrap_or("normal");
+        if !matches!(window_type, "normal" | "popup" | "panel") {
+            return Err(ExtensionApiError::new(
+                "invalid_arguments",
+                "extension window type is invalid",
+            ));
+        }
+        if method.has_tab_id {
+            return Err(ExtensionApiError::new(
+                "unsupported_option",
+                "moving an existing tab into an extension window is unavailable",
+            ));
+        }
         if active_count >= MAX_WINDOWS_PER_EXTENSION {
             return Err(ExtensionApiError::new(
                 "window_limit",
                 "too many extension windows",
             ));
         }
-        CreateUrlList(extension_id).parse(self.0.url.as_ref())
-    }
-
-    fn validate(&self) -> Result<(), ExtensionApiError> {
-        if self.0.incognito == Some(true) {
-            return Err(ExtensionApiError::new(
-                "unsupported_option",
-                "incognito extension windows are unavailable",
-            ));
-        }
-        let state = self.0.state.as_deref().unwrap_or("normal");
-        WindowUpdatePatch::validate_state(state)?;
-        if state != "normal" && self.0.has_bounds {
-            return Err(ExtensionApiError::new(
-                "invalid_arguments",
-                "window bounds cannot be combined with this state",
-            ));
-        }
-        if !matches!(self.window_type(), "normal" | "popup" | "panel") {
-            return Err(ExtensionApiError::new(
-                "invalid_arguments",
-                "extension window type is invalid",
-            ));
-        }
-        if self.0.has_tab_id {
-            return Err(ExtensionApiError::new(
-                "unsupported_option",
-                "moving an existing tab into an extension window is unavailable",
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn build_snapshot(
-        &self,
-        base: Option<&ExtensionWindowSnapshot>,
-        id: i32,
-    ) -> ExtensionWindowSnapshot {
+        let urls = CreateUrlList(extension_id).parse(method.url.as_ref())?;
+        let focused = method.focused.unwrap_or(true);
         let coord = |raw: Option<i64>, fallback: Option<i32>| {
             raw.and_then(|v| i32::try_from(v).ok())
                 .or(fallback)
@@ -80,38 +82,36 @@ impl CreateSpec<'_> {
                 .or(fallback)
                 .unwrap_or(default)
         };
-        ExtensionWindowSnapshot {
+        let window = ExtensionWindowSnapshot {
             id,
-            focused: self.focused(),
-            left: coord(self.0.left, base.map(|w| w.left)),
-            top: coord(self.0.top, base.map(|w| w.top)),
-            width: dim(self.0.width, base.map(|w| w.width), 800),
-            height: dim(self.0.height, base.map(|w| w.height), 600),
+            focused,
+            left: coord(method.left, base.map(|w| w.left)),
+            top: coord(method.top, base.map(|w| w.top)),
+            width: dim(method.width, base.map(|w| w.width), 800),
+            height: dim(method.height, base.map(|w| w.height), 600),
             incognito: false,
-            window_type: self.window_type().into(),
-            state: self.0.state.as_deref().unwrap_or("normal").into(),
+            window_type: window_type.into(),
+            state: state.into(),
             always_on_top: false,
-        }
-    }
-
-    pub(super) fn open_request(
-        &self,
-        window_id: i32,
-        host_window_id: Option<i32>,
-        extension_id: String,
-        urls: Vec<String>,
-    ) -> OpenExtensionWindowRequest {
-        let urls = if urls.is_empty() {
+        };
+        let open_urls = if urls.is_empty() {
             vec![None]
         } else {
-            urls.into_iter().map(Some).collect()
+            urls.iter().cloned().map(Some).collect()
         };
-        OpenExtensionWindowRequest {
-            window_id,
-            host_window_id,
-            extension_id,
+        let open_request = OpenExtensionWindowRequest {
+            window_id: id,
+            host_window_id: base.map(|w| w.id),
+            extension_id: extension_id.to_string(),
+            urls: open_urls,
+            window_type: window_type.into(),
+        };
+        Ok(Self {
+            focused,
+            window_type,
             urls,
-            window_type: self.window_type().into(),
-        }
+            window,
+            open_request,
+        })
     }
 }

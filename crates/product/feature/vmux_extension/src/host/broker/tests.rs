@@ -19,9 +19,9 @@ use crate::protocol::{
     ExtensionContextKind,
 };
 
-use super::policy::RequestAuthorization;
+use super::policy::AuthorizedRequest;
 use super::subscribe::ConformanceWakeScheduler;
-use super::targets::RequestTargets;
+use super::targets::TargetCollector;
 use super::*;
 
 const EXTENSION_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -470,66 +470,69 @@ fn broker_enforces_api_and_host_permissions() {
     };
 
     assert!(
-        RequestAuthorization(&model)
-            .authorize(
-                &server,
-                EXTENSION_ID,
-                &request("storage.local", "get", serde_json::json!({})),
-            )
-            .is_ok()
+        AuthorizedRequest::try_from((
+            &model,
+            &server,
+            EXTENSION_ID,
+            &request("storage.local", "get", serde_json::json!({})),
+        ))
+        .is_ok()
     );
     assert_eq!(
-        RequestAuthorization(&model)
-            .authorize(
-                &server,
-                EXTENSION_ID,
-                &request("history", "search", serde_json::json!({})),
-            )
-            .unwrap_err()
-            .code,
+        AuthorizedRequest::try_from((
+            &model,
+            &server,
+            EXTENSION_ID,
+            &request("history", "search", serde_json::json!({})),
+        ))
+        .err()
+        .unwrap()
+        .code,
         "permission_denied"
     );
     assert!(
-        RequestAuthorization(&model)
-            .authorize(
-                &server,
-                EXTENSION_ID,
-                &request(
-                    "scripting",
-                    "executeScript",
-                    serde_json::json!({ "url": "https://login.example.com/form" })
-                ),
-            )
-            .is_ok()
+        AuthorizedRequest::try_from((
+            &model,
+            &server,
+            EXTENSION_ID,
+            &request(
+                "scripting",
+                "executeScript",
+                serde_json::json!({ "url": "https://login.example.com/form" })
+            ),
+        ))
+        .is_ok()
     );
     assert_eq!(
-        RequestAuthorization(&model)
-            .authorize(
-                &server,
-                EXTENSION_ID,
-                &request(
-                    "scripting",
-                    "executeScript",
-                    serde_json::json!({ "url": "https://example.org/form" })
-                ),
-            )
-            .unwrap_err()
-            .code,
+        AuthorizedRequest::try_from((
+            &model,
+            &server,
+            EXTENSION_ID,
+            &request(
+                "scripting",
+                "executeScript",
+                serde_json::json!({ "url": "https://example.org/form" })
+            ),
+        ))
+        .err()
+        .unwrap()
+        .code,
         "host_permission_denied"
     );
     assert_eq!(
-        RequestAuthorization(&model)
-            .authorize(
-                &server,
-                EXTENSION_ID,
-                &request(
-                    "scripting",
-                    "executeScript",
-                    serde_json::json!({ "target": { "tabId": 42 } })
-                ),
-            )
-            .unwrap_err()
-            .code,
+        AuthorizedRequest::try_from((
+            &model,
+            &server,
+            EXTENSION_ID,
+            &request(
+                "scripting",
+                "executeScript",
+                serde_json::json!({ "target": { "tabId": 42 } })
+            ),
+        ))
+        .err()
+        .unwrap()
+        .code,
         "host_permission_denied"
     );
     let mut invalid_caller = request("storage.local", "get", serde_json::json!({}));
@@ -542,9 +545,9 @@ fn broker_enforces_api_and_host_permissions() {
         document_id: Some("document".into()),
     };
     assert_eq!(
-        RequestAuthorization(&model)
-            .authorize(&server, EXTENSION_ID, &invalid_caller)
-            .unwrap_err()
+        AuthorizedRequest::try_from((&model, &server, EXTENSION_ID, &invalid_caller))
+            .err()
+            .unwrap()
             .code,
         "invalid_context"
     );
@@ -903,7 +906,9 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         arguments: serde_json::json!([null, { "code": "1", "tabId": 1 }]),
         caller_context: Fixture::caller_context(),
     };
-    let mv2_urls = RequestTargets(&model).urls(&mv2_decoy).unwrap();
+    let mv2_urls = TargetCollector::try_from((&model, &mv2_decoy))
+        .unwrap()
+        .urls;
     assert!(
         mv2_urls
             .iter()
@@ -918,9 +923,9 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         caller_context: Fixture::caller_context(),
     };
     assert_eq!(
-        RequestTargets(&model)
-            .urls(&unparseable_tab)
-            .unwrap_err()
+        TargetCollector::try_from((&model, &unparseable_tab))
+            .err()
+            .unwrap()
             .code,
         "host_permission_denied"
     );
@@ -933,9 +938,9 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         caller_context: Fixture::caller_context(),
     };
     assert_eq!(
-        RequestTargets(&model)
-            .urls(&chrome_scheme)
-            .unwrap_err()
+        TargetCollector::try_from((&model, &chrome_scheme))
+            .err()
+            .unwrap()
             .code,
         "host_permission_denied"
     );

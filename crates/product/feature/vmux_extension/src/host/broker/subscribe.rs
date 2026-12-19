@@ -12,7 +12,7 @@ use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext}
 use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::method::ExtensionApiSet;
 use super::super::model::ExtensionModel;
-use super::caller::CallerContextCheck;
+use super::caller::ValidatedCaller;
 use super::{
     BridgeFatalReply, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake,
     MAX_SUBSCRIPTIONS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
@@ -160,8 +160,8 @@ fn subscribe(
         let session_id = item.session_id;
         let subscription = &item.subscription;
         let caller =
-            match CallerContextCheck(&model).validate(extension_id, &subscription.caller_context) {
-                Ok(caller) => caller,
+            match ValidatedCaller::try_from((*model, extension_id, &subscription.caller_context)) {
+                Ok(caller) => caller.0,
                 Err(error) => {
                     fatals.write(BridgeFatalReply {
                         extension_id: extension_id.to_string(),
@@ -256,10 +256,11 @@ fn unsubscribe(
     for (entity, item) in &requests {
         commands.entity(entity).despawn();
         let Ok(caller) =
-            CallerContextCheck(&model).validate(&item.extension_id, &item.caller_context)
+            ValidatedCaller::try_from((*model, item.extension_id.as_str(), &item.caller_context))
         else {
             continue;
         };
+        let caller = caller.0;
         for (sub_entity, id, subscription) in &subscriptions {
             if id.0 == item.extension_id
                 && subscription.subscription_id == item.subscription_id

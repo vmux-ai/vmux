@@ -5,8 +5,7 @@ use crate::protocol::ExtensionApiError;
 
 use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
 use super::super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
-    VirtualWindowModelEvent,
+    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
 };
 use super::resolve::WindowLookup;
 use super::{
@@ -30,14 +29,11 @@ struct UpdateMethod {
     update_info: WindowUpdateInfo,
 }
 
-struct WindowUpdateOutcome<'a>(&'a UpdateHostWindowRequest);
+impl TryFrom<(i32, &WindowUpdateInfo)> for UpdateHostWindowRequest {
+    type Error = ExtensionApiError;
 
-impl WindowUpdateOutcome<'_> {
-    fn build(
-        id: i32,
-        info: &WindowUpdateInfo,
-    ) -> Result<UpdateHostWindowRequest, ExtensionApiError> {
-        let patch = UpdateHostWindowRequest {
+    fn try_from((id, info): (i32, &WindowUpdateInfo)) -> Result<Self, Self::Error> {
+        let patch = Self {
             window_id: id,
             left: info.left,
             top: info.top,
@@ -50,24 +46,42 @@ impl WindowUpdateOutcome<'_> {
         WindowUpdatePatch(&patch).validate()?;
         Ok(patch)
     }
+}
 
-    fn apply_virtual(
-        &self,
-        id: i32,
-        snapshot: &mut VirtualWindowSnapshot,
-        model: &ExtensionModel,
-    ) -> (
-        ExtensionWindowSnapshot,
-        Vec<ExtensionModelEvent>,
-        Option<i32>,
-    ) {
+struct VirtualUpdateOutcome<'a> {
+    owner: &'a str,
+    result: serde_json::Value,
+    events: Vec<ExtensionModelEvent>,
+    fallback_focus: Option<i32>,
+}
+
+impl<'a>
+    From<(
+        &'a UpdateHostWindowRequest,
+        i32,
+        &mut VirtualWindowSnapshot,
+        &'a VirtualWindowTabs,
+        &'a ExtensionModel,
+        &'a ExtensionRequest,
+    )> for VirtualUpdateOutcome<'a>
+{
+    fn from(
+        (patch, id, snapshot, tabs, model, pending): (
+            &'a UpdateHostWindowRequest,
+            i32,
+            &mut VirtualWindowSnapshot,
+            &'a VirtualWindowTabs,
+            &'a ExtensionModel,
+            &'a ExtensionRequest,
+        ),
+    ) -> Self {
         let before = VirtualWindowView(snapshot).to_snapshot(id);
         let was_focused = before.focused;
-        WindowUpdatePatch(self.0).apply_to_virtual(snapshot);
+        WindowUpdatePatch(patch).apply_to_virtual(snapshot);
         let mut after = VirtualWindowView(snapshot).to_snapshot(id);
         let mut events = VirtualWindowView::events_since(&before, &after);
         let mut fallback_focus = None;
-        if self.0.focused == Some(false) && was_focused {
+        if patch.focused == Some(false) && was_focused {
             snapshot.focused = false;
             after.focused = false;
             let fallback = WindowLookup::focused_host_id(model).unwrap_or(WINDOW_ID_NONE);
@@ -77,15 +91,45 @@ impl WindowUpdateOutcome<'_> {
                 window_id: fallback,
             });
         }
-        (after, events, fallback_focus)
+        let result = VirtualWindowView::disclosed_value(
+            &after,
+            VirtualWindowTabView(tabs).snapshots(model),
+            true,
+            &pending.request,
+            &pending.authorization,
+        );
+        Self {
+            owner: pending.request.caller_context.extension_id(),
+            result,
+            events,
+            fallback_focus,
+        }
     }
+}
 
-    fn apply_host(
-        &self,
-        id: i32,
-        model: &ExtensionModel,
-        pending: &ExtensionRequest,
-    ) -> Result<(serde_json::Value, Vec<ExtensionModelEvent>), ExtensionApiError> {
+struct HostUpdateOutcome<'a> {
+    _request: &'a ExtensionRequest,
+    value: serde_json::Value,
+    events: Vec<ExtensionModelEvent>,
+}
+
+impl<'a>
+    TryFrom<(
+        &UpdateHostWindowRequest,
+        &ExtensionModel,
+        &'a ExtensionRequest,
+    )> for HostUpdateOutcome<'a>
+{
+    type Error = ExtensionApiError;
+
+    fn try_from(
+        (patch, model, pending): (
+            &UpdateHostWindowRequest,
+            &ExtensionModel,
+            &'a ExtensionRequest,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let id = patch.window_id;
         let before = model
             .windows
             .iter()
@@ -93,7 +137,7 @@ impl WindowUpdateOutcome<'_> {
             .cloned()
             .ok_or_else(|| ExtensionApiError::new("window_not_found", "window is unavailable"))?;
         let mut after = before.clone();
-        WindowUpdatePatch(self.0).apply_to(&mut after);
+        WindowUpdatePatch(patch).apply_to(&mut after);
         let events = VirtualWindowView::events_since(&before, &after);
         let tabs = model
             .tabs
@@ -108,7 +152,11 @@ impl WindowUpdateOutcome<'_> {
             &pending.request,
             &pending.authorization,
         );
-        Ok((value, events))
+        Ok(Self {
+            _request: pending,
+            value,
+            events,
+        })
     }
 }
 
@@ -139,7 +187,7 @@ fn update(
         let patch = windows
             .p0()
             .resolve_id(method.window_id, &pending.request.caller_context, &model)
-            .and_then(|id| WindowUpdateOutcome::build(id, &method.update_info));
+            .and_then(|id| UpdateHostWindowRequest::try_from((id, &method.update_info)));
         let patch = match patch {
             Ok(patch) => patch,
             Err(error) => {
@@ -182,39 +230,32 @@ fn update(
             let (_, _, mut snapshot, tabs, _) = virtual_windows
                 .get_mut(target_entity)
                 .expect("known window");
-            let (after, emitted, fallback) =
-                WindowUpdateOutcome(&patch).apply_virtual(id, &mut snapshot, &model);
-            if let Some(fallback) = fallback {
+            let outcome =
+                VirtualUpdateOutcome::from((&patch, id, &mut *snapshot, tabs, *model, pending));
+            if let Some(fallback) = outcome.fallback_focus {
                 last_focused.0 = (fallback >= 0).then_some(fallback);
             }
-            let result = VirtualWindowView::disclosed_value(
-                &after,
-                VirtualWindowTabView(tabs).snapshots(&model),
-                true,
-                &pending.request,
-                &pending.authorization,
-            );
-            for event in emitted {
+            for event in outcome.events {
                 virtual_events.write(VirtualWindowModelEvent {
-                    owner: caller_id.to_string(),
+                    owner: outcome.owner.to_string(),
                     event,
                 });
             }
             commands
                 .entity(entity)
-                .insert(ExtensionResponse(Ok(result)));
+                .insert(ExtensionResponse(Ok(outcome.result)));
             continue;
         }
-        let response = match WindowUpdateOutcome(&patch).apply_host(id, &model, pending) {
-            Ok((value, emitted)) => {
+        let response = match HostUpdateOutcome::try_from((&patch, *model, pending)) {
+            Ok(outcome) => {
                 if patch.focused == Some(true) {
                     last_focused.0 = Some(id);
                 }
-                for event in emitted {
+                for event in outcome.events {
                     events.write(event);
                 }
                 update_host_window.write(patch);
-                Ok(value)
+                Ok(outcome.value)
             }
             Err(error) => Err(error),
         };

@@ -250,7 +250,6 @@ ref_wrapper|vmux_extension::host::capability::CapabilityIndex
 ref_wrapper|vmux_extension::host::load::PreparedRuntimeView
 ref_wrapper|vmux_extension::host::model::ExtensionIdCounter
 ref_wrapper|vmux_extension::host::project::diff::ExtensionModelDiff
-ref_wrapper|vmux_extension::host::tabs::ExtensionTabs
 ref_wrapper|vmux_extension::host::windows::read::HostWindowRead
 ref_wrapper|vmux_extension::host::windows::snapshot::VirtualWindowView
 ref_wrapper|vmux_extension::host::windows::urls::CloseWindowMatch
