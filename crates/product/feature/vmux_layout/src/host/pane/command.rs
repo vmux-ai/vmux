@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -33,49 +33,35 @@ pub enum PaneArrangement {
     MirrorVertical,
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    direction = {
+        "open_in_pane_top" => PaneDirection::Top,
+        "open_in_pane_right" => PaneDirection::Right,
+        "open_in_pane_bottom" => PaneDirection::Bottom,
+        "open_in_pane_left" => PaneDirection::Left,
+    }
+)]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub direction: PaneDirection,
+    #[command(default = PaneTarget::NewSplit)]
     pub target: PaneTarget,
+    #[command(default = PaneOpenMode::NewStack)]
     pub mode: PaneOpenMode,
     pub url: Option<String>,
 }
 
-impl TryFrom<&CommandInvocation> for OpenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        let args = vmux_command::CommandArguments(invocation);
-        let direction = match invocation.id.as_str() {
-            "open_in_pane_top" => PaneDirection::Top,
-            "open_in_pane_right" => PaneDirection::Right,
-            "open_in_pane_bottom" => PaneDirection::Bottom,
-            "open_in_pane_left" => PaneDirection::Left,
-            _ => return Err(()),
-        };
-        Ok(Self {
-            direction,
-            target: args.get("target").unwrap_or(PaneTarget::NewSplit),
-            mode: args.get("mode").unwrap_or(PaneOpenMode::NewStack),
-            url: args.get("url"),
-        })
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("close_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-impl TryFrom<&CommandInvocation> for CloseRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "close_pane").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    "toggle_pane" => Self::next(),
+    "select_pane_left" => Self::direction(PaneDirection::Left),
+    "select_pane_right" => Self::direction(PaneDirection::Right),
+    "select_pane_up" => Self::direction(PaneDirection::Top),
+    "select_pane_down" => Self::direction(PaneDirection::Bottom),
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusRequest {
     pub direction: Option<PaneDirection>,
@@ -93,43 +79,25 @@ impl FocusRequest {
     }
 }
 
-impl TryFrom<&CommandInvocation> for FocusRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "toggle_pane" => Ok(Self::next()),
-            "select_pane_left" => Ok(Self::direction(PaneDirection::Left)),
-            "select_pane_right" => Ok(Self::direction(PaneDirection::Right)),
-            "select_pane_up" => Ok(Self::direction(PaneDirection::Top)),
-            "select_pane_down" => Ok(Self::direction(PaneDirection::Bottom)),
-            _ => Err(()),
-        }
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    "swap_pane_prev" => Self(PaneArrangement::SwapPrevious),
+    "swap_pane_next" => Self(PaneArrangement::SwapNext),
+    "rotate_forward" => Self(PaneArrangement::RotateForward),
+    "rotate_backward" => Self(PaneArrangement::RotateBackward),
+    "mirror_panes" => Self(PaneArrangement::MirrorAuto),
+    "mirror_panes_horizontal" => Self(PaneArrangement::MirrorHorizontal),
+    "mirror_panes_vertical" => Self(PaneArrangement::MirrorVertical),
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArrangeRequest(pub PaneArrangement);
 
-impl TryFrom<&CommandInvocation> for ArrangeRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "swap_pane_prev" => Ok(Self(PaneArrangement::SwapPrevious)),
-            "swap_pane_next" => Ok(Self(PaneArrangement::SwapNext)),
-            "rotate_forward" => Ok(Self(PaneArrangement::RotateForward)),
-            "rotate_backward" => Ok(Self(PaneArrangement::RotateBackward)),
-            "mirror_panes" => Ok(Self(PaneArrangement::MirrorAuto)),
-            "mirror_panes_horizontal" => Ok(Self(PaneArrangement::MirrorHorizontal)),
-            "mirror_panes_vertical" => Ok(Self(PaneArrangement::MirrorVertical)),
-            _ => Err(()),
-        }
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    "equalize_pane_size" => Self::equalize(),
+    "resize_pane_left" => Self::direction(PaneDirection::Left),
+    "resize_pane_right" => Self::direction(PaneDirection::Right),
+    "resize_pane_up" => Self::direction(PaneDirection::Top),
+    "resize_pane_down" => Self::direction(PaneDirection::Bottom),
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResizeRequest {
     pub direction: Option<PaneDirection>,
@@ -147,29 +115,6 @@ impl ResizeRequest {
     }
 }
 
-impl TryFrom<&CommandInvocation> for ResizeRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "equalize_pane_size" => Ok(Self::equalize()),
-            "resize_pane_left" => Ok(Self::direction(PaneDirection::Left)),
-            "resize_pane_right" => Ok(Self::direction(PaneDirection::Right)),
-            "resize_pane_up" => Ok(Self::direction(PaneDirection::Top)),
-            "resize_pane_down" => Ok(Self::direction(PaneDirection::Bottom)),
-            _ => Err(()),
-        }
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("zoom_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleZoomRequest;
-
-impl TryFrom<&CommandInvocation> for ToggleZoomRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "zoom_pane").then_some(Self).ok_or(())
-    }
-}

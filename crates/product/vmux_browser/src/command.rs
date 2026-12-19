@@ -3,7 +3,6 @@ use bevy::prelude::*;
 use dispatch::CommandDispatchPlugin;
 use header::HeaderCommandPlugin;
 use side_sheet::SideSheetCommandPlugin;
-use vmux_command::CommandInvocation;
 use vmux_ecs::page::HostHistoryStep;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -39,10 +38,20 @@ impl Plugin for CommandPlugin {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    operation = {
+        "browser_prev_page" => NavigationOperation::Back,
+        "browser_next_page" => NavigationOperation::Forward,
+        "browser_reload" => NavigationOperation::Reload,
+        "browser_hard_reload" => NavigationOperation::HardReload,
+        "browser_stop" => NavigationOperation::Stop,
+    }
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NavigationRequest {
+    #[command(value = NavigationTargetKind::Origin)]
     target_kind: NavigationTargetKind,
+    #[command(caller)]
     target: Entity,
     operation: NavigationOperation,
 }
@@ -80,29 +89,10 @@ impl NavigationRequest {
     }
 }
 
-impl TryFrom<&CommandInvocation> for NavigationRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        let operation = match invocation.id.as_str() {
-            "browser_prev_page" => NavigationOperation::Back,
-            "browser_next_page" => NavigationOperation::Forward,
-            "browser_reload" => NavigationOperation::Reload,
-            "browser_hard_reload" => NavigationOperation::HardReload,
-            "browser_stop" => NavigationOperation::Stop,
-            _ => return Err(()),
-        };
-        Ok(Self {
-            target_kind: NavigationTargetKind::Origin,
-            target: invocation.caller,
-            operation,
-        })
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("open_in_place")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
+    #[command(caller)]
     origin: Entity,
     pub url: Option<String>,
 }
@@ -129,22 +119,16 @@ impl OpenRequestOps<'_> {
     }
 }
 
-impl TryFrom<&CommandInvocation> for OpenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "open_in_place")
-            .then(|| Self {
-                origin: invocation.caller,
-                url: vmux_command::CommandArguments(invocation).get("url"),
-            })
-            .ok_or(())
+#[vmux_command::command(
+    change = {
+        "browser_zoom_in" => ZoomChange::In,
+        "browser_zoom_out" => ZoomChange::Out,
+        "browser_zoom_reset" => ZoomChange::Reset,
     }
-}
-
-#[vmux_command::command(message)]
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZoomRequest {
+    #[command(caller)]
     origin: Entity,
     change: ZoomChange,
 }
@@ -165,26 +149,10 @@ impl ZoomRequest {
     }
 }
 
-impl TryFrom<&CommandInvocation> for ZoomRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        let change = match invocation.id.as_str() {
-            "browser_zoom_in" => ZoomChange::In,
-            "browser_zoom_out" => ZoomChange::Out,
-            "browser_zoom_reset" => ZoomChange::Reset,
-            _ => return Err(()),
-        };
-        Ok(Self {
-            origin: invocation.caller,
-            change,
-        })
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("browser_dev_tools")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShowDevToolsRequest {
+    #[command(caller)]
     origin: Entity,
 }
 
@@ -193,18 +161,6 @@ impl ShowDevToolsRequest {
         Self {
             origin: Entity::PLACEHOLDER,
         }
-    }
-}
-
-impl TryFrom<&CommandInvocation> for ShowDevToolsRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "browser_dev_tools")
-            .then_some(Self {
-                origin: invocation.caller,
-            })
-            .ok_or(())
     }
 }
 

@@ -1,7 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
-use vmux_command::{CommandInvocation, CommandRuntimePlugin, ReadCommandRequests};
+#[cfg(test)]
+use vmux_command::CommandInvocation;
+use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
 use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
@@ -242,49 +244,19 @@ fn ensure_bootstrap(
     layout.write(LayoutRestoreRequest);
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("open_in_new_space")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("space_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct CommandBarSpaceOpenRequest;
 
-#[vmux_command::command(message)]
+#[vmux_command::command("space_toggle_offline")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ToggleOfflineRequest;
-
-impl TryFrom<&CommandInvocation> for ToggleOfflineRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "space_toggle_offline")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-impl TryFrom<&CommandInvocation> for CommandBarSpaceOpenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "space_open").then_some(Self).ok_or(())
-    }
-}
-
-impl TryFrom<&CommandInvocation> for OpenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "open_in_new_space")
-            .then(|| Self {
-                url: vmux_command::CommandArguments(invocation).get("url"),
-            })
-            .ok_or(())
-    }
-}
 
 fn update_effective_startup(
     settings: Option<Res<AppSettings>>,

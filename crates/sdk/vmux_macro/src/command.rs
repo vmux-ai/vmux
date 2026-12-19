@@ -1,128 +1,192 @@
-use heck::ToSnakeCase;
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::parse::{Parse, ParseStream};
-use syn::{Data, DeriveInput, Fields, Ident, LitStr, Path, Token, parse_quote};
+use syn::{DeriveInput, parse_quote};
 
-struct Args {
-    id: Option<LitStr>,
-    owner: Path,
-    message: bool,
-    binding: bool,
-}
+use expand::{
+    expand_direct_mapping, expand_field_mapping, expand_single_message, expand_unit_binding,
+    reject_decode_or_owner,
+};
+use parse::{Args, CommandKind};
 
-impl Parse for Args {
-    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let mut id = None;
-        let mut owner = None;
-        let mut message = false;
-        let mut binding = false;
-        while !input.is_empty() {
-            let key: Ident = input.parse()?;
-            if key == "message" && !input.peek(Token![=]) {
-                message = true;
-            } else if key == "binding" && !input.peek(Token![=]) {
-                binding = true;
-            } else {
-                input.parse::<Token![=]>()?;
-                match key.to_string().as_str() {
-                    "id" => id = Some(input.parse()?),
-                    "owner" => owner = Some(input.parse()?),
-                    _ => return Err(syn::Error::new_spanned(key, "unknown command option")),
-                }
-            }
-            if !input.is_empty() {
-                input.parse::<Token![,]>()?;
-            }
-        }
-        Ok(Self {
-            id,
-            owner: owner.unwrap_or_else(|| parse_quote!(crate::Feature)),
-            message,
-            binding,
-        })
-    }
-}
+mod expand;
+mod parse;
 
-pub(crate) fn expand(args: TokenStream, mut input: DeriveInput) -> syn::Result<TokenStream> {
+pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<TokenStream> {
     let args = syn::parse2::<Args>(args)?;
+    reject_decode_or_owner(&args, &input.ident)?;
     let ident = &input.ident;
-    let owner = args.owner;
-    if args.message && args.binding {
-        return Err(syn::Error::new_spanned(
-            ident,
-            "command cannot be both message and binding",
-        ));
+    let owner = args
+        .owner
+        .clone()
+        .unwrap_or_else(|| parse_quote!(crate::Feature));
+    match args.kind {
+        CommandKind::ManualMessage => {
+            if !input.generics.params.is_empty() {
+                return Err(syn::Error::new_spanned(
+                    &input.generics,
+                    "command messages cannot be generic",
+                ));
+            }
+            Ok(quote! {
+                #input
+
+                ::vmux_command::__private::inventory::submit! {
+                    ::vmux_command::__private::CommandMessageRegistration::of::<#ident, #owner>()
+                }
+            })
+        }
+        CommandKind::ManualBinding => {
+            if !input.generics.params.is_empty() {
+                return Err(syn::Error::new_spanned(
+                    &input.generics,
+                    "command bindings cannot be generic",
+                ));
+            }
+            Ok(quote! {
+                #input
+
+                ::vmux_command::__private::inventory::submit! {
+                    ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(::core::option::Option::None)
+                }
+
+                ::vmux_feature::__private::inventory::submit! {
+                    ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::None)
+                }
+            })
+        }
+        CommandKind::UnitBinding => expand_unit_binding(args, input, owner),
+        CommandKind::SingleMessage => expand_single_message(args, input, owner),
+        CommandKind::DirectMapping => expand_direct_mapping(args, input, owner),
+        CommandKind::FieldMapping => expand_field_mapping(args, input, owner),
     }
-    if args.message {
-        if !input.generics.params.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &input.generics,
-                "command messages cannot be generic",
-            ));
-        }
-        return Ok(quote! {
-            #input
+}
 
-            ::vmux_command::__private::inventory::submit! {
-                ::vmux_command::__private::CommandMessageRegistration::of::<#ident, #owner>()
-            }
-        });
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::quote;
+    use syn::parse_quote;
+
+    #[test]
+    fn expands_single_unit_command_message() {
+        let input: DeriveInput = parse_quote! {
+            pub struct CloseRequest;
+        };
+        let output = expand(quote!("close_pane"), input).unwrap().to_string();
+
+        assert!(
+            output.contains("TryFrom < & :: vmux_command :: CommandInvocation > for CloseRequest")
+        );
+        assert!(output.contains("invocation . id != \"close_pane\""));
+        assert!(output.contains("CommandMessageRegistration :: of_ids :: < CloseRequest , crate :: Feature > (& [\"close_pane\"])"));
     }
-    if args.binding {
-        if !input.generics.params.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &input.generics,
-                "command bindings cannot be generic",
-            ));
-        }
-        return Ok(quote! {
-            #input
 
-            ::vmux_command::__private::inventory::submit! {
-                ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(::core::option::Option::None)
+    #[test]
+    fn expands_argument_and_caller_and_value_fields_and_strips_field_attrs() {
+        let input: DeriveInput = parse_quote! {
+            pub struct OpenRequest {
+                #[command(caller)]
+                origin: Entity,
+                pub url: Option<String>,
+                pub count: u32,
+                #[command(default = PaneTarget::NewSplit)]
+                pub target: PaneTarget,
+                #[command(value = OpenPolicy::ReplaceStartup)]
+                pub policy: OpenPolicy,
             }
+        };
+        let output = expand(quote!("open_in_place"), input).unwrap().to_string();
 
-            ::vmux_feature::__private::inventory::submit! {
-                ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::None)
-            }
-        });
+        assert!(!output.contains("# [command"));
+        assert!(output.contains("origin : invocation . caller"));
+        assert!(
+            output.contains(
+                "url : :: vmux_command :: CommandArguments (invocation) . get (\"url\") ,"
+            )
+        );
+        assert!(output.contains("count : :: vmux_command :: CommandArguments (invocation) . get (\"count\") . ok_or (()) ?"));
+        assert!(output.contains("target : :: vmux_command :: CommandArguments (invocation) . get (\"target\") . unwrap_or_else (|| PaneTarget :: NewSplit)"));
+        assert!(output.contains("policy : OpenPolicy :: ReplaceStartup"));
     }
-    if !matches!(&input.data, Data::Struct(data) if matches!(data.fields, Fields::Unit)) {
-        return Err(syn::Error::new_spanned(
-            &input,
-            "command bindings must be unit structs",
-        ));
+
+    #[test]
+    fn expands_direct_multi_id_mapping_with_literals_and_paths() {
+        let input: DeriveInput = parse_quote! {
+            struct OpenStatusPickerRequest(CommandBarPicker);
+        };
+        let output = expand(
+            quote!(
+                EditorPicker::ENCODING => Self(CommandBarPicker::new(EditorPicker::ENCODING)),
+                "browser_open_goto_line" => Self(CommandBarPicker::new("browser_open_goto_line")),
+            ),
+            input,
+        )
+        .unwrap()
+        .to_string();
+
+        assert!(output.contains("match invocation . id . as_str ()"));
+        assert!(output.contains("EditorPicker :: ENCODING => :: core :: result :: Result :: Ok"));
+        assert!(output.contains("\"browser_open_goto_line\" => :: core :: result :: Result :: Ok"));
+        assert!(output.contains("of_ids :: < OpenStatusPickerRequest , crate :: Feature > (& [EditorPicker :: ENCODING , \"browser_open_goto_line\"])"));
     }
-    let id = args.id.unwrap_or_else(|| {
-        let mut name = ident.to_string();
-        for suffix in ["Request", "Binding"] {
-            if let Some(value) = name.strip_suffix(suffix) {
-                name = value.to_string();
-                break;
+
+    #[test]
+    fn expands_field_mapping_with_caller_and_defaults() {
+        let input: DeriveInput = parse_quote! {
+            pub struct NavigationRequest {
+                #[command(value = NavigationTargetKind::Origin)]
+                target_kind: NavigationTargetKind,
+                #[command(caller)]
+                target: Entity,
+                operation: NavigationOperation,
             }
-        }
-        LitStr::new(&name.to_snake_case(), ident.span())
-    });
-    input
-        .attrs
-        .push(parse_quote!(#[derive(::bevy_ecs::prelude::Component)]));
-    let (impl_generics, type_generics, where_clause) = input.generics.split_for_impl();
-    Ok(quote! {
-        #input
+        };
+        let output = expand(
+            quote!(
+                operation = {
+                    "browser_prev_page" => NavigationOperation::Back,
+                    "browser_reload" => NavigationOperation::Reload,
+                }
+            ),
+            input,
+        )
+        .unwrap()
+        .to_string();
 
-        impl #impl_generics ::vmux_command::CommandBinding for #ident #type_generics #where_clause {
-            fn for_command(id: &str) -> ::core::option::Option<Self> {
-                (id == #id).then_some(Self)
+        assert!(output.contains("let operation = match invocation . id . as_str ()"));
+        assert!(output.contains("\"browser_prev_page\" => NavigationOperation :: Back"));
+        assert!(output.contains("target_kind : NavigationTargetKind :: Origin"));
+        assert!(output.contains("target : invocation . caller"));
+        assert!(output.contains("of_ids :: < NavigationRequest , crate :: Feature > (& [\"browser_prev_page\" , \"browser_reload\"])"));
+    }
+
+    #[test]
+    fn decode_mode_skips_inventory_registration() {
+        let input: DeriveInput = parse_quote! {
+            struct TuiQuitRequest;
+        };
+        let output = expand(quote!(decode, "quit"), input).unwrap().to_string();
+
+        assert!(
+            output
+                .contains("TryFrom < & :: vmux_command :: CommandInvocation > for TuiQuitRequest")
+        );
+        assert!(!output.contains("inventory :: submit"));
+    }
+
+    #[test]
+    fn rejects_missing_mapped_field_and_invalid_decode_combinations() {
+        let input: DeriveInput = parse_quote! {
+            struct Sample {
+                other: u32,
             }
-        }
+        };
+        assert!(expand(quote!(direction = { "a" => 1 }), input).is_err());
 
-        ::vmux_command::__private::inventory::submit! {
-            ::vmux_command::CommandBindingRegistration::of::<#ident #type_generics, #owner>(::core::option::Option::Some(#id))
-        }
-
-        ::vmux_feature::__private::inventory::submit! {
-            ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::Some(#id))
-        }
-    })
+        let unit: DeriveInput = parse_quote! {
+            struct Sample;
+        };
+        assert!(expand(quote!(decode, owner = crate::Feature, "a"), unit.clone()).is_err());
+        assert!(expand(quote!(decode), unit).is_err());
+    }
 }

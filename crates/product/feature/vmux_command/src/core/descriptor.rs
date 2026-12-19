@@ -98,8 +98,7 @@ impl CommandDefinition {
         self
     }
 
-    #[cfg(test)]
-    pub(super) fn message<T>(self) -> (Self, CommandMessage)
+    pub fn message<T>(self) -> (Self, CommandMessage)
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {

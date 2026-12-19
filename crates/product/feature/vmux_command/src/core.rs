@@ -2,7 +2,7 @@
 pub use definition::CommandMessageRegistration;
 pub use definition::{
     BindCommands, CommandBinding, CommandBindingRegistration, CommandDefinition, CommandDispatch,
-    CommandInvocation, CommandMcp, CommandRuntimePlugin, CommandShortcut,
+    CommandInvocation, CommandMcp, CommandMessage, CommandRuntimePlugin, CommandShortcut,
     DispatchCommandInvocations, ReadCommandRequests, WriteCommandBarSnapshots,
     WriteCommandRequests,
 };

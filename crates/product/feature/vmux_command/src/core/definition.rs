@@ -107,7 +107,7 @@ pub struct CommandInvocation {
 
 #[derive(Component, Clone, Copy)]
 #[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct CommandMessage(pub(super) fn(&CommandInvocation, &mut Commands));
+pub struct CommandMessage(pub(super) fn(&CommandInvocation, &mut Commands));
 
 pub trait CommandBinding: Bundle + Sized {
     fn for_command(id: &str) -> Option<Self>;
@@ -141,6 +141,7 @@ inventory::collect!(CommandBindingRegistration);
 pub struct CommandMessageRegistration {
     #[allow(unknown_lints, vmux_ecs_ownership)]
     owner: fn() -> FeatureId,
+    ids: Option<&'static [&'static str]>,
     #[allow(unknown_lints, vmux_ecs_ownership)]
     message: fn(&CommandDefinition) -> Option<CommandMessage>,
 }
@@ -152,7 +153,19 @@ impl CommandMessageRegistration {
     {
         Self {
             owner: FeatureId::of::<M>,
+            ids: None,
             message: Self::message::<T>,
+        }
+    }
+
+    pub const fn of_ids<T, M: manifest::FeatureManifestSource>(ids: &'static [&'static str]) -> Self
+    where
+        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
+    {
+        Self {
+            owner: FeatureId::of::<M>,
+            ids: Some(ids),
+            message: |_| Some(CommandMessage::of::<T>()),
         }
     }
 
@@ -200,6 +213,11 @@ fn bind_message(
         };
         for registration in &registrations {
             if (registration.owner)() != *owner {
+                continue;
+            }
+            if let Some(ids) = registration.ids
+                && !ids.contains(&definition.id.as_str())
+            {
                 continue;
             }
             if let Some(message) = (registration.message)(definition) {

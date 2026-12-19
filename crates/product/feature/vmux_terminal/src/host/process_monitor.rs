@@ -6,7 +6,6 @@ use vmux_api::service::{
     ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,
     ProcessSearchRequest, ProcessUsageUiState, ProcessesUiState,
 };
-use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
@@ -87,20 +86,9 @@ pub struct ProcessMonitorView {
 #[derive(Component)]
 struct ProcessMonitorViewDirty;
 
-#[vmux_command::command(message)]
+#[vmux_command::command("service_open")]
 #[derive(Message)]
 struct OpenServicesRequest;
-
-impl TryFrom<&CommandInvocation> for OpenServicesRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "service_open" => Ok(Self),
-            _ => Err(()),
-        }
-    }
-}
 
 fn open_services(
     mut requests: MessageReader<OpenServicesRequest>,

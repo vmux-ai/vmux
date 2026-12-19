@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_command::CommandRuntimePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -22,50 +22,33 @@ impl Plugin for TabCommandPlugin {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("open_in_new_tab")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-impl TryFrom<&CommandInvocation> for OpenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "open_in_new_tab" => Ok(Self {
-                url: vmux_command::CommandArguments(invocation).get("url"),
-            }),
-            _ => Err(()),
-        }
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("new_task")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreateRequest;
 
-impl TryFrom<&CommandInvocation> for CreateRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "new_task").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("close_tab")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-impl TryFrom<&CommandInvocation> for CloseRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "close_tab").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    "next_tab" => Self::sibling(SiblingDirection::Next),
+    "prev_tab" => Self::sibling(SiblingDirection::Previous),
+    "tab_select_1" => Self::index(0),
+    "tab_select_2" => Self::index(1),
+    "tab_select_3" => Self::index(2),
+    "tab_select_4" => Self::index(3),
+    "tab_select_5" => Self::index(4),
+    "tab_select_6" => Self::index(5),
+    "tab_select_7" => Self::index(6),
+    "tab_select_8" => Self::index(7),
+    "tab_select_last" => Self::last(),
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusRequest {
     pub kind: TabFocus,
@@ -98,42 +81,12 @@ impl FocusRequest {
     }
 }
 
-impl TryFrom<&CommandInvocation> for FocusRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "next_tab" => Ok(Self::sibling(SiblingDirection::Next)),
-            "prev_tab" => Ok(Self::sibling(SiblingDirection::Previous)),
-            "tab_select_1" => Ok(Self::index(0)),
-            "tab_select_2" => Ok(Self::index(1)),
-            "tab_select_3" => Ok(Self::index(2)),
-            "tab_select_4" => Ok(Self::index(3)),
-            "tab_select_5" => Ok(Self::index(4)),
-            "tab_select_6" => Ok(Self::index(5)),
-            "tab_select_7" => Ok(Self::index(6)),
-            "tab_select_8" => Ok(Self::index(7)),
-            "tab_select_last" => Ok(Self::last()),
-            _ => Err(()),
-        }
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    "swap_tab_prev" => Self(SiblingDirection::Previous),
+    "swap_tab_next" => Self(SiblingDirection::Next),
+)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveRequest(pub SiblingDirection);
-
-impl TryFrom<&CommandInvocation> for MoveRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        match invocation.id.as_str() {
-            "swap_tab_prev" => Ok(Self(SiblingDirection::Previous)),
-            "swap_tab_next" => Ok(Self(SiblingDirection::Next)),
-            _ => Err(()),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabFocus {

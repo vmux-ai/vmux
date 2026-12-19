@@ -37,10 +37,6 @@ impl EditorPicker {
         CommandBarPicker::new(Self::LINE_ENDING)
     }
 
-    pub(crate) fn from_command(id: &str) -> Option<CommandBarPicker> {
-        Self::owns(id).then(|| CommandBarPicker::new(id))
-    }
-
     pub(crate) fn owns(id: &str) -> bool {
         matches!(
             id,

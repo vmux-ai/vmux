@@ -16,7 +16,7 @@ use shell::WindowShellPlugin;
 #[cfg(test)]
 pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
-use vmux_command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::Active;
 use vmux_ecs::store::StoreAppExt;
 #[cfg(test)]
@@ -98,57 +98,21 @@ impl FocusedWindow<'_, '_> {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("minimize_window")]
 #[derive(Message)]
 struct MinimizeWindowRequest;
 
-impl TryFrom<&CommandInvocation> for MinimizeWindowRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "minimize_window")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("new_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewWindowRequest;
 
-impl TryFrom<&CommandInvocation> for NewWindowRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "new_window").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("close_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseFocusedWindowRequest;
 
-impl TryFrom<&CommandInvocation> for CloseFocusedWindowRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "close_window").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("toggle_fullscreen")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleFullscreenRequest;
-
-impl TryFrom<&CommandInvocation> for ToggleFullscreenRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "toggle_fullscreen")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WindowFocusSet;
