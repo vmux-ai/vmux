@@ -1,15 +1,11 @@
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use serde_json::{Map, Value};
+use serde::Deserialize;
 
-use crate::protocol::{ApiRequest, ExtensionApiError};
+use crate::protocol::ExtensionApiError;
 
-use super::bridge::BridgeAuthorization;
-use super::manager_page::popup;
-use super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
-    VirtualWindowModelEvent,
-};
+use super::method::ExtensionMethodPlugin;
+use super::model::{ExtensionWindowSnapshot, VirtualWindowModelEvent};
+pub(super) use popup_windows::PopupWindows;
 use snapshot::{VirtualWindowSnapshot, VirtualWindowView};
 pub use urls::CloseExtensionWindowRequest;
 use urls::{
@@ -21,6 +17,7 @@ mod create;
 mod create_spec;
 mod lifecycle;
 mod list;
+mod popup_windows;
 mod read;
 mod remove;
 mod resolve;
@@ -29,17 +26,26 @@ mod snapshot;
 mod tests;
 mod update;
 mod urls;
-mod virtual_mutate;
 
 pub(crate) struct ExtensionWindowsPlugin;
 
 impl Plugin for ExtensionWindowsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<ExtensionMethodPlugin>() {
+            app.add_plugins(ExtensionMethodPlugin);
+        }
         app.add_message::<OpenExtensionWindowRequest>()
             .add_message::<CloseExtensionWindowRequest>()
             .add_message::<UpdateHostWindowRequest>()
             .add_message::<VirtualWindowModelEvent>()
-            .add_plugins(lifecycle::LifecyclePlugin);
+            .add_plugins((
+                lifecycle::LifecyclePlugin,
+                read::ReadPlugin,
+                list::ListPlugin,
+                create::CreatePlugin,
+                update::UpdatePlugin,
+                remove::RemovePlugin,
+            ));
     }
 }
 
@@ -48,35 +54,110 @@ pub(super) struct WindowRequestSet;
 
 pub const WINDOW_ID_NONE: i32 = -1;
 pub const WINDOW_ID_CURRENT: i32 = -2;
+pub(super) const FIRST_VIRTUAL_WINDOW_ID: i32 = 1_000_000_000;
+pub(super) const FALLBACK_HOST_WINDOW_ID: i32 = 1;
+pub(super) const MAX_WINDOW_DIMENSION: u32 = 16_384;
 
 #[derive(Component)]
-struct ExtensionWindowSequence(i32);
-
-impl ExtensionWindowSequence {
-    const FIRST_ID: i32 = 1_000_000_000;
-    const FALLBACK_HOST_ID: i32 = 1;
-}
+pub(super) struct ExtensionWindowSequence(pub(super) i32);
 
 impl Default for ExtensionWindowSequence {
     fn default() -> Self {
-        Self(Self::FIRST_ID)
+        Self(FIRST_VIRTUAL_WINDOW_ID)
     }
 }
 
 #[derive(Component, Default)]
-struct LastFocusedExtensionWindow(Option<i32>);
+pub(super) struct LastFocusedExtensionWindow(pub(super) Option<i32>);
 
 #[derive(Component)]
-struct VirtualExtensionWindow;
+pub(super) struct VirtualExtensionWindow;
 
 #[derive(Component, Clone, Copy, Debug)]
-struct VirtualWindowHost(i32);
+pub(super) struct VirtualWindowHost(pub(super) i32);
 
 #[derive(Component, Clone, Debug)]
-struct VirtualPopupUrl(String);
+pub(super) struct VirtualPopupUrl(pub(super) String);
 
 #[derive(Component, Clone, Debug)]
-struct VirtualWindowOwner(String);
+pub(super) struct VirtualWindowOwner(pub(super) String);
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct WindowQueryOptions {
+    pub(super) populate: bool,
+    pub(super) window_types: Option<Vec<String>>,
+}
+
+impl<'de> Deserialize<'de> for WindowQueryOptions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let populate = map
+            .get("populate")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let window_types = map
+            .get("windowTypes")
+            .and_then(serde_json::Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            });
+        Ok(Self {
+            populate,
+            window_types,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct WindowUpdateInfo {
+    pub(super) left: Option<i32>,
+    pub(super) top: Option<i32>,
+    pub(super) width: Option<u32>,
+    pub(super) height: Option<u32>,
+    pub(super) focused: Option<bool>,
+    pub(super) draw_attention: Option<bool>,
+    pub(super) state: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowUpdateFields {
+    #[serde(default)]
+    left: Option<i32>,
+    #[serde(default)]
+    top: Option<i32>,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    focused: Option<bool>,
+    #[serde(default)]
+    draw_attention: Option<bool>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for WindowUpdateInfo {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let fields: WindowUpdateFields = serde_json::from_value(serde_json::Value::Object(map))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            left: fields.left,
+            top: fields.top,
+            width: fields.width,
+            height: fields.height,
+            focused: fields.focused,
+            draw_attention: fields.draw_attention,
+            state: fields.state,
+        })
+    }
+}
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
 pub struct UpdateHostWindowRequest {
@@ -90,100 +171,7 @@ pub struct UpdateHostWindowRequest {
     pub state: Option<String>,
 }
 
-struct WindowUpdateSpec<'a>(&'a Value);
-
-impl WindowUpdateSpec<'_> {
-    fn parse(&self, window_id: i32) -> Result<UpdateHostWindowRequest, ExtensionApiError> {
-        let Some(fields) = self.0.as_object() else {
-            return Err(ExtensionApiError::new(
-                "invalid_arguments",
-                "updateInfo is invalid",
-            ));
-        };
-        let left = Self::optional_i32(fields, "left")?;
-        let top = Self::optional_i32(fields, "top")?;
-        let width = Self::optional_u32(fields, "width")?;
-        let height = Self::optional_u32(fields, "height")?;
-        let focused = Self::optional_bool(fields, "focused")?;
-        let draw_attention = Self::optional_bool(fields, "drawAttention")?;
-        let state = Self::optional_string(fields, "state")?;
-        let update = UpdateHostWindowRequest {
-            window_id,
-            left,
-            top,
-            width,
-            height,
-            focused,
-            draw_attention,
-            state,
-        };
-        WindowUpdatePatch(&update).validate()?;
-        Ok(update)
-    }
-
-    fn optional_i32(
-        fields: &Map<String, Value>,
-        key: &str,
-    ) -> Result<Option<i32>, ExtensionApiError> {
-        match fields.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(value) => value
-                .as_i64()
-                .and_then(|value| i32::try_from(value).ok())
-                .map(Some)
-                .ok_or_else(|| {
-                    ExtensionApiError::new("invalid_arguments", "updateInfo is invalid")
-                }),
-        }
-    }
-
-    fn optional_u32(
-        fields: &Map<String, Value>,
-        key: &str,
-    ) -> Result<Option<u32>, ExtensionApiError> {
-        match fields.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(value) => value
-                .as_u64()
-                .and_then(|value| u32::try_from(value).ok())
-                .map(Some)
-                .ok_or_else(|| {
-                    ExtensionApiError::new("invalid_arguments", "updateInfo is invalid")
-                }),
-        }
-    }
-
-    fn optional_bool(
-        fields: &Map<String, Value>,
-        key: &str,
-    ) -> Result<Option<bool>, ExtensionApiError> {
-        match fields.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(value) => value.as_bool().map(Some).ok_or_else(|| {
-                ExtensionApiError::new("invalid_arguments", "updateInfo is invalid")
-            }),
-        }
-    }
-
-    fn optional_string(
-        fields: &Map<String, Value>,
-        key: &str,
-    ) -> Result<Option<String>, ExtensionApiError> {
-        match fields.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(value) => value
-                .as_str()
-                .map(|value| Some(value.to_string()))
-                .ok_or_else(|| {
-                    ExtensionApiError::new("invalid_arguments", "updateInfo is invalid")
-                }),
-        }
-    }
-}
-
 struct WindowUpdatePatch<'a>(&'a UpdateHostWindowRequest);
-
-const MAX_WINDOW_DIMENSION: u32 = 16_384;
 
 impl WindowUpdatePatch<'_> {
     fn validate(&self) -> Result<(), ExtensionApiError> {
@@ -292,189 +280,4 @@ pub struct OpenExtensionWindowRequest {
     pub extension_id: String,
     pub urls: Vec<Option<String>>,
     pub window_type: String,
-}
-
-#[derive(SystemParam)]
-pub(super) struct VirtualWindows<'w, 's> {
-    sequence: Single<'w, 's, &'static mut ExtensionWindowSequence>,
-    last_focused: Single<'w, 's, &'static mut LastFocusedExtensionWindow>,
-    windows: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionWindowId,
-            &'static mut VirtualWindowSnapshot,
-            Option<&'static VirtualWindowHost>,
-            &'static VirtualWindowUrls,
-            Option<&'static VirtualPopupUrl>,
-            &'static mut VirtualWindowTabs,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-    owners: Query<'w, 's, &'static VirtualWindowOwner, With<VirtualExtensionWindow>>,
-    open_window: MessageWriter<'w, OpenExtensionWindowRequest>,
-    close_window: MessageWriter<'w, CloseExtensionWindowRequest>,
-    update_host_window: MessageWriter<'w, UpdateHostWindowRequest>,
-    events: MessageWriter<'w, ExtensionModelEvent>,
-    virtual_events: MessageWriter<'w, VirtualWindowModelEvent>,
-    commands: Commands<'w, 's>,
-}
-
-impl VirtualWindows<'_, '_> {
-    pub(super) fn emit_virtual_event(&mut self, owner: &str, event: ExtensionModelEvent) {
-        self.virtual_events.write(VirtualWindowModelEvent {
-            owner: owner.to_string(),
-            event,
-        });
-    }
-
-    pub(super) fn focus_popup(&mut self, id: i32) {
-        let Some((entity, _, snapshot, _, _, _, _)) =
-            self.windows.iter().find(|(_, wid, ..)| wid.0 == id)
-        else {
-            return;
-        };
-        let owner = self.owners.get(entity).ok().map(|o| o.0.clone());
-        let changed = self.last_focused.0 != Some(id) || !snapshot.focused;
-        for (_, wid, mut window, ..) in &mut self.windows {
-            window.focused = wid.0 == id;
-        }
-        self.last_focused.0 = Some(id);
-        if changed {
-            let event = ExtensionModelEvent::WindowFocusChanged { window_id: id };
-            if let Some(owner) = owner {
-                self.emit_virtual_event(&owner, event);
-            } else {
-                self.events.write(event);
-            }
-        }
-    }
-
-    pub(super) fn next_window_id(&mut self) -> i32 {
-        let id = self.sequence.0;
-        self.sequence.0 = id.saturating_add(1).max(ExtensionWindowSequence::FIRST_ID);
-        id
-    }
-
-    pub(super) fn is_owned_by(&self, entity: Entity, caller_id: &str) -> bool {
-        self.owners
-            .get(entity)
-            .is_ok_and(|owner| owner.0 == caller_id)
-    }
-
-    pub(super) fn register_popup(&mut self, url: String, host: &ExtensionWindowSnapshot) -> i32 {
-        let id = self.next_window_id();
-        for (_, _, mut window, ..) in &mut self.windows {
-            window.focused = false;
-        }
-        self.last_focused.0 = Some(id);
-        let mut window = host.clone();
-        window.id = id;
-        window.window_type = "popup".into();
-        window.focused = true;
-        let owner = url::Url::parse(&url)
-            .ok()
-            .filter(|parsed| parsed.scheme() == "chrome-extension")
-            .and_then(|parsed| parsed.host_str().map(str::to_string));
-        let mut entity = self.commands.spawn((
-            Name::new("Extension window"),
-            VirtualExtensionWindow,
-            ExtensionWindowId(id),
-            VirtualWindowSnapshot::from_snapshot(&window),
-            VirtualWindowHost(host.id),
-            VirtualWindowUrls(vec![url.clone()]),
-            VirtualPopupUrl(url),
-            VirtualWindowTabs::default(),
-        ));
-        if let Some(extension_id) = owner.as_deref() {
-            entity.insert(VirtualWindowOwner(extension_id.to_string()));
-        }
-        if let Some(extension_id) = owner.as_deref() {
-            self.emit_virtual_event(extension_id, ExtensionModelEvent::WindowCreated(window));
-            self.emit_virtual_event(
-                extension_id,
-                ExtensionModelEvent::WindowFocusChanged { window_id: id },
-            );
-        } else {
-            self.events
-                .write(ExtensionModelEvent::WindowCreated(window));
-            self.events
-                .write(ExtensionModelEvent::WindowFocusChanged { window_id: id });
-        }
-        id
-    }
-
-    pub(super) fn dismiss_popup(&mut self, id: i32, model: &ExtensionModel) {
-        let Some((entity, _, snapshot, host, ..)) =
-            self.windows.iter().find(|(_, wid, ..)| wid.0 == id)
-        else {
-            return;
-        };
-        let owner = self.owners.get(entity).ok().map(|o| o.0.clone());
-        let focused = snapshot.focused;
-        let host_window_id = host.map(|host| host.0);
-        self.commands.entity(entity).despawn();
-        if let Some(owner) = owner.as_deref() {
-            self.emit_virtual_event(owner, ExtensionModelEvent::WindowRemoved { window_id: id });
-        } else {
-            self.events
-                .write(ExtensionModelEvent::WindowRemoved { window_id: id });
-        }
-        if focused {
-            let fallback = Self::focus_fallback(host_window_id, model);
-            self.last_focused.0 = (fallback >= 0).then_some(fallback);
-            let event = ExtensionModelEvent::WindowFocusChanged {
-                window_id: fallback,
-            };
-            if let Some(owner) = owner.as_deref() {
-                self.emit_virtual_event(owner, event);
-            } else {
-                self.events.write(event);
-            }
-        }
-    }
-
-    pub(super) fn has_popup(&self, id: i32, extension_id: &str) -> bool {
-        self.windows
-            .iter()
-            .find(|(_, wid, ..)| wid.0 == id)
-            .is_some_and(|(_, _, snapshot, _, _, popup_url, _)| {
-                snapshot.window_type == "popup"
-                    && popup_url.is_some_and(|url| popup::PopupUrl(&url.0).owned_by(extension_id))
-            })
-    }
-
-    pub(super) fn dispatch(
-        &mut self,
-        request: &ApiRequest,
-        model: &ExtensionModel,
-        authorization: &BridgeAuthorization,
-    ) -> Result<(Value, bool), ExtensionApiError> {
-        match request.method.as_str() {
-            "get" => self
-                .get(request, model, authorization)
-                .map(|value| (value, false)),
-            "getCurrent" => self
-                .get_current(request, model, authorization)
-                .map(|value| (value, false)),
-            "getLastFocused" => self
-                .get_last_focused(request, model, authorization)
-                .map(|value| (value, false)),
-            "getAll" => self
-                .get_all(request, model, authorization)
-                .map(|value| (value, false)),
-            "create" => self
-                .create(request, model, authorization)
-                .map(|value| (value, true)),
-            "update" => self
-                .update(request, model, authorization)
-                .map(|value| (value, false)),
-            "remove" => self.remove(request, model).map(|value| (value, true)),
-            _ => Err(ExtensionApiError::new(
-                "unsupported_api",
-                format!("windows.{} is not supported", request.method),
-            )),
-        }
-    }
 }

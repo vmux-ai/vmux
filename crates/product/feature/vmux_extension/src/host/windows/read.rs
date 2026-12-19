@@ -1,12 +1,41 @@
 use std::collections::HashSet;
 
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use serde::Deserialize;
 use serde_json::Value;
 
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
-use super::super::model::ExtensionModel;
-use super::{VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowView, VirtualWindows};
+use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::model::{ExtensionModel, ExtensionWindowId};
+use super::resolve::WindowLookup;
+use super::{
+    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabSync, VirtualWindowTabView,
+    VirtualWindowTabs, VirtualWindowView, WindowQueryOptions,
+};
+
+pub(super) struct ReadPlugin;
+
+impl Plugin for ReadPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (get, get_current).in_set(ExtensionApiSet::Handle));
+    }
+}
+
+#[crate::method("windows.get", positional)]
+#[derive(Component, Clone, Debug, Deserialize)]
+struct GetMethod {
+    window_id: i32,
+    #[serde(default)]
+    options: Option<WindowQueryOptions>,
+}
+
+#[crate::method("windows.getCurrent")]
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+#[serde(transparent)]
+struct GetCurrentMethod(WindowQueryOptions);
 
 struct HostWindowRead<'a>(&'a ExtensionModel);
 
@@ -14,7 +43,7 @@ impl HostWindowRead<'_> {
     fn value(
         self,
         id: i32,
-        options: Option<&Value>,
+        options: Option<&WindowQueryOptions>,
         populate: bool,
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
@@ -50,69 +79,53 @@ impl HostWindowRead<'_> {
     }
 }
 
-impl VirtualWindows<'_, '_> {
-    pub(super) fn get(
-        &mut self,
-        request: &ApiRequest,
-        model: &ExtensionModel,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let id = request
-            .argument(0)
-            .and_then(Value::as_i64)
-            .and_then(|id| i32::try_from(id).ok())
-            .ok_or_else(|| ExtensionApiError::new("invalid_arguments", "windowId is required"))?;
-        let options = request.argument(1);
-        let id = self.resolve_id(id, &request.caller_context, model)?;
-        let id = self.resolve_native_alias(id, model)?;
-        self.value_by_id(id, options, model, request, authorization)
-    }
+#[derive(SystemParam)]
+pub(super) struct WindowRead<'w, 's> {
+    pub(super) lookup: WindowLookup<'w, 's>,
+    tabs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ExtensionWindowId,
+            Option<&'static VirtualPopupUrl>,
+            &'static mut VirtualWindowTabs,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+}
 
-    pub(super) fn get_current(
-        &mut self,
-        request: &ApiRequest,
-        model: &ExtensionModel,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let id = self
-            .current_id(&request.caller_context, model)
-            .ok_or_else(|| {
-                ExtensionApiError::new("window_not_found", "current window is unavailable")
-            })?;
-        self.value_by_id(id, request.argument(0), model, request, authorization)
-    }
-
+impl WindowRead<'_, '_> {
     pub(super) fn value_by_id(
         &mut self,
         id: i32,
-        options: Option<&Value>,
+        options: Option<&WindowQueryOptions>,
         model: &ExtensionModel,
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> Result<Value, ExtensionApiError> {
-        let populate = options
-            .and_then(|options| options.get("populate"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let populate = options.is_some_and(|options| options.populate);
         let mut claimed: HashSet<i32> = self
-            .windows
+            .tabs
             .iter()
             .filter(|(_, wid, ..)| wid.0 != id)
-            .flat_map(|(_, _, _, _, _, _, tabs)| tabs.0.iter().copied())
+            .flat_map(|(_, _, _, tabs)| tabs.0.iter().copied())
             .collect();
-        if let Some((entity, _, snapshot, _, urls, popup_url, mut tabs)) =
-            self.windows.iter_mut().find(|(_, wid, ..)| wid.0 == id)
+        if let Some((entity, _, snapshot, urls, owner)) =
+            self.lookup.windows.iter().find(|(_, wid, ..)| wid.0 == id)
         {
-            if !self
-                .owners
-                .get(entity)
-                .is_ok_and(|o| o.0 == request.caller_context.extension_id())
-            {
+            if !owner.is_some_and(|owner| owner.0 == request.caller_context.extension_id()) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
                     "extension window is unavailable",
                 ));
             }
+            let Ok((_, _, popup_url, mut tabs)) = self.tabs.get_mut(entity) else {
+                return Err(ExtensionApiError::new(
+                    "window_not_found",
+                    "extension window is unavailable",
+                ));
+            };
             VirtualWindowTabSync(&mut tabs).refresh(
                 id,
                 &urls.0,
@@ -120,7 +133,7 @@ impl VirtualWindows<'_, '_> {
                 model,
                 &mut claimed,
             );
-            let materialized = VirtualWindowView(&snapshot).to_snapshot(id);
+            let materialized = VirtualWindowView(snapshot).to_snapshot(id);
             if !VirtualWindowView::matches_type(&materialized, options) {
                 return Err(ExtensionApiError::new(
                     "window_not_found",
@@ -136,5 +149,55 @@ impl VirtualWindows<'_, '_> {
             ));
         }
         HostWindowRead(model).value(id, options, populate, request, authorization)
+    }
+}
+
+fn get(
+    requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
+    model: Single<&ExtensionModel>,
+    mut reader: WindowRead,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let result = reader
+            .lookup
+            .resolve_id(method.window_id, &pending.request.caller_context, &model)
+            .and_then(|id| reader.lookup.resolve_native_alias(id, &model))
+            .and_then(|id| {
+                reader.value_by_id(
+                    id,
+                    method.options.as_ref(),
+                    &model,
+                    &pending.request,
+                    &pending.authorization,
+                )
+            });
+        commands.entity(entity).insert(ExtensionResponse(result));
+    }
+}
+
+fn get_current(
+    requests: Query<(Entity, &ExtensionRequest, &GetCurrentMethod), Added<GetCurrentMethod>>,
+    model: Single<&ExtensionModel>,
+    mut reader: WindowRead,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let result = reader
+            .lookup
+            .current_id(&pending.request.caller_context, &model)
+            .ok_or_else(|| {
+                ExtensionApiError::new("window_not_found", "current window is unavailable")
+            })
+            .and_then(|id| {
+                reader.value_by_id(
+                    id,
+                    Some(&method.0),
+                    &model,
+                    &pending.request,
+                    &pending.authorization,
+                )
+            });
+        commands.entity(entity).insert(ExtensionResponse(result));
     }
 }

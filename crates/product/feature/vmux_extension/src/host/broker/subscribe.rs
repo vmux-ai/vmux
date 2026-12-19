@@ -7,11 +7,47 @@ use bevy::prelude::*;
 use crossbeam_channel::RecvTimeoutError;
 use vmux_ecs::JobWake;
 
-use crate::protocol::EventSubscribe;
+use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
 
 use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
+use super::super::method::ExtensionApiSet;
 use super::super::model::ExtensionModel;
-use super::{BridgeOrder, BridgeSubscription, BrokerRecords};
+use super::caller::CallerContextCheck;
+use super::{
+    BridgeFatalReply, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake,
+    MAX_SUBSCRIPTIONS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
+};
+
+pub(super) struct SubscribePlugin;
+
+impl Plugin for SubscribePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (subscribe, unsubscribe, acknowledge).in_set(ExtensionApiSet::Handle),
+        );
+    }
+}
+
+#[derive(Component)]
+pub(super) struct SubscribeRequest {
+    pub(super) extension_id: String,
+    pub(super) session_id: u64,
+    pub(super) subscription: EventSubscribe,
+}
+
+#[derive(Component)]
+pub(super) struct UnsubscribeRequest {
+    pub(super) extension_id: String,
+    pub(super) subscription_id: String,
+    pub(super) caller_context: ExtensionCallerContext,
+}
+
+#[derive(Component)]
+pub(super) struct AckRequest {
+    pub(super) extension_id: String,
+    pub(super) sequence: u64,
+}
 
 #[derive(Component)]
 pub(super) struct ConformanceWakeScheduler {
@@ -102,38 +138,43 @@ impl Drop for ConformanceWakeScheduler {
     }
 }
 
-impl BrokerRecords<'_, '_> {
-    pub(super) fn handle_subscribe(
-        &mut self,
-        server: &ExtensionBridgeServer,
-        session: (&str, u64),
-        subscription: EventSubscribe,
-        model: &ExtensionModel,
-        wake_timer: Option<&mut ConformanceWakeScheduler>,
-        wake: Option<&JobWake>,
-    ) {
-        let (extension_id, session_id) = session;
-        let caller = match Self::validate_caller_context(
-            extension_id,
-            &subscription.caller_context,
-            model,
-        ) {
-            Ok(caller) => caller,
-            Err(error) => {
-                Self::send_fatal_to_session(
-                    server,
-                    extension_id,
-                    session_id,
-                    &error.code,
-                    &error.message,
-                );
-                return;
-            }
-        };
-        let conformance_subscription = subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE
-            && subscription.event == BridgeOrder::MODEL_CHANGED_EVENT
+#[allow(clippy::too_many_arguments)]
+fn subscribe(
+    requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
+    server: Option<Single<&ExtensionBridgeServer>>,
+    model: Single<&ExtensionModel>,
+    mut wake_timer: Option<Single<&mut ConformanceWakeScheduler>>,
+    wake: Option<Res<JobWake>>,
+    mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
+    wakes: Query<&crate::Id, With<ConformanceWake>>,
+    mut fatals: MessageWriter<BridgeFatalReply>,
+    mut resends: MessageWriter<ResendPendingEvents>,
+    mut commands: Commands,
+) {
+    let Some(server) = server else {
+        return;
+    };
+    for (entity, item) in &requests {
+        commands.entity(entity).despawn();
+        let extension_id = item.extension_id.as_str();
+        let session_id = item.session_id;
+        let subscription = &item.subscription;
+        let caller =
+            match CallerContextCheck(&model).validate(extension_id, &subscription.caller_context) {
+                Ok(caller) => caller,
+                Err(error) => {
+                    fatals.write(BridgeFatalReply {
+                        extension_id: extension_id.to_string(),
+                        session_id,
+                        error,
+                    });
+                    continue;
+                }
+            };
+        let conformance_subscription = subscription.namespace == CONFORMANCE_NAMESPACE
+            && subscription.event == MODEL_CHANGED_EVENT
             && wake_timer.is_some()
-            && ExtensionBridge(server)
+            && ExtensionBridge(&server)
                 .authorization(extension_id)
                 .is_some_and(|authorization| authorization.conformance);
         let windows_subscription = subscription.namespace == "windows"
@@ -142,39 +183,105 @@ impl BrokerRecords<'_, '_> {
                 "onCreated" | "onRemoved" | "onFocusChanged" | "onBoundsChanged"
             );
         if !conformance_subscription && !windows_subscription {
-            Self::send_fatal_to_session(
-                server,
-                extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id: extension_id.to_string(),
                 session_id,
-                "unsupported_event",
-                "bridge event is not supported",
-            );
-            return;
+                error: ExtensionApiError::new("unsupported_event", "bridge event is not supported"),
+            });
+            continue;
         }
         let stored = BridgeSubscription {
             context_id: caller.context_id().to_string(),
-            subscription_id: subscription.subscription_id,
-            namespace: subscription.namespace,
-            event: subscription.event,
+            subscription_id: subscription.subscription_id.clone(),
+            namespace: subscription.namespace.clone(),
+            event: subscription.event.clone(),
         };
-        if let Err(error) = self.upsert_subscription(extension_id, stored) {
-            Self::send_fatal_to_session(
-                server,
-                extension_id,
-                session_id,
-                &error.code,
-                &error.message,
-            );
-            return;
+        let mut updated = false;
+        let mut count = 0;
+        for (id, mut existing) in &mut subscriptions {
+            if id.0 != extension_id {
+                continue;
+            }
+            if existing.subscription_id == stored.subscription_id {
+                *existing = stored.clone();
+                updated = true;
+                break;
+            }
+            count += 1;
         }
-        self.resend_pending(server, extension_id);
-        if !conformance_subscription || self.has_wake(extension_id) {
-            return;
+        if !updated {
+            if count >= MAX_SUBSCRIPTIONS {
+                fatals.write(BridgeFatalReply {
+                    extension_id: extension_id.to_string(),
+                    session_id,
+                    error: ExtensionApiError::new(
+                        "subscription_limit",
+                        "extension bridge subscription limit reached",
+                    ),
+                });
+                continue;
+            }
+            commands.spawn((
+                Name::new("Extension bridge subscription"),
+                crate::Id(extension_id.into()),
+                stored,
+            ));
         }
-        if let Some(timer) = wake_timer
-            && let Some(deadline) = WakeSchedulerMut(timer).schedule(wake)
+        resends.write(ResendPendingEvents {
+            extension_id: extension_id.to_string(),
+        });
+        if !conformance_subscription || wakes.iter().any(|id| id.0 == extension_id) {
+            continue;
+        }
+        if let Some(timer) = wake_timer.as_deref_mut()
+            && let Some(deadline) = WakeSchedulerMut(timer).schedule(wake.as_deref())
         {
-            self.spawn_wake(extension_id, deadline);
+            commands.spawn((
+                Name::new("Extension conformance wake"),
+                crate::Id(extension_id.into()),
+                ConformanceWake {
+                    deadline: Some(deadline),
+                },
+            ));
+        }
+    }
+}
+
+fn unsubscribe(
+    requests: Query<(Entity, &UnsubscribeRequest), Added<UnsubscribeRequest>>,
+    model: Single<&ExtensionModel>,
+    subscriptions: Query<(Entity, &crate::Id, &BridgeSubscription)>,
+    mut commands: Commands,
+) {
+    for (entity, item) in &requests {
+        commands.entity(entity).despawn();
+        let Ok(caller) =
+            CallerContextCheck(&model).validate(&item.extension_id, &item.caller_context)
+        else {
+            continue;
+        };
+        for (sub_entity, id, subscription) in &subscriptions {
+            if id.0 == item.extension_id
+                && subscription.subscription_id == item.subscription_id
+                && subscription.context_id == caller.context_id()
+            {
+                commands.entity(sub_entity).despawn();
+            }
+        }
+    }
+}
+
+fn acknowledge(
+    requests: Query<(Entity, &AckRequest), Added<AckRequest>>,
+    pending: Query<(Entity, &crate::Id, &PendingBridgeEvent)>,
+    mut commands: Commands,
+) {
+    for (entity, item) in &requests {
+        commands.entity(entity).despawn();
+        for (pending_entity, id, event) in &pending {
+            if id.0 == item.extension_id && event.sequence == item.sequence {
+                commands.entity(pending_entity).despawn();
+            }
         }
     }
 }

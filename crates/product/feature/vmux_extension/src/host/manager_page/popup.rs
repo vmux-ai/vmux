@@ -11,7 +11,7 @@ use vmux_ecs::{KeyboardOwner, UiIpcEventPlugin, UiStateWrite};
 use vmux_layout::{LayoutCef, state::LayoutUiState};
 
 use super::super::model::{ExtensionModel, ExtensionPopup, ExtensionWindowId};
-use super::super::windows::{VirtualWindows, WindowRequestSet};
+use super::super::windows::{PopupWindows, WindowRequestSet};
 
 mod input;
 mod lifecycle;
@@ -89,7 +89,7 @@ struct PopupHost<'w, 's> {
     catalog: crate::Catalog<'w, 's>,
     roots: Query<'w, 's, (Entity, &'static crate::ProfileId), With<crate::host::Binding>>,
     model: Single<'w, 's, &'static ExtensionModel>,
-    virtual_windows: VirtualWindows<'w, 's>,
+    virtual_windows: PopupWindows<'w, 's>,
     commands: Commands<'w, 's>,
 }
 

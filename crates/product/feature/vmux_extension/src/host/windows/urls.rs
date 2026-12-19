@@ -1,12 +1,11 @@
 use std::collections::HashSet;
 
 use bevy::prelude::*;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::protocol::ExtensionApiError;
 
 use super::super::model::{ExtensionModel, ExtensionTabSnapshot};
-use super::VirtualWindows;
 
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
@@ -118,13 +117,12 @@ impl CloseWindowMatch<'_> {
 
 const MAX_CREATE_URLS: usize = 16;
 
-impl VirtualWindows<'_, '_> {
-    pub(super) fn parse_create_urls(
-        fields: &Map<String, Value>,
-        extension_id: &str,
-    ) -> Result<Vec<String>, ExtensionApiError> {
-        match fields.get("url") {
-            Some(Value::String(url)) => Ok(vec![Self::resolve_create_url(url, extension_id)?]),
+pub(super) struct CreateUrlList<'a>(pub(super) &'a str);
+
+impl CreateUrlList<'_> {
+    pub(super) fn parse(&self, raw: Option<&Value>) -> Result<Vec<String>, ExtensionApiError> {
+        match raw {
+            Some(Value::String(url)) => Ok(vec![self.resolve(url)?]),
             Some(Value::Array(values)) => {
                 if values.len() > MAX_CREATE_URLS {
                     return Err(ExtensionApiError::new(
@@ -140,27 +138,26 @@ impl VirtualWindows<'_, '_> {
                             "window URL is invalid",
                         ));
                     };
-                    urls.push(Self::resolve_create_url(url, extension_id)?);
+                    urls.push(self.resolve(url)?);
                 }
                 Ok(urls)
             }
+            None => Ok(Vec::new()),
             Some(_) => Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window URL is invalid",
             )),
-            None => Ok(Vec::new()),
         }
     }
 
-    fn resolve_create_url(url: &str, extension_id: &str) -> Result<String, ExtensionApiError> {
-        let parsed = url::Url::parse(url).or_else(|_| {
-            url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url)
-        });
+    fn resolve(&self, url: &str) -> Result<String, ExtensionApiError> {
+        let parsed = url::Url::parse(url)
+            .or_else(|_| url::Url::parse(&format!("chrome-extension://{}/", self.0))?.join(url));
         let parsed =
             parsed.map_err(|_| ExtensionApiError::new("invalid_url", "window URL is invalid"))?;
         match parsed.scheme() {
             "http" | "https" => {}
-            "chrome-extension" if parsed.host_str() == Some(extension_id) => {}
+            "chrome-extension" if parsed.host_str() == Some(self.0) => {}
             _ => {
                 return Err(ExtensionApiError::new(
                     "invalid_url",

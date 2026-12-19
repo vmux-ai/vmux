@@ -1,11 +1,13 @@
-use bevy::ecs::system::SystemState;
 use bevy::window::WindowResized;
 use bevy_cef::prelude::Receive;
 use serde_json::{Value, json};
 use vmux_ecs::UiEvent;
 
 use crate::host::bridge::BridgeAuthorization;
-use crate::host::model::{ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot};
+use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::model::{
+    ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot, VirtualWindowModelEvent,
+};
 use crate::host::windows::ExtensionWindowsPlugin;
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
 
@@ -114,20 +116,13 @@ impl Fixture {
         }
     }
 
-    fn dispatch(&mut self, method: &str, arguments: Value) -> Value {
-        let model = self
-            .app
+    fn spawn_request(&mut self, method: &str, arguments: Value) -> Entity {
+        self.app
             .world_mut()
-            .query::<&ExtensionModel>()
-            .single(self.app.world())
-            .unwrap()
-            .clone();
-        let mut state = SystemState::<VirtualWindows>::new(self.app.world_mut());
-        let (result, _) = state
-            .get_mut(self.app.world_mut())
-            .unwrap()
-            .dispatch(
-                &ApiRequest {
+            .spawn(ExtensionRequest {
+                extension_id: ID.into(),
+                session_id: 1,
+                request: ApiRequest {
                     request_id: "request".into(),
                     namespace: "windows".into(),
                     method: method.into(),
@@ -138,22 +133,38 @@ impl Fixture {
                         url: None,
                     },
                 },
-                &model,
-                &BridgeAuthorization {
+                authorization: BridgeAuthorization {
                     permissions: ["tabs".to_string()].into(),
                     ..Default::default()
                 },
-            )
+                conformance_enabled: false,
+                send_to_bridge: false,
+            })
+            .id()
+    }
+
+    fn take_response(&mut self, entity: Entity) -> Value {
+        let result = self
+            .app
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .expect("extension response")
+            .0
+            .clone()
             .unwrap();
-        state.apply(self.app.world_mut());
+        self.app.world_mut().entity_mut(entity).despawn();
         result
+    }
+
+    fn dispatch(&mut self, method: &str, arguments: Value) -> Value {
+        let entity = self.spawn_request(method, arguments);
+        self.app.update();
+        self.take_response(entity)
     }
 
     fn open(&mut self, url: &str) -> i32 {
         let result = self.dispatch("create", json!([{ "type": "popup", "url": url }]));
-        let id = result["id"].as_i64().unwrap() as i32;
-        self.app.update();
-        id
+        result["id"].as_i64().unwrap() as i32
     }
 
     fn popup(&mut self) -> Entity {
@@ -334,7 +345,7 @@ fn toolbar_popup_publishes_its_window_lifecycle() {
     let mut cursor = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>()
+        .resource::<Messages<VirtualWindowModelEvent>>()
         .get_cursor();
     fixture.reopen();
     let popup = fixture.popup();
@@ -347,10 +358,11 @@ fn toolbar_popup_publishes_its_window_lifecycle() {
     let messages = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>();
-    assert!(cursor.read(messages).any(
-        |event| matches!(event, ExtensionModelEvent::WindowCreated(window) if window.id == id)
-    ));
+        .resource::<Messages<VirtualWindowModelEvent>>();
+    assert!(cursor.read(messages).any(|entry| {
+        entry.owner == ID
+            && matches!(entry.event, ExtensionModelEvent::WindowCreated(ref window) if window.id == id)
+    }));
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.layout,
         payload: ExtensionPopupCloseRequest,
@@ -359,8 +371,11 @@ fn toolbar_popup_publishes_its_window_lifecycle() {
     let messages = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>();
-    assert!(cursor.read(messages).any(|event| matches!(event, ExtensionModelEvent::WindowRemoved { window_id } if *window_id == id)));
+        .resource::<Messages<VirtualWindowModelEvent>>();
+    assert!(cursor.read(messages).any(|entry| {
+        entry.owner == ID
+            && matches!(entry.event, ExtensionModelEvent::WindowRemoved { window_id } if window_id == id)
+    }));
 }
 
 #[test]
@@ -392,14 +407,14 @@ fn closing_the_parent_returns_window_focus_to_an_existing_window() {
     let mut cursor = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>()
+        .resource::<Messages<VirtualWindowModelEvent>>()
         .get_cursor();
     let _ = cursor
         .read(
             fixture
                 .app
                 .world()
-                .resource::<Messages<ExtensionModelEvent>>(),
+                .resource::<Messages<VirtualWindowModelEvent>>(),
         )
         .count();
     fixture.app.world_mut().despawn(fixture.layout);
@@ -407,10 +422,14 @@ fn closing_the_parent_returns_window_focus_to_an_existing_window() {
     let messages = fixture
         .app
         .world()
-        .resource::<Messages<ExtensionModelEvent>>();
-    let focused = cursor.read(messages).find_map(|event| match event {
-        ExtensionModelEvent::WindowFocusChanged { window_id } => Some(*window_id),
-        _ => None,
+        .resource::<Messages<VirtualWindowModelEvent>>();
+    let focused = cursor.read(messages).find_map(|entry| {
+        (entry.owner == ID)
+            .then_some(&entry.event)
+            .and_then(|event| match event {
+                ExtensionModelEvent::WindowFocusChanged { window_id } => Some(*window_id),
+                _ => None,
+            })
     });
     assert_eq!(focused, Some(2));
 }
@@ -418,15 +437,21 @@ fn closing_the_parent_returns_window_focus_to_an_existing_window() {
 #[test]
 fn requests_in_one_frame_keep_one_popup_entity_and_the_latest_window() {
     let mut fixture = Fixture::new(Some("popup/index.html"));
+    let entities: Vec<_> = ["popup/index.html#/unlock", "authentication/confirm.html"]
+        .into_iter()
+        .map(|path| {
+            fixture.spawn_request(
+                "create",
+                json!([{ "type": "popup", "url": format!("chrome-extension://{ID}/{path}") }]),
+            )
+        })
+        .collect();
+    fixture.app.update();
     let mut latest = 0;
-    for path in ["popup/index.html#/unlock", "authentication/confirm.html"] {
-        let result = fixture.dispatch(
-            "create",
-            json!([{ "type": "popup", "url": format!("chrome-extension://{ID}/{path}") }]),
-        );
+    for entity in entities {
+        let result = fixture.take_response(entity);
         latest = result["id"].as_i64().unwrap() as i32;
     }
-    fixture.app.update();
     let popup = fixture.popup();
     assert_eq!(
         fixture

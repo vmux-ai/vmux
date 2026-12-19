@@ -3,18 +3,20 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use vmux_ecs::{JobWake, SequenceCounter};
 
-use crate::protocol::BridgeClientMessage;
+use crate::protocol::{
+    ApiRequest, ApiResponse, BridgeClientMessage, BridgeServerMessage, ExtensionApiError,
+};
 
-use super::super::access::{AccessSet, BridgeAuthorizationRevoked};
+use super::super::access::BridgeAuthorizationRevoked;
 use super::super::bridge::{BridgeInbound, ExtensionBridge, ExtensionBridgeServer};
-use super::super::capability::CapabilityMatrix;
+use super::super::method::{ExtensionApiSet, ExtensionRequest};
 use super::super::model::ExtensionModel;
-use super::super::windows::VirtualWindows;
-use super::super::{DrainBridgeSet, SyncWindowsSet};
-use super::subscribe::ConformanceWakeScheduler;
+use super::policy::RequestAuthorization;
+use super::subscribe::{AckRequest, SubscribeRequest, UnsubscribeRequest};
 use super::{
-    BridgeOrder, BridgeSubscription, BrokerRecords, CachedBridgeResponse, ConformanceWake,
-    PendingBridgeEvent, SeenBridgeRequest,
+    BridgeFatalReply, BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake,
+    ExtensionEnvironment, MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent,
+    SeenBridgeRequest,
 };
 
 pub(super) struct IngressPlugin;
@@ -23,21 +25,21 @@ impl Plugin for IngressPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                revoke_bridge_state,
-                bevy::ecs::schedule::ApplyDeferred,
-                drain_bridge_requests,
-                bevy::ecs::schedule::ApplyDeferred,
-            )
+            (revoke, ApplyDeferred, drain, ApplyDeferred, accept)
                 .chain()
-                .in_set(DrainBridgeSet)
-                .after(AccessSet)
-                .after(SyncWindowsSet),
+                .in_set(ExtensionApiSet::Ingress),
         );
     }
 }
 
-fn revoke_bridge_state(
+#[derive(Component)]
+struct InboundApiRequest {
+    extension_id: String,
+    session_id: u64,
+    request: ApiRequest,
+}
+
+fn revoke(
     mut revoked: MessageReader<BridgeAuthorizationRevoked>,
     subscriptions: Query<(Entity, &crate::Id), With<BridgeSubscription>>,
     pending: Query<(Entity, &crate::Id), With<PendingBridgeEvent>>,
@@ -80,24 +82,18 @@ fn revoke_bridge_state(
     }
 }
 
-fn drain_bridge_requests(
+fn drain(
     server: Option<Single<&ExtensionBridgeServer>>,
-    broker: Single<(
-        &mut SequenceCounter<BridgeOrder>,
-        &CapabilityMatrix,
-        Option<&mut ConformanceWakeScheduler>,
-    )>,
-    model: Single<&ExtensionModel>,
+    seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
     wake: Option<Res<JobWake>>,
-    mut virtual_windows: VirtualWindows,
-    mut records: BrokerRecords,
+    mut fatals: MessageWriter<BridgeFatalReply>,
+    mut commands: Commands,
 ) {
     let Some(server) = server else {
         return;
     };
-    let (mut order_sequence, matrix, mut wake_timer) = broker.into_inner();
     let bridge = ExtensionBridge(&server);
-    for _ in 0..BridgeOrder::MAX_MESSAGES_PER_UPDATE {
+    for _ in 0..MAX_MESSAGES_PER_UPDATE {
         let Ok(inbound) = bridge.try_recv() else {
             break;
         };
@@ -112,75 +108,176 @@ fn drain_bridge_requests(
             continue;
         }
         if bridge.authorization(&extension_id).is_none() {
-            BrokerRecords::send_fatal_to_session(
-                &server,
-                &extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id,
                 session_id,
-                "unauthorized_extension",
-                "extension association or runtime is no longer authorized",
-            );
+                error: ExtensionApiError::new(
+                    "unauthorized_extension",
+                    "extension association or runtime is no longer authorized",
+                ),
+            });
             continue;
         }
-        records.prune_stale_sessions(&extension_id, session_id);
+        for (entity, id, record) in &seen {
+            if id.0 == extension_id && record.session_id != session_id {
+                commands.entity(entity).despawn();
+            }
+        }
         if context_id != crate::protocol::BRIDGE_CONTEXT_ID
             || context_kind != crate::protocol::ExtensionContextKind::BridgePage
         {
-            BrokerRecords::send_fatal_to_session(
-                &server,
-                &extension_id,
+            fatals.write(BridgeFatalReply {
+                extension_id,
                 session_id,
-                "invalid_context",
-                "bridge caller context is not authorized",
-            );
+                error: ExtensionApiError::new(
+                    "invalid_context",
+                    "bridge caller context is not authorized",
+                ),
+            });
             continue;
         }
         match message {
             BridgeClientMessage::ApiRequest(request) => {
-                records.handle_api_request(
-                    &server,
-                    (&extension_id, session_id),
+                commands.spawn(InboundApiRequest {
+                    extension_id,
+                    session_id,
                     request,
-                    (&model, matrix),
-                    &mut order_sequence,
-                    &mut virtual_windows,
-                );
+                });
             }
             BridgeClientMessage::Subscribe(subscription) => {
-                records.handle_subscribe(
-                    &server,
-                    (&extension_id, session_id),
+                commands.spawn(SubscribeRequest {
+                    extension_id,
+                    session_id,
                     subscription,
-                    &model,
-                    wake_timer.as_deref_mut(),
-                    wake.as_deref(),
-                );
+                });
             }
             BridgeClientMessage::Unsubscribe {
                 subscription_id,
                 caller_context,
             } => {
-                if let Ok(caller) =
-                    BrokerRecords::validate_caller_context(&extension_id, &caller_context, &model)
-                {
-                    records.remove_subscription(
-                        &extension_id,
-                        &subscription_id,
-                        caller.context_id(),
-                    );
-                }
+                commands.spawn(UnsubscribeRequest {
+                    extension_id,
+                    subscription_id,
+                    caller_context,
+                });
             }
             BridgeClientMessage::Ack { sequence } => {
-                records.acknowledge_event(&extension_id, sequence);
+                commands.spawn(AckRequest {
+                    extension_id,
+                    sequence,
+                });
             }
-            BridgeClientMessage::Hello(_) => BrokerRecords::send_fatal_to_session(
-                &server,
-                &extension_id,
-                session_id,
-                "protocol_error",
-                "unexpected bridge message",
-            ),
+            BridgeClientMessage::Hello(_) => {
+                fatals.write(BridgeFatalReply {
+                    extension_id,
+                    session_id,
+                    error: ExtensionApiError::new("protocol_error", "unexpected bridge message"),
+                });
+            }
         }
         vmux_ecs::JobWakeOps::wake_if(wake.as_deref());
         break;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn accept(
+    inbound: Query<(Entity, &InboundApiRequest), Added<InboundApiRequest>>,
+    server: Option<Single<&ExtensionBridgeServer>>,
+    mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
+    model: Single<&ExtensionModel>,
+    cached: Query<(&crate::Id, &CachedBridgeResponse)>,
+    seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
+    mut fatals: MessageWriter<BridgeFatalReply>,
+    mut commands: Commands,
+) {
+    let Some(server) = server else {
+        return;
+    };
+    let bridge = ExtensionBridge(&server);
+    for (entity, item) in &inbound {
+        commands.entity(entity).despawn();
+        let extension_id = item.extension_id.as_str();
+        let session_id = item.session_id;
+        let request = &item.request;
+        let request_id = request.request_id.clone();
+        if let Err(error) = RequestAuthorization(&model).authorize(&server, extension_id, request) {
+            let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
+                bevy::log::warn!("failed to send extension bridge response: {error}");
+            }
+            continue;
+        }
+        let Some(authorization) = bridge.authorization(extension_id) else {
+            fatals.write(BridgeFatalReply {
+                extension_id: extension_id.to_string(),
+                session_id,
+                error: ExtensionApiError::new(
+                    "unauthorized_extension",
+                    "extension authorization is unavailable",
+                ),
+            });
+            continue;
+        };
+        if let Some(response) = cached.iter().find_map(|(id, record)| {
+            (id.0 == extension_id && record.request_id == request_id)
+                .then(|| serde_json::from_str::<BridgeServerMessage>(&record.frame_json).ok())
+                .flatten()
+        }) {
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
+                bevy::log::warn!("failed to send cached extension bridge response: {error}");
+            }
+            continue;
+        }
+        if seen.iter().any(|(_, id, record)| {
+            id.0 == extension_id
+                && record.session_id == session_id
+                && record.request_id == request_id
+        }) {
+            let duplicate = BridgeServerMessage::Response(ApiResponse::failure(
+                request_id,
+                ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
+            ));
+            if let Err(error) = bridge.send_to_session(extension_id, session_id, duplicate) {
+                bevy::log::warn!("failed to send extension bridge response: {error}");
+            }
+            continue;
+        }
+        let mut count = 0;
+        let mut oldest: Option<(u64, Entity)> = None;
+        for (seen_entity, id, record) in &seen {
+            if id.0 == extension_id && record.session_id == session_id {
+                count += 1;
+                if oldest.is_none_or(|(best, _)| record.order < best) {
+                    oldest = Some((record.order, seen_entity));
+                }
+            }
+        }
+        if count >= MAX_SEEN_REQUESTS
+            && let Some((_, old_entity)) = oldest
+        {
+            commands.entity(old_entity).despawn();
+        }
+        let order = vmux_ecs::SequenceCounterMut(&mut order_sequence).next();
+        commands.spawn((
+            Name::new("Extension bridge seen request"),
+            crate::Id(extension_id.into()),
+            SeenBridgeRequest {
+                session_id,
+                request_id,
+                order,
+            },
+        ));
+        commands.spawn((
+            Name::new("Extension API request"),
+            ExtensionRequest {
+                extension_id: extension_id.to_string(),
+                session_id,
+                request: request.clone(),
+                authorization: authorization.clone(),
+                conformance_enabled: ExtensionEnvironment::conformance_enabled(),
+                send_to_bridge: true,
+            },
+        ));
     }
 }

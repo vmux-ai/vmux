@@ -1,11 +1,33 @@
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
 use crate::protocol::{ExtensionApiError, ExtensionCallerContext};
 
-use super::super::model::ExtensionModel;
+use super::super::model::{ExtensionModel, ExtensionWindowId};
 use super::{
-    ExtensionWindowSequence, VirtualWindows, WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowUrlMatch,
+    ExtensionWindowSequence, FALLBACK_HOST_WINDOW_ID, FIRST_VIRTUAL_WINDOW_ID,
+    VirtualExtensionWindow, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowUrls,
+    WINDOW_ID_CURRENT, WINDOW_ID_NONE, WindowUrlMatch,
 };
 
-impl VirtualWindows<'_, '_> {
+#[derive(SystemParam)]
+pub(super) struct WindowLookup<'w, 's> {
+    sequence: Single<'w, 's, &'static ExtensionWindowSequence>,
+    pub(super) windows: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ExtensionWindowId,
+            &'static VirtualWindowSnapshot,
+            &'static VirtualWindowUrls,
+            Option<&'static VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+}
+
+impl WindowLookup<'_, '_> {
     pub(super) fn focused_host_id(model: &ExtensionModel) -> Option<i32> {
         model.windows.iter().find(|w| w.focused).map(|w| w.id)
     }
@@ -24,10 +46,9 @@ impl VirtualWindows<'_, '_> {
         extension_id: &str,
         model: &ExtensionModel,
     ) -> bool {
-        self.windows
-            .iter()
-            .any(|(entity, wid, ..)| wid.0 == id && self.is_owned_by(entity, extension_id))
-            || model.windows.iter().any(|window| window.id == id)
+        self.windows.iter().any(|(_, wid, _, _, owner)| {
+            wid.0 == id && owner.is_some_and(|owner| owner.0 == extension_id)
+        }) || model.windows.iter().any(|window| window.id == id)
     }
 
     pub(super) fn current_id(
@@ -40,8 +61,8 @@ impl VirtualWindows<'_, '_> {
             && let Some(id) = self
                 .windows
                 .iter()
-                .filter(|(entity, _, _, _, urls, _, _)| {
-                    self.is_owned_by(*entity, ext)
+                .filter(|(_, _, _, urls, owner)| {
+                    owner.is_some_and(|owner| owner.0 == ext)
                         && urls
                             .0
                             .iter()
@@ -55,7 +76,9 @@ impl VirtualWindows<'_, '_> {
         if let Some(id) = self
             .windows
             .iter()
-            .filter(|(entity, _, snapshot, ..)| snapshot.focused && self.is_owned_by(*entity, ext))
+            .filter(|(_, _, snapshot, _, owner)| {
+                snapshot.focused && owner.is_some_and(|owner| owner.0 == ext)
+            })
             .map(|(_, wid, ..)| wid.0)
             .min()
         {
@@ -63,7 +86,7 @@ impl VirtualWindows<'_, '_> {
         }
         Self::focused_host_id(model)
             .or_else(|| model.windows.first().map(|window| window.id))
-            .or(Some(ExtensionWindowSequence::FALLBACK_HOST_ID))
+            .or(Some(FALLBACK_HOST_WINDOW_ID))
     }
 
     pub(super) fn resolve_id(
@@ -96,7 +119,7 @@ impl VirtualWindows<'_, '_> {
         {
             return Ok(id);
         }
-        if id >= ExtensionWindowSequence::FIRST_ID && id < self.sequence.0 {
+        if id >= FIRST_VIRTUAL_WINDOW_ID && id < self.sequence.0 {
             return Err(ExtensionApiError::new(
                 "window_not_found",
                 "extension window is unavailable",

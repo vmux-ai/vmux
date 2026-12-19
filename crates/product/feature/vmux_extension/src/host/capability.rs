@@ -106,6 +106,45 @@ impl CapabilityIndex<'_> {
     }
 }
 
+impl From<(&CapabilityMatrix, &crate::protocol::ApiRequest)>
+    for crate::protocol::ExtensionApiError
+{
+    fn from((matrix, request): (&CapabilityMatrix, &crate::protocol::ApiRequest)) -> Self {
+        let platform = super::broker::ExtensionEnvironment::platform();
+        let member = format!("{}.{}", request.namespace, request.method);
+        let index = CapabilityIndex(matrix);
+        let Some(capability) = index.lookup(
+            platform,
+            &request.namespace,
+            &request.method,
+            CapabilityKind::Method,
+        ) else {
+            return Self::new(
+                "unsupported_api",
+                format!(
+                    "{member} is not listed for Chromium {} on {platform}",
+                    matrix.chromium_major
+                ),
+            );
+        };
+        let (code, status) = match &capability.status {
+            CapabilityStatus::Untested => ("unsupported_api", "Untested".to_string()),
+            CapabilityStatus::Unsupported { reason } => {
+                ("unsupported_api", format!("Unsupported: {reason}"))
+            }
+            CapabilityStatus::Native => ("native_api_not_bridged", "Native".to_string()),
+            CapabilityStatus::Bridged => ("bridge_handler_missing", "Bridged".to_string()),
+        };
+        Self::new(
+            code,
+            format!(
+                "{member} is {status} for Chromium {} on {platform}",
+                matrix.chromium_major
+            ),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

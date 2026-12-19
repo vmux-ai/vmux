@@ -2,16 +2,21 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::{BridgeAuthorization, ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::ExtensionModel;
-use super::{BridgeOrder, BrokerRecords, ExtensionEnvironment};
+use super::caller::CallerContextCheck;
+use super::permissions::ApiPermissionCheck;
+use super::targets::RequestTargets;
+use super::{CONFORMANCE_NAMESPACE, ExtensionEnvironment};
 
-impl BrokerRecords<'_, '_> {
-    pub(super) fn authorize_api_request(
+pub(super) struct RequestAuthorization<'a>(pub(super) &'a ExtensionModel);
+
+impl RequestAuthorization<'_> {
+    pub(super) fn authorize(
+        &self,
         server: &ExtensionBridgeServer,
         extension_id: &str,
         request: &ApiRequest,
-        model: &ExtensionModel,
     ) -> Result<(), ExtensionApiError> {
-        Self::validate_caller_context(extension_id, &request.caller_context, model)?;
+        CallerContextCheck(self.0).validate(extension_id, &request.caller_context)?;
         if request.request_id.is_empty() || request.request_id.len() > 128 {
             return Err(ExtensionApiError::new(
                 "invalid_request",
@@ -26,7 +31,7 @@ impl BrokerRecords<'_, '_> {
                     "extension authorization is unavailable",
                 )
             })?;
-        if request.namespace == BridgeOrder::CONFORMANCE_NAMESPACE {
+        if request.namespace == CONFORMANCE_NAMESPACE {
             if ExtensionEnvironment::conformance_enabled() && authorization.conformance {
                 return Ok(());
             }
@@ -35,8 +40,8 @@ impl BrokerRecords<'_, '_> {
                 "reserved conformance API is not authorized for this extension",
             ));
         }
-        if let Some(permission) =
-            Self::required_api_permission(&request.namespace, &request.method)?
+        let check = ApiPermissionCheck(request);
+        if let Some(permission) = check.required_permission()?
             && !authorization.permissions.contains(permission)
         {
             return Err(ExtensionApiError::new(
@@ -44,16 +49,16 @@ impl BrokerRecords<'_, '_> {
                 format!("{} requires the {permission} permission", request.namespace),
             ));
         }
-        if Self::requires_host_permission(&request.namespace, &request.method) {
-            Self::verify_host_permissions(authorization, request, model)?;
+        if check.requires_host_permission() {
+            self.verify_host_permissions(authorization, request)?;
         }
         Ok(())
     }
 
     fn verify_host_permissions(
+        &self,
         authorization: &BridgeAuthorization,
         request: &ApiRequest,
-        model: &ExtensionModel,
     ) -> Result<(), ExtensionApiError> {
         if authorization.host_permissions.is_empty() {
             return Err(ExtensionApiError::new(
@@ -64,7 +69,7 @@ impl BrokerRecords<'_, '_> {
                 ),
             ));
         }
-        let urls = Self::request_target_urls(request, model)?;
+        let urls = RequestTargets(self.0).urls(request)?;
         if urls.is_empty() {
             return Err(ExtensionApiError::new(
                 "host_permission_denied",

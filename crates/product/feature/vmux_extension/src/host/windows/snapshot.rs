@@ -5,7 +5,7 @@ use crate::protocol::ApiRequest;
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::{ExtensionModelEvent, ExtensionTabSnapshot, ExtensionWindowSnapshot};
-use super::WINDOW_ID_NONE;
+use super::{WINDOW_ID_NONE, WindowQueryOptions};
 
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowSnapshot {
@@ -18,8 +18,8 @@ pub(super) struct VirtualWindowSnapshot {
     pub(super) state: String,
 }
 
-impl VirtualWindowSnapshot {
-    pub(super) fn from_snapshot(window: &ExtensionWindowSnapshot) -> Self {
+impl From<&ExtensionWindowSnapshot> for VirtualWindowSnapshot {
+    fn from(window: &ExtensionWindowSnapshot) -> Self {
         Self {
             focused: window.focused,
             left: window.left,
@@ -86,17 +86,16 @@ impl VirtualWindowView<'_> {
         value
     }
 
-    pub(super) fn matches_type(window: &ExtensionWindowSnapshot, options: Option<&Value>) -> bool {
-        let Some(types) = options
-            .and_then(|options| options.get("windowTypes"))
-            .and_then(Value::as_array)
-        else {
+    pub(super) fn matches_type(
+        window: &ExtensionWindowSnapshot,
+        options: Option<&WindowQueryOptions>,
+    ) -> bool {
+        let Some(types) = options.and_then(|options| options.window_types.as_ref()) else {
             return true;
         };
         types
             .iter()
-            .filter_map(Value::as_str)
-            .any(|window_type| window_type == window.window_type)
+            .any(|window_type| window_type == &window.window_type)
     }
 
     pub(super) fn events_since(

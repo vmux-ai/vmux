@@ -12,7 +12,8 @@ use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
 use super::{
-    BridgeEvent, BridgeOrder, BridgeSubscription, ConformanceWake, PendingBridgeEvent,
+    BridgeEvent, BridgeFatalReply, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake,
+    MAX_PENDING_EVENTS, MODEL_CHANGED_EVENT, PendingBridgeEvent, ResendPendingEvents,
     WindowEventPayload,
 };
 
@@ -23,6 +24,8 @@ impl Plugin for OutboundPlugin {
         app.add_systems(
             Update,
             (
+                send_fatal,
+                resend_pending,
                 forward_model_events,
                 ApplyDeferred,
                 fire_conformance_wake_timer,
@@ -31,6 +34,52 @@ impl Plugin for OutboundPlugin {
                 .after(ExtensionProjectionSet)
                 .after(DrainBridgeSet),
         );
+    }
+}
+
+fn send_fatal(
+    mut fatals: MessageReader<BridgeFatalReply>,
+    server: Option<Single<&ExtensionBridgeServer>>,
+) {
+    let Some(server) = server else {
+        return;
+    };
+    let bridge = ExtensionBridge(&server);
+    for fatal in fatals.read() {
+        if let Err(error) = bridge.send_to_session(
+            &fatal.extension_id,
+            fatal.session_id,
+            BridgeServerMessage::Fatal(fatal.error.clone()),
+        ) {
+            bevy::log::warn!("failed to send extension bridge error: {error}");
+        }
+    }
+}
+
+fn resend_pending(
+    mut requests: MessageReader<ResendPendingEvents>,
+    pending: Query<(&crate::Id, &PendingBridgeEvent)>,
+    server: Option<Single<&ExtensionBridgeServer>>,
+) {
+    let Some(server) = server else {
+        return;
+    };
+    let bridge = ExtensionBridge(&server);
+    for request in requests.read() {
+        let mut events: Vec<_> = pending
+            .iter()
+            .filter_map(|(id, event)| (id.0 == request.extension_id).then_some(event))
+            .collect();
+        events.sort_unstable_by_key(|event| event.sequence);
+        for event in events {
+            if let Err(error) = bridge.send(
+                &request.extension_id,
+                BridgeServerMessage::Event(ApiEvent::from(event)),
+            ) {
+                bevy::log::warn!("failed to resend extension bridge event: {error}");
+                break;
+            }
+        }
     }
 }
 
@@ -57,7 +106,7 @@ impl PendingEventDispatch<'_, '_> {
             .filter(|id| id.0 == extension_id)
             .count()
             + queued.get(extension_id).copied().unwrap_or(0);
-        if count >= BridgeEvent::MAX_PENDING_EVENTS {
+        if count >= MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
             if let Err(error) = ExtensionBridge(server).send(
                 extension_id,
@@ -131,8 +180,8 @@ fn forward_model_events(
             {
                 continue;
             }
-            if subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE
-                && subscription.event == BridgeOrder::MODEL_CHANGED_EVENT
+            if subscription.namespace == CONFORMANCE_NAMESPACE
+                && subscription.event == MODEL_CHANGED_EVENT
                 && conformance_sent.insert(extension_id)
             {
                 let Ok(value) = serde_json::to_value(event) else {
@@ -142,8 +191,8 @@ fn forward_model_events(
                 pending.queue(
                     &server,
                     extension_id,
-                    BridgeOrder::CONFORMANCE_NAMESPACE,
-                    BridgeOrder::MODEL_CHANGED_EVENT,
+                    CONFORMANCE_NAMESPACE,
+                    MODEL_CHANGED_EVENT,
                     serde_json::json!([value]),
                     &mut queued,
                 );
@@ -192,8 +241,8 @@ fn fire_conformance_wake_timer(
         pending.queue(
             &server,
             &id.0,
-            BridgeOrder::CONFORMANCE_NAMESPACE,
-            BridgeOrder::MODEL_CHANGED_EVENT,
+            CONFORMANCE_NAMESPACE,
+            MODEL_CHANGED_EVENT,
             serde_json::json!([snapshot]),
             &mut queued,
         );

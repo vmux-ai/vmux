@@ -1,6 +1,5 @@
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::SystemState;
 use tungstenite::{
     Message, WebSocket, client::IntoClientRequest, connect, http::HeaderValue,
     stream::MaybeTlsStream,
@@ -10,15 +9,19 @@ use vmux_layout::stack::CloseStackRequest;
 use crate::host::access::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
 use crate::host::manager_page::popup;
+use crate::host::method::{ExtensionRequest, ExtensionResponse};
 use crate::host::model::ExtensionModel;
-use crate::host::windows::{ExtensionWindowsPlugin, VirtualWindows};
+use crate::host::tabs::ExtensionTabsPlugin;
+use crate::host::windows::ExtensionWindowsPlugin;
 use crate::protocol::{
     ApiRequest, ApiResponse, BRIDGE_PROTOCOL_VERSION, BridgeClientMessage, BridgeHello,
     BridgeServerMessage, EventSubscribe, ExtensionApiError, ExtensionCallerContext,
     ExtensionContextKind,
 };
 
+use super::policy::RequestAuthorization;
 use super::subscribe::ConformanceWakeScheduler;
+use super::targets::RequestTargets;
 use super::*;
 
 const EXTENSION_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -30,13 +33,17 @@ struct Fixture {
 impl Fixture {
     fn new(server: ExtensionBridgeServer, scheduler: Option<ConformanceWakeScheduler>) -> Self {
         let mut app = App::new();
-        app.add_plugins((ExtensionWindowsPlugin, ExtensionBrokerPlugin))
-            .add_message::<BridgeAuthorizationRevoked>()
-            .add_message::<vmux_layout::stack::OpenRequest>()
-            .add_message::<CloseStackRequest>()
-            .add_message::<popup::OpenRequest>()
-            .add_message::<popup::CloseRequest>()
-            .add_message::<ExtensionModelEvent>();
+        app.add_plugins((
+            ExtensionWindowsPlugin,
+            ExtensionTabsPlugin,
+            ExtensionBrokerPlugin,
+        ))
+        .add_message::<BridgeAuthorizationRevoked>()
+        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<CloseStackRequest>()
+        .add_message::<popup::OpenRequest>()
+        .add_message::<popup::CloseRequest>()
+        .add_message::<ExtensionModelEvent>();
         app.world_mut().spawn(ExtensionModel::default());
         app.update();
         if let Some(scheduler) = scheduler {
@@ -153,32 +160,32 @@ impl Fixture {
         authorization: &BridgeAuthorization,
         conformance_enabled: bool,
     ) -> BridgeServerMessage {
-        let model = self
+        let request_id = request.request_id.clone();
+        let entity = self
             .app
             .world_mut()
-            .query::<&ExtensionModel>()
-            .single(self.app.world())
-            .unwrap()
-            .clone();
-        let matrix = self
+            .spawn(ExtensionRequest {
+                extension_id: request.caller_context.extension_id().to_string(),
+                session_id: 1,
+                request,
+                authorization: authorization.clone(),
+                conformance_enabled,
+                send_to_bridge: false,
+            })
+            .id();
+        self.app.update();
+        let response = self
             .app
-            .world_mut()
-            .query::<&CapabilityMatrix>()
-            .single(self.app.world())
-            .unwrap()
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .expect("extension response")
+            .0
             .clone();
-        let mut state = SystemState::<(VirtualWindows, BrokerRecords)>::new(self.app.world_mut());
-        let (mut windows, mut records) = state.get_mut(self.app.world_mut()).unwrap();
-        let response = records.dispatch_api_request(
-            &matrix,
-            request,
-            &model,
-            &mut windows,
-            authorization,
-            conformance_enabled,
-        );
-        state.apply(self.app.world_mut());
-        response
+        self.app.world_mut().entity_mut(entity).despawn();
+        match response {
+            Ok(result) => BridgeServerMessage::Response(ApiResponse::success(request_id, result)),
+            Err(error) => BridgeServerMessage::Response(ApiResponse::failure(request_id, error)),
+        }
     }
 }
 
@@ -412,7 +419,7 @@ fn conformance_snapshot_requires_gate() {
     let model = ExtensionModel::default();
     let request = || ApiRequest {
         request_id: "snapshot".into(),
-        namespace: BridgeOrder::CONFORMANCE_NAMESPACE.into(),
+        namespace: CONFORMANCE_NAMESPACE.into(),
         method: "snapshot".into(),
         arguments: serde_json::json!({}),
         caller_context: Fixture::caller_context(),
@@ -463,66 +470,66 @@ fn broker_enforces_api_and_host_permissions() {
     };
 
     assert!(
-        BrokerRecords::authorize_api_request(
-            &server,
-            EXTENSION_ID,
-            &request("storage.local", "get", serde_json::json!({})),
-            &model,
-        )
-        .is_ok()
+        RequestAuthorization(&model)
+            .authorize(
+                &server,
+                EXTENSION_ID,
+                &request("storage.local", "get", serde_json::json!({})),
+            )
+            .is_ok()
     );
     assert_eq!(
-        BrokerRecords::authorize_api_request(
-            &server,
-            EXTENSION_ID,
-            &request("history", "search", serde_json::json!({})),
-            &model,
-        )
-        .unwrap_err()
-        .code,
+        RequestAuthorization(&model)
+            .authorize(
+                &server,
+                EXTENSION_ID,
+                &request("history", "search", serde_json::json!({})),
+            )
+            .unwrap_err()
+            .code,
         "permission_denied"
     );
     assert!(
-        BrokerRecords::authorize_api_request(
-            &server,
-            EXTENSION_ID,
-            &request(
-                "scripting",
-                "executeScript",
-                serde_json::json!({ "url": "https://login.example.com/form" })
-            ),
-            &model,
-        )
-        .is_ok()
+        RequestAuthorization(&model)
+            .authorize(
+                &server,
+                EXTENSION_ID,
+                &request(
+                    "scripting",
+                    "executeScript",
+                    serde_json::json!({ "url": "https://login.example.com/form" })
+                ),
+            )
+            .is_ok()
     );
     assert_eq!(
-        BrokerRecords::authorize_api_request(
-            &server,
-            EXTENSION_ID,
-            &request(
-                "scripting",
-                "executeScript",
-                serde_json::json!({ "url": "https://example.org/form" })
-            ),
-            &model,
-        )
-        .unwrap_err()
-        .code,
+        RequestAuthorization(&model)
+            .authorize(
+                &server,
+                EXTENSION_ID,
+                &request(
+                    "scripting",
+                    "executeScript",
+                    serde_json::json!({ "url": "https://example.org/form" })
+                ),
+            )
+            .unwrap_err()
+            .code,
         "host_permission_denied"
     );
     assert_eq!(
-        BrokerRecords::authorize_api_request(
-            &server,
-            EXTENSION_ID,
-            &request(
-                "scripting",
-                "executeScript",
-                serde_json::json!({ "target": { "tabId": 42 } })
-            ),
-            &model,
-        )
-        .unwrap_err()
-        .code,
+        RequestAuthorization(&model)
+            .authorize(
+                &server,
+                EXTENSION_ID,
+                &request(
+                    "scripting",
+                    "executeScript",
+                    serde_json::json!({ "target": { "tabId": 42 } })
+                ),
+            )
+            .unwrap_err()
+            .code,
         "host_permission_denied"
     );
     let mut invalid_caller = request("storage.local", "get", serde_json::json!({}));
@@ -535,7 +542,8 @@ fn broker_enforces_api_and_host_permissions() {
         document_id: Some("document".into()),
     };
     assert_eq!(
-        BrokerRecords::authorize_api_request(&server, EXTENSION_ID, &invalid_caller, &model)
+        RequestAuthorization(&model)
+            .authorize(&server, EXTENSION_ID, &invalid_caller)
             .unwrap_err()
             .code,
         "invalid_context"
@@ -549,8 +557,8 @@ fn subscription_resends_pending_event_until_acknowledged() {
     let mut fixture = Fixture::new(server, Some(ConformanceWakeScheduler::default()));
     let first_event = ApiEvent {
         sequence: 1,
-        namespace: BridgeOrder::CONFORMANCE_NAMESPACE.into(),
-        event: BridgeOrder::MODEL_CHANGED_EVENT.into(),
+        namespace: CONFORMANCE_NAMESPACE.into(),
+        event: MODEL_CHANGED_EVENT.into(),
         arguments: serde_json::json!([{ "change": 1 }]),
     };
     fixture.app.world_mut().spawn((
@@ -581,8 +589,8 @@ fn subscription_resends_pending_event_until_acknowledged() {
         &mut restarted,
         &BridgeClientMessage::Subscribe(EventSubscribe {
             subscription_id: "model".into(),
-            namespace: BridgeOrder::CONFORMANCE_NAMESPACE.into(),
-            event: BridgeOrder::MODEL_CHANGED_EVENT.into(),
+            namespace: CONFORMANCE_NAMESPACE.into(),
+            event: MODEL_CHANGED_EVENT.into(),
             caller_context: Fixture::caller_context(),
         }),
     );
@@ -678,8 +686,8 @@ fn duplicate_subscription_schedules_one_wake() {
     let subscribe = || {
         BridgeClientMessage::Subscribe(EventSubscribe {
             subscription_id: "model".into(),
-            namespace: BridgeOrder::CONFORMANCE_NAMESPACE.into(),
-            event: BridgeOrder::MODEL_CHANGED_EVENT.into(),
+            namespace: CONFORMANCE_NAMESPACE.into(),
+            event: MODEL_CHANGED_EVENT.into(),
             caller_context: Fixture::caller_context(),
         })
     };
@@ -746,8 +754,8 @@ fn wake_timer_delivers_snapshot_event() {
     let BridgeServerMessage::Event(event) = Fixture::read(&mut socket) else {
         panic!("expected wake timer event");
     };
-    assert_eq!(event.namespace, BridgeOrder::CONFORMANCE_NAMESPACE);
-    assert_eq!(event.event, BridgeOrder::MODEL_CHANGED_EVENT);
+    assert_eq!(event.namespace, CONFORMANCE_NAMESPACE);
+    assert_eq!(event.event, MODEL_CHANGED_EVENT);
     assert_eq!(event.arguments, serde_json::json!([model]));
 }
 
@@ -895,7 +903,7 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         arguments: serde_json::json!([null, { "code": "1", "tabId": 1 }]),
         caller_context: Fixture::caller_context(),
     };
-    let mv2_urls = BrokerRecords::request_target_urls(&mv2_decoy, &model).unwrap();
+    let mv2_urls = RequestTargets(&model).urls(&mv2_decoy).unwrap();
     assert!(
         mv2_urls
             .iter()
@@ -910,7 +918,8 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         caller_context: Fixture::caller_context(),
     };
     assert_eq!(
-        BrokerRecords::request_target_urls(&unparseable_tab, &model)
+        RequestTargets(&model)
+            .urls(&unparseable_tab)
             .unwrap_err()
             .code,
         "host_permission_denied"
@@ -924,7 +933,8 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         caller_context: Fixture::caller_context(),
     };
     assert_eq!(
-        BrokerRecords::request_target_urls(&chrome_scheme, &model)
+        RequestTargets(&model)
+            .urls(&chrome_scheme)
             .unwrap_err()
             .code,
         "host_permission_denied"

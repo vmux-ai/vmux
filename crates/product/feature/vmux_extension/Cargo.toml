@@ -18,9 +18,9 @@ filesystem = ["dep:vmux_job", "dep:vmux_path", "dep:sha2"]
 tool = ["vmux_ecs/host", "vmux_ecs/product", "dep:rkyv", "dep:vmux_tool"]
 host = [
     "tool", "filesystem", "dep:vmux_layout", "dep:bevy", "dep:bevy_cef",
-    "dep:crossbeam-channel", "dep:base64", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
+    "dep:crossbeam-channel", "dep:base64", "dep:inventory", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
-    "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:zip",
+    "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_macro", "dep:zip",
 ]
 
 [dependencies]
@@ -41,6 +41,7 @@ sha2 = { version = "0.10", optional = true }
 bevy = { workspace = true, optional = true }
 bevy_cef = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
+inventory = { version = "0.3", optional = true }
 libc = { version = "0.2", optional = true }
 polling = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
@@ -53,6 +54,7 @@ vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", opti
 vmux_browser = { version = "=0.0.35", path = "../../vmux_browser", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
+vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 

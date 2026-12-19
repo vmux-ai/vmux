@@ -1,7 +1,6 @@
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::model::ExtensionModel;
-use super::BrokerRecords;
 
 struct UrlTargets<'a>(&'a mut Vec<url::Url>);
 
@@ -126,11 +125,10 @@ impl TargetCollector {
     }
 }
 
-impl BrokerRecords<'_, '_> {
-    pub(super) fn request_target_urls(
-        request: &ApiRequest,
-        model: &ExtensionModel,
-    ) -> Result<Vec<url::Url>, ExtensionApiError> {
+pub(super) struct RequestTargets<'a>(pub(super) &'a ExtensionModel);
+
+impl RequestTargets<'_> {
+    pub(super) fn urls(&self, request: &ApiRequest) -> Result<Vec<url::Url>, ExtensionApiError> {
         let mut collected = TargetCollector {
             urls: Vec::new(),
             tab_ids: Vec::new(),
@@ -147,7 +145,7 @@ impl BrokerRecords<'_, '_> {
             if let Some(tab_id) = request.argument(0).and_then(serde_json::Value::as_i64) {
                 tab_ids.push(tab_id);
             } else {
-                for tab in &model.tabs {
+                for tab in &self.0.tabs {
                     if tab.active {
                         tab_ids.push(i64::from(tab.id));
                     }
@@ -158,7 +156,7 @@ impl BrokerRecords<'_, '_> {
             (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "captureVisibleTab")
         ) {
-            for tab in &model.tabs {
+            for tab in &self.0.tabs {
                 if tab.active {
                     tab_ids.push(i64::from(tab.id));
                 }
@@ -180,7 +178,7 @@ impl BrokerRecords<'_, '_> {
         for tab_id in tab_ids {
             let Some(tab) = i32::try_from(tab_id)
                 .ok()
-                .and_then(|id| model.tabs.iter().find(|tab| tab.id == id))
+                .and_then(|id| self.0.tabs.iter().find(|tab| tab.id == id))
             else {
                 return Err(ExtensionApiError::new(
                     "host_permission_denied",
@@ -243,15 +241,13 @@ mod tests {
             caller_context: caller.clone(),
         };
 
-        let domain_urls = BrokerRecords::request_target_urls(
-            &make(
+        let domain_urls = RequestTargets(&model)
+            .urls(&make(
                 "cookies",
                 "getAll",
                 serde_json::json!([{ "domain": ".secret.example" }]),
-            ),
-            &model,
-        )
-        .unwrap();
+            ))
+            .unwrap();
         assert_eq!(domain_urls.len(), 2);
         assert!(
             domain_urls
@@ -259,49 +255,41 @@ mod tests {
                 .all(|url| url.host_str() == Some("secret.example"))
         );
 
-        let empty_cookies = BrokerRecords::request_target_urls(
-            &make("cookies", "getAll", serde_json::json!([{}])),
-            &model,
-        )
-        .unwrap();
+        let empty_cookies = RequestTargets(&model)
+            .urls(&make("cookies", "getAll", serde_json::json!([{}])))
+            .unwrap();
         assert!(empty_cookies.is_empty());
 
-        let web_req = BrokerRecords::request_target_urls(
-            &make(
+        let web_req = RequestTargets(&model)
+            .urls(&make(
                 "webRequest",
                 "onBeforeRequest",
                 serde_json::json!([{ "urls": ["https://secret.example/*"] }]),
-            ),
-            &model,
-        )
-        .unwrap();
+            ))
+            .unwrap();
         assert_eq!(web_req.len(), 1);
         assert_eq!(web_req[0].host_str(), Some("secret.example"));
 
         assert_eq!(
-            BrokerRecords::request_target_urls(
-                &make(
+            RequestTargets(&model)
+                .urls(&make(
                     "cookies",
                     "get",
                     serde_json::json!([{ "url": ["https://secret.example/"] }]),
-                ),
-                &model,
-            )
-            .unwrap_err()
-            .code,
+                ))
+                .unwrap_err()
+                .code,
             "host_permission_denied"
         );
         assert_eq!(
-            BrokerRecords::request_target_urls(
-                &make(
+            RequestTargets(&model)
+                .urls(&make(
                     "scripting",
                     "executeScript",
                     serde_json::json!([{ "target": { "tabId": "2" } }]),
-                ),
-                &model,
-            )
-            .unwrap_err()
-            .code,
+                ))
+                .unwrap_err()
+                .code,
             "host_permission_denied"
         );
     }

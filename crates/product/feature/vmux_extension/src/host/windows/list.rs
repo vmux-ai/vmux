@@ -1,66 +1,115 @@
 use std::collections::HashSet;
 
+use bevy::prelude::*;
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::protocol::{ApiRequest, ExtensionApiError};
-
-use super::super::bridge::BridgeAuthorization;
-use super::super::model::ExtensionModel;
+use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::model::{ExtensionModel, ExtensionWindowId};
+use super::read::WindowRead;
+use super::resolve::WindowLookup;
 use super::{
-    ExtensionWindowSequence, VirtualWindowTabSync, VirtualWindowTabView, VirtualWindowView,
-    VirtualWindows,
+    FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, VirtualExtensionWindow, VirtualPopupUrl,
+    VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabSync,
+    VirtualWindowTabView, VirtualWindowTabs, VirtualWindowUrls, VirtualWindowView,
+    WindowQueryOptions,
 };
 
-impl VirtualWindows<'_, '_> {
-    pub(super) fn get_last_focused(
-        &mut self,
-        request: &ApiRequest,
-        model: &ExtensionModel,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let caller_id = request.caller_context.extension_id();
+pub(super) struct ListPlugin;
+
+impl Plugin for ListPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (get_last_focused, get_all).in_set(ExtensionApiSet::Handle),
+        );
+    }
+}
+
+#[crate::method("windows.getLastFocused")]
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+#[serde(transparent)]
+struct GetLastFocusedMethod(WindowQueryOptions);
+
+#[crate::method("windows.getAll")]
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+#[serde(transparent)]
+struct GetAllMethod(WindowQueryOptions);
+
+fn get_last_focused(
+    requests: Query<
+        (Entity, &ExtensionRequest, &GetLastFocusedMethod),
+        Added<GetLastFocusedMethod>,
+    >,
+    model: Single<&ExtensionModel>,
+    last_focused: Single<&LastFocusedExtensionWindow>,
+    mut reader: WindowRead,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let caller_id = pending.request.caller_context.extension_id();
         let own_focused = || {
-            self.windows
+            reader
+                .lookup
+                .windows
                 .iter()
-                .filter(|(e, _, s, ..)| s.focused && self.is_owned_by(*e, caller_id))
+                .filter(|(_, _, snapshot, _, owner)| {
+                    snapshot.focused && owner.is_some_and(|owner| owner.0 == caller_id)
+                })
                 .map(|(_, wid, ..)| wid.0)
                 .min()
         };
-        let id = self
-            .last_focused
+        let id = last_focused
             .0
-            .filter(|id| self.contains_id_for(*id, caller_id, model))
+            .filter(|id| reader.lookup.contains_id_for(*id, caller_id, &model))
             .or_else(own_focused)
-            .or_else(|| Self::focused_host_id(model))
+            .or_else(|| WindowLookup::focused_host_id(&model))
             .or_else(|| model.windows.first().map(|window| window.id))
-            .unwrap_or(ExtensionWindowSequence::FALLBACK_HOST_ID);
-        self.value_by_id(id, request.argument(0), model, request, authorization)
+            .unwrap_or(FALLBACK_HOST_WINDOW_ID);
+        let result = reader.value_by_id(
+            id,
+            Some(&method.0),
+            &model,
+            &pending.request,
+            &pending.authorization,
+        );
+        commands.entity(entity).insert(ExtensionResponse(result));
     }
+}
 
-    pub(super) fn get_all(
-        &mut self,
-        request: &ApiRequest,
-        model: &ExtensionModel,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let options = request.argument(0);
-        let populate = options
-            .and_then(|o| o.get("populate").and_then(Value::as_bool))
-            .unwrap_or(false);
-        let caller_id = request.caller_context.extension_id();
-        let mut ordered: Vec<_> = self
-            .windows
+fn get_all(
+    requests: Query<(Entity, &ExtensionRequest, &GetAllMethod), Added<GetAllMethod>>,
+    model: Single<&ExtensionModel>,
+    mut windows: Query<
+        (
+            Entity,
+            &ExtensionWindowId,
+            &VirtualWindowSnapshot,
+            Option<&VirtualWindowHost>,
+            &VirtualWindowUrls,
+            Option<&VirtualPopupUrl>,
+            &mut VirtualWindowTabs,
+            Option<&VirtualWindowOwner>,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let options = &method.0;
+        let caller_id = pending.request.caller_context.extension_id();
+        let mut ordered: Vec<_> = windows
             .iter()
-            .filter(|(entity, ..)| self.is_owned_by(*entity, caller_id))
+            .filter(|(_, _, _, _, _, _, _, owner)| owner.is_some_and(|owner| owner.0 == caller_id))
             .map(|(entity, wid, ..)| (wid.0, entity))
             .collect();
         ordered.sort_unstable_by_key(|(id, _)| *id);
         let mut claimed = HashSet::new();
         let mut focused_hosts = HashSet::new();
         let mut virtual_values = Vec::new();
-        for (_, entity) in ordered {
-            let Ok((_, wid, snapshot, host, urls, popup_url, mut tabs)) =
-                self.windows.get_mut(entity)
+        for (_, window_entity) in ordered {
+            let Ok((_, wid, snapshot, host, urls, popup_url, mut tabs, _)) =
+                windows.get_mut(window_entity)
             else {
                 continue;
             };
@@ -68,7 +117,7 @@ impl VirtualWindows<'_, '_> {
                 wid.0,
                 &urls.0,
                 popup_url.is_some(),
-                model,
+                &model,
                 &mut claimed,
             );
             if snapshot.focused
@@ -76,20 +125,20 @@ impl VirtualWindows<'_, '_> {
             {
                 focused_hosts.insert(host.0);
             }
-            let materialized = VirtualWindowView(&snapshot).to_snapshot(wid.0);
-            if VirtualWindowView::matches_type(&materialized, options) {
+            let materialized = VirtualWindowView(snapshot).to_snapshot(wid.0);
+            if VirtualWindowView::matches_type(&materialized, Some(options)) {
                 virtual_values.push(VirtualWindowView::disclosed_value(
                     &materialized,
-                    VirtualWindowTabView(&tabs).snapshots(model),
-                    populate,
-                    request,
-                    authorization,
+                    VirtualWindowTabView(&tabs).snapshots(&model),
+                    options.populate,
+                    &pending.request,
+                    &pending.authorization,
                 ));
             }
         }
         let mut values = Vec::new();
         for window in &model.windows {
-            if !VirtualWindowView::matches_type(window, options) {
+            if !VirtualWindowView::matches_type(window, Some(options)) {
                 continue;
             }
             let mut window = window.clone();
@@ -105,12 +154,14 @@ impl VirtualWindows<'_, '_> {
             values.push(VirtualWindowView::disclosed_value(
                 &window,
                 tabs,
-                populate,
-                request,
-                authorization,
+                options.populate,
+                &pending.request,
+                &pending.authorization,
             ));
         }
         values.extend(virtual_values);
-        Ok(Value::Array(values))
+        commands
+            .entity(entity)
+            .insert(ExtensionResponse(Ok(Value::Array(values))));
     }
 }

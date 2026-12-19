@@ -1,11 +1,13 @@
-use bevy::ecs::system::SystemState;
-use serde_json::json;
+use serde_json::{Value, json};
 use vmux_ecs::PageMetadata;
 use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
-use crate::host::model::ExtensionTabSnapshot;
-use crate::protocol::ExtensionCallerContext;
+use crate::host::bridge::BridgeAuthorization;
+use crate::host::manager_page::popup;
+use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
+use crate::protocol::{ApiRequest, ExtensionCallerContext};
 
 use super::*;
 
@@ -76,21 +78,28 @@ impl Fixture {
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> Result<Value, ExtensionApiError> {
-        let model = self
+        let entity = self
             .app
             .world_mut()
-            .query::<&ExtensionModel>()
-            .single(self.app.world())
-            .unwrap()
+            .spawn(ExtensionRequest {
+                extension_id: request.caller_context.extension_id().to_string(),
+                session_id: 1,
+                request: request.clone(),
+                authorization: authorization.clone(),
+                conformance_enabled: false,
+                send_to_bridge: false,
+            })
+            .id();
+        self.app.update();
+        let response = self
+            .app
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .expect("extension response")
+            .0
             .clone();
-        let mut state = SystemState::<VirtualWindows>::new(self.app.world_mut());
-        let result =
-            state
-                .get_mut(self.app.world_mut())
-                .unwrap()
-                .dispatch(request, &model, authorization);
-        state.apply(self.app.world_mut());
-        result.map(|(value, _)| value)
+        self.app.world_mut().entity_mut(entity).despawn();
+        response
     }
 }
 
@@ -291,7 +300,7 @@ fn window_queries_return_fallback_geometry_before_host_projection() {
     assert_eq!(by_id["width"], 1920);
     assert_eq!(by_id["height"], 1080);
     assert_eq!(by_id["tabs"], json!([]));
-    assert_eq!(current["id"], ExtensionWindowSequence::FALLBACK_HOST_ID);
+    assert_eq!(current["id"], FALLBACK_HOST_WINDOW_ID);
     assert_eq!(current["width"], 1920);
 }
 
@@ -549,4 +558,184 @@ fn remove_resolves_window_id_current_for_extension_page() {
         )
         .unwrap_err();
     assert_eq!(err.code, "window_not_found");
+}
+
+#[test]
+fn update_rejects_non_object_update_info() {
+    let mut fixture = Fixture::with_default_model();
+
+    let err = fixture
+        .dispatch(
+            &Fixture::request("update", json!([1, [300]])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, "invalid_arguments");
+
+    let updated = fixture
+        .dispatch(
+            &Fixture::request("update", json!([1, { "left": 300 }])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(updated["left"], 300);
+}
+
+#[test]
+fn create_rejects_array_options_and_explicit_null_fields() {
+    let mut fixture = Fixture::with_default_model();
+
+    let array_err = fixture
+        .dispatch(
+            &Fixture::request(
+                "create",
+                json!([[null, false, null, null, null, null, null, null, null, null]]),
+            ),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap_err();
+    assert_eq!(array_err.code, "invalid_arguments");
+
+    let null_tab_err = fixture
+        .dispatch(
+            &Fixture::request("create", json!([{ "tabId": null }])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap_err();
+    assert_eq!(null_tab_err.code, "unsupported_option");
+
+    for key in ["left", "top", "width", "height"] {
+        let bounds_err = fixture
+            .dispatch(
+                &Fixture::request("create", json!([{ "state": "maximized", key: null }])),
+                &BridgeAuthorization::default(),
+            )
+            .unwrap_err();
+        assert_eq!(bounds_err.code, "invalid_arguments");
+    }
+
+    let null_url_err = fixture
+        .dispatch(
+            &Fixture::request("create", json!([{ "url": null }])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap_err();
+    assert_eq!(null_url_err.code, "invalid_arguments");
+
+    let omitted = fixture
+        .dispatch(
+            &Fixture::request("create", json!([])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(omitted["focused"], true);
+}
+
+#[test]
+fn window_read_options_ignore_non_string_types_and_non_bool_populate() {
+    let mut fixture = Fixture::with_default_model();
+    let loose = json!({ "populate": null, "windowTypes": ["normal", null, 42] });
+    let empty_types = json!({ "windowTypes": [] });
+
+    let get_ok = fixture
+        .dispatch(
+            &Fixture::request("get", json!([1, loose])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(get_ok["id"], 1);
+    assert!(get_ok.get("tabs").is_none());
+
+    for method in ["getCurrent", "getLastFocused"] {
+        let ok = fixture
+            .dispatch(
+                &Fixture::request(method, json!([loose])),
+                &BridgeAuthorization::default(),
+            )
+            .unwrap();
+        assert_eq!(ok["id"], 1);
+        assert!(ok.get("tabs").is_none());
+
+        let filtered = fixture
+            .dispatch(
+                &Fixture::request(method, json!([empty_types])),
+                &BridgeAuthorization::default(),
+            )
+            .unwrap_err();
+        assert_eq!(filtered.code, "window_not_found");
+    }
+
+    let all_ok = fixture
+        .dispatch(
+            &Fixture::request("getAll", json!([loose])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(all_ok.as_array().unwrap().len(), 1);
+    assert!(all_ok[0].get("tabs").is_none());
+
+    let all_empty = fixture
+        .dispatch(
+            &Fixture::request("getAll", json!([empty_types])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    assert_eq!(all_empty.as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn multiple_focused_creates_in_one_update_leave_only_last_focused_window_focused() {
+    let mut fixture = Fixture::with_default_model();
+    let spawn = |app: &mut App, args: Value| {
+        app.world_mut()
+            .spawn(ExtensionRequest {
+                extension_id: EXTENSION_ID.into(),
+                session_id: 1,
+                request: Fixture::request("create", args),
+                authorization: BridgeAuthorization::default(),
+                conformance_enabled: false,
+                send_to_bridge: false,
+            })
+            .id()
+    };
+    let first = spawn(&mut fixture.app, json!([{ "focused": true }]));
+    let second = spawn(&mut fixture.app, json!([{ "focused": true }]));
+    let third = spawn(&mut fixture.app, json!([{ "focused": false }]));
+
+    fixture.app.update();
+
+    let id_of = |entity: Entity| {
+        fixture
+            .app
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .unwrap()
+            .0
+            .as_ref()
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+    let first_id = id_of(first);
+    let second_id = id_of(second);
+    let third_id = id_of(third);
+
+    let all = fixture
+        .dispatch(
+            &Fixture::request("getAll", json!([{}])),
+            &BridgeAuthorization::default(),
+        )
+        .unwrap();
+    let focused_of = |id: i64| {
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|window| window["id"] == id)
+            .unwrap()["focused"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(!focused_of(first_id));
+    assert!(focused_of(second_id));
+    assert!(!focused_of(third_id));
 }
