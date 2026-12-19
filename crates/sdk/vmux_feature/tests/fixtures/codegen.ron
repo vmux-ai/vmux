@@ -1,45 +1,4 @@
 (
-    commands: [
-        (id: "browser_reload", label: "Reload", group: "Browser"),
-        (id: "tab.close-all", label: "Close All", group: "Tabs"),
-    ],
-    tools: [
-        (
-            name: "bookmark_list",
-            description: "List bookmarks",
-            input_schema: (type: Object),
-        ),
-        (
-            name: "browser_click",
-            description: "Click element",
-            input_schema: (
-                type: Object,
-                required: ["ref"],
-                properties: {
-                    "ref": (type: Integer, minimum: Some(0)),
-                    "target": (type: String),
-                    "tags": (type: Array, items: (type: String)),
-                },
-            ),
-        ),
-        (
-            name: "bookmark_pin",
-            description: "Pin bookmark",
-            input_schema: (
-                one_of: [
-                    (type: Object, required: ["uuid"], properties: {"uuid": (type: String)}),
-                    (
-                        type: Object,
-                        required: ["url"],
-                        properties: {
-                            "url": (type: String),
-                            "type": (type: String),
-                        },
-                    ),
-                ],
-            ),
-        ),
-    ],
     cli: Some((
         commands: [
             (
