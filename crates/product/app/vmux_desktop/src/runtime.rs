@@ -42,7 +42,7 @@ impl Plugin for RuntimePlugin {
             .add_systems(
                 Update,
                 hide_all_windows
-                    .after(vmux_command::WriteCommandRequests)
+                    .after(vmux_command::ReadCommandRequests)
                     .after(crate::window::CloseWindowSet),
             )
             .add_systems(
@@ -70,7 +70,8 @@ impl Plugin for RuntimePlugin {
 }
 
 #[cfg(feature = "tray")]
-#[derive(Message, Debug, Clone, Copy)]
+#[vmux_command::command(decode, "tray_quit")]
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuitRequest;
 
 #[cfg(feature = "tray")]

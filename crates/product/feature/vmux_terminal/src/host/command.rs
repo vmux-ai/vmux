@@ -1,70 +1,22 @@
-use vmux_command::CommandInvocation;
-
-#[vmux_command::command(message)]
+#[vmux_command::command("terminal_close")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalCloseRequest;
 
-impl TryFrom<&CommandInvocation> for TerminalCloseRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "terminal_close")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("terminal_next")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalNextRequest;
 
-impl TryFrom<&CommandInvocation> for TerminalNextRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "terminal_next").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("terminal_prev")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalPrevRequest;
 
-impl TryFrom<&CommandInvocation> for TerminalPrevRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "terminal_prev").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("terminal_clear")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct TerminalClearRequest;
 
-impl TryFrom<&CommandInvocation> for TerminalClearRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "terminal_clear")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("terminal_copy_mode")]
 #[derive(bevy::prelude::Message)]
 pub(super) struct CopyModeRequest;
-
-impl TryFrom<&CommandInvocation> for CopyModeRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "terminal_copy_mode")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -105,6 +105,8 @@ impl Plugin for TuiRuntimePlugin {
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadingStateEvent>()
             .add_message::<PageOpenRequest>()
+            .add_message::<TuiQuitRequest>()
+            .add_message::<TuiOpenSettingsRequest>()
             .insert_resource(self.config.settings.clone().unwrap_or_default())
             .configure_sets(
                 Update,
@@ -412,15 +414,23 @@ fn mark_ready(surfaces: Query<Entity, PendingHeadlessSurfaces>, mut commands: Co
     }
 }
 
+#[vmux_command::command(decode, "quit")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct TuiQuitRequest;
+
+#[vmux_command::command(decode, "open_settings")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct TuiOpenSettingsRequest;
+
 fn track_commands(
     mut invocations: MessageReader<CommandInvocation>,
     mut tracker: ResMut<CommandTracker>,
 ) {
     for invocation in invocations.read() {
         tracker.dispatched = true;
-        if invocation.id == "quit" {
+        if TuiQuitRequest::try_from(invocation).is_ok() {
             tracker.exit_requested = true;
-        } else if invocation.id == "open_settings" {
+        } else if TuiOpenSettingsRequest::try_from(invocation).is_ok() {
             tracker.settings_requested = true;
         }
     }

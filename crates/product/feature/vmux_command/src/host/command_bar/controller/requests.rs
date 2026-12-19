@@ -15,61 +15,37 @@ use crate::host::snapshot::{
 };
 use crate::{CommandBarProjector, CommandInvocation, ResolvedLocale};
 
-#[crate::command(message)]
+#[crate::command("command_bar_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CommandBarToggleRequest;
 
-impl TryFrom<&CommandInvocation> for CommandBarToggleRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "command_bar_open")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[crate::command(message)]
+#[crate::command("command_bar_edit_page")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CommandBarEditPageRequest;
 
-impl TryFrom<&CommandInvocation> for CommandBarEditPageRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "command_bar_edit_page")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[crate::command(message)]
+#[crate::command("command_bar_open_path")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CommandBarPathRequest;
 
-impl TryFrom<&CommandInvocation> for CommandBarPathRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "command_bar_open_path")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[crate::command(message)]
+#[crate::command("command_bar_open_commands")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CommandBarCommandsRequest;
 
-impl TryFrom<&CommandInvocation> for CommandBarCommandsRequest {
-    type Error = ();
+#[crate::command(decode, "stack_close")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CommandBarDismissOnCloseRequest;
 
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "command_bar_open_commands")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
+#[crate::command(
+    decode,
+    "stack_next" => Self,
+    "stack_previous" => Self,
+    "select_pane_left" => Self,
+    "select_pane_right" => Self,
+    "select_pane_up" => Self,
+    "select_pane_down" => Self,
+)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CommandBarDismissOnNavigateRequest;
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandBarOpenRequest {
@@ -179,17 +155,10 @@ impl OpenRequests<'_, '_> {
             }
         }
         for invocation in self.invocations.read() {
-            match invocation.id.as_str() {
-                "stack_close" => {
-                    should_dismiss = true;
-                }
-                "stack_next" | "stack_previous" | "select_pane_left" | "select_pane_right"
-                | "select_pane_up" | "select_pane_down" => {
-                    should_dismiss_nav = true;
-                }
-                _ => {
-                    continue;
-                }
+            if CommandBarDismissOnCloseRequest::try_from(invocation).is_ok() {
+                should_dismiss = true;
+            } else if CommandBarDismissOnNavigateRequest::try_from(invocation).is_ok() {
+                should_dismiss_nav = true;
             }
         }
         (should_toggle, should_dismiss, should_dismiss_nav, request)

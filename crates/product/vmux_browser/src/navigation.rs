@@ -5,8 +5,8 @@ use bevy::prelude::{App, Changed, Plugin};
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
 #[cfg(test)]
-use vmux_command::CommandDefinition;
-use vmux_command::{CommandInvocation, CommandRuntimePlugin, ReadCommandRequests};
+use vmux_command::{CommandDefinition, CommandInvocation};
+use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
@@ -63,19 +63,9 @@ impl Plugin for NavigationPlugin {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("browser_open_history")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenHistoryRequest;
-
-impl TryFrom<&CommandInvocation> for OpenHistoryRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "browser_open_history")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
 
 fn drain_committed(
     receiver: Res<WebviewCommittedNavigationReceiver>,

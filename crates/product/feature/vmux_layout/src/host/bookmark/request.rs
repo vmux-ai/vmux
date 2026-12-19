@@ -3,41 +3,22 @@ use vmux_api::bookmark::{
     BookmarkMenuEntryRequest, BookmarkMenuFolderRequest, BookmarkMenuPinRequest,
     BookmarkMenuRootRequest,
 };
-use vmux_command::CommandInvocation;
 use vmux_ecs::PageMetadata;
 
-#[vmux_command::command(message)]
+#[vmux_command::command("bookmark_toggle_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BookmarkToggleActiveRequest;
 
-impl TryFrom<&CommandInvocation> for BookmarkToggleActiveRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "bookmark_toggle_active")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("bookmark_pin_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BookmarkPinActiveRequest;
 
-impl TryFrom<&CommandInvocation> for BookmarkPinActiveRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "bookmark_pin_active")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("bookmark_new_folder")]
 #[vmux_api::agent(Eq, Message)]
 pub struct CreateFolderRequest {
+    #[command(value = "New Folder".to_string())]
     pub name: String,
+    #[command(value = None)]
     pub parent: Option<String>,
 }
 
@@ -54,16 +35,6 @@ impl CreateFolderRequest {
             name: name.into(),
             parent: Some(parent.into()),
         }
-    }
-}
-
-impl TryFrom<&CommandInvocation> for CreateFolderRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "bookmark_new_folder")
-            .then(|| Self::root("New Folder"))
-            .ok_or(())
     }
 }
 

@@ -46,31 +46,13 @@ impl Plugin for TogglePlugin {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("toggle_layout")]
 #[derive(Message)]
 struct ToggleLayoutRequest;
 
-impl TryFrom<&vmux_command::CommandInvocation> for ToggleLayoutRequest {
-    type Error = ();
-
-    fn try_from(invocation: &vmux_command::CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "toggle_layout").then_some(Self).ok_or(())
-    }
-}
-
-#[vmux_command::command(message)]
+#[vmux_command::command("toggle_url_bar")]
 #[derive(Message)]
 struct ToggleUrlBarRequest;
-
-impl TryFrom<&vmux_command::CommandInvocation> for ToggleUrlBarRequest {
-    type Error = ();
-
-    fn try_from(invocation: &vmux_command::CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "toggle_url_bar")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
 
 #[derive(Component, Default, Debug)]
 pub struct UrlBarHidden;

@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, On, Query, ResMut,
+    Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On, Query, ResMut,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
@@ -14,7 +14,7 @@ use vmux_api::annotation::{
     AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
     VisualRegion,
 };
-use vmux_command::{CommandInvocation, ReadCommandRequests};
+use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::UiEvent;
 
 use super::enrich::{
@@ -29,7 +29,10 @@ pub(super) struct IntakePlugin;
 
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<CommandInvocation>()
+        if !app.is_plugin_added::<CommandRuntimePlugin>() {
+            app.add_plugins(CommandRuntimePlugin);
+        }
+        app.add_message::<AnnotateToggleRequest>()
             .add_observer(on_mode_toggle)
             .add_observer(on_tray_toggle)
             .add_observer(on_drag_start)
@@ -46,30 +49,32 @@ impl Plugin for IntakePlugin {
             .add_observer(on_status)
             .add_observer(on_delete)
             .add_observer(on_clear_resolved)
-            .add_systems(Update, read_commands.in_set(ReadCommandRequests));
+            .add_systems(Update, toggle_mode.in_set(ReadCommandRequests));
     }
 }
 
-fn read_commands(
-    mut invocations: MessageReader<CommandInvocation>,
+#[vmux_command::command("annotate_toggle")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct AnnotateToggleRequest;
+
+fn toggle_mode(
+    mut requests: MessageReader<AnnotateToggleRequest>,
     mut state: ResMut<AnnotationState>,
     mut cache: ResMut<HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
-    for invocation in invocations.read() {
-        if invocation.id == "annotate_toggle" {
-            state.mode_active = !state.mode_active;
-            if !state.mode_active {
-                state.drag_origin = None;
-                state.drag_preview = None;
-                state.hover_target = None;
-                state.draft = None;
-                cache.last_pointer = None;
-            } else {
-                hover_requests.write(AnnotationHoverSnapshotRequest);
-            }
-            state.dirty_ui = true;
+    for _ in requests.read() {
+        state.mode_active = !state.mode_active;
+        if !state.mode_active {
+            state.drag_origin = None;
+            state.drag_preview = None;
+            state.hover_target = None;
+            state.draft = None;
+            cache.last_pointer = None;
+        } else {
+            hover_requests.write(AnnotationHoverSnapshotRequest);
         }
+        state.dirty_ui = true;
     }
 }
 

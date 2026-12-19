@@ -16,7 +16,6 @@ use bevy_ecs::prelude::{
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
-use vmux_command::CommandInvocation;
 use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, WriteCommandBarRequests};
 use vmux_command::{KeyCombo, KeyContext, Keymap, KeymapOps};
 use vmux_ecs::event::*;
@@ -85,19 +84,9 @@ impl Plugin for EditorPlugin {
     }
 }
 
-#[vmux_command::command(message)]
+#[vmux_command::command("browser_open_ex_bar")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct OpenExRequest;
-
-impl TryFrom<&CommandInvocation> for OpenExRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        (invocation.id == "browser_open_ex_bar")
-            .then_some(Self)
-            .ok_or(())
-    }
-}
 
 #[derive(Message, Clone)]
 pub(super) struct ExLineSubmitted {

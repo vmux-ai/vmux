@@ -6,6 +6,10 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
+use vmux_command::{
+    CommandDefinition, CommandInvocation, CommandRuntimePlugin, ReadCommandRequests,
+};
+use vmux_ecs::team::User;
 use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::MenuSet;
 use vmux_ui::i18n::Locale;
@@ -15,21 +19,25 @@ use vmux_window::tray::{
     TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TraySet,
 };
 
-const ITEM_BUILD_INFO: &str = "build_info";
-const ITEM_TOGGLE: &str = "toggle";
-const ITEM_QUIT: &str = "quit";
+const ITEM_BUILD_INFO: &str = "tray_build_info";
+const ITEM_TOGGLE: &str = "tray_toggle_windows";
+const ITEM_QUIT: &str = "tray_quit";
 #[cfg(feature = "recording")]
-const ITEM_PAUSE: &str = "pause";
+const ITEM_PAUSE: &str = "tray_pause_recording";
 #[cfg(feature = "recording")]
-const ITEM_RESUME: &str = "resume";
+const ITEM_RESUME: &str = "tray_resume_recording";
 #[cfg(feature = "recording")]
-const ITEM_FINISH: &str = "finish";
+const ITEM_FINISH: &str = "tray_finish_recording";
 
 pub(crate) struct TrayPlugin;
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<CommandRuntimePlugin>() {
+            app.add_plugins(CommandRuntimePlugin);
+        }
         app.add_plugins(vmux_window::tray::TrayPlugin::default())
+            .add_message::<ToggleWindowsRequest>()
             .add_systems(
                 Startup,
                 configure
@@ -38,10 +46,11 @@ impl Plugin for TrayPlugin {
             )
             .add_systems(
                 Update,
-                handle_selection
+                forward_selection
                     .in_set(MenuSet::Dispatch)
                     .after(TraySet::Dispatch),
             )
+            .add_systems(Update, toggle_windows.in_set(ReadCommandRequests))
             .add_systems(
                 Update,
                 (
@@ -50,8 +59,32 @@ impl Plugin for TrayPlugin {
                 )
                     .before(TraySet::Apply),
             );
+        #[cfg(feature = "recording")]
+        app.add_message::<PauseRecordingRequest>()
+            .add_message::<ResumeRecordingRequest>()
+            .add_message::<FinishRecordingRequest>()
+            .add_systems(Update, forward_recording.in_set(ReadCommandRequests));
     }
 }
+
+#[vmux_command::command(decode, ITEM_TOGGLE)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct ToggleWindowsRequest;
+
+#[cfg(feature = "recording")]
+#[vmux_command::command(decode, ITEM_PAUSE)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct PauseRecordingRequest;
+
+#[cfg(feature = "recording")]
+#[vmux_command::command(decode, ITEM_RESUME)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct ResumeRecordingRequest;
+
+#[cfg(feature = "recording")]
+#[vmux_command::command(decode, ITEM_FINISH)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+struct FinishRecordingRequest;
 
 #[derive(Component)]
 struct DesktopTrayState {
@@ -64,6 +97,16 @@ struct DesktopTrayState {
 struct DesktopTrayAssets<'a>(#[allow(dead_code)] &'a DesktopTrayState);
 
 impl DesktopTrayAssets<'_> {
+    fn command<T>(id: &str, label: &str) -> (CommandDefinition, vmux_command::CommandMessage)
+    where
+        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
+    {
+        CommandDefinition::new(id, label, "Tray")
+            .hidden()
+            .native_menu(false)
+            .message::<T>()
+    }
+
     fn toggle_label(any_visible: bool, locale: &Locale) -> String {
         if any_visible {
             locale.translate("tray-close-window")
@@ -134,7 +177,11 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     if non_release {
         toggle = toggle.with_separator_before();
     }
-    commands.spawn((Name::new("Tray item toggle"), toggle));
+    commands.spawn((
+        Name::new("Tray item toggle"),
+        toggle,
+        DesktopTrayAssets::command::<ToggleWindowsRequest>(ITEM_TOGGLE, "Toggle Window"),
+    ));
     #[cfg(feature = "recording")]
     {
         commands.spawn((
@@ -146,6 +193,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 2,
             )
             .with_separator_before(),
+            DesktopTrayAssets::command::<PauseRecordingRequest>(ITEM_PAUSE, "Pause Recording"),
         ));
         commands.spawn((
             Name::new("Tray item resume"),
@@ -155,6 +203,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 false,
                 3,
             ),
+            DesktopTrayAssets::command::<ResumeRecordingRequest>(ITEM_RESUME, "Resume Recording"),
         ));
         commands.spawn((
             Name::new("Tray item finish"),
@@ -164,11 +213,13 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
                 false,
                 4,
             ),
+            DesktopTrayAssets::command::<FinishRecordingRequest>(ITEM_FINISH, "Finish Recording"),
         ));
     }
     commands.spawn((
         Name::new("Tray item quit"),
         TrayItem::new(ITEM_QUIT, locale.translate("tray-quit"), true, 5).with_separator_before(),
+        DesktopTrayAssets::command::<QuitRequest>(ITEM_QUIT, "Quit"),
     ));
     commands.spawn((
         Name::new("Desktop tray state"),
@@ -181,42 +232,49 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     ));
 }
 
-fn handle_selection(
+fn forward_selection(
     mut selections: MessageReader<TrayItemSelected>,
+    users: Query<Entity, With<User>>,
+    mut invocations: MessageWriter<CommandInvocation>,
+) {
+    let caller = users.iter().next().unwrap_or(Entity::PLACEHOLDER);
+    for selection in selections.read() {
+        invocations.write(CommandInvocation::new(caller, selection.id.clone()));
+    }
+}
+
+fn toggle_windows(
+    mut requests: MessageReader<ToggleWindowsRequest>,
     windows: Query<&Window>,
     mut hide_windows: MessageWriter<HideAllWindowsRequest>,
     mut show_windows: MessageWriter<ShowAllWindowsRequest>,
-    mut quit: MessageWriter<QuitRequest>,
-    #[cfg(feature = "recording")] mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
-    #[cfg(feature = "recording")] mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
-    #[cfg(feature = "recording")] mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
 ) {
-    for selection in selections.read() {
-        match selection.id.as_str() {
-            ITEM_TOGGLE => {
-                if windows.iter().any(|window| window.visible) {
-                    hide_windows.write(HideAllWindowsRequest);
-                } else {
-                    show_windows.write(ShowAllWindowsRequest);
-                }
-            }
-            ITEM_QUIT => {
-                quit.write(QuitRequest);
-            }
-            #[cfg(feature = "recording")]
-            ITEM_PAUSE => {
-                pause_requests.write(CaptureRecordingPauseRequest);
-            }
-            #[cfg(feature = "recording")]
-            ITEM_RESUME => {
-                resume_requests.write(CaptureRecordingResumeRequest);
-            }
-            #[cfg(feature = "recording")]
-            ITEM_FINISH => {
-                finish_requests.write(CaptureRecordingFinishRequest);
-            }
-            _ => {}
+    for _ in requests.read() {
+        if windows.iter().any(|window| window.visible) {
+            hide_windows.write(HideAllWindowsRequest);
+        } else {
+            show_windows.write(ShowAllWindowsRequest);
         }
+    }
+}
+
+#[cfg(feature = "recording")]
+fn forward_recording(
+    mut pause: MessageReader<PauseRecordingRequest>,
+    mut resume: MessageReader<ResumeRecordingRequest>,
+    mut finish: MessageReader<FinishRecordingRequest>,
+    mut pause_requests: MessageWriter<CaptureRecordingPauseRequest>,
+    mut resume_requests: MessageWriter<CaptureRecordingResumeRequest>,
+    mut finish_requests: MessageWriter<CaptureRecordingFinishRequest>,
+) {
+    for _ in pause.read() {
+        pause_requests.write(CaptureRecordingPauseRequest);
+    }
+    for _ in resume.read() {
+        resume_requests.write(CaptureRecordingResumeRequest);
+    }
+    for _ in finish.read() {
+        finish_requests.write(CaptureRecordingFinishRequest);
     }
 }
 
@@ -379,5 +437,92 @@ mod tests {
             assert!(info.label.contains(env!("VMUX_BUILD_TITLE")));
             assert!(toggle.separator_before);
         }
+    }
+
+    #[test]
+    fn tray_selection_routes_through_typed_command_messages() {
+        let mut app = App::new();
+        app.add_plugins(CommandRuntimePlugin)
+            .insert_resource(ResolvedLocale(Locale::from("en-US")))
+            .add_message::<TrayItemSelected>()
+            .add_message::<ToggleWindowsRequest>()
+            .add_message::<HideAllWindowsRequest>()
+            .add_message::<ShowAllWindowsRequest>()
+            .add_message::<QuitRequest>()
+            .add_systems(Startup, configure)
+            .add_systems(
+                Update,
+                forward_selection.in_set(vmux_command::WriteCommandRequests),
+            )
+            .add_systems(Update, toggle_windows.in_set(ReadCommandRequests));
+        #[cfg(feature = "recording")]
+        app.add_message::<PauseRecordingRequest>()
+            .add_message::<ResumeRecordingRequest>()
+            .add_message::<FinishRecordingRequest>()
+            .add_message::<CaptureRecordingPauseRequest>()
+            .add_message::<CaptureRecordingResumeRequest>()
+            .add_message::<CaptureRecordingFinishRequest>()
+            .add_systems(Update, forward_recording.in_set(ReadCommandRequests));
+
+        let window = app
+            .world_mut()
+            .spawn(Window {
+                visible: true,
+                ..default()
+            })
+            .id();
+        app.update();
+
+        app.world_mut().write_message(TrayItemSelected {
+            id: ITEM_TOGGLE.to_string(),
+        });
+        app.world_mut().write_message(TrayItemSelected {
+            id: ITEM_QUIT.to_string(),
+        });
+        app.update();
+
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<HideAllWindowsRequest>>()
+                .drain()
+                .count(),
+            1
+        );
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<QuitRequest>>()
+                .drain()
+                .count(),
+            1
+        );
+
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .expect("window")
+            .visible = false;
+        app.world_mut().write_message(TrayItemSelected {
+            id: ITEM_TOGGLE.to_string(),
+        });
+        #[cfg(feature = "recording")]
+        app.world_mut().write_message(TrayItemSelected {
+            id: ITEM_PAUSE.to_string(),
+        });
+        app.update();
+
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<ShowAllWindowsRequest>>()
+                .drain()
+                .count(),
+            1
+        );
+        #[cfg(feature = "recording")]
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<CaptureRecordingPauseRequest>>()
+                .drain()
+                .count(),
+            1
+        );
     }
 }

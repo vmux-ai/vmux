@@ -20,8 +20,9 @@ use vmux_flex::prelude::*;
 
 pub use requests::CommandBarOpenRequest;
 use requests::{
-    CommandBarCommandsRequest, CommandBarEditPageRequest, CommandBarPathRequest,
-    CommandBarToggleRequest, OpenRequests, OpenSources,
+    CommandBarCommandsRequest, CommandBarDismissOnCloseRequest, CommandBarDismissOnNavigateRequest,
+    CommandBarEditPageRequest, CommandBarPathRequest, CommandBarToggleRequest, OpenRequests,
+    OpenSources,
 };
 
 mod requests;
@@ -46,6 +47,8 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_message::<CommandBarEditPageRequest>()
             .add_message::<CommandBarPathRequest>()
             .add_message::<CommandBarCommandsRequest>()
+            .add_message::<CommandBarDismissOnCloseRequest>()
+            .add_message::<CommandBarDismissOnNavigateRequest>()
             .add_message::<CommandBarOpenRequest>()
             .configure_sets(
                 Update,

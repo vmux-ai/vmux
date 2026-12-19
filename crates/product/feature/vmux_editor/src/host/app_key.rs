@@ -9,7 +9,7 @@ use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
 use vmux_command::{
     CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
 };
-use vmux_command::{CommandDispatch, CommandInvocation, CommandRuntimePlugin};
+use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
@@ -89,19 +89,16 @@ struct FilePanelChooseBinding;
 #[vmux_command::command]
 struct FilePanelDismissBinding;
 
-#[vmux_command::command(message)]
+#[vmux_command::command(
+    EditorPicker::ENCODING => Self(CommandBarPicker::new(EditorPicker::ENCODING)),
+    EditorPicker::ENCODING_REOPEN => Self(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)),
+    EditorPicker::ENCODING_SAVE => Self(CommandBarPicker::new(EditorPicker::ENCODING_SAVE)),
+    EditorPicker::GOTO_LINE => Self(CommandBarPicker::new(EditorPicker::GOTO_LINE)),
+    EditorPicker::INDENT => Self(CommandBarPicker::new(EditorPicker::INDENT)),
+    EditorPicker::LINE_ENDING => Self(CommandBarPicker::new(EditorPicker::LINE_ENDING)),
+)]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 struct OpenStatusPickerRequest(CommandBarPicker);
-
-impl TryFrom<&CommandInvocation> for OpenStatusPickerRequest {
-    type Error = ();
-
-    fn try_from(invocation: &CommandInvocation) -> Result<Self, Self::Error> {
-        EditorPicker::from_command(&invocation.id)
-            .map(Self)
-            .ok_or(())
-    }
-}
 
 #[derive(Message, Clone)]
 struct FileStatusPicked {
