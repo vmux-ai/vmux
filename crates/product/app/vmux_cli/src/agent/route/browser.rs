@@ -11,12 +11,12 @@ impl Plugin for BrowserRoutePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (browser_nav, browser_observe, browser_interact).in_set(AgentCliSet::Route),
+            (navigate, observe, interact).in_set(AgentCliSet::Route),
         );
     }
 }
 
-fn browser_nav(
+fn navigate(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut responder: CliResponder,
 ) {
@@ -83,7 +83,7 @@ fn browser_nav(
     }
 }
 
-fn browser_observe(
+fn observe(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut responder: CliResponder,
 ) {
@@ -153,7 +153,7 @@ fn browser_observe(
     }
 }
 
-fn browser_interact(
+fn interact(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut responder: CliResponder,
 ) {
