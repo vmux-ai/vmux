@@ -14,24 +14,18 @@ use vmux_ecs::cli::CliInvocation;
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::ToolCommandFallback;
 
-pub(super) struct WorkspaceRoutePlugin;
+pub(super) struct TerminalLayoutPlugin;
 
-impl Plugin for WorkspaceRoutePlugin {
+impl Plugin for TerminalLayoutPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                terminal_run,
-                layout_update,
-                layout_open_file,
-                layout_open_page,
-            )
-                .in_set(AgentCliSet::Route),
+            (run_terminal, update_layout, open_file, open_page).in_set(AgentCliSet::Route),
         );
     }
 }
 
-fn terminal_run(
+fn run_terminal(
     invocations: Query<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
     mut responder: CliResponder,
 ) {
@@ -75,7 +69,7 @@ fn terminal_run(
     }
 }
 
-fn layout_update(
+fn update_layout(
     invocations: Query<(Entity, &CliInvocation, &AgentLayoutUpdate), Added<AgentLayoutUpdate>>,
     mut responder: CliResponder,
 ) {
@@ -105,7 +99,7 @@ fn layout_update(
     }
 }
 
-fn layout_open_file(
+fn open_file(
     invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenFile), Added<AgentLayoutOpenFile>>,
     mut responder: CliResponder,
 ) {
@@ -143,7 +137,7 @@ fn layout_open_file(
     }
 }
 
-fn layout_open_page(
+fn open_page(
     invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenPage), Added<AgentLayoutOpenPage>>,
     mut responder: CliResponder,
 ) {

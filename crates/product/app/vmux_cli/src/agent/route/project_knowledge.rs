@@ -3,32 +3,25 @@ use super::super::CliResponder;
 use super::super::SpaceListFormat;
 use crate::driver::CliIo;
 use crate::plugin::cli_commands::{
-    AgentAsk, AgentKnowledgeWrite, AgentProjectSelect, AgentProjectWorktree, AgentSpaceList,
+    AgentKnowledgeWrite, AgentProjectSelect, AgentProjectWorktree, AgentSpaceList,
 };
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
 use vmux_ecs::cli::CliInvocation;
 
-pub(super) struct ContentRoutePlugin;
+pub(super) struct ProjectKnowledgePlugin;
 
-impl Plugin for ContentRoutePlugin {
+impl Plugin for ProjectKnowledgePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                project_select,
-                project_worktree,
-                ask,
-                knowledge_write,
-                space_list,
-            )
-                .in_set(AgentCliSet::Route),
+            (select_project, create_worktree, list_spaces, write_note).in_set(AgentCliSet::Route),
         );
     }
 }
 
-fn project_select(
+fn select_project(
     invocations: Query<(Entity, &CliInvocation, &AgentProjectSelect), Added<AgentProjectSelect>>,
     mut responder: CliResponder,
 ) {
@@ -64,7 +57,7 @@ fn project_select(
     }
 }
 
-fn project_worktree(
+fn create_worktree(
     invocations: Query<
         (Entity, &CliInvocation, &AgentProjectWorktree),
         Added<AgentProjectWorktree>,
@@ -112,26 +105,27 @@ fn project_worktree(
     }
 }
 
-fn ask(
-    invocations: Query<(Entity, &CliInvocation, &AgentAsk), Added<AgentAsk>>,
+fn list_spaces(
+    invocations: Query<(Entity, &CliInvocation), Added<AgentSpaceList>>,
     mut responder: CliResponder,
 ) {
-    for (entity, invocation, command) in &invocations {
+    for (entity, invocation) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        responder.spawn_tool(
+        let request = responder.spawn_tool(
             entity,
             json,
             anchor,
             profile,
-            "request_user_choice",
-            json!({ "question": command.question, "options": command.options }),
+            "list_spaces",
+            Value::Object(Map::new()),
         );
+        responder.commands.entity(request).insert(SpaceListFormat);
     }
 }
 
-fn knowledge_write(
+fn write_note(
     invocations: Query<(Entity, &CliInvocation, &AgentKnowledgeWrite), Added<AgentKnowledgeWrite>>,
     mut responder: CliResponder,
 ) {
@@ -167,25 +161,5 @@ fn knowledge_write(
             }
             Err(error) => responder.fail(entity, json, error),
         }
-    }
-}
-
-fn space_list(
-    invocations: Query<(Entity, &CliInvocation), Added<AgentSpaceList>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        let request = responder.spawn_tool(
-            entity,
-            json,
-            anchor,
-            profile,
-            "list_spaces",
-            Value::Object(Map::new()),
-        );
-        responder.commands.entity(request).insert(SpaceListFormat);
     }
 }

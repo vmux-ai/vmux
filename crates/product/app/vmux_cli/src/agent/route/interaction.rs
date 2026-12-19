@@ -2,58 +2,46 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::CliToolRequest;
 use super::super::UiListFormat;
-use crate::plugin::cli_commands::{AgentSimulatorScreenshot, AgentUi, AgentUiList};
+use crate::plugin::cli_commands::{AgentAsk, AgentUi, AgentUiList};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use serde_json::{Map, Value, json};
-use std::path::PathBuf;
+use serde_json::{Value, json};
 use vmux_api::protocol::{AgentListCommands, AgentRequest};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliInvocation;
 use vmux_tool::{ToolCommandFallback, ToolQuery};
 
-pub(super) struct InteractionRoutePlugin;
+pub(super) struct InteractionCliPlugin;
 
-impl Plugin for InteractionRoutePlugin {
+impl Plugin for InteractionCliPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (simulator_screenshot, ui_list, ui_invoke).in_set(AgentCliSet::Route),
+            (ask, list_ui_commands, invoke_ui_command).in_set(AgentCliSet::Route),
         );
     }
 }
 
-fn simulator_screenshot(
-    invocations: Query<
-        (Entity, &CliInvocation, &AgentSimulatorScreenshot),
-        Added<AgentSimulatorScreenshot>,
-    >,
+fn ask(
+    invocations: Query<(Entity, &CliInvocation, &AgentAsk), Added<AgentAsk>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
         let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let request = responder.spawn_tool(
+        responder.spawn_tool(
             entity,
             json,
             anchor,
-            profile.clone(),
-            "simulator_screenshot",
-            Value::Object(Map::new()),
+            profile,
+            "request_user_choice",
+            json!({ "question": command.question, "options": command.options }),
         );
-        if let Some(out) = &command.out {
-            responder.commands.entity(request).insert(CliToolRequest {
-                invocation: entity,
-                json,
-                profile,
-                out_path: Some(PathBuf::from(out)),
-            });
-        }
     }
 }
 
-fn ui_list(
+fn list_ui_commands(
     invocations: Query<(Entity, &CliInvocation), Added<AgentUiList>>,
     mut responder: CliResponder,
 ) {
@@ -77,7 +65,7 @@ fn ui_list(
     }
 }
 
-fn ui_invoke(
+fn invoke_ui_command(
     invocations: Query<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
     mut responder: CliResponder,
 ) {

@@ -1,175 +1,21 @@
 use super::super::AgentCliSet;
-use super::super::BookmarkListFormat;
 use super::super::CliResponder;
 use super::super::CliToolRequest;
-use super::super::SettingsFormat;
 use crate::driver::CliIo;
-use crate::plugin::cli_commands::{
-    AgentBookmarkList, AgentBookmarkPin, AgentRecordStop, AgentScreenshot, AgentSettingsGet,
-    AgentSettingsSet,
-};
+use crate::plugin::cli_commands::{AgentRecordStop, AgentScreenshot, AgentSimulatorScreenshot};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 use vmux_ecs::cli::CliInvocation;
 
-pub(super) struct CaptureRoutePlugin;
+pub(super) struct CaptureCliPlugin;
 
-impl Plugin for CaptureRoutePlugin {
+impl Plugin for CaptureCliPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                bookmark_list,
-                bookmark_pin,
-                settings_get,
-                settings_set,
-                screenshot,
-                record_stop,
-            )
-                .in_set(AgentCliSet::Route),
-        );
-    }
-}
-
-fn bookmark_list(
-    invocations: Query<(Entity, &CliInvocation), Added<AgentBookmarkList>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        let request = responder.spawn_tool(
-            entity,
-            json,
-            anchor,
-            profile,
-            "bookmark_list",
-            Value::Object(Map::new()),
-        );
-        responder
-            .commands
-            .entity(request)
-            .insert(BookmarkListFormat);
-    }
-}
-
-fn bookmark_pin(
-    invocations: Query<(Entity, &CliInvocation, &AgentBookmarkPin), Added<AgentBookmarkPin>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        if command.uuid.is_some() && command.url.is_some() {
-            responder.fail(
-                entity,
-                json,
-                "bookmark pin accepts either --uuid or --url, not both".into(),
-            );
-            continue;
-        }
-        let mut args = Map::new();
-        if let Some(uuid) = &command.uuid {
-            args.insert("uuid".into(), uuid.clone().into());
-        } else if let Some(url) = &command.url {
-            args.insert("url".into(), url.clone().into());
-            if let Some(title) = &command.title {
-                args.insert("title".into(), title.clone().into());
-            }
-            if let Some(favicon_url) = &command.favicon_url {
-                args.insert("favicon_url".into(), favicon_url.clone().into());
-            }
-        } else if let Some(target) = &command.target {
-            let is_url = target.split_once(':').is_some_and(|(scheme, rest)| {
-                !rest.is_empty()
-                    && scheme.starts_with(|ch: char| ch.is_ascii_alphabetic())
-                    && scheme.bytes().all(|byte| {
-                        byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.')
-                    })
-            });
-            if is_url {
-                args.insert("url".into(), target.clone().into());
-                if let Some(title) = &command.title {
-                    args.insert("title".into(), title.clone().into());
-                }
-                if let Some(favicon_url) = &command.favicon_url {
-                    args.insert("favicon_url".into(), favicon_url.clone().into());
-                }
-            } else {
-                args.insert("uuid".into(), target.clone().into());
-            }
-        } else {
-            responder.fail(entity, json, "bookmark pin requires a UUID or URL".into());
-            continue;
-        }
-        responder.spawn_tool(
-            entity,
-            json,
-            anchor,
-            profile,
-            "bookmark_pin",
-            Value::Object(args),
-        );
-    }
-}
-
-fn settings_get(
-    invocations: Query<(Entity, &CliInvocation, &AgentSettingsGet), Added<AgentSettingsGet>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        let path = command
-            .path
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let request = responder.spawn_tool(
-            entity,
-            json,
-            anchor,
-            profile,
-            "get_settings",
-            Value::Object(Map::new()),
-        );
-        responder
-            .commands
-            .entity(request)
-            .insert(SettingsFormat(path));
-    }
-}
-
-fn settings_set(
-    invocations: Query<(Entity, &CliInvocation, &AgentSettingsSet), Added<AgentSettingsSet>>,
-    mut responder: CliResponder,
-) {
-    for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
-        };
-        let value = if command.string {
-            Value::String(command.value.clone())
-        } else {
-            serde_json::from_str(&command.value)
-                .unwrap_or_else(|_| Value::String(command.value.clone()))
-        };
-        let mut args = Map::new();
-        args.insert("path".into(), command.path.clone().into());
-        args.insert("value".into(), value);
-        responder.spawn_tool(
-            entity,
-            json,
-            anchor,
-            profile,
-            "update_settings",
-            Value::Object(args),
+            (screenshot, stop_recording, simulator_screenshot).in_set(AgentCliSet::Route),
         );
     }
 }
@@ -205,7 +51,7 @@ fn screenshot(
     }
 }
 
-fn record_stop(
+fn stop_recording(
     invocations: Query<(Entity, &CliInvocation, &AgentRecordStop), Added<AgentRecordStop>>,
     mut responder: CliResponder,
 ) {
@@ -241,5 +87,35 @@ fn record_stop(
             "record_stop",
             Value::Object(args),
         );
+    }
+}
+
+fn simulator_screenshot(
+    invocations: Query<
+        (Entity, &CliInvocation, &AgentSimulatorScreenshot),
+        Added<AgentSimulatorScreenshot>,
+    >,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation, command) in &invocations {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        let request = responder.spawn_tool(
+            entity,
+            json,
+            anchor,
+            profile.clone(),
+            "simulator_screenshot",
+            Value::Object(Map::new()),
+        );
+        if let Some(out) = &command.out {
+            responder.commands.entity(request).insert(CliToolRequest {
+                invocation: entity,
+                json,
+                profile,
+                out_path: Some(PathBuf::from(out)),
+            });
+        }
     }
 }

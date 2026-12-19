@@ -128,8 +128,8 @@ pub(crate) struct CommandEntry {
 pub(crate) struct ManifestSource<'a>(pub(crate) &'a LitStr);
 
 impl ManifestSource<'_> {
-    pub(crate) fn load(&self) -> syn::Result<ManifestFile> {
-        let resolved = self.resolve_path()?;
+    pub(crate) fn load(&self, call_site_file: Option<&Path>) -> syn::Result<ManifestFile> {
+        let resolved = self.resolve_path(call_site_file)?;
         let mut file = std::fs::OpenOptions::new()
             .read(true)
             .open(&resolved)
@@ -164,16 +164,32 @@ impl ManifestSource<'_> {
             })
     }
 
-    fn resolve_path(&self) -> syn::Result<PathBuf> {
+    fn resolve_path(&self, call_site_file: Option<&Path>) -> syn::Result<PathBuf> {
         let raw = self.0.value();
         let relative = Path::new(&raw);
         if relative.is_absolute() {
             return Ok(relative.to_path_buf());
         }
-        let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR").ok_or_else(|| {
+        let manifest_root = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+        if let Some(source_dir) = call_site_file.and_then(Path::parent) {
+            let direct = source_dir.join(relative);
+            if direct.exists() {
+                return Ok(direct);
+            }
+            if source_dir.is_relative()
+                && let Some(root) = manifest_root.as_deref()
+            {
+                for ancestor in root.ancestors() {
+                    let candidate = ancestor.join(source_dir).join(relative);
+                    if candidate.exists() {
+                        return Ok(candidate);
+                    }
+                }
+            }
+        }
+        let root = manifest_root.ok_or_else(|| {
             syn::Error::new_spanned(self.0, "CARGO_MANIFEST_DIR is not set for manifest codegen")
         })?;
-        let root = PathBuf::from(manifest_dir);
         for candidate in [
             root.join("src").join(relative),
             root.join(relative),
@@ -449,5 +465,87 @@ mod tests {
         let (plain_ident, plain_renamed) = IdentName("target").field_ident();
         assert_eq!(plain_ident.to_string(), "target");
         assert!(!plain_renamed);
+    }
+
+    #[test]
+    fn resolves_manifest_relative_to_call_site_file_before_manifest_root() {
+        let base = std::env::temp_dir().join(format!(
+            "vmux-macro-manifest-resolve-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let root_src = base.join("src");
+        let nested_dir = root_src.join("nested");
+        std::fs::create_dir_all(&nested_dir).unwrap();
+        let root_manifest = root_src.join("feature.ron");
+        let nested_manifest = nested_dir.join("feature.ron");
+        std::fs::write(
+            &root_manifest,
+            r#"(commands: [(id: "root_cmd", label: "Root", group: "Test")])"#,
+        )
+        .unwrap();
+        std::fs::write(
+            &nested_manifest,
+            r#"(commands: [(id: "nested_cmd", label: "Nested", group: "Test")])"#,
+        )
+        .unwrap();
+
+        let call_site = nested_dir.join("feature.rs");
+        let span = LitStr::new("feature.ron", Span::call_site());
+        let resolved = ManifestSource(&span)
+            .resolve_path(Some(&call_site))
+            .unwrap();
+        assert_eq!(resolved, nested_manifest);
+        let loaded = ManifestSource(&span).load(Some(&call_site)).unwrap();
+        assert_eq!(loaded.commands[0].id, "nested_cmd");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn one_of_conflicting_property_types_fall_back_to_json_value() {
+        let source = r#"(
+            tools: [(
+                name: "set_value",
+                description: "Set value",
+                input_schema: (
+                    one_of: [
+                        (
+                            type: Object,
+                            required: ["value", "optional_mixed"],
+                            properties: {
+                                "value": (type: String),
+                                "optional_mixed": (type: String),
+                            },
+                        ),
+                        (
+                            type: Object,
+                            required: ["value"],
+                            properties: {
+                                "value": (type: Integer),
+                                "optional_mixed": (type: Integer),
+                            },
+                        ),
+                    ],
+                ),
+            )],
+        )"#;
+        let span = LitStr::new("feature.ron", Span::call_site());
+        let manifest = ManifestSource(&span).parse(source).unwrap();
+        let vis: Visibility = parse_quote!(pub(crate));
+        let crate_path: SynPath = parse_quote!(::vmux_feature);
+
+        let output = ManifestCodegen::new(&manifest, &vis, &crate_path)
+            .generate(GenTargets {
+                cli: false,
+                tools: true,
+                commands: false,
+            })
+            .to_string();
+
+        assert!(output.contains("pub value : :: serde_json :: Value"));
+        assert!(output.contains(
+            "pub optional_mixed : :: core :: option :: Option < :: serde_json :: Value >"
+        ));
     }
 }

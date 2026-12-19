@@ -58,7 +58,7 @@ impl<'a> ToolsCodegen<'a> {
             let mut fields = Vec::with_capacity(merged.fields.len());
             for (name, (schema, required)) in &merged.fields {
                 let (field_ident, renamed) = IdentName(name).field_ident();
-                let inner_ty = ToolSchemaMapper(schema).rust_type();
+                let inner_ty = ToolSchemaType(schema).rust_type();
                 let field_ty = if *required {
                     inner_ty
                 } else {
@@ -143,7 +143,12 @@ impl ToolSchemaMapper<'_> {
                     let is_req = usize::from(branch_req.contains(name.as_str()));
                     fields
                         .entry(name.clone())
-                        .and_modify(|(_, count)| *count += is_req)
+                        .and_modify(|(existing, count)| {
+                            *count += is_req;
+                            if !ToolSchemaType(existing).compatible_with(prop) {
+                                *existing = ToolSchema::default();
+                            }
+                        })
                         .or_insert_with(|| (prop.clone(), is_req));
                 }
             }
@@ -172,6 +177,28 @@ impl ToolSchemaMapper<'_> {
             allow_additional: schema.additional_properties,
             fallback_value: schema.additional_properties
                 || !matches!(schema.schema_type, None | Some(SchemaKind::Object)),
+        }
+    }
+}
+
+struct ToolSchemaType<'a>(&'a ToolSchema);
+
+impl ToolSchemaType<'_> {
+    fn compatible_with(&self, other: &ToolSchema) -> bool {
+        if self.0.schema_type != other.schema_type {
+            return false;
+        }
+        match self.0.schema_type {
+            Some(SchemaKind::Integer) => {
+                self.0.minimum.is_some_and(|min| min >= 0)
+                    == other.minimum.is_some_and(|min| min >= 0)
+            }
+            Some(SchemaKind::Array) => match (&self.0.items, &other.items) {
+                (Some(a), Some(b)) => Self(a).compatible_with(b),
+                (None, None) => true,
+                _ => false,
+            },
+            _ => true,
         }
     }
 

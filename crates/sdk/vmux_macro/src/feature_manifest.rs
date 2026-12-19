@@ -47,7 +47,10 @@ impl Declaration {
         })
     }
 
-    pub(crate) fn expand(&self) -> syn::Result<TokenStream> {
+    pub(crate) fn expand(
+        &self,
+        call_site_file: Option<&std::path::Path>,
+    ) -> syn::Result<TokenStream> {
         let item = &self.item;
         let name = &item.ident;
         let path = &self.path;
@@ -55,7 +58,7 @@ impl Declaration {
         let generated = if self.targets.is_empty() {
             TokenStream::new()
         } else {
-            let manifest = ManifestSource(path).load()?;
+            let manifest = ManifestSource(path).load(call_site_file)?;
             ManifestCodegen::new(&manifest, &item.vis, crate_path).generate(self.targets)
         };
         Ok(quote! {
@@ -188,7 +191,7 @@ mod tests {
         };
         let default_output = Declaration::parse(quote!(), item.clone(), "::vmux_feature")
             .unwrap()
-            .expand()
+            .expand(None)
             .unwrap()
             .to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
@@ -202,7 +205,7 @@ mod tests {
 
         let relative_output = Declaration::parse(quote!("../feature.ron"), item, "::vmux_feature")
             .unwrap()
-            .expand()
+            .expand(None)
             .unwrap()
             .to_string();
         assert!(relative_output.contains(":: core :: include_str ! (\"../feature.ron\")"));
@@ -219,7 +222,7 @@ mod tests {
             "::vmux_feature",
         )
         .unwrap()
-        .expand()
+        .expand(None)
         .unwrap()
         .to_string();
         assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
