@@ -1,11 +1,13 @@
-use bevy::ecs::system::SystemState;
-use serde_json::json;
+use serde_json::{Value, json};
 use vmux_ecs::PageMetadata;
 use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
-use crate::host::model::ExtensionTabSnapshot;
-use crate::protocol::ExtensionCallerContext;
+use crate::host::bridge::BridgeAuthorization;
+use crate::host::manager_page::popup;
+use crate::host::method::{ExtensionRequest, ExtensionResponse};
+use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
+use crate::protocol::{ApiRequest, ExtensionCallerContext};
 
 use super::*;
 
@@ -76,21 +78,28 @@ impl Fixture {
         request: &ApiRequest,
         authorization: &BridgeAuthorization,
     ) -> Result<Value, ExtensionApiError> {
-        let model = self
+        let entity = self
             .app
             .world_mut()
-            .query::<&ExtensionModel>()
-            .single(self.app.world())
-            .unwrap()
+            .spawn(ExtensionRequest {
+                extension_id: request.caller_context.extension_id().to_string(),
+                session_id: 1,
+                request: request.clone(),
+                authorization: authorization.clone(),
+                conformance_enabled: false,
+                send_to_bridge: false,
+            })
+            .id();
+        self.app.update();
+        let response = self
+            .app
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .expect("extension response")
+            .0
             .clone();
-        let mut state = SystemState::<VirtualWindows>::new(self.app.world_mut());
-        let result =
-            state
-                .get_mut(self.app.world_mut())
-                .unwrap()
-                .dispatch(request, &model, authorization);
-        state.apply(self.app.world_mut());
-        result.map(|(value, _)| value)
+        self.app.world_mut().entity_mut(entity).despawn();
+        response
     }
 }
 
@@ -291,7 +300,7 @@ fn window_queries_return_fallback_geometry_before_host_projection() {
     assert_eq!(by_id["width"], 1920);
     assert_eq!(by_id["height"], 1080);
     assert_eq!(by_id["tabs"], json!([]));
-    assert_eq!(current["id"], ExtensionWindowSequence::FALLBACK_HOST_ID);
+    assert_eq!(current["id"], FALLBACK_HOST_WINDOW_ID);
     assert_eq!(current["width"], 1920);
 }
 

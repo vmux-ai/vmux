@@ -1,13 +1,16 @@
-use crate::protocol::ExtensionApiError;
+use crate::protocol::{ApiRequest, ExtensionApiError};
 
-use super::BrokerRecords;
+pub(super) struct ApiPermissionCheck<'a>(pub(super) &'a ApiRequest);
 
-impl BrokerRecords<'_, '_> {
-    pub(super) fn required_api_permission(
-        namespace: &str,
-        method: &str,
-    ) -> Result<Option<&'static str>, ExtensionApiError> {
-        let namespace = namespace.split('.').next().unwrap_or(namespace);
+impl ApiPermissionCheck<'_> {
+    pub(super) fn required_permission(&self) -> Result<Option<&'static str>, ExtensionApiError> {
+        let namespace = self
+            .0
+            .namespace
+            .split('.')
+            .next()
+            .unwrap_or(self.0.namespace.as_str());
+        let method = self.0.method.as_str();
         let permission = match namespace {
             "runtime" | "tabs" | "windows" | "action" | "commands" => None,
             "bookmarks" => Some("bookmarks"),
@@ -43,10 +46,15 @@ impl BrokerRecords<'_, '_> {
         Ok(permission)
     }
 
-    pub(super) fn requires_host_permission(namespace: &str, method: &str) -> bool {
-        let namespace = namespace.split('.').next().unwrap_or(namespace);
+    pub(super) fn requires_host_permission(&self) -> bool {
+        let namespace = self
+            .0
+            .namespace
+            .split('.')
+            .next()
+            .unwrap_or(self.0.namespace.as_str());
         matches!(
-            (namespace, method),
+            (namespace, self.0.method.as_str()),
             ("cookies", _)
                 | ("scripting", "executeScript" | "insertCSS" | "removeCSS")
                 | (

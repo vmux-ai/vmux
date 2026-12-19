@@ -370,12 +370,10 @@ mod tests {
     use super::*;
     use crate::host::bridge::BridgeAuthorization;
     use crate::host::manager_page::popup;
-    use crate::host::tabs::ExtensionTabs;
-    use crate::host::windows::{
-        CloseExtensionWindowRequest, ExtensionWindowsPlugin, VirtualWindows,
-    };
+    use crate::host::method::{ExtensionRequest, ExtensionResponse};
+    use crate::host::tabs::ExtensionTabsPlugin;
+    use crate::host::windows::{CloseExtensionWindowRequest, ExtensionWindowsPlugin};
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
-    use bevy::ecs::system::SystemState;
     use serde_json::json;
     use vmux_layout::active_pane::ActiveStack;
     use vmux_layout::stack::CloseStackRequest;
@@ -452,11 +450,15 @@ mod tests {
         let url =
             format!("chrome-extension://{id}/popup/index.html?singleActionPopout=fido#/fido2");
         let mut app = App::new();
-        app.add_plugins((ExtensionProjectPlugin, ExtensionWindowsPlugin))
-            .add_message::<popup::OpenRequest>()
-            .add_message::<popup::CloseRequest>()
-            .add_message::<vmux_layout::stack::OpenRequest>()
-            .add_message::<CloseStackRequest>();
+        app.add_plugins((
+            ExtensionProjectPlugin,
+            ExtensionTabsPlugin,
+            ExtensionWindowsPlugin,
+        ))
+        .add_message::<popup::OpenRequest>()
+        .add_message::<popup::CloseRequest>()
+        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<CloseStackRequest>();
         let window = app
             .world_mut()
             .spawn((
@@ -489,12 +491,6 @@ mod tests {
             .local_bundle(),
         );
         app.update();
-        let mut model = app
-            .world_mut()
-            .query::<&ExtensionModel>()
-            .single(app.world())
-            .unwrap()
-            .clone();
         let caller = ExtensionCallerContext::ServiceWorker {
             extension_id: id.into(),
             context_id: "worker".into(),
@@ -504,23 +500,39 @@ mod tests {
             permissions: ["tabs".to_string()].into(),
             ..default()
         };
-        let mut windows = SystemState::<VirtualWindows>::new(app.world_mut());
-        let (created, _) = windows
-            .get_mut(app.world_mut())
-            .unwrap()
-            .dispatch(
-                &ApiRequest {
-                    request_id: "create".into(),
-                    namespace: "windows".into(),
-                    method: "create".into(),
-                    arguments: json!([{ "type": "popup", "url": url }]),
-                    caller_context: caller.clone(),
-                },
-                &model,
-                &authorization,
-            )
-            .unwrap();
-        windows.apply(app.world_mut());
+        let dispatch = |app: &mut App, request: ApiRequest| -> serde_json::Value {
+            let entity = app
+                .world_mut()
+                .spawn(ExtensionRequest {
+                    extension_id: id.into(),
+                    session_id: 1,
+                    request,
+                    authorization: authorization.clone(),
+                    conformance_enabled: false,
+                    send_to_bridge: false,
+                })
+                .id();
+            app.update();
+            let result = app
+                .world()
+                .get::<ExtensionResponse>(entity)
+                .unwrap()
+                .0
+                .clone()
+                .unwrap();
+            app.world_mut().entity_mut(entity).despawn();
+            result
+        };
+        let created = dispatch(
+            &mut app,
+            ApiRequest {
+                request_id: "create".into(),
+                namespace: "windows".into(),
+                method: "create".into(),
+                arguments: json!([{ "type": "popup", "url": url }]),
+                caller_context: caller.clone(),
+            },
+        );
         let window_id = created["id"].as_i64().unwrap() as i32;
         let popup = app
             .world_mut()
@@ -537,67 +549,52 @@ mod tests {
             ))
             .id();
         app.update();
-        model = app
-            .world_mut()
-            .query::<&ExtensionModel>()
-            .single(app.world())
-            .unwrap()
-            .clone();
-        let tabs = ExtensionTabs::from(&model);
-        let active = tabs
-            .dispatch(
-                &ApiRequest {
-                    request_id: "active".into(),
-                    namespace: "tabs".into(),
-                    method: "query".into(),
-                    arguments: json!([{ "active": true, "currentWindow": true }]),
-                    caller_context: caller.clone(),
-                },
-                &authorization,
-            )
-            .unwrap();
+        let active = dispatch(
+            &mut app,
+            ApiRequest {
+                request_id: "active".into(),
+                namespace: "tabs".into(),
+                method: "query".into(),
+                arguments: json!([{ "active": true, "currentWindow": true }]),
+                caller_context: caller.clone(),
+            },
+        );
         assert_eq!(active.as_array().unwrap().len(), 1);
         assert_eq!(active[0]["url"], "https://accounts.google.com/");
-        let popouts = tabs.dispatch(&ApiRequest {
-            request_id: "popouts".into(), namespace: "tabs".into(), method: "query".into(),
-            arguments: json!([{ "url": format!("chrome-extension://{id}/popup/index.html*") }]), caller_context: caller.clone(),
-        }, &authorization).unwrap();
+        let popouts = dispatch(
+            &mut app,
+            ApiRequest {
+                request_id: "popouts".into(),
+                namespace: "tabs".into(),
+                method: "query".into(),
+                arguments: json!([{ "url": format!("chrome-extension://{id}/popup/index.html*") }]),
+                caller_context: caller.clone(),
+            },
+        );
         assert_eq!(popouts.as_array().unwrap().len(), 1);
         assert_eq!(popouts[0]["windowId"], window_id);
-        let (populated, _) = windows
-            .get_mut(app.world_mut())
-            .unwrap()
-            .dispatch(
-                &ApiRequest {
-                    request_id: "populated".into(),
-                    namespace: "windows".into(),
-                    method: "get".into(),
-                    arguments: json!([window_id, { "populate": true }]),
-                    caller_context: caller.clone(),
-                },
-                &model,
-                &authorization,
-            )
-            .unwrap();
-        windows.apply(app.world_mut());
+        let populated = dispatch(
+            &mut app,
+            ApiRequest {
+                request_id: "populated".into(),
+                namespace: "windows".into(),
+                method: "get".into(),
+                arguments: json!([window_id, { "populate": true }]),
+                caller_context: caller.clone(),
+            },
+        );
         assert_eq!(populated["tabs"].as_array().unwrap().len(), 1);
         assert_eq!(populated["tabs"][0]["id"], popouts[0]["id"]);
-        windows
-            .get_mut(app.world_mut())
-            .unwrap()
-            .dispatch(
-                &ApiRequest {
-                    request_id: "close".into(),
-                    namespace: "windows".into(),
-                    method: "remove".into(),
-                    arguments: json!([popouts[0]["windowId"]]),
-                    caller_context: caller,
-                },
-                &model,
-                &authorization,
-            )
-            .unwrap();
-        windows.apply(app.world_mut());
+        dispatch(
+            &mut app,
+            ApiRequest {
+                request_id: "close".into(),
+                namespace: "windows".into(),
+                method: "remove".into(),
+                arguments: json!([popouts[0]["windowId"]]),
+                caller_context: caller,
+            },
+        );
         let close = app
             .world_mut()
             .resource_mut::<Messages<CloseExtensionWindowRequest>>()

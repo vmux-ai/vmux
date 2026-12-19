@@ -22,6 +22,7 @@ mod broker;
 mod capability;
 mod load;
 mod manager_page;
+pub(crate) mod method;
 mod model;
 mod project;
 mod runtime;
@@ -129,6 +130,7 @@ impl Plugin for ExtensionPlugin {
                 bridge_page::ExtensionBridgePagePlugin,
                 broker::ExtensionBrokerPlugin,
                 project::ExtensionProjectPlugin,
+                tabs::ExtensionTabsPlugin,
                 windows::ExtensionWindowsPlugin,
                 manager_page::ManagerPagePlugin,
             ))

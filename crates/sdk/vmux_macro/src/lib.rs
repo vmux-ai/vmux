@@ -8,6 +8,8 @@ mod channel;
 mod command;
 mod component;
 mod contract;
+#[cfg(feature = "product")]
+mod extension_method;
 mod feature_manifest;
 mod menu;
 mod page;
@@ -398,6 +400,16 @@ pub fn sdk_string_id(_args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn input(_args: TokenStream, input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match tool_input::expand(input) {
+        Ok(tokens) => tokens.into(),
+        Err(error) => error.to_compile_error().into(),
+    }
+}
+
+#[cfg(feature = "product")]
+#[proc_macro_attribute]
+pub fn extension_method(args: TokenStream, input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match extension_method::expand(args.into(), input) {
         Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }

@@ -1,95 +1,100 @@
-use serde_json::{Map, Value};
-
 use crate::protocol::ExtensionApiError;
 
 use super::super::model::ExtensionWindowSnapshot;
-use super::{VirtualWindows, WindowUpdatePatch};
+use super::create::CreateMethod;
+use super::urls::CreateUrlList;
+use super::{MAX_WINDOW_DIMENSION, WindowUpdatePatch};
 
-impl VirtualWindows<'_, '_> {
-    pub(super) fn build_created_snapshot(
-        fields: &Map<String, Value>,
-        base: Option<&ExtensionWindowSnapshot>,
-        id: i32,
-        focused: bool,
-        window_type: &str,
-        state: &str,
-    ) -> ExtensionWindowSnapshot {
-        let integer = |key: &str| {
-            fields
-                .get(key)
-                .and_then(Value::as_i64)
-                .and_then(|value| i32::try_from(value).ok())
-        };
-        let positive = |key: &str| {
-            fields
-                .get(key)
-                .and_then(Value::as_u64)
-                .and_then(|value| u32::try_from(value).ok())
-                .filter(|value| *value > 0 && *value <= super::MAX_WINDOW_DIMENSION)
-                .map(|value| value as i32)
-        };
-        ExtensionWindowSnapshot {
-            id,
-            focused,
-            left: integer("left")
-                .or_else(|| base.map(|window| window.left))
-                .unwrap_or(0),
-            top: integer("top")
-                .or_else(|| base.map(|window| window.top))
-                .unwrap_or(0),
-            width: positive("width")
-                .or_else(|| base.map(|window| window.width))
-                .unwrap_or(800),
-            height: positive("height")
-                .or_else(|| base.map(|window| window.height))
-                .unwrap_or(600),
-            incognito: false,
-            window_type: window_type.into(),
-            state: state.into(),
-            always_on_top: false,
-        }
+const MAX_WINDOWS_PER_EXTENSION: usize = 16;
+
+pub(super) struct CreateSpec<'a>(pub(super) &'a CreateMethod);
+
+impl CreateSpec<'_> {
+    pub(super) fn focused(&self) -> bool {
+        self.0.focused.unwrap_or(true)
     }
 
-    pub(super) fn validate_create_fields(
-        fields: &Map<String, Value>,
-    ) -> Result<(), ExtensionApiError> {
-        if fields.get("incognito").and_then(Value::as_bool) == Some(true) {
+    pub(super) fn window_type(&self) -> &str {
+        self.0.window_type.as_deref().unwrap_or("normal")
+    }
+
+    pub(super) fn parse_urls(
+        &self,
+        extension_id: &str,
+        active_count: usize,
+    ) -> Result<Vec<String>, ExtensionApiError> {
+        self.validate()?;
+        if active_count >= MAX_WINDOWS_PER_EXTENSION {
+            return Err(ExtensionApiError::new(
+                "window_limit",
+                "too many extension windows",
+            ));
+        }
+        CreateUrlList(extension_id).parse(self.0.url.as_ref())
+    }
+
+    fn validate(&self) -> Result<(), ExtensionApiError> {
+        if self.0.incognito == Some(true) {
             return Err(ExtensionApiError::new(
                 "unsupported_option",
                 "incognito extension windows are unavailable",
             ));
         }
-        let state = fields
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("normal");
+        let state = self.0.state.as_deref().unwrap_or("normal");
         WindowUpdatePatch::validate_state(state)?;
-        if state != "normal"
-            && ["left", "top", "width", "height"]
-                .iter()
-                .any(|key| fields.contains_key(*key))
-        {
+        let has_bounds = self.0.left.is_some()
+            || self.0.top.is_some()
+            || self.0.width.is_some()
+            || self.0.height.is_some();
+        if state != "normal" && has_bounds {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
             ));
         }
-        let window_type = fields
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("normal");
-        if !matches!(window_type, "normal" | "popup" | "panel") {
+        if !matches!(self.window_type(), "normal" | "popup" | "panel") {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "extension window type is invalid",
             ));
         }
-        if fields.contains_key("tabId") {
+        if self.0.tab_id.is_some() {
             return Err(ExtensionApiError::new(
                 "unsupported_option",
                 "moving an existing tab into an extension window is unavailable",
             ));
         }
         Ok(())
+    }
+
+    pub(super) fn build_snapshot(
+        &self,
+        base: Option<&ExtensionWindowSnapshot>,
+        id: i32,
+    ) -> ExtensionWindowSnapshot {
+        let coord = |raw: Option<i64>, fallback: Option<i32>| {
+            raw.and_then(|v| i32::try_from(v).ok())
+                .or(fallback)
+                .unwrap_or(0)
+        };
+        let dim = |raw: Option<i64>, fallback: Option<i32>, default: i32| {
+            raw.and_then(|v| u32::try_from(v).ok())
+                .filter(|v| *v > 0 && *v <= MAX_WINDOW_DIMENSION)
+                .map(|v| v as i32)
+                .or(fallback)
+                .unwrap_or(default)
+        };
+        ExtensionWindowSnapshot {
+            id,
+            focused: self.focused(),
+            left: coord(self.0.left, base.map(|w| w.left)),
+            top: coord(self.0.top, base.map(|w| w.top)),
+            width: dim(self.0.width, base.map(|w| w.width), 800),
+            height: dim(self.0.height, base.map(|w| w.height), 600),
+            incognito: false,
+            window_type: self.window_type().into(),
+            state: self.0.state.as_deref().unwrap_or("normal").into(),
+            always_on_top: false,
+        }
     }
 }

@@ -12,8 +12,8 @@ use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
 use super::{
-    BridgeEvent, BridgeOrder, BridgeSubscription, ConformanceWake, PendingBridgeEvent,
-    WindowEventPayload,
+    BridgeEvent, BridgeSubscription, CONFORMANCE_NAMESPACE, ConformanceWake, MAX_PENDING_EVENTS,
+    MODEL_CHANGED_EVENT, PendingBridgeEvent, WindowEventPayload,
 };
 
 pub(super) struct OutboundPlugin;
@@ -57,7 +57,7 @@ impl PendingEventDispatch<'_, '_> {
             .filter(|id| id.0 == extension_id)
             .count()
             + queued.get(extension_id).copied().unwrap_or(0);
-        if count >= BridgeEvent::MAX_PENDING_EVENTS {
+        if count >= MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
             if let Err(error) = ExtensionBridge(server).send(
                 extension_id,
@@ -131,8 +131,8 @@ fn forward_model_events(
             {
                 continue;
             }
-            if subscription.namespace == BridgeOrder::CONFORMANCE_NAMESPACE
-                && subscription.event == BridgeOrder::MODEL_CHANGED_EVENT
+            if subscription.namespace == CONFORMANCE_NAMESPACE
+                && subscription.event == MODEL_CHANGED_EVENT
                 && conformance_sent.insert(extension_id)
             {
                 let Ok(value) = serde_json::to_value(event) else {
@@ -142,8 +142,8 @@ fn forward_model_events(
                 pending.queue(
                     &server,
                     extension_id,
-                    BridgeOrder::CONFORMANCE_NAMESPACE,
-                    BridgeOrder::MODEL_CHANGED_EVENT,
+                    CONFORMANCE_NAMESPACE,
+                    MODEL_CHANGED_EVENT,
                     serde_json::json!([value]),
                     &mut queued,
                 );
@@ -192,8 +192,8 @@ fn fire_conformance_wake_timer(
         pending.queue(
             &server,
             &id.0,
-            BridgeOrder::CONFORMANCE_NAMESPACE,
-            BridgeOrder::MODEL_CHANGED_EVENT,
+            CONFORMANCE_NAMESPACE,
+            MODEL_CHANGED_EVENT,
             serde_json::json!([snapshot]),
             &mut queued,
         );

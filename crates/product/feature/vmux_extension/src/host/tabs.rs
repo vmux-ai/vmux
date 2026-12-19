@@ -1,86 +1,166 @@
-use crate::match_pattern::ExtensionMatchPattern;
-use crate::protocol::{ApiRequest, ExtensionApiError};
+use bevy::prelude::*;
+use serde::Deserialize;
 use serde_json::Value;
 
+use crate::match_pattern::ExtensionMatchPattern;
+use crate::protocol::{ApiRequest, ExtensionApiError};
+
 use super::bridge::BridgeAuthorization;
+use super::method::{ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse};
 use super::model::{ExtensionModel, ExtensionTabSnapshot};
 use super::windows::WINDOW_ID_CURRENT;
 
-pub(crate) struct ExtensionTabs<'a> {
-    model: &'a ExtensionModel,
-}
+pub(crate) struct ExtensionTabsPlugin;
 
-impl<'a> From<&'a ExtensionModel> for ExtensionTabs<'a> {
-    fn from(model: &'a ExtensionModel) -> Self {
-        Self { model }
-    }
-}
-
-impl ExtensionTabs<'_> {
-    pub(crate) fn dispatch(
-        &self,
-        request: &ApiRequest,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        match request.method.as_str() {
-            "query" => Ok(self.query(request, authorization)),
-            "get" => self.get(request, authorization),
-            method => Err(ExtensionApiError::new(
-                "unsupported_api",
-                format!("tabs.{method} is not supported"),
-            )),
+impl Plugin for ExtensionTabsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<ExtensionMethodPlugin>() {
+            app.add_plugins(ExtensionMethodPlugin);
         }
+        app.add_systems(Update, (query, get, create).in_set(ExtensionApiSet::Handle));
     }
+}
 
-    fn query(&self, request: &ApiRequest, authorization: &BridgeAuthorization) -> Value {
-        let filter = TabFilter::from_options(request.argument(0));
+#[crate::method("tabs.query")]
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct QueryMethod {
+    active: Option<bool>,
+    pinned: Option<bool>,
+    highlighted: Option<bool>,
+    status: Option<String>,
+    window_id: Option<i64>,
+    index: Option<u64>,
+    current_window: Option<bool>,
+    last_focused_window: Option<bool>,
+    url: Option<Value>,
+}
+
+#[crate::method("tabs.get", positional, error_code = "invalid_argument")]
+#[derive(Component, Clone, Debug, Deserialize)]
+struct GetMethod {
+    tab_id: i32,
+}
+
+#[crate::method("tabs.create")]
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct CreateMethod {
+    url: Option<Value>,
+}
+
+fn query(
+    requests: Query<(Entity, &ExtensionRequest, &QueryMethod), Added<QueryMethod>>,
+    model: Single<&ExtensionModel>,
+    mut commands: Commands,
+) {
+    let focused_window = model
+        .windows
+        .iter()
+        .find(|window| window.focused)
+        .or_else(|| model.windows.first())
+        .map(|window| window.id);
+    for (entity, pending, method) in &requests {
+        let filter = TabFilter::from(method);
         let mut matched = Vec::new();
-        for tab in &self.model.tabs {
-            if filter.matches(tab, self.focused_window(), request, authorization) {
+        for tab in &model.tabs {
+            if filter.matches(
+                tab,
+                focused_window,
+                &pending.request,
+                &pending.authorization,
+            ) {
                 matched.push(tab.clone().disclosed_value(
                     tab.window_id,
                     tab.index,
-                    request,
-                    authorization,
+                    &pending.request,
+                    &pending.authorization,
                 ));
             }
         }
-        Value::Array(matched)
+        commands
+            .entity(entity)
+            .insert(ExtensionResponse(Ok(Value::Array(matched))));
     }
+}
 
-    fn get(
-        &self,
-        request: &ApiRequest,
-        authorization: &BridgeAuthorization,
-    ) -> Result<Value, ExtensionApiError> {
-        let id = request
-            .argument(0)
-            .and_then(Value::as_i64)
-            .and_then(|id| i32::try_from(id).ok());
-        let Some(id) = id else {
-            return Err(ExtensionApiError::new(
-                "invalid_argument",
-                "tabs.get needs a tab id",
-            ));
-        };
-        let Some(tab) = self.model.tabs.iter().find(|tab| tab.id == id) else {
-            return Err(ExtensionApiError::new(
+fn get(
+    requests: Query<(Entity, &ExtensionRequest, &GetMethod), Added<GetMethod>>,
+    model: Single<&ExtensionModel>,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let response = match model.tabs.iter().find(|tab| tab.id == method.tab_id) {
+            Some(tab) => Ok(tab.clone().disclosed_value(
+                tab.window_id,
+                tab.index,
+                &pending.request,
+                &pending.authorization,
+            )),
+            None => Err(ExtensionApiError::new(
                 "no_such_tab",
-                format!("No tab with id: {id}."),
-            ));
+                format!("No tab with id: {}.", method.tab_id),
+            )),
         };
-        Ok(tab
-            .clone()
-            .disclosed_value(tab.window_id, tab.index, request, authorization))
+        commands.entity(entity).insert(ExtensionResponse(response));
     }
+}
 
-    fn focused_window(&self) -> Option<i32> {
-        for window in &self.model.windows {
-            if window.focused {
-                return Some(window.id);
+fn create(
+    requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
+    mut stack: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut commands: Commands,
+) {
+    for (entity, pending, method) in &requests {
+        let raw_url = method
+            .url
+            .as_ref()
+            .and_then(|url| match url {
+                Value::String(url) => Some(url.as_str()),
+                Value::Array(urls) => urls.first().and_then(Value::as_str),
+                _ => None,
+            })
+            .filter(|url| !url.is_empty());
+        let open = match raw_url {
+            None => Ok(vmux_layout::stack::OpenRequest {
+                url: None,
+                policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+            }),
+            Some(url) => {
+                let extension_id = pending.request.caller_context.extension_id();
+                let parsed = url::Url::parse(url)
+                    .or_else(|_| {
+                        url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url)
+                    })
+                    .map_err(|_| {
+                        ExtensionApiError::new("invalid_url", "extension page URL is invalid")
+                    });
+                parsed.and_then(|parsed| match parsed.scheme() {
+                    "http" | "https" => Ok(vmux_layout::stack::OpenRequest {
+                        url: Some(parsed.to_string()),
+                        policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                    }),
+                    "chrome-extension" if parsed.host_str() == Some(extension_id) => {
+                        Ok(vmux_layout::stack::OpenRequest {
+                            url: Some(parsed.to_string()),
+                            policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                        })
+                    }
+                    _ => Err(ExtensionApiError::new(
+                        "invalid_url",
+                        "extension page URL uses an unsupported scheme",
+                    )),
+                })
             }
-        }
-        self.model.windows.first().map(|window| window.id)
+        };
+        let response = match open {
+            Ok(open_request) => {
+                stack.write(open_request);
+                Ok(Value::Null)
+            }
+            Err(error) => Err(error),
+        };
+        commands.entity(entity).insert(ExtensionResponse(response));
     }
 }
 
@@ -170,61 +250,41 @@ impl UrlFilter {
     }
 }
 
-impl TabFilter {
-    fn from_options(options: Option<&Value>) -> Self {
-        let Some(options) = options.and_then(Value::as_object) else {
-            return Self::everything();
-        };
-        let read_bool = |key: &str| options.get(key).and_then(Value::as_bool);
-        let parsed_window = options
-            .get("windowId")
-            .and_then(Value::as_i64)
-            .map(i32::try_from)
-            .transpose();
-        let parsed_index = options
-            .get("index")
-            .and_then(Value::as_u64)
-            .map(u32::try_from)
-            .transpose();
+impl From<&QueryMethod> for TabFilter {
+    fn from(options: &QueryMethod) -> Self {
+        let parsed_window = options.window_id.map(i32::try_from).transpose();
+        let parsed_index = options.index.map(u32::try_from).transpose();
         let (Ok(requested_window), Ok(requested_index)) = (parsed_window, parsed_index) else {
             return Self {
                 unsatisfiable: true,
-                ..Self::everything()
+                active: None,
+                pinned: None,
+                highlighted: None,
+                status: None,
+                window_id: None,
+                index: None,
+                current_window: false,
+                urls: None,
             };
         };
-        let current_window = read_bool("currentWindow").unwrap_or_default()
-            || read_bool("lastFocusedWindow").unwrap_or_default()
+        let current_window = options.current_window.unwrap_or_default()
+            || options.last_focused_window.unwrap_or_default()
             || requested_window == Some(WINDOW_ID_CURRENT);
         Self {
             unsatisfiable: false,
-            active: read_bool("active"),
-            pinned: read_bool("pinned"),
-            highlighted: read_bool("highlighted"),
-            status: options
-                .get("status")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            active: options.active,
+            pinned: options.pinned,
+            highlighted: options.highlighted,
+            status: options.status.clone(),
             window_id: requested_window.filter(|id| *id != WINDOW_ID_CURRENT),
             index: requested_index,
             current_window,
-            urls: options.get("url").map(UrlFilter::from),
+            urls: options.url.as_ref().map(UrlFilter::from),
         }
     }
+}
 
-    fn everything() -> Self {
-        Self {
-            unsatisfiable: false,
-            active: None,
-            pinned: None,
-            highlighted: None,
-            status: None,
-            window_id: None,
-            index: None,
-            current_window: false,
-            urls: None,
-        }
-    }
-
+impl TabFilter {
     fn matches(
         &self,
         tab: &ExtensionTabSnapshot,
@@ -281,9 +341,21 @@ mod tests {
     use serde_json::json;
     use std::collections::HashSet;
 
-    impl ExtensionModel {
-        fn fixture() -> Self {
-            Self {
+    struct Fixture {
+        app: App,
+    }
+
+    impl Fixture {
+        fn new(model: ExtensionModel) -> Self {
+            let mut app = App::new();
+            app.add_plugins(ExtensionTabsPlugin)
+                .add_message::<vmux_layout::stack::OpenRequest>();
+            app.world_mut().spawn(model);
+            Self { app }
+        }
+
+        fn default_model() -> ExtensionModel {
+            ExtensionModel {
                 windows: vec![
                     ExtensionWindowSnapshot {
                         id: 1,
@@ -311,23 +383,21 @@ mod tests {
                     },
                 ],
                 tabs: vec![
-                    ExtensionTabSnapshot::fixture(10, 1, 0, false, "https://example.test/one"),
-                    ExtensionTabSnapshot::fixture(11, 2, 0, false, "https://example.test/two"),
-                    ExtensionTabSnapshot::fixture(
-                        12,
-                        2,
-                        1,
-                        true,
-                        "https://accounts.google.com/signin",
-                    ),
+                    Self::tab(10, 1, 0, false, "https://example.test/one"),
+                    Self::tab(11, 2, 0, false, "https://example.test/two"),
+                    Self::tab(12, 2, 1, true, "https://accounts.google.com/signin"),
                 ],
             }
         }
-    }
 
-    impl ExtensionTabSnapshot {
-        fn fixture(id: i32, window_id: i32, index: u32, active: bool, url: &str) -> Self {
-            Self {
+        fn tab(
+            id: i32,
+            window_id: i32,
+            index: u32,
+            active: bool,
+            url: &str,
+        ) -> ExtensionTabSnapshot {
+            ExtensionTabSnapshot {
                 id,
                 window_id,
                 index,
@@ -339,31 +409,53 @@ mod tests {
                 status: "complete".into(),
             }
         }
-    }
 
-    impl BridgeAuthorization {
-        fn fixture() -> Self {
-            Self {
+        fn tabs_auth() -> BridgeAuthorization {
+            BridgeAuthorization {
                 permissions: HashSet::from(["tabs".to_string()]),
                 host_permissions: Vec::new(),
                 conformance: false,
             }
         }
-    }
 
-    impl ExtensionTabs<'_> {
-        fn to(method: &str, arguments: Vec<Value>) -> ApiRequest {
-            ApiRequest {
-                request_id: "1".into(),
-                namespace: "tabs".into(),
-                method: method.into(),
-                arguments: Value::Array(arguments),
-                caller_context: ExtensionCallerContext::ServiceWorker {
+        fn dispatch(
+            &mut self,
+            method: &str,
+            arguments: Vec<Value>,
+            authorization: BridgeAuthorization,
+        ) -> Result<Value, ExtensionApiError> {
+            let entity = self
+                .app
+                .world_mut()
+                .spawn(ExtensionRequest {
                     extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
-                    context_id: "ctx".into(),
-                    url: None,
-                },
-            }
+                    session_id: 1,
+                    request: ApiRequest {
+                        request_id: "1".into(),
+                        namespace: "tabs".into(),
+                        method: method.into(),
+                        arguments: Value::Array(arguments),
+                        caller_context: ExtensionCallerContext::ServiceWorker {
+                            extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                            context_id: "ctx".into(),
+                            url: None,
+                        },
+                    },
+                    authorization,
+                    conformance_enabled: false,
+                    send_to_bridge: false,
+                })
+                .id();
+            self.app.update();
+            let result = self
+                .app
+                .world()
+                .get::<ExtensionResponse>(entity)
+                .expect("extension response")
+                .0
+                .clone();
+            self.app.world_mut().entity_mut(entity).despawn();
+            result
         }
 
         fn ids(value: &Value) -> Vec<i64> {
@@ -378,144 +470,125 @@ mod tests {
 
     #[test]
     fn the_active_tab_of_the_focused_window_is_the_one_a_content_script_sits_in() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to(
-            "query",
-            vec![json!({ "active": true, "currentWindow": true })],
-        );
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let result = fixture
+            .dispatch(
+                "query",
+                vec![json!({ "active": true, "currentWindow": true })],
+                Fixture::tabs_auth(),
+            )
             .expect("query answers");
-
-        assert_eq!(ExtensionTabs::ids(&result), [12]);
+        assert_eq!(Fixture::ids(&result), [12]);
     }
 
     #[test]
     fn a_url_pattern_narrows_the_query_to_the_pages_it_matches() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to(
-            "query",
-            vec![json!({ "url": ["https://accounts.google.com/*"] })],
-        );
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let result = fixture
+            .dispatch(
+                "query",
+                vec![json!({ "url": ["https://accounts.google.com/*"] })],
+                Fixture::tabs_auth(),
+            )
             .expect("query answers");
-
-        assert_eq!(ExtensionTabs::ids(&result), [12]);
+        assert_eq!(Fixture::ids(&result), [12]);
     }
 
     #[test]
     fn a_scheme_chrome_patterns_cannot_express_still_narrows_the_query() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to(
-            "query",
-            vec![json!({ "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup/*" })],
-        );
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let result = fixture
+            .dispatch(
+                "query",
+                vec![
+                    json!({ "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup/*" }),
+                ],
+                Fixture::tabs_auth(),
+            )
             .expect("query answers");
-
-        assert_eq!(ExtensionTabs::ids(&result), [] as [i64; 0]);
+        assert_eq!(Fixture::ids(&result), [] as [i64; 0]);
     }
 
     #[test]
     fn getting_a_tab_the_model_does_not_hold_fails_the_way_chrome_fails() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to("get", vec![json!(1)]);
-
-        let error = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let error = fixture
+            .dispatch("get", vec![json!(1)], Fixture::tabs_auth())
             .expect_err("no such tab");
-
         assert_eq!(error.message, "No tab with id: 1.");
     }
 
     #[test]
     fn the_current_window_sentinel_is_not_a_window_id() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to("query", vec![json!({ "active": true, "windowId": -2 })]);
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let result = fixture
+            .dispatch(
+                "query",
+                vec![json!({ "active": true, "windowId": -2 })],
+                Fixture::tabs_auth(),
+            )
             .expect("query answers");
-
-        assert_eq!(ExtensionTabs::ids(&result), [12]);
+        assert_eq!(Fixture::ids(&result), [12]);
     }
 
     #[test]
     fn an_id_too_large_for_a_tab_is_refused_rather_than_truncated() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to("get", vec![json!(4294967306i64)]);
-
-        let error = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(Fixture::default_model());
+        let error = fixture
+            .dispatch("get", vec![json!(4294967306i64)], Fixture::tabs_auth())
             .expect_err("out of range");
-
         assert_eq!(error.code, "invalid_argument");
     }
 
     #[test]
     fn an_extension_without_the_tabs_permission_is_told_no_url() {
-        let model = ExtensionModel::fixture();
-        let request = ExtensionTabs::to("get", vec![json!(12)]);
+        let mut fixture = Fixture::new(Fixture::default_model());
         let authorization = BridgeAuthorization {
             permissions: HashSet::new(),
-            ..BridgeAuthorization::fixture()
+            ..Fixture::tabs_auth()
         };
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &authorization)
+        let result = fixture
+            .dispatch("get", vec![json!(12)], authorization)
             .expect("get answers");
-
         assert_eq!(result["id"], json!(12));
         assert!(result.get("url").is_none());
     }
 
     #[test]
     fn url_query_excludes_tabs_caller_cannot_disclose() {
-        let mut model = ExtensionModel::fixture();
-        model.tabs.push(ExtensionTabSnapshot::fixture(
+        let mut model = Fixture::default_model();
+        model.tabs.push(Fixture::tab(
             13,
             2,
             2,
             false,
             "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html",
         ));
-        model.tabs.push(ExtensionTabSnapshot::fixture(
+        model.tabs.push(Fixture::tab(
             14,
             2,
             3,
             false,
             "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/popup.html",
         ));
-        let no_perms = BridgeAuthorization {
-            permissions: HashSet::new(),
-            host_permissions: Vec::new(),
-            conformance: false,
-        };
-
-        let probed = ExtensionTabs::from(&model)
+        let mut fixture = Fixture::new(model);
+        let no_perms = BridgeAuthorization::default();
+        let probed = fixture
             .dispatch(
-                &ExtensionTabs::to(
-                    "query",
-                    vec![json!({ "url": ["https://accounts.google.com/*"] })],
-                ),
-                &no_perms,
+                "query",
+                vec![json!({ "url": ["https://accounts.google.com/*"] })],
+                no_perms.clone(),
             )
             .expect("query answers");
-        assert_eq!(ExtensionTabs::ids(&probed), [] as [i64; 0]);
-
-        let own_origin = ExtensionTabs::from(&model)
+        assert_eq!(Fixture::ids(&probed), [] as [i64; 0]);
+        let own_origin = fixture
             .dispatch(
-                &ExtensionTabs::to("query", vec![json!({ "url": ["chrome-extension://*/*"] })]),
-                &no_perms,
+                "query",
+                vec![json!({ "url": ["chrome-extension://*/*"] })],
+                no_perms,
             )
             .expect("query answers");
-        assert_eq!(ExtensionTabs::ids(&own_origin), [13]);
-
+        assert_eq!(Fixture::ids(&own_origin), [13]);
         let host_perm = BridgeAuthorization {
             permissions: HashSet::new(),
             host_permissions: vec![
@@ -523,35 +596,33 @@ mod tests {
             ],
             conformance: false,
         };
-        let allowed_host = ExtensionTabs::from(&model)
-            .dispatch(
-                &ExtensionTabs::to("query", vec![json!({ "url": ["https://*/*"] })]),
-                &host_perm,
-            )
+        let allowed_host = fixture
+            .dispatch("query", vec![json!({ "url": ["https://*/*"] })], host_perm)
             .expect("query answers");
-        assert_eq!(ExtensionTabs::ids(&allowed_host), [12]);
+        assert_eq!(Fixture::ids(&allowed_host), [12]);
     }
 
     #[test]
     fn url_glob_matches_trailing_literal_even_when_repeated_earlier() {
-        let mut model = ExtensionModel::fixture();
-        model.tabs.push(ExtensionTabSnapshot::fixture(
+        let mut model = Fixture::default_model();
+        model.tabs.push(Fixture::tab(
             15,
             2,
             2,
             false,
             "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/a.html/b.html",
         ));
-        let request = ExtensionTabs::to(
-            "query",
-            vec![json!({ "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/*.html" })],
-        );
-
-        let result = ExtensionTabs::from(&model)
-            .dispatch(&request, &BridgeAuthorization::fixture())
+        let mut fixture = Fixture::new(model);
+        let result = fixture
+            .dispatch(
+                "query",
+                vec![
+                    json!({ "url": "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/*.html" }),
+                ],
+                Fixture::tabs_auth(),
+            )
             .expect("query answers");
-
-        assert_eq!(ExtensionTabs::ids(&result), [15]);
+        assert_eq!(Fixture::ids(&result), [15]);
         assert!(UrlFilter::glob("*foo", "foofoo"));
         assert!(!UrlFilter::glob("a*a", "a"));
         assert!(UrlFilter::glob("", ""));
