@@ -4,6 +4,10 @@ use super::super::CliResponder;
 use super::super::CliToolRequest;
 use super::super::SettingsFormat;
 use crate::driver::CliIo;
+use crate::plugin::cli_commands::{
+    AgentBookmarkList, AgentBookmarkPin, AgentRecordStop, AgentScreenshot, AgentSettingsGet,
+    AgentSettingsSet,
+};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
@@ -29,50 +33,8 @@ impl Plugin for CaptureRoutePlugin {
     }
 }
 
-#[vmux_feature::cli_command("agent.bookmark.list")]
-#[derive(Component)]
-struct BookmarkListCommand;
-
-#[vmux_feature::cli_command("agent.bookmark.pin")]
-#[derive(Component)]
-struct BookmarkPinCommand {
-    target: Option<String>,
-    uuid: Option<String>,
-    url: Option<String>,
-    title: Option<String>,
-    favicon_url: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.settings.get")]
-#[derive(Component)]
-struct SettingsGetCommand {
-    path: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.settings.set")]
-#[derive(Component)]
-struct SettingsSetCommand {
-    path: String,
-    value: String,
-    string: bool,
-}
-
-#[vmux_feature::cli_command("agent.screenshot")]
-#[derive(Component)]
-struct ScreenshotCommand {
-    target: Option<String>,
-    out: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.record.stop")]
-#[derive(Component)]
-struct RecordStopCommand {
-    dir: Option<String>,
-    name: Option<String>,
-}
-
 fn bookmark_list(
-    invocations: Query<(Entity, &CliInvocation), Added<BookmarkListCommand>>,
+    invocations: Query<(Entity, &CliInvocation), Added<AgentBookmarkList>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation) in &invocations {
@@ -95,7 +57,7 @@ fn bookmark_list(
 }
 
 fn bookmark_pin(
-    invocations: Query<(Entity, &CliInvocation, &BookmarkPinCommand), Added<BookmarkPinCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentBookmarkPin), Added<AgentBookmarkPin>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -156,7 +118,7 @@ fn bookmark_pin(
 }
 
 fn settings_get(
-    invocations: Query<(Entity, &CliInvocation, &SettingsGetCommand), Added<SettingsGetCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentSettingsGet), Added<AgentSettingsGet>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -185,7 +147,7 @@ fn settings_get(
 }
 
 fn settings_set(
-    invocations: Query<(Entity, &CliInvocation, &SettingsSetCommand), Added<SettingsSetCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentSettingsSet), Added<AgentSettingsSet>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -213,7 +175,7 @@ fn settings_set(
 }
 
 fn screenshot(
-    invocations: Query<(Entity, &CliInvocation, &ScreenshotCommand), Added<ScreenshotCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentScreenshot), Added<AgentScreenshot>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -244,7 +206,7 @@ fn screenshot(
 }
 
 fn record_stop(
-    invocations: Query<(Entity, &CliInvocation, &RecordStopCommand), Added<RecordStopCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentRecordStop), Added<AgentRecordStop>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

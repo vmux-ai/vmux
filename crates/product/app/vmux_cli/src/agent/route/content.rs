@@ -2,6 +2,9 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::SpaceListFormat;
 use crate::driver::CliIo;
+use crate::plugin::cli_commands::{
+    AgentAsk, AgentKnowledgeWrite, AgentProjectSelect, AgentProjectWorktree, AgentSpaceList,
+};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
@@ -25,46 +28,8 @@ impl Plugin for ContentRoutePlugin {
     }
 }
 
-#[vmux_feature::cli_command("agent.project.select")]
-#[derive(Component)]
-struct ProjectSelectCommand {
-    path: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.project.worktree")]
-#[derive(Component)]
-struct ProjectWorktreeCommand {
-    branch: Option<String>,
-    path: Option<String>,
-    task: Option<String>,
-    create: bool,
-}
-
-#[vmux_feature::cli_command("agent.ask")]
-#[derive(Component)]
-struct AskCommand {
-    question: String,
-    options: Vec<String>,
-}
-
-#[vmux_feature::cli_command("agent.knowledge.write")]
-#[derive(Component)]
-struct KnowledgeWriteCommand {
-    title: String,
-    content: Option<String>,
-    path: Option<String>,
-    file: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.space.list")]
-#[derive(Component)]
-struct SpaceListCommand;
-
 fn project_select(
-    invocations: Query<
-        (Entity, &CliInvocation, &ProjectSelectCommand),
-        Added<ProjectSelectCommand>,
-    >,
+    invocations: Query<(Entity, &CliInvocation, &AgentProjectSelect), Added<AgentProjectSelect>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -101,8 +66,8 @@ fn project_select(
 
 fn project_worktree(
     invocations: Query<
-        (Entity, &CliInvocation, &ProjectWorktreeCommand),
-        Added<ProjectWorktreeCommand>,
+        (Entity, &CliInvocation, &AgentProjectWorktree),
+        Added<AgentProjectWorktree>,
     >,
     mut responder: CliResponder,
 ) {
@@ -148,7 +113,7 @@ fn project_worktree(
 }
 
 fn ask(
-    invocations: Query<(Entity, &CliInvocation, &AskCommand), Added<AskCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentAsk), Added<AgentAsk>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -167,10 +132,7 @@ fn ask(
 }
 
 fn knowledge_write(
-    invocations: Query<
-        (Entity, &CliInvocation, &KnowledgeWriteCommand),
-        Added<KnowledgeWriteCommand>,
-    >,
+    invocations: Query<(Entity, &CliInvocation, &AgentKnowledgeWrite), Added<AgentKnowledgeWrite>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -209,7 +171,7 @@ fn knowledge_write(
 }
 
 fn space_list(
-    invocations: Query<(Entity, &CliInvocation), Added<SpaceListCommand>>,
+    invocations: Query<(Entity, &CliInvocation), Added<AgentSpaceList>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation) in &invocations {

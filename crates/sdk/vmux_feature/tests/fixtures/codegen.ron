@@ -1,0 +1,82 @@
+(
+    commands: [
+        (id: "browser_reload", label: "Reload", group: "Browser"),
+        (id: "tab.close-all", label: "Close All", group: "Tabs"),
+    ],
+    tools: [
+        (
+            name: "bookmark_list",
+            description: "List bookmarks",
+            input_schema: (type: Object),
+        ),
+        (
+            name: "browser_click",
+            description: "Click element",
+            input_schema: (
+                type: Object,
+                required: ["ref"],
+                properties: {
+                    "ref": (type: Integer, minimum: Some(0)),
+                    "target": (type: String),
+                    "tags": (type: Array, items: (type: String)),
+                },
+            ),
+        ),
+        (
+            name: "bookmark_pin",
+            description: "Pin bookmark",
+            input_schema: (
+                one_of: [
+                    (type: Object, required: ["uuid"], properties: {"uuid": (type: String)}),
+                    (
+                        type: Object,
+                        required: ["url"],
+                        properties: {
+                            "url": (type: String),
+                            "type": (type: String),
+                        },
+                    ),
+                ],
+            ),
+        ),
+    ],
+    cli: Some((
+        commands: [
+            (
+                id: "sample.bookmark",
+                name: "bookmark",
+                subcommand_required: true,
+                commands: [
+                    (id: "sample.bookmark.list", name: "list"),
+                    (
+                        id: "sample.bookmark.add",
+                        name: "add",
+                        tool: Some("bookmark_add"),
+                        arguments: [(id: "url", required: true)],
+                    ),
+                    (
+                        id: "sample.bookmark.pin",
+                        name: "pin",
+                        arguments: [
+                            (id: "target"),
+                            (id: "ref", arg_type: Uint),
+                            (id: "delta", arg_type: Int),
+                            (id: "strict", arg_type: Bool),
+                            (id: "force", flag: true),
+                            (id: "json", flag: true),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "sample.ask",
+                name: "ask",
+                arguments: [
+                    (id: "question", required: true),
+                    (id: "options", required: true, multiple: true),
+                    (id: "anchor"),
+                ],
+            ),
+        ],
+    )),
+)

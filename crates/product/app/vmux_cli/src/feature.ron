@@ -224,7 +224,7 @@
                             (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
                             (id: "beside", long: Some("beside"), value_name: Some("PAGE_OR_SELF")),
                             (id: "focus", long: Some("focus"), flag: true),
-                            (id: "timeout", long: Some("timeout"), value_name: Some("SECONDS"), default: Some("600")),
+                            (id: "timeout", long: Some("timeout"), arg_type: Uint, value_name: Some("SECONDS"), default: Some("600")),
                         ],
                     ),
                     (

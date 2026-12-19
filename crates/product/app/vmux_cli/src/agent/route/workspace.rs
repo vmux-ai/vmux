@@ -2,6 +2,9 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::RunFormat;
 use crate::driver::CliIo;
+use crate::plugin::cli_commands::{
+    AgentLayoutOpenFile, AgentLayoutOpenPage, AgentLayoutUpdate, AgentTerminalRun,
+};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
@@ -28,45 +31,8 @@ impl Plugin for WorkspaceRoutePlugin {
     }
 }
 
-#[vmux_feature::cli_command("agent.terminal.run")]
-#[derive(Component)]
-struct TerminalRunCommand {
-    command: String,
-    shell: Option<String>,
-    terminal: Option<String>,
-    mode: Option<String>,
-    direction: Option<String>,
-    beside: Option<String>,
-    focus: bool,
-    timeout: Option<u64>,
-}
-
-#[vmux_feature::cli_command("agent.layout.update")]
-#[derive(Component)]
-struct LayoutUpdateCommand {
-    payload: Option<String>,
-    file: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.layout.open_file")]
-#[derive(Component)]
-struct LayoutOpenFileCommand {
-    path: String,
-    direction: Option<String>,
-    focus: bool,
-}
-
-#[vmux_feature::cli_command("agent.layout.open_page")]
-#[derive(Component)]
-struct LayoutOpenPageCommand {
-    url: Option<String>,
-    target: Option<String>,
-    direction: Option<String>,
-    focus: bool,
-}
-
 fn terminal_run(
-    invocations: Query<(Entity, &CliInvocation, &TerminalRunCommand), Added<TerminalRunCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -110,7 +76,7 @@ fn terminal_run(
 }
 
 fn layout_update(
-    invocations: Query<(Entity, &CliInvocation, &LayoutUpdateCommand), Added<LayoutUpdateCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentLayoutUpdate), Added<AgentLayoutUpdate>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -140,10 +106,7 @@ fn layout_update(
 }
 
 fn layout_open_file(
-    invocations: Query<
-        (Entity, &CliInvocation, &LayoutOpenFileCommand),
-        Added<LayoutOpenFileCommand>,
-    >,
+    invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenFile), Added<AgentLayoutOpenFile>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -181,10 +144,7 @@ fn layout_open_file(
 }
 
 fn layout_open_page(
-    invocations: Query<
-        (Entity, &CliInvocation, &LayoutOpenPageCommand),
-        Added<LayoutOpenPageCommand>,
-    >,
+    invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenPage), Added<AgentLayoutOpenPage>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

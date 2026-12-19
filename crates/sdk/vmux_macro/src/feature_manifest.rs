@@ -1,12 +1,16 @@
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
+use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
-use syn::{Data, DeriveInput, Fields, Ident, LitStr, Path, Token};
+use syn::{Data, DeriveInput, Fields, Ident, LitStr, Path, Token, parenthesized};
+
+use crate::manifest_gen::{GenTargets, ManifestCodegen, ManifestSource};
 
 pub(crate) struct Declaration {
     item: DeriveInput,
     path: LitStr,
     crate_path: Path,
+    targets: GenTargets,
 }
 
 impl Declaration {
@@ -39,21 +43,30 @@ impl Declaration {
             item,
             path,
             crate_path,
+            targets: parsed.targets,
         })
     }
 
-    pub(crate) fn expand(&self) -> TokenStream {
+    pub(crate) fn expand(&self) -> syn::Result<TokenStream> {
         let item = &self.item;
         let name = &item.ident;
         let path = &self.path;
         let crate_path = &self.crate_path;
-        quote! {
+        let generated = if self.targets.is_empty() {
+            TokenStream::new()
+        } else {
+            let manifest = ManifestSource(path).load()?;
+            ManifestCodegen::new(&manifest, &item.vis, crate_path).generate(self.targets)
+        };
+        Ok(quote! {
             #item
 
             impl #crate_path::manifest::FeatureManifestSource for #name {
                 const SOURCE: &'static str = ::core::include_str!(#path);
             }
-        }
+
+            #generated
+        })
     }
 }
 
@@ -61,6 +74,7 @@ impl Declaration {
 struct Arguments {
     path: Option<LitStr>,
     crate_path: Option<Path>,
+    targets: GenTargets,
 }
 
 impl Arguments {
@@ -88,10 +102,61 @@ impl Arguments {
             self.crate_path = Some(input.parse()?);
             return Ok(());
         }
-        let key: Ident = input.parse()?;
+        let key = Ident::parse_any(input)?;
+        if key == "gen" {
+            let content;
+            parenthesized!(content in input);
+            if content.is_empty() {
+                return Err(syn::Error::new_spanned(
+                    key,
+                    "gen(...) requires at least one of: cli, tools, commands",
+                ));
+            }
+            while !content.is_empty() {
+                let target: Ident = content.parse()?;
+                match target.to_string().as_str() {
+                    "cli" => {
+                        if self.targets.cli {
+                            return Err(syn::Error::new_spanned(target, "duplicate `cli` target"));
+                        }
+                        self.targets.cli = true;
+                    }
+                    "tools" => {
+                        if self.targets.tools {
+                            return Err(syn::Error::new_spanned(
+                                target,
+                                "duplicate `tools` target",
+                            ));
+                        }
+                        self.targets.tools = true;
+                    }
+                    "commands" => {
+                        if self.targets.commands {
+                            return Err(syn::Error::new_spanned(
+                                target,
+                                "duplicate `commands` target",
+                            ));
+                        }
+                        self.targets.commands = true;
+                    }
+                    _ => {
+                        return Err(syn::Error::new_spanned(
+                            target,
+                            "expected `cli`, `tools`, or `commands` inside gen(...)",
+                        ));
+                    }
+                }
+                if content.peek(Token![,]) {
+                    content.parse::<Token![,]>()?;
+                } else if !content.is_empty() {
+                    return Err(content.error("expected `,`"));
+                }
+            }
+            return Ok(());
+        }
         Err(syn::Error::new_spanned(
             key,
-            "expected a manifest path string literal or `crate = path`",
+            "expected a manifest path string literal, `crate = path`, or `gen(...)`",
         ))
     }
 }
@@ -124,6 +189,7 @@ mod tests {
         let default_output = Declaration::parse(quote!(), item.clone(), "::vmux_feature")
             .unwrap()
             .expand()
+            .unwrap()
             .to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
         assert!(
@@ -137,6 +203,7 @@ mod tests {
         let relative_output = Declaration::parse(quote!("../feature.ron"), item, "::vmux_feature")
             .unwrap()
             .expand()
+            .unwrap()
             .to_string();
         assert!(relative_output.contains(":: core :: include_str ! (\"../feature.ron\")"));
     }
@@ -153,9 +220,39 @@ mod tests {
         )
         .unwrap()
         .expand()
+        .unwrap()
         .to_string();
         assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
+    }
+
+    #[test]
+    fn manifest_parses_and_validates_gen_targets() {
+        let item: DeriveInput = parse_quote! {
+            pub(crate) struct Feature;
+        };
+        let parsed = Declaration::parse(
+            quote!("feature.ron", gen(cli, tools, commands)),
+            item.clone(),
+            "::vmux_feature",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.targets,
+            GenTargets {
+                cli: true,
+                tools: true,
+                commands: true,
+            }
+        );
+
+        for bad in [
+            quote!("feature.ron", gen()),
+            quote!("feature.ron", gen(cli, cli)),
+            quote!("feature.ron", gen(unknown)),
+        ] {
+            assert!(Declaration::parse(bad, item.clone(), "::vmux_feature").is_err());
+        }
     }
 
     #[test]

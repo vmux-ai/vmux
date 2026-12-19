@@ -2,6 +2,7 @@ use super::super::AgentCliSet;
 use super::super::CliResponder;
 use super::super::CliToolRequest;
 use super::super::UiListFormat;
+use crate::plugin::cli_commands::{AgentSimulatorScreenshot, AgentUi, AgentUiList};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde_json::{Map, Value, json};
@@ -22,27 +23,10 @@ impl Plugin for InteractionRoutePlugin {
     }
 }
 
-#[vmux_feature::cli_command("agent.simulator.screenshot")]
-#[derive(Component)]
-struct SimulatorScreenshotCommand {
-    out: Option<String>,
-}
-
-#[vmux_feature::cli_command("agent.ui.list")]
-#[derive(Component)]
-struct UiListCommand;
-
-#[vmux_feature::cli_command("agent.ui")]
-#[derive(Component)]
-struct UiInvokeCommand {
-    command_id: Option<String>,
-    args: Option<String>,
-}
-
 fn simulator_screenshot(
     invocations: Query<
-        (Entity, &CliInvocation, &SimulatorScreenshotCommand),
-        Added<SimulatorScreenshotCommand>,
+        (Entity, &CliInvocation, &AgentSimulatorScreenshot),
+        Added<AgentSimulatorScreenshot>,
     >,
     mut responder: CliResponder,
 ) {
@@ -70,7 +54,7 @@ fn simulator_screenshot(
 }
 
 fn ui_list(
-    invocations: Query<(Entity, &CliInvocation), Added<UiListCommand>>,
+    invocations: Query<(Entity, &CliInvocation), Added<AgentUiList>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation) in &invocations {
@@ -94,7 +78,7 @@ fn ui_list(
 }
 
 fn ui_invoke(
-    invocations: Query<(Entity, &CliInvocation, &UiInvokeCommand), Added<UiInvokeCommand>>,
+    invocations: Query<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

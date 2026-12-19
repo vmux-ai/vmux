@@ -10,6 +10,7 @@ mod command;
 mod component;
 mod contract;
 mod feature_manifest;
+mod manifest_gen;
 mod menu;
 mod page;
 mod page_fn;
@@ -470,8 +471,10 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match feature_manifest::Declaration::parse(args.into(), item, "::vmux_feature") {
-        Ok(declaration) => declaration.expand().into(),
+    match feature_manifest::Declaration::parse(args.into(), item, "::vmux_feature")
+        .and_then(|declaration| declaration.expand())
+    {
+        Ok(tokens) => tokens.into(),
         Err(error) => error.to_compile_error().into(),
     }
 }
