@@ -10,11 +10,11 @@ use syn::{Ident, LitStr, Path as SynPath, Visibility};
 
 use cli::CliCodegen;
 use commands::CommandsCodegen;
-use tools::ToolsCodegen;
+use tool_inputs::ToolsCodegen;
 
 mod cli;
 mod commands;
-mod tools;
+mod tool_inputs;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub(crate) struct GenTargets {
