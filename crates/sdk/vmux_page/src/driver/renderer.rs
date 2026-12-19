@@ -18,7 +18,8 @@ use vmux_ui::hooks::EventListenerError;
 use crate::host::{PageAppearance, PageBounds};
 use crate::{
     Appearance, AssetReply, Assets as RendererAssets, Embedding, Instance, LifecycleSink,
-    LifecycleUpdate, Outbox as RendererOutbox, Page, Wake as RendererWake, WebView,
+    LifecycleUpdate, Outbox as RendererOutbox, Page, Wake as RendererWake, WryWebViewBuilder,
+    WryWebViewState, WryWebViews,
 };
 
 pub(crate) struct NativeEvent {
@@ -34,16 +35,14 @@ pub(crate) enum NativeUpdate {
     },
 }
 
-struct MountedWebView {
-    webview: WebView,
+struct MountedPageMeta {
     window: Entity,
     bounds: PageBounds,
-    appearance: PageAppearance,
     generation: u64,
 }
 
 pub(crate) struct NativeRenderer {
-    pages: HashMap<Entity, MountedWebView>,
+    pages: HashMap<Entity, MountedPageMeta>,
     sender: Sender<NativeEvent>,
     receiver: Receiver<NativeEvent>,
 }
@@ -80,177 +79,143 @@ impl NativeRenderer {
         self.pages.get(&entity).map(|mounted| mounted.window)
     }
 
-    pub(crate) fn set_interactive(&self, entity: Entity, interactive: bool) -> Option<u64> {
-        let mounted = self.pages.get(&entity)?;
-        Some(mounted.webview.set_interactive(interactive))
-    }
-
-    pub(crate) fn deliver_event(&self, entity: Entity, event: &vmux_ecs::UiEmitEvent) -> bool {
-        let Some(mounted) = self.pages.get(&entity) else {
-            return false;
-        };
-        let delivered = match vmux_ecs::UiEmitEventOps(&event).typed_payload() {
-            Some(typed) if mounted.webview.deliver_typed(event.id, typed.as_ref()) => true,
-            _ => mounted
-                .webview
-                .deliver(event.id, vmux_ecs::UiEmitEventOps(&event).payload()),
-        };
-        if delivered {
-            mounted.webview.render();
-        }
-        delivered
-    }
-
-    pub(crate) fn evaluate_script(&self, entity: Entity, script: &str) -> bool {
-        let Some(mounted) = self.pages.get(&entity) else {
-            return false;
-        };
-        mounted.webview.evaluate_script(script)
-    }
-
-    pub(crate) fn focus(&self, entity: Entity) -> bool {
-        let Some(mounted) = self.pages.get(&entity) else {
-            return false;
-        };
-        mounted.webview.focus()
-    }
-
-    pub(crate) fn render_all(&self) {
-        for mounted in self.pages.values() {
-            mounted.webview.render();
-        }
-    }
-
     pub(crate) fn generation_of(&self, entity: Entity) -> Option<u64> {
         self.pages.get(&entity).map(|mounted| mounted.generation)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn mount_page(
-    renderer: &mut NativeRenderer,
-    entity: Entity,
-    window_entity: Entity,
-    page: &'static Page,
-    bounds: PageBounds,
-    appearance: PageAppearance,
-    interactive: bool,
-    generation: u64,
-    stylesheet: Option<String>,
-    asset_directory: Option<PathBuf>,
-    proxy: Option<EventLoopProxy<WinitUserEvent>>,
-) -> Result<(u64, u64), String> {
-    let page_url = Arc::new(Mutex::new(page.url.to_string()));
-    let navigation_revision = Rc::new(Cell::new(1));
-    let ipc_epoch = Rc::new(Cell::new(1));
-    let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy });
-    let embed = Embedding {
-        outbox: Rc::new(ChannelOutbox {
-            page: entity,
-            generation,
-            page_url,
-            sender: renderer.sender.clone(),
+pub(crate) struct NativeRendererDriver;
+
+impl NativeRendererDriver {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mount_page(
+        renderer: &mut NativeRenderer,
+        views: &mut WryWebViews,
+        entity: Entity,
+        window_entity: Entity,
+        page: &'static Page,
+        bounds: PageBounds,
+        appearance: PageAppearance,
+        interactive: bool,
+        generation: u64,
+        stylesheet: Option<String>,
+        asset_directory: Option<PathBuf>,
+        proxy: Option<EventLoopProxy<WinitUserEvent>>,
+    ) -> Result<(u64, WryWebViewState), String> {
+        let page_url = Arc::new(Mutex::new(page.url.to_string()));
+        let navigation_revision = Rc::new(Cell::new(1));
+        let ipc_epoch = Rc::new(Cell::new(1));
+        let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy });
+        let embed = Embedding {
+            outbox: Rc::new(ChannelOutbox {
+                page: entity,
+                generation,
+                page_url,
+                sender: renderer.sender.clone(),
+                waker: Rc::clone(&waker),
+            }),
+            assets: Rc::new(StaticAssets {
+                default_css: stylesheet,
+                directory: asset_directory,
+            }),
             waker: Rc::clone(&waker),
-        }),
-        assets: Rc::new(StaticAssets {
-            default_css: stylesheet,
-            directory: asset_directory,
-        }),
-        waker: Rc::clone(&waker),
-        lifecycle: Rc::new(ChannelLifecycle {
-            page: entity,
-            generation,
-            sender: renderer.sender.clone(),
-            waker,
-        }),
-        navigation_revision,
-        ipc_epoch,
-    };
-    let rect = to_wry_rect(bounds);
-    let native_appearance = to_webview_appearance(appearance);
-    let webview = WINIT_WINDOWS.with_borrow(|windows| {
-        let Some(window) = windows.get_window(window_entity) else {
-            return Err("target winit window is not ready".to_string());
+            lifecycle: Rc::new(ChannelLifecycle {
+                page: entity,
+                generation,
+                sender: renderer.sender.clone(),
+                waker,
+            }),
+            navigation_revision,
+            ipc_epoch,
         };
-        WebView::build(
-            page,
-            &**window,
-            rect,
-            embed,
-            Instance::default(),
-            native_appearance,
-            interactive,
-        )
-        .map_err(|error| error.to_string())
-    })?;
-    webview.set_visible(true);
-    let revision = webview.navigation_revision().max(1);
-    let epoch = webview.ipc_epoch().max(1);
-    renderer.pages.insert(
-        entity,
-        MountedWebView {
-            webview,
-            window: window_entity,
-            bounds,
-            appearance,
-            generation,
-        },
-    );
-    Ok((revision, epoch))
-}
-
-pub(crate) fn unmount_page(renderer: &mut NativeRenderer, entity: Entity) -> bool {
-    if let Some(mounted) = renderer.pages.remove(&entity) {
-        mounted.webview.set_visible(false);
-        return true;
+        let rect = Self::to_wry_rect(bounds);
+        let native_appearance = Self::to_webview_appearance(appearance);
+        let (webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
+            let Some(window) = windows.get_window(window_entity) else {
+                return Err("target winit window is not ready".to_string());
+            };
+            WryWebViewBuilder {
+                page,
+                bounds: rect,
+                embed,
+                instance: Instance::default(),
+                appearance: native_appearance,
+                interactive,
+            }
+            .build(&**window)
+            .map_err(|error| error.to_string())
+        })?;
+        let _ = webview
+            .raw
+            .set_visible(true)
+            .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
+        let revision = webview.navigation_revision().max(1);
+        views.active.insert(entity, webview);
+        renderer.pages.insert(
+            entity,
+            MountedPageMeta {
+                window: window_entity,
+                bounds,
+                generation,
+            },
+        );
+        Ok((revision, state))
     }
-    false
-}
 
-pub(crate) fn set_page_bounds(renderer: &mut NativeRenderer, entity: Entity, bounds: PageBounds) {
-    let Some(mounted) = renderer.pages.get_mut(&entity) else {
-        return;
-    };
-    if mounted.bounds == bounds {
-        return;
+    pub(crate) fn unmount_page(
+        renderer: &mut NativeRenderer,
+        views: &mut WryWebViews,
+        entity: Entity,
+    ) -> bool {
+        let removed_meta = renderer.pages.remove(&entity).is_some();
+        if let Some(webview) = views.active.remove(&entity) {
+            let _ = webview
+                .raw
+                .set_visible(false)
+                .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
+            return true;
+        }
+        removed_meta
     }
-    mounted.bounds = bounds;
-    mounted.webview.set_bounds(to_wry_rect(bounds));
-}
 
-pub(crate) fn set_page_appearance(
-    renderer: &mut NativeRenderer,
-    entity: Entity,
-    appearance: PageAppearance,
-) {
-    let Some(mounted) = renderer.pages.get_mut(&entity) else {
-        return;
-    };
-    if mounted.appearance == appearance {
-        return;
+    pub(crate) fn set_page_bounds(
+        renderer: &mut NativeRenderer,
+        views: &WryWebViews,
+        entity: Entity,
+        bounds: PageBounds,
+    ) {
+        let Some(mounted) = renderer.pages.get_mut(&entity) else {
+            return;
+        };
+        if mounted.bounds == bounds {
+            return;
+        }
+        mounted.bounds = bounds;
+        if let Some(webview) = views.active.get(&entity) {
+            let _ = webview
+                .raw
+                .set_bounds(Self::to_wry_rect(bounds))
+                .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
+        }
     }
-    mounted.appearance = appearance;
-    mounted
-        .webview
-        .set_appearance(to_webview_appearance(appearance));
-}
 
-fn to_wry_rect(bounds: PageBounds) -> wry::Rect {
-    wry::Rect {
-        position: wry::dpi::LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
-        size: wry::dpi::LogicalSize::new(
-            bounds.width.max(1.0) as f64,
-            bounds.height.max(1.0) as f64,
-        )
-        .into(),
+    pub(crate) fn to_wry_rect(bounds: PageBounds) -> wry::Rect {
+        wry::Rect {
+            position: wry::dpi::LogicalPosition::new(bounds.left as f64, bounds.top as f64).into(),
+            size: wry::dpi::LogicalSize::new(
+                bounds.width.max(1.0) as f64,
+                bounds.height.max(1.0) as f64,
+            )
+            .into(),
+        }
     }
-}
 
-fn to_webview_appearance(appearance: PageAppearance) -> Appearance {
-    match appearance {
-        PageAppearance::Light => Appearance::Light,
-        PageAppearance::Dark => Appearance::Dark,
-        PageAppearance::System => Appearance::System,
+    pub(crate) fn to_webview_appearance(appearance: PageAppearance) -> Appearance {
+        match appearance {
+            PageAppearance::Light => Appearance::Light,
+            PageAppearance::Dark => Appearance::Dark,
+            PageAppearance::System => Appearance::System,
+        }
     }
 }
 

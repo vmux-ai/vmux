@@ -9,7 +9,7 @@ use objc2_web_kit::WKWebViewConfiguration;
 use tracing::{error, warn};
 use wry::WebViewExtMacOS;
 
-use super::{Appearance, SiblingOrder, WebView};
+use super::{Appearance, SiblingOrder};
 
 struct SurfaceBackground;
 
@@ -35,13 +35,15 @@ impl SurfaceBackground {
     }
 }
 
-impl WebView {
+pub struct MacosWebView<'a>(pub &'a wry::WebView);
+
+impl MacosWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {
-        unsafe { self.webview.webview().reloadFromOrigin().is_some() }
+        unsafe { self.0.webview().reloadFromOrigin().is_some() }
     }
 
     pub fn presentation_settled(&self, expected_opacity: f32) -> bool {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         if view.window().is_none() || view.isHidden() {
             return false;
@@ -75,7 +77,7 @@ impl WebView {
     }
 
     pub(super) fn anchor_native_frame(&self) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         let Some(parent) = (unsafe { view.superview() }) else {
             return;
@@ -88,8 +90,8 @@ impl WebView {
         view.setAutoresizingMask(mask);
     }
 
-    pub(crate) fn platform_bounds(&self) -> Option<wry::Rect> {
-        let wk = self.webview.webview();
+    pub fn bounds(&self) -> Option<wry::Rect> {
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         let parent = unsafe { view.superview() }?;
         let frame = view.frame();
@@ -105,7 +107,7 @@ impl WebView {
     }
 
     pub fn set_opacity(&self, opacity: f32) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
@@ -115,7 +117,7 @@ impl WebView {
     }
 
     pub fn order_among_siblings(&self, order: SiblingOrder) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         let Some(parent) = (unsafe { view.superview() }) else {
             return;
@@ -132,12 +134,11 @@ impl WebView {
             SiblingOrder::Front => NSWindowOrderingMode::Above,
             SiblingOrder::Back => NSWindowOrderingMode::Below,
         };
-
         parent.addSubview_positioned_relativeTo(view, mode, None);
     }
 
     pub fn raise_above_layers(&self) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
@@ -148,7 +149,7 @@ impl WebView {
     }
 
     pub fn set_corner_radius(&self, radius: f64, all_corners: bool) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
@@ -168,8 +169,9 @@ impl WebView {
         layer.setMasksToBounds(true);
         layer.setMaskedCorners(if all_corners { all } else { bottom });
     }
+
     pub fn set_focus_ring(&self, width: f64, color_rgb: [f32; 3]) {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         let Some(layer) = view.layer() else {
@@ -189,21 +191,20 @@ impl WebView {
         layer.setBorderColor(Some(&color.CGColor()));
     }
 
-    pub fn set_appearance(&self, appearance: Appearance) {
-        self.appearance.set(appearance);
+    pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
         let named = match appearance {
             Appearance::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
             Appearance::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
             Appearance::System => None,
         };
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setAppearance(named.as_deref());
-        SurfaceBackground::apply(&self.webview, appearance, self.page.get().transparent);
+        SurfaceBackground::apply(self.0, appearance, transparent);
     }
 
     pub fn take_first_responder(&self) -> bool {
-        let wk = self.webview.webview();
+        let wk = self.0.webview();
         let view: &NSView = &wk;
         let Some(window) = view.window() else {
             return false;

@@ -1,7 +1,5 @@
 #[cfg(native_host)]
-pub(crate) use renderer::{
-    NativeRenderer, NativeUpdate, mount_page, set_page_appearance, set_page_bounds, unmount_page,
-};
+pub(crate) use renderer::{NativeRenderer, NativeRendererDriver, NativeUpdate};
 
 #[cfg(feature = "hot-reload")]
 pub(crate) fn read_stylesheet(path: &std::path::Path) -> Result<String, std::io::Error> {

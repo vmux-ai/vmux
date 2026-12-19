@@ -1,13 +1,28 @@
-use crate::page::Page;
-use crate::webview::dom::Dom;
-use crate::webview::report::PageMessage;
-use crate::webview::route::PageRoutes;
-pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
-pub(crate) use frame::InitialFrame;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+
+use bevy_ecs::prelude::{Bundle, Component, Entity};
 use tracing::error;
 
+use crate::page::Page;
+use crate::webview::dom::Dom;
+use crate::webview::route::PageRoutes;
+
+pub use builder::WryWebViewBuilder;
+pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
+pub(crate) use frame::InitialFrame;
+#[cfg(target_os = "ios")]
+pub use ios::IosWebView as PlatformWebView;
+#[cfg(target_os = "linux")]
+pub use linux::LinuxWebView as PlatformWebView;
+#[cfg(target_os = "macos")]
+pub use macos::MacosWebView as PlatformWebView;
+pub use plugin::{WryWebViewPlugin, WryWebViewSet};
+#[cfg(target_os = "windows")]
+pub use windows::WindowsWebView as PlatformWebView;
+
+mod builder;
 mod dom;
 mod dom_request;
 mod element;
@@ -21,9 +36,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod measurement;
+mod plugin;
 mod report;
 pub(crate) mod route;
-mod script;
 mod shim;
 #[cfg(target_os = "windows")]
 mod windows;
@@ -53,123 +68,95 @@ pub enum SiblingOrder {
     Back,
 }
 
-pub struct WebView {
-    webview: wry::WebView,
-    dom: Dom,
-    page: Rc<Cell<&'static Page>>,
-    appearance: Rc<Cell<Appearance>>,
-    outbox: Rc<dyn Outbox>,
-    blocked: Rc<Cell<bool>>,
-    ipc_epoch: Rc<Cell<u64>>,
-    interactive_sync_pending: Rc<Cell<bool>>,
-    interactive_sync_attempted: Rc<Cell<bool>>,
-    navigation_committed: Rc<Cell<bool>>,
-    waker: Rc<dyn Wake>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WebViewLoadEvent {
+    NavigationCommitted,
+    DocumentFinished,
 }
 
-impl WebView {
-    pub fn build(
-        page: &'static Page,
-        window: &impl wry::raw_window_handle::HasWindowHandle,
-        bounds: wry::Rect,
-        embed: Embedding,
-        instance: crate::Instance,
-        appearance: Appearance,
-        interactive: bool,
-    ) -> Result<Self, wry::Error> {
-        #[cfg(target_os = "linux")]
-        linux::Gtk.ensure_initialized()?;
-        let blocked = Rc::new(Cell::new(!interactive));
-        let ipc_epoch = embed.ipc_epoch.clone();
-        let dom = Dom::mount(page.component, instance, &embed, blocked.clone());
-        let current_page = Rc::new(Cell::new(page));
-        let current_appearance = Rc::new(Cell::new(appearance));
-        let outbox = embed.outbox.clone();
-        let interactive_sync_pending = Rc::new(Cell::new(false));
-        let interactive_sync_attempted = Rc::new(Cell::new(false));
-        let navigation_committed = Rc::new(Cell::new(false));
-        let (loaded_sync, loaded_sync_attempted, loaded_committed) = (
-            interactive_sync_pending.clone(),
-            interactive_sync_attempted.clone(),
-            navigation_committed.clone(),
-        );
-        let (waker, loaded_waker) = (embed.waker.clone(), embed.waker.clone());
-        let (loaded_page, navigation_page) = (current_page.clone(), current_page.clone());
-        let message = PageMessage::new(
-            current_page.clone(),
-            outbox.clone(),
-            dom.navigation_revision(),
-            ipc_epoch.clone(),
-            blocked.clone(),
-            dom.reads(),
-            embed.waker,
-            embed.lifecycle,
-        );
-        let routes = Rc::new(PageRoutes::new(
-            current_page.clone(),
-            current_appearance.clone(),
-            dom.clone(),
-            embed.assets,
-        ));
-        let frame_capability_script = format!(
-            "globalThis.__vmuxFrameCapability='{}';",
-            dom.frame_capability()
-        );
-        let builder = Self::configure_builder(
-            page,
-            appearance,
-            &frame_capability_script,
-            navigation_page,
-            routes,
-        );
-        let webview = builder
-            .with_on_page_load_handler(move |event, url| {
-                if matches!(
-                    event,
-                    wry::PageLoadEvent::Started | wry::PageLoadEvent::Finished
-                ) {
-                    loaded_committed.set(true);
-                }
-                if matches!(event, wry::PageLoadEvent::Finished)
-                    && PageRoutes::serves_document(&url, loaded_page.get())
-                {
-                    loaded_sync.set(true);
-                    loaded_sync_attempted.set(false);
-                    loaded_waker.wake();
-                }
-            })
-            .with_ipc_handler(move |request| {
-                message.receive(&request.uri().to_string(), request.body())
-            })
-            .with_url(page.document_url())
-            .with_bounds(bounds)
-            .build_as_child(window)?;
-        #[cfg(target_os = "macos")]
-        macos::LinkPreviewPolicy::forbid(&webview);
-        let surface = Self {
-            webview,
-            dom,
-            page: current_page,
-            appearance: current_appearance,
-            outbox,
-            blocked,
+#[derive(Component, Clone, Copy)]
+pub struct PageRouteState {
+    pub page: &'static Page,
+}
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageSurfaceAppearance(pub Appearance);
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageInteractiveState {
+    pub blocked: bool,
+    pub ipc_epoch: u64,
+    pub sync_pending: bool,
+    pub sync_attempted: bool,
+}
+
+impl PageInteractiveState {
+    pub fn new(interactive: bool, ipc_epoch: u64) -> Self {
+        Self {
+            blocked: !interactive,
             ipc_epoch,
-            interactive_sync_pending,
-            interactive_sync_attempted,
-            navigation_committed,
-            waker,
-        };
-        #[cfg(target_os = "macos")]
-        surface.anchor_native_frame();
-        surface.set_appearance(appearance);
-        Ok(surface)
+            sync_pending: false,
+            sync_attempted: false,
+        }
     }
 
-    pub fn navigate(&self, page: &'static Page, url: &str, instance: crate::Instance) -> bool {
-        let current = self.page.get();
-        let document_changed = current.document_url() != page.document_url();
-        let remounted = !current.preserves_dom_for(page);
-        self.page.set(page);
+    pub fn with_interactive(mut self, interactive: bool) -> Self {
+        let blocked = !interactive;
+        if self.blocked != blocked {
+            self.blocked = blocked;
+            self.ipc_epoch = self.ipc_epoch.wrapping_add(1).max(1);
+        }
+        self.sync_pending = true;
+        self.sync_attempted = false;
+        self
+    }
+}
+
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PageNavigationCommitted(pub bool);
+
+#[derive(Bundle, Clone, Copy)]
+pub struct WryWebViewState {
+    pub route: PageRouteState,
+    pub appearance: PageSurfaceAppearance,
+    pub interactive: PageInteractiveState,
+    pub navigation_committed: PageNavigationCommitted,
+}
+
+pub(crate) struct CallbackMirror {
+    pub(crate) page: Rc<Cell<&'static Page>>,
+    pub(crate) appearance: Rc<Cell<Appearance>>,
+    pub(crate) blocked: Rc<Cell<bool>>,
+    pub(crate) ipc_epoch: Rc<Cell<u64>>,
+}
+
+#[derive(Default)]
+pub struct WryWebViews {
+    pub active: HashMap<Entity, WryWebView>,
+    pub replacements: HashMap<Entity, WryWebView>,
+}
+
+pub struct WryWebView {
+    pub raw: wry::WebView,
+    pub(crate) dom: Dom,
+    pub(crate) outbox: Rc<dyn Outbox>,
+    pub(crate) waker: Rc<dyn Wake>,
+    pub(crate) load_events: Rc<RefCell<Vec<WebViewLoadEvent>>>,
+    pub(crate) mirror: CallbackMirror,
+}
+
+impl WryWebView {
+    pub fn navigate(
+        &self,
+        route: &mut PageRouteState,
+        page: &'static Page,
+        url: &str,
+        instance: crate::Instance,
+    ) -> bool {
+        let document_changed = route.page.document_url() != page.document_url();
+        let remounted = !route.page.preserves_dom_for(page);
+        route.page = page;
+        self.mirror.page.set(page);
         if remounted {
             self.dom.remount(page.component, instance);
         } else {
@@ -178,7 +165,7 @@ impl WebView {
         self.outbox.set_page(url);
         if document_changed {
             let target = PageRoutes::platform_document_url(page);
-            if let Err(error) = self.webview.load_url(&target) {
+            if let Err(error) = self.raw.load_url(&target) {
                 error!("vmux_page: navigation failed for {}: {error}", page.url);
             }
         }
@@ -189,61 +176,12 @@ impl WebView {
         self.dom.navigation_revision().get()
     }
 
-    pub fn reload(&self) -> bool {
-        self.webview
-            .reload()
-            .inspect_err(|e| error!("vmux_page: reload failed for {}: {e}", self.page.get().url))
-            .is_ok()
-    }
-
     pub fn set_url(&self, url: &str) {
         self.outbox.set_page(url);
     }
 
-    pub fn set_bounds(&self, bounds: wry::Rect) {
-        let _ = self
-            .webview
-            .set_bounds(bounds)
-            .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
-    }
-
-    pub fn bounds(&self) -> Option<wry::Rect> {
-        #[cfg(target_os = "macos")]
-        return self.platform_bounds();
-        #[cfg(not(target_os = "macos"))]
-        self.webview.bounds().ok()
-    }
-
-    pub fn set_page_scale(&self, scale: f64) {
-        let _ = self
-            .webview
-            .zoom(scale)
-            .inspect_err(|e| error!("vmux_page: zoom failed: {e}"));
-    }
-
-    pub fn set_visible(&self, visible: bool) {
-        let _ = self
-            .webview
-            .set_visible(visible)
-            .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-    }
-
-    pub fn focus(&self) -> bool {
-        self.webview
-            .focus()
-            .map_err(|error| error!("vmux_page: focus failed: {error}"))
-            .is_ok()
-    }
-
-    pub fn render(&self) {
-        #[cfg(target_os = "linux")]
-        linux::Gtk.pump_events();
-        self.sync_interactive_state();
+    pub fn flush_dom(&self) {
         self.dom.flush_to_page();
-    }
-
-    pub fn ipc_epoch(&self) -> u64 {
-        self.ipc_epoch.get()
     }
 
     pub fn deliver(&self, id: &str, payload: &[u8]) -> bool {
@@ -252,6 +190,24 @@ impl WebView {
 
     pub fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
         self.dom.deliver_typed(id, value)
+    }
+
+    pub fn disable_interaction(&self) {
+        let previous_epoch = self.mirror.ipc_epoch.get();
+        if !self.mirror.blocked.replace(true) {
+            self.dom.cancel_pending_reads();
+            let epoch = previous_epoch.wrapping_add(1).max(1);
+            self.mirror.ipc_epoch.set(epoch);
+            self.dom.interaction_epoch_changed(previous_epoch);
+        }
+        let script = format!(
+            "(()=>{{globalThis.__vmuxIpcEpoch={};const apply=()=>{{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();if(document.body)document.body.inert=true;}};if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply,{{once:true}});}})();",
+            self.mirror.ipc_epoch.get()
+        );
+        if let Err(error) = self.raw.evaluate_script(&script) {
+            error!("vmux_page: script evaluation failed: {error}");
+            self.waker.wake();
+        }
     }
 }
 

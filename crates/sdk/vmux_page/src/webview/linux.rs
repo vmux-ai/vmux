@@ -1,6 +1,6 @@
 use tracing::error;
 
-use super::{Appearance, WebView};
+use super::Appearance;
 
 pub(super) struct Gtk;
 
@@ -23,15 +23,23 @@ impl Gtk {
     }
 }
 
-impl WebView {
+pub struct LinuxWebView<'a>(pub &'a wry::WebView);
+
+impl LinuxWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {
-        self.reload()
+        self.0
+            .reload()
+            .inspect_err(|e| error!("vmux_page: reload failed on Linux: {e}"))
+            .is_ok()
     }
 
-    pub fn set_appearance(&self, appearance: Appearance) {
-        self.appearance.set(appearance);
-        let rgba = appearance.surface_rgba(self.page.get().transparent);
-        if let Err(error) = self.webview.set_background_color(rgba) {
+    pub fn bounds(&self) -> Option<wry::Rect> {
+        self.0.bounds().ok()
+    }
+
+    pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
+        let rgba = appearance.surface_rgba(transparent);
+        if let Err(error) = self.0.set_background_color(rgba) {
             error!("vmux_page: set_background_color failed on Linux: {error}");
         }
     }

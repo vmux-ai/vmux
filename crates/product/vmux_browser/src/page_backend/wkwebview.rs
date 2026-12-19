@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::BinIpcNavigationRevision;
+use vmux_page::{PageNavigationCommitted, WryWebViews};
 
-use crate::driver::macos::renderer::PageRenderer;
 use crate::native_focus::HostedSurfaceGeneration;
 use crate::page_mailbox::{PageConsoleReceiver, PageConsoleUpdate};
 
@@ -187,14 +187,17 @@ fn sync_revisions(
 
 fn dispatch_scripts(
     mut scripts: MessageReader<PageScriptDispatch>,
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     for dispatch in scripts.read() {
-        if let Some(surface) = renderer.active.get(&dispatch.webview) {
-            surface.evaluate_script(&dispatch.script);
+        if let Some(surface) = views.active.get(&dispatch.webview) {
+            let _ = surface
+                .raw
+                .evaluate_script(&dispatch.script)
+                .inspect_err(|error| error!("vmux_page: script evaluation failed: {error}"));
         }
     }
 }
@@ -202,21 +205,25 @@ fn dispatch_scripts(
 #[allow(clippy::too_many_arguments)]
 fn dispatch_snapshots(
     mut requests: MessageReader<PageSnapshotDispatch>,
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
+    committed: Query<&PageNavigationCommitted>,
     channel: Res<WkWebViewSnapshotChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     metadata_q: Query<(Option<&vmux_ecs::PageMetadata>, Option<&ChildOf>)>,
     stack_meta_q: Query<&vmux_ecs::PageMetadata>,
     mut dispatched: ResMut<PageDispatchedSnapshots>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
         }
-        let Some(surface) = renderer.active.get(&request.webview) else {
+        if !committed.get(request.webview).is_ok_and(|state| state.0) {
+            continue;
+        }
+        let Some(surface) = views.active.get(&request.webview) else {
             continue;
         };
         let meta = metadata_q
@@ -230,19 +237,23 @@ fn dispatch_snapshots(
         let owned_id = request.request_id.clone();
         let webview = request.webview;
         let doc_revision = request.doc_revision;
-        let sent = surface.evaluate_script_with_callback(NATIVE_DOM_SNAPSHOT_JS, move |raw_eval| {
-            let _ = sender.try_send(WkWebViewSnapshotRaw {
-                request_id: owned_id.clone(),
-                webview,
-                doc_revision,
-                raw_eval,
-                fallback_url: fallback_url.clone(),
-                fallback_title: fallback_title.clone(),
-            });
-            if let Some(wake) = &wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
-            }
-        });
+        let sent = surface
+            .raw
+            .evaluate_script_with_callback(NATIVE_DOM_SNAPSHOT_JS, move |raw_eval| {
+                let _ = sender.try_send(WkWebViewSnapshotRaw {
+                    request_id: owned_id.clone(),
+                    webview,
+                    doc_revision,
+                    raw_eval,
+                    fallback_url: fallback_url.clone(),
+                    fallback_title: fallback_title.clone(),
+                });
+                if let Some(wake) = &wake {
+                    let _ = wake.send_event(WinitUserEvent::WakeUp);
+                }
+            })
+            .inspect_err(|error| error!("vmux_page: script evaluation failed: {error}"))
+            .is_ok();
         if sent {
             dispatched.claimed.insert(request.request_id.clone());
         }
@@ -251,19 +262,23 @@ fn dispatch_snapshots(
 
 fn dispatch_evals(
     mut requests: MessageReader<PageEvalDispatch>,
-    renderer: Option<NonSend<PageRenderer>>,
+    views: Option<NonSend<WryWebViews>>,
+    committed: Query<&PageNavigationCommitted>,
     channel: Res<WkWebViewEvalChannel>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut dispatched: ResMut<PageDispatchedEvals>,
 ) {
-    let Some(renderer) = renderer else {
+    let Some(views) = views else {
         return;
     };
     for request in requests.read() {
         if dispatched.claimed.contains(&request.request_id) {
             continue;
         }
-        let Some(surface) = renderer.active.get(&request.webview) else {
+        if !committed.get(request.webview).is_ok_and(|state| state.0) {
+            continue;
+        }
+        let Some(surface) = views.active.get(&request.webview) else {
             continue;
         };
         let wrapped = format!(
@@ -274,16 +289,20 @@ fn dispatch_evals(
         let wake = proxy.as_deref().map(|p| (**p).clone());
         let owned_id = request.request_id.clone();
         let webview = request.webview;
-        let sent = surface.evaluate_script_with_callback(&wrapped, move |raw_eval| {
-            let _ = sender.try_send(WkWebViewEvalRaw {
-                request_id: owned_id.clone(),
-                webview,
-                raw_eval,
-            });
-            if let Some(wake) = &wake {
-                let _ = wake.send_event(WinitUserEvent::WakeUp);
-            }
-        });
+        let sent = surface
+            .raw
+            .evaluate_script_with_callback(&wrapped, move |raw_eval| {
+                let _ = sender.try_send(WkWebViewEvalRaw {
+                    request_id: owned_id.clone(),
+                    webview,
+                    raw_eval,
+                });
+                if let Some(wake) = &wake {
+                    let _ = wake.send_event(WinitUserEvent::WakeUp);
+                }
+            })
+            .inspect_err(|error| error!("vmux_page: script evaluation failed: {error}"))
+            .is_ok();
         if sent {
             dispatched.claimed.insert(request.request_id.clone());
         }
