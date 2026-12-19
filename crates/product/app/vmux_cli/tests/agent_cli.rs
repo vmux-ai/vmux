@@ -18,6 +18,8 @@ fn domain_help_exposes_all_agent_subcommands() {
                 "select",
                 "wait-for",
                 "console",
+                "network",
+                "eval",
                 "back",
                 "forward",
                 "history",

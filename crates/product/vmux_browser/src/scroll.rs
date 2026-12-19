@@ -16,13 +16,13 @@ pub use vmux_ecs::browser::SensitivePaneMask;
 pub(crate) struct ScrollPlugin;
 
 #[derive(SystemParam)]
-struct SensitivePageGuard<'w, 's> {
+pub(crate) struct SensitivePageGuard<'w, 's> {
     metadata: Query<'w, 's, &'static PageMetadata>,
     masked: Query<'w, 's, (), With<SensitivePaneMask>>,
 }
 
 impl SensitivePageGuard<'_, '_> {
-    fn is_read_only(&self, webview: Entity) -> bool {
+    pub(crate) fn is_read_only(&self, webview: Entity) -> bool {
         if self.masked.contains(webview) {
             return true;
         }

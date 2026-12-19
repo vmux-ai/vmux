@@ -13,18 +13,18 @@ use bevy::prelude::*;
 use cef::Rect;
 use cef::{
     Browser, BrowserHost, BrowserSettings, CefString, Client, CompositionUnderline,
-    DictionaryValue, ImplBrowser, ImplBrowserHost, ImplDictionaryValue, ImplFrame, ImplListValue,
+    DevToolsMessageObserver, DictionaryValue, ImplBrowser, ImplBrowserHost,
+    ImplDevToolsMessageObserver, ImplDictionaryValue, ImplFrame, ImplListValue,
     ImplPreferenceManager, ImplProcessMessage, ImplRequestContext, ImplValue, MouseButtonType,
-    ProcessId, Range, RequestContext, RequestContextSettings, WindowInfo, binary_value_create,
-    browser_host_create_browser_sync, dictionary_value_create, list_value_create,
-    process_message_create, register_scheme_handler_factory, value_create,
+    ProcessId, Range, Registration, RequestContext, RequestContextSettings, WindowInfo,
+    WrapDevToolsMessageObserver, binary_value_create, browser_host_create_browser_sync,
+    dictionary_value_create, list_value_create, process_message_create,
+    register_scheme_handler_factory, value_create,
 };
 use cef_dll_sys::{cef_event_flags_t, cef_mouse_button_type_t};
 #[allow(deprecated)]
 use raw_window_handle::RawWindowHandle;
-use std::cell::Cell;
-#[cfg(target_os = "macos")]
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Once;
 use std::time::Duration;
@@ -45,8 +45,102 @@ use crate::browser_process::permission_handler::{
     MediaPermissionSenderInner, PermissionHandlerBuilder,
 };
 use crate::browser_process::renderer_handler::SharedDeviceScaleFactor;
-use crate::browser_process::request_handler::RequestHandlerBuilder;
-use crate::browser_process::request_handler::WebviewRendererTerminatedSenderInner;
+use crate::browser_process::request_handler::{
+    CefNetworkSenderInner, RequestHandlerBuilder, WebviewRendererTerminatedSenderInner,
+};
+
+#[derive(Clone, Debug)]
+pub struct CefEvalResultEvent {
+    pub webview: Entity,
+    pub message_id: i32,
+    pub success: bool,
+    pub result_json: String,
+}
+
+pub type CefEvalResultSenderInner = async_channel::Sender<CefEvalResultEvent>;
+
+struct EvalDevToolsObserver {
+    object: *mut cef::rc::RcImpl<cef::sys::_cef_dev_tools_message_observer_t, Self>,
+    webview: Entity,
+    eval_tx: CefEvalResultSenderInner,
+    wake: Option<TextureWake>,
+}
+
+impl EvalDevToolsObserver {
+    fn build(
+        webview: Entity,
+        eval_tx: CefEvalResultSenderInner,
+        wake: Option<TextureWake>,
+    ) -> DevToolsMessageObserver {
+        DevToolsMessageObserver::new(Self {
+            object: core::ptr::null_mut(),
+            webview,
+            eval_tx,
+            wake,
+        })
+    }
+}
+
+impl cef::rc::Rc for EvalDevToolsObserver {
+    fn as_base(&self) -> &cef::sys::cef_base_ref_counted_t {
+        unsafe {
+            let base = &*self.object;
+            core::mem::transmute(&base.cef_object)
+        }
+    }
+}
+
+impl Clone for EvalDevToolsObserver {
+    fn clone(&self) -> Self {
+        let object = unsafe {
+            let rc_impl = &mut *self.object;
+            <Self as cef::rc::Rc>::add_ref(&rc_impl.interface);
+            rc_impl
+        };
+        Self {
+            object,
+            webview: self.webview,
+            eval_tx: self.eval_tx.clone(),
+            wake: self.wake.clone(),
+        }
+    }
+}
+
+impl WrapDevToolsMessageObserver for EvalDevToolsObserver {
+    fn wrap_rc(
+        &mut self,
+        object: *mut cef::rc::RcImpl<cef::sys::_cef_dev_tools_message_observer_t, Self>,
+    ) {
+        self.object = object;
+    }
+}
+
+impl ImplDevToolsMessageObserver for EvalDevToolsObserver {
+    fn on_dev_tools_method_result(
+        &self,
+        _browser: Option<&mut Browser>,
+        message_id: std::os::raw::c_int,
+        success: std::os::raw::c_int,
+        result: Option<&[u8]>,
+    ) {
+        let result_json = result
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default();
+        let _ = self.eval_tx.try_send(CefEvalResultEvent {
+            webview: self.webview,
+            message_id,
+            success: success != 0,
+            result_json,
+        });
+        if let Some(wake) = &self.wake {
+            wake();
+        }
+    }
+
+    fn get_raw(&self) -> *mut cef::sys::_cef_dev_tools_message_observer_t {
+        self.object.cast()
+    }
+}
 
 /// Default CEF [`BrowserSettings::background_color`] ARGB.
 /// Opaque white so normal web pages render correctly.
@@ -212,6 +306,8 @@ pub struct WebviewBrowser {
     bin_ipc_context: BinIpcContext,
     allow_native_focus: bool,
     webview_popup_sender: WebviewPopupSenderInner,
+    eval_tx: CefEvalResultSenderInner,
+    devtools_observer: RefCell<Option<Registration>>,
     texture_wake: Option<TextureWake>,
     #[cfg(target_os = "macos")]
     native_liquid_glass: Option<objc2::rc::Retained<objc2_app_kit::NSGlassEffectView>>,
@@ -313,6 +409,8 @@ impl Browsers {
         webview_committed_nav_sender: WebviewCommittedNavigationSenderInner,
         webview_cef_state_sender: WebviewCefStateSenderInner,
         console_sender: CefConsoleSenderInner,
+        network_sender: CefNetworkSenderInner,
+        eval_sender: CefEvalResultSenderInner,
         media_permission_sender: MediaPermissionSenderInner,
         webview_popup_sender: WebviewPopupSenderInner,
         renderer_terminated_sender: WebviewRendererTerminatedSenderInner,
@@ -352,6 +450,7 @@ impl Browsers {
             webview_committed_nav_sender,
             webview_cef_state_sender,
             console_sender,
+            network_sender,
             media_permission_sender,
             webview_popup_sender.clone(),
             renderer_terminated_sender,
@@ -425,6 +524,7 @@ impl Browsers {
             bin_ipc_context,
             allow_native_focus,
             webview_popup_sender,
+            eval_sender,
             texture_wake,
         );
         self.browsers.insert(webview, webview_browser);
@@ -535,6 +635,7 @@ impl Browsers {
         bin_ipc_context: BinIpcContext,
         allow_native_focus: bool,
         webview_popup_sender: WebviewPopupSenderInner,
+        eval_tx: CefEvalResultSenderInner,
         texture_wake: Option<TextureWake>,
     ) -> WebviewBrowser {
         let _ = native_liquid_glass;
@@ -577,6 +678,8 @@ impl Browsers {
             bin_ipc_context,
             allow_native_focus,
             webview_popup_sender,
+            eval_tx,
+            devtools_observer: RefCell::new(None),
             texture_wake,
             #[cfg(target_os = "macos")]
             native_liquid_glass,
@@ -2421,6 +2524,31 @@ impl Browsers {
         }
     }
 
+    pub fn evaluate_js_with_result(&self, webview: &Entity, expression: &str) -> Option<i32> {
+        let browser = self.browsers.get(webview)?;
+        if browser.devtools_observer.borrow().is_none() {
+            let mut observer = EvalDevToolsObserver::build(
+                *webview,
+                browser.eval_tx.clone(),
+                browser.texture_wake.clone(),
+            );
+            let reg = browser
+                .host
+                .add_dev_tools_message_observer(Some(&mut observer));
+            *browser.devtools_observer.borrow_mut() = reg;
+        }
+        let mut params = dictionary_value_create()?;
+        params.set_string(Some(&"expression".into()), Some(&expression.into()));
+        params.set_bool(Some(&"returnByValue".into()), 1);
+        params.set_bool(Some(&"awaitPromise".into()), 1);
+        let message_id = browser.host.execute_dev_tools_method(
+            0,
+            Some(&"Runtime.evaluate".into()),
+            Some(&mut params),
+        );
+        (message_id > 0).then_some(message_id)
+    }
+
     pub fn navigate(&self, webview: &Entity, url: &str) -> Option<(u64, u64)> {
         let browser = self.browsers.get(webview)?;
         let frame = browser.client.main_frame()?;
@@ -2774,6 +2902,7 @@ impl Browsers {
         webview_committed_nav_sender: WebviewCommittedNavigationSenderInner,
         webview_cef_state_sender: WebviewCefStateSenderInner,
         console_sender: CefConsoleSenderInner,
+        network_sender: CefNetworkSenderInner,
         media_permission_sender: MediaPermissionSenderInner,
         webview_popup_sender: WebviewPopupSenderInner,
         renderer_terminated_sender: WebviewRendererTerminatedSenderInner,
@@ -2818,6 +2947,7 @@ impl Browsers {
                 webview,
                 webview_popup_sender,
                 renderer_terminated_sender,
+                network_sender,
                 control_wake.clone(),
             ))
             .with_permission_handler(PermissionHandlerBuilder::build(

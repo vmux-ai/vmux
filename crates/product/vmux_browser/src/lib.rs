@@ -104,11 +104,15 @@ mod page_console;
 #[cfg(all(feature = "host", target_os = "macos"))]
 mod page_discovery;
 #[cfg(feature = "host")]
+mod page_eval;
+#[cfg(feature = "host")]
 mod page_life;
 #[cfg(all(feature = "host", target_os = "macos"))]
 mod page_lifecycle;
 #[cfg(all(feature = "host", target_os = "macos"))]
 mod page_mailbox;
+#[cfg(feature = "host")]
+mod page_network;
 #[cfg(feature = "host")]
 mod page_read;
 #[cfg(feature = "host")]

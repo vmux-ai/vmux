@@ -6,8 +6,9 @@ use vmux_ecs::agent::{
 };
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserConsoleMessagesResponse,
-    BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
-    BrowserNavigationSnapshotResponse, BrowserPressKeyRequest, BrowserScrollRequest,
+    BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserFillRequest, BrowserHoverRequest,
+    BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserNetworkRequestsRequest,
+    BrowserNetworkRequestsResponse, BrowserPressKeyRequest, BrowserScrollRequest,
     BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
     BrowserWaitForRequest, BrowserWaitForResponse,
 };
@@ -21,16 +22,18 @@ use vmux_layout::{
 use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt};
 
 pub(crate) use crate::tool::{
-    AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserFill, AgentBrowserGoBack,
-    AgentBrowserGoForward, AgentBrowserHistorySearch, AgentBrowserHover, AgentBrowserNavigate,
-    AgentBrowserPressKey, AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSelect,
-    AgentBrowserSnapshot, AgentBrowserWaitFor,
+    AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserEvaluate, AgentBrowserFill,
+    AgentBrowserGoBack, AgentBrowserGoForward, AgentBrowserHistorySearch, AgentBrowserHover,
+    AgentBrowserNavigate, AgentBrowserNetworkRequests, AgentBrowserPressKey, AgentBrowserReadPage,
+    AgentBrowserScroll, AgentBrowserSelect, AgentBrowserSnapshot, AgentBrowserWaitFor,
 };
 
 use super::agent_pane::AgentBrowserResolve;
+use devtools::DevToolsQueriesPlugin;
 pub(super) use open::BrowserOpenPlugin;
 use queries::QueriesPlugin;
 
+mod devtools;
 mod open;
 mod queries;
 #[cfg(test)]
@@ -45,7 +48,7 @@ pub(crate) struct AgentBrowserPlugin;
 
 impl Plugin for AgentBrowserPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((BrowserOpenPlugin, QueriesPlugin))
+        app.add_plugins((BrowserOpenPlugin, QueriesPlugin, DevToolsQueriesPlugin))
             .add_agent_request::<AgentBrowserNavigate>()
             .add_agent_request::<AgentBrowserGoBack>()
             .add_agent_request::<AgentBrowserGoForward>()
@@ -61,6 +64,8 @@ impl Plugin for AgentBrowserPlugin {
             .add_tool_query::<AgentBrowserSelect>()
             .add_tool_query::<AgentBrowserWaitFor>()
             .add_tool_query::<AgentBrowserConsoleMessages>()
+            .add_tool_query::<AgentBrowserNetworkRequests>()
+            .add_tool_query::<AgentBrowserEvaluate>()
             .add_tool_query::<AgentWorkingDirectory>()
             .add_message::<ServiceRequest>()
             .add_message::<BrowserSnapshotRequest>()
@@ -78,6 +83,10 @@ impl Plugin for AgentBrowserPlugin {
             .add_message::<BrowserWaitForResponse>()
             .add_message::<BrowserConsoleMessagesRequest>()
             .add_message::<BrowserConsoleMessagesResponse>()
+            .add_message::<BrowserNetworkRequestsRequest>()
+            .add_message::<BrowserNetworkRequestsResponse>()
+            .add_message::<BrowserEvaluateRequest>()
+            .add_message::<BrowserEvaluateResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
             .add_message::<ActivatePane>()
             .add_systems(Update, open_history)

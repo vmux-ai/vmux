@@ -94,6 +94,8 @@ fn observe(
                 | "agent.browser.read_page"
                 | "agent.browser.wait_for"
                 | "agent.browser.console"
+                | "agent.browser.network"
+                | "agent.browser.eval"
         ) {
             continue;
         }
@@ -146,6 +148,26 @@ fn observe(
                     args.insert("clear".into(), json!(true));
                 }
                 "browser_console_messages"
+            }
+            "agent.browser.network" => {
+                if let Some(resource_type) = ops.value("resource_type") {
+                    args.insert("resource_type".into(), resource_type.into());
+                }
+                if ops.flag("failed_only") {
+                    args.insert("failed_only".into(), json!(true));
+                }
+                if ops.flag("clear") {
+                    args.insert("clear".into(), json!(true));
+                }
+                "browser_network_requests"
+            }
+            "agent.browser.eval" => {
+                let Some(expression) = ops.value("expression") else {
+                    responder.fail(entity, json, "missing required argument: expression".into());
+                    continue;
+                };
+                args.insert("expression".into(), expression.into());
+                "browser_evaluate"
             }
             _ => continue,
         };

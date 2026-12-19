@@ -140,6 +140,34 @@ pub struct BrowserConsoleMessagesResponse {
     pub result: Result<String, String>,
 }
 
+#[derive(Message, Clone)]
+pub struct BrowserNetworkRequestsRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub resource_type: Option<String>,
+    pub failed_only: bool,
+    pub clear: bool,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserNetworkRequestsResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<String, String>,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserEvaluateRequest {
+    pub request_id: [u8; 16],
+    pub pane: Option<String>,
+    pub expression: String,
+}
+
+#[derive(Message, Clone)]
+pub struct BrowserEvaluateResponse {
+    pub request_id: [u8; 16],
+    pub result: Result<String, String>,
+}
+
 #[derive(Message, Clone, Debug)]
 pub struct BrowserOpenRequest {
     pub source: Entity,

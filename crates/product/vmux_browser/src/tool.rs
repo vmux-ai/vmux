@@ -12,7 +12,8 @@ pub(crate) use interact::{
 };
 #[cfg(feature = "host")]
 pub(crate) use observe::{
-    AgentBrowserConsoleMessages, AgentBrowserReadPage, AgentBrowserSnapshot, AgentBrowserWaitFor,
+    AgentBrowserConsoleMessages, AgentBrowserEvaluate, AgentBrowserNetworkRequests,
+    AgentBrowserReadPage, AgentBrowserSnapshot, AgentBrowserWaitFor,
 };
 
 mod interact;

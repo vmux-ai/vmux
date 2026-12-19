@@ -461,6 +461,50 @@
                     },
                 ),
             ),
+            (
+                name: "browser_network_requests",
+                description: r#"Read recent network requests observed on the target browser page (URL, method, resource_type, HTTP status, bytes, failed flag; headers and bodies are omitted). Optionally filter by `resource_type`, `failed_only`, or clear the buffer."#,
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "resource_type": (
+                            type: String,
+                            values: ["document", "subframe", "xhr", "script", "stylesheet", "image", "font", "media", "worker", "prefetch", "ping", "csp", "other"],
+                            description: Some("Optional resource type filter."),
+                        ),
+                        "failed_only": (
+                            type: Boolean,
+                            description: Some("If true, return only failed or HTTP 4xx/5xx requests (default false)."),
+                        ),
+                        "clear": (
+                            type: Boolean,
+                            description: Some("If true, clear buffered network requests after reading (default false)."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
+            (
+                name: "browser_evaluate",
+                description: r#"Evaluate a JavaScript expression or zero-argument function (e.g. `document.title` or `() => getComputedStyle(document.body).color`) in the target browser or native vmux:// page and return the JSON-serialized result. Blocked on sensitive/banking/masked pages."#,
+                input_schema: (
+                    type: Object,
+                    required: ["expression"],
+                    properties: {
+                        "expression": (
+                            type: String,
+                            description: Some("JavaScript expression or zero-argument function to evaluate in the page context."),
+                        ),
+                        "target": (
+                            type: String,
+                            description: Some("Optional pane:<id> or stack:<id>; defaults to the caller's browser pane or focused page."),
+                        ),
+                    },
+                ),
+            ),
     ],
     demos: [
         (
