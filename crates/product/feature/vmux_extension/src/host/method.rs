@@ -93,13 +93,22 @@ trait ExtensionMethodDispatch {
 impl<T: ExtensionMethod> ExtensionMethodDispatch for T {
     fn dispatch(entity: Entity, arguments: &Value, commands: &mut Commands) {
         let normalized = if T::POSITIONAL_FIELDS.is_empty() {
-            match arguments {
-                Value::Array(items) => match items.first() {
-                    None | Some(Value::Null) => Value::Object(Map::new()),
-                    Some(value) => value.clone(),
-                },
-                Value::Null => Value::Object(Map::new()),
-                other => other.clone(),
+            let candidate = match arguments {
+                Value::Array(items) => items.first(),
+                other => Some(other),
+            };
+            match candidate {
+                None | Some(Value::Null) => Value::Object(Map::new()),
+                Some(Value::Object(map)) => Value::Object(map.clone()),
+                Some(_) => {
+                    commands
+                        .entity(entity)
+                        .insert(ExtensionResponse(Err(ExtensionApiError::new(
+                            T::INVALID_ARGUMENT_CODE,
+                            "options argument must be an object",
+                        ))));
+                    return;
+                }
             }
         } else {
             let mut map = Map::with_capacity(T::POSITIONAL_FIELDS.len());

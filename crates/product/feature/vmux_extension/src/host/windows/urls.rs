@@ -142,7 +142,7 @@ impl CreateUrlList<'_> {
                 }
                 Ok(urls)
             }
-            Some(Value::Null) | None => Ok(Vec::new()),
+            None => Ok(Vec::new()),
             Some(_) => Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window URL is invalid",

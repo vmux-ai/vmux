@@ -34,11 +34,8 @@ struct GetMethod {
 
 #[crate::method("windows.getCurrent")]
 #[derive(Component, Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct GetCurrentMethod {
-    populate: bool,
-    window_types: Option<Vec<String>>,
-}
+#[serde(transparent)]
+struct GetCurrentMethod(WindowQueryOptions);
 
 struct HostWindowRead<'a>(&'a ExtensionModel);
 
@@ -186,10 +183,6 @@ fn get_current(
     mut commands: Commands,
 ) {
     for (entity, pending, method) in &requests {
-        let options = WindowQueryOptions {
-            populate: method.populate,
-            window_types: method.window_types.clone(),
-        };
         let result = reader
             .lookup
             .current_id(&pending.request.caller_context, &model)
@@ -199,7 +192,7 @@ fn get_current(
             .and_then(|id| {
                 reader.value_by_id(
                     id,
-                    Some(&options),
+                    Some(&method.0),
                     &model,
                     &pending.request,
                     &pending.authorization,

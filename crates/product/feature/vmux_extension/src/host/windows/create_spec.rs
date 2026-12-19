@@ -3,7 +3,7 @@ use crate::protocol::ExtensionApiError;
 use super::super::model::ExtensionWindowSnapshot;
 use super::create::CreateMethod;
 use super::urls::CreateUrlList;
-use super::{MAX_WINDOW_DIMENSION, WindowUpdatePatch};
+use super::{MAX_WINDOW_DIMENSION, OpenExtensionWindowRequest, WindowUpdatePatch};
 
 const MAX_WINDOWS_PER_EXTENSION: usize = 16;
 
@@ -42,11 +42,7 @@ impl CreateSpec<'_> {
         }
         let state = self.0.state.as_deref().unwrap_or("normal");
         WindowUpdatePatch::validate_state(state)?;
-        let has_bounds = self.0.left.is_some()
-            || self.0.top.is_some()
-            || self.0.width.is_some()
-            || self.0.height.is_some();
-        if state != "normal" && has_bounds {
+        if state != "normal" && self.0.has_bounds {
             return Err(ExtensionApiError::new(
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
@@ -58,7 +54,7 @@ impl CreateSpec<'_> {
                 "extension window type is invalid",
             ));
         }
-        if self.0.tab_id.is_some() {
+        if self.0.has_tab_id {
             return Err(ExtensionApiError::new(
                 "unsupported_option",
                 "moving an existing tab into an extension window is unavailable",
@@ -95,6 +91,27 @@ impl CreateSpec<'_> {
             window_type: self.window_type().into(),
             state: self.0.state.as_deref().unwrap_or("normal").into(),
             always_on_top: false,
+        }
+    }
+
+    pub(super) fn open_request(
+        &self,
+        window_id: i32,
+        host_window_id: Option<i32>,
+        extension_id: String,
+        urls: Vec<String>,
+    ) -> OpenExtensionWindowRequest {
+        let urls = if urls.is_empty() {
+            vec![None]
+        } else {
+            urls.into_iter().map(Some).collect()
+        };
+        OpenExtensionWindowRequest {
+            window_id,
+            host_window_id,
+            extension_id,
+            urls,
+            window_type: self.window_type().into(),
         }
     }
 }

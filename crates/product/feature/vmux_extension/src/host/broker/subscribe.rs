@@ -142,11 +142,7 @@ impl Drop for ConformanceWakeScheduler {
 struct PendingEventResend<'a>(&'a ExtensionBridgeServer);
 
 impl PendingEventResend<'_> {
-    fn resend(&self, extension_id: &str, pending: &Query<(&crate::Id, &PendingBridgeEvent)>) {
-        let mut events: Vec<_> = pending
-            .iter()
-            .filter_map(|(id, event)| (id.0 == extension_id).then_some(event))
-            .collect();
+    fn resend(&self, extension_id: &str, mut events: Vec<&PendingBridgeEvent>) {
         events.sort_unstable_by_key(|event| event.sequence);
         for event in events {
             if let Err(error) = ExtensionBridge(self.0).send(
@@ -248,7 +244,11 @@ fn subscribe(
                 stored,
             ));
         }
-        PendingEventResend(&server).resend(extension_id, &pending);
+        let pending_events: Vec<_> = pending
+            .iter()
+            .filter_map(|(id, event)| (id.0 == extension_id).then_some(event))
+            .collect();
+        PendingEventResend(&server).resend(extension_id, pending_events);
         if !conformance_subscription || wakes.iter().any(|id| id.0 == extension_id) {
             continue;
         }

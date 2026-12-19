@@ -28,19 +28,13 @@ impl Plugin for ListPlugin {
 
 #[crate::method("windows.getLastFocused")]
 #[derive(Component, Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct GetLastFocusedMethod {
-    populate: bool,
-    window_types: Option<Vec<String>>,
-}
+#[serde(transparent)]
+struct GetLastFocusedMethod(WindowQueryOptions);
 
 #[crate::method("windows.getAll")]
 #[derive(Component, Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct GetAllMethod {
-    populate: bool,
-    window_types: Option<Vec<String>>,
-}
+#[serde(transparent)]
+struct GetAllMethod(WindowQueryOptions);
 
 fn get_last_focused(
     requests: Query<
@@ -72,13 +66,9 @@ fn get_last_focused(
             .or_else(|| WindowLookup::focused_host_id(&model))
             .or_else(|| model.windows.first().map(|window| window.id))
             .unwrap_or(FALLBACK_HOST_WINDOW_ID);
-        let options = WindowQueryOptions {
-            populate: method.populate,
-            window_types: method.window_types.clone(),
-        };
         let result = reader.value_by_id(
             id,
-            Some(&options),
+            Some(&method.0),
             &model,
             &pending.request,
             &pending.authorization,
@@ -106,10 +96,7 @@ fn get_all(
     mut commands: Commands,
 ) {
     for (entity, pending, method) in &requests {
-        let options = WindowQueryOptions {
-            populate: method.populate,
-            window_types: method.window_types.clone(),
-        };
+        let options = &method.0;
         let caller_id = pending.request.caller_context.extension_id();
         let mut ordered: Vec<_> = windows
             .iter()
@@ -139,11 +126,11 @@ fn get_all(
                 focused_hosts.insert(host.0);
             }
             let materialized = VirtualWindowView(snapshot).to_snapshot(wid.0);
-            if VirtualWindowView::matches_type(&materialized, Some(&options)) {
+            if VirtualWindowView::matches_type(&materialized, Some(options)) {
                 virtual_values.push(VirtualWindowView::disclosed_value(
                     &materialized,
                     VirtualWindowTabView(&tabs).snapshots(&model),
-                    method.populate,
+                    options.populate,
                     &pending.request,
                     &pending.authorization,
                 ));
@@ -151,7 +138,7 @@ fn get_all(
         }
         let mut values = Vec::new();
         for window in &model.windows {
-            if !VirtualWindowView::matches_type(window, Some(&options)) {
+            if !VirtualWindowView::matches_type(window, Some(options)) {
                 continue;
             }
             let mut window = window.clone();
@@ -167,7 +154,7 @@ fn get_all(
             values.push(VirtualWindowView::disclosed_value(
                 &window,
                 tabs,
-                method.populate,
+                options.populate,
                 &pending.request,
                 &pending.authorization,
             ));

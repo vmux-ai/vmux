@@ -82,30 +82,81 @@ pub(super) struct VirtualPopupUrl(pub(super) String);
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowOwner(pub(super) String);
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Clone, Debug, Default)]
 pub(super) struct WindowQueryOptions {
     pub(super) populate: bool,
     pub(super) window_types: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
+impl<'de> Deserialize<'de> for WindowQueryOptions {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let populate = map
+            .get("populate")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let window_types = map
+            .get("windowTypes")
+            .and_then(serde_json::Value::as_array)
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            });
+        Ok(Self {
+            populate,
+            window_types,
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
 pub(super) struct WindowUpdateInfo {
-    #[serde(default)]
     pub(super) left: Option<i32>,
-    #[serde(default)]
     pub(super) top: Option<i32>,
-    #[serde(default)]
     pub(super) width: Option<u32>,
-    #[serde(default)]
     pub(super) height: Option<u32>,
-    #[serde(default)]
     pub(super) focused: Option<bool>,
-    #[serde(default)]
     pub(super) draw_attention: Option<bool>,
-    #[serde(default)]
     pub(super) state: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowUpdateFields {
+    #[serde(default)]
+    left: Option<i32>,
+    #[serde(default)]
+    top: Option<i32>,
+    #[serde(default)]
+    width: Option<u32>,
+    #[serde(default)]
+    height: Option<u32>,
+    #[serde(default)]
+    focused: Option<bool>,
+    #[serde(default)]
+    draw_attention: Option<bool>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for WindowUpdateInfo {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        let fields: WindowUpdateFields = serde_json::from_value(serde_json::Value::Object(map))
+            .map_err(serde::de::Error::custom)?;
+        Ok(Self {
+            left: fields.left,
+            top: fields.top,
+            width: fields.width,
+            height: fields.height,
+            focused: fields.focused,
+            draw_attention: fields.draw_attention,
+            state: fields.state,
+        })
+    }
 }
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq)]

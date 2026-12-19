@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::super::manager_page::popup;
 use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
@@ -26,20 +26,40 @@ impl Plugin for CreatePlugin {
 }
 
 #[crate::method("windows.create")]
-#[derive(Component, Clone, Debug, Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Component, Clone, Debug, Default)]
 pub(super) struct CreateMethod {
     pub(super) url: Option<Value>,
     pub(super) focused: Option<bool>,
-    #[serde(rename = "type")]
     pub(super) window_type: Option<String>,
     pub(super) state: Option<String>,
     pub(super) incognito: Option<bool>,
-    pub(super) tab_id: Option<Value>,
+    pub(super) has_tab_id: bool,
+    pub(super) has_bounds: bool,
     pub(super) left: Option<i64>,
     pub(super) top: Option<i64>,
     pub(super) width: Option<i64>,
     pub(super) height: Option<i64>,
+}
+
+impl<'de> Deserialize<'de> for CreateMethod {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let map = Map::<String, Value>::deserialize(deserializer)?;
+        Ok(Self {
+            url: map.get("url").cloned(),
+            focused: map.get("focused").and_then(Value::as_bool),
+            window_type: map.get("type").and_then(Value::as_str).map(str::to_string),
+            state: map.get("state").and_then(Value::as_str).map(str::to_string),
+            incognito: map.get("incognito").and_then(Value::as_bool),
+            has_tab_id: map.contains_key("tabId"),
+            has_bounds: ["left", "top", "width", "height"]
+                .iter()
+                .any(|key| map.contains_key(*key)),
+            left: map.get("left").and_then(Value::as_i64),
+            top: map.get("top").and_then(Value::as_i64),
+            width: map.get("width").and_then(Value::as_i64),
+            height: map.get("height").and_then(Value::as_i64),
+        })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -57,6 +77,7 @@ fn create(
     mut commands: Commands,
 ) {
     let mut spawned = HashMap::<String, usize>::new();
+    let mut spawned_focused: Option<(Entity, VirtualWindowSnapshot)> = None;
     for (entity, pending, method) in &requests {
         let extension_id = pending.request.caller_context.extension_id();
         let spec = CreateSpec(method);
@@ -77,7 +98,7 @@ fn create(
         let base = model
             .windows
             .iter()
-            .find(|window| window.focused)
+            .find(|w| w.focused)
             .or_else(|| model.windows.first());
         let id = sequence.0;
         sequence.0 = id.saturating_add(1).max(FIRST_VIRTUAL_WINDOW_ID);
@@ -85,6 +106,10 @@ fn create(
         if focused {
             for (mut entry, _) in &mut windows {
                 entry.focused = false;
+            }
+            if let Some((prev, mut prev_snap)) = spawned_focused.take() {
+                prev_snap.focused = false;
+                commands.entity(prev).insert(prev_snap);
             }
             last_focused.0 = Some(id);
         }
@@ -96,13 +121,14 @@ fn create(
             &pending.request,
             &pending.authorization,
         );
+        let snapshot = VirtualWindowSnapshot::from(&window);
         let preexisting = model.tabs.iter().map(|tab| tab.id).collect();
         let mut window_entity = commands.spawn((
             Name::new("Extension window"),
             VirtualExtensionWindow,
             ExtensionWindowId(id),
             VirtualWindowOwner(extension_id.to_string()),
-            VirtualWindowSnapshot::from(&window),
+            snapshot.clone(),
             VirtualWindowUrls(urls.clone()),
             VirtualWindowTabs(Vec::new(), preexisting),
         ));
@@ -113,34 +139,27 @@ fn create(
             }
             if let Some(url) = urls
                 .first()
-                .filter(|url| popup::PopupUrl(url).owned_by(extension_id))
+                .filter(|u| popup::PopupUrl(u).owned_by(extension_id))
             {
                 window_entity.insert(VirtualPopupUrl(url.clone()));
             }
         }
+        if focused {
+            spawned_focused = Some((window_entity.id(), snapshot));
+        }
         *spawned.entry(extension_id.to_string()).or_insert(0) += 1;
+        let owner = extension_id.to_string();
         virtual_events.write(VirtualWindowModelEvent {
-            owner: extension_id.to_string(),
+            owner: owner.clone(),
             event: ExtensionModelEvent::WindowCreated(window),
         });
         if focused {
             virtual_events.write(VirtualWindowModelEvent {
-                owner: extension_id.to_string(),
+                owner: owner.clone(),
                 event: ExtensionModelEvent::WindowFocusChanged { window_id: id },
             });
         }
-        let open_urls = if urls.is_empty() {
-            vec![None]
-        } else {
-            urls.into_iter().map(Some).collect()
-        };
-        open_window.write(OpenExtensionWindowRequest {
-            window_id: id,
-            host_window_id: base.map(|window| window.id),
-            extension_id: extension_id.to_string(),
-            urls: open_urls,
-            window_type: window_type.into(),
-        });
+        open_window.write(spec.open_request(id, base.map(|w| w.id), owner, urls));
         commands
             .entity(entity)
             .insert(ExtensionResponse(Ok(result)));
