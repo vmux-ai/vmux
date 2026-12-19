@@ -4,7 +4,8 @@ use bevy_cef::prelude::Browsers;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
-    BrowserPressKeyRequest, BrowserScrollRequest, BrowserSelectRequest, BrowserSnapshotRequest,
+    BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
+    BrowserSnapshotRequest,
 };
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
@@ -136,14 +137,25 @@ fn run_scrolls(
     refs: RefResolver,
     mut scripts: MessageWriter<PageScriptDispatch>,
     mut snap_writer: MessageWriter<BrowserSnapshotRequest>,
+    mut scroll_writer: MessageWriter<BrowserScrollResponse>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
         let webview = targets.resolve(None, request.pane.as_deref());
         if let Some(webview) = webview {
-            let anchor = request
-                .reference
-                .and_then(|reference| refs.resolve("browser_scroll", webview, reference).ok());
+            let anchor = match request.reference {
+                Some(reference) => match refs.resolve("browser_scroll", webview, reference) {
+                    Ok(bbox) => Some(bbox),
+                    Err(error) => {
+                        scroll_writer.write(BrowserScrollResponse {
+                            request_id: request.request_id,
+                            result: Err(error),
+                        });
+                        continue;
+                    }
+                },
+                None => None,
+            };
             let js = ScrollScript {
                 to: request.to.as_deref(),
                 delta: request.delta,

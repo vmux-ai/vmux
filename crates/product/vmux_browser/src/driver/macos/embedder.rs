@@ -266,9 +266,10 @@ impl RendererOutbox for PageOutbox {
     }
 
     fn on_console(&self, level: &str, text: &str) {
+        let mapped = if level == "reject" { "error" } else { level };
         self.console.0.send(PageConsoleUpdate {
             webview: self.webview,
-            level: level.to_string(),
+            level: mapped.to_string(),
             text: text.to_string(),
         });
     }

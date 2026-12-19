@@ -62,28 +62,16 @@ pub struct BrowserToolPlugin;
 
 impl Plugin for BrowserToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Startup, register_agent_policy)
-            .add_systems(
-                Update,
-                (
-                    navigate,
-                    go_back,
-                    go_forward,
-                    history_search,
-                    observe::snapshot,
-                    observe::read_page,
-                    observe::wait_for,
-                    observe::console_messages,
-                    interact::scroll,
-                    interact::click,
-                    interact::fill,
-                    interact::press_key,
-                    interact::hover,
-                    interact::select,
-                )
-                    .in_set(ToolDispatchSet),
-            );
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            observe::ObserveToolPlugin,
+            interact::InteractToolPlugin,
+        ))
+        .add_systems(Startup, register_agent_policy)
+        .add_systems(
+            Update,
+            (navigate, go_back, go_forward, history_search).in_set(ToolDispatchSet),
+        );
     }
 }
 

@@ -38,6 +38,9 @@ fn sync_revisions(
     mut commands: Commands,
 ) {
     for event in committed.read() {
+        if !event.is_main_frame {
+            continue;
+        }
         if let Ok(mut revision) = revisions.get_mut(event.webview) {
             revision.navigation_revision = revision.navigation_revision.wrapping_add(1).max(1);
         } else {

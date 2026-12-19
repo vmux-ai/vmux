@@ -6,7 +6,6 @@ use vmux_ecs::browser::{
     BrowserInteractResponse, BrowserNavigationSnapshotResponse, BrowserScrollResponse,
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
-use vmux_ecs::time::{DeadlinePlugin, TimePlugin};
 use vmux_layout::Browser;
 use vmux_layout::active_pane::ActivePaneQuery;
 
@@ -14,7 +13,7 @@ use crate::dom_snapshot::{RawSnapshot, Snapshot};
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
 };
-use pending_nav::{NavSnapshotDeadline, drive_pending_nav_snapshots};
+use pending_nav::PendingNavPlugin;
 use routes::{
     NavigationSnapshotResponseRoute, SnapshotResponseRoute, SnapshotResponseRouteOps,
     SnapshotRouteQueries, SnapshotRouteTarget,
@@ -34,22 +33,12 @@ pub(crate) struct LastSnapshotRefs {
 
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
-        app.add_plugins(DeadlinePlugin::<NavSnapshotDeadline>::default())
+        app.add_plugins(PendingNavPlugin)
             .add_message::<BrowserSnapshotRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .add_message::<BrowserScrollResponse>()
             .add_message::<BrowserInteractResponse>()
             .add_message::<BrowserNavigationSnapshotResponse>()
-            .add_systems(
-                Update,
-                drive_pending_nav_snapshots
-                    .in_set(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
-                    .after(crate::BrowserSystemSet::ApplyPendingNavigation)
-                    .after(vmux_command::WriteCommandRequests),
-            )
             .add_systems(Update, start_snapshots.in_set(PageAutomationSet::Prepare))
             .add_systems(
                 Update,
@@ -354,10 +343,9 @@ mod tests {
     #[test]
     fn superseded_page_open_never_snapshots_the_replacement_page() {
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
+        app.add_plugins((MinimalPlugins, PendingNavPlugin))
             .add_message::<BrowserSnapshotRequest>()
-            .add_message::<vmux_ecs::service::ServiceRequest>()
-            .add_systems(Update, drive_pending_nav_snapshots);
+            .add_message::<vmux_ecs::service::ServiceRequest>();
         let stale = vmux_ecs::PageOpenId::new();
         let current = vmux_ecs::PageOpenId::new();
         let stack = app

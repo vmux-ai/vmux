@@ -118,13 +118,13 @@ impl KeyChordScript<'_> {
             }
             None => String::new(),
         };
-        let enter_submit = if key == "Enter" && !ctrl && !alt && !meta {
-            "if(el&&el.form&&typeof el.form.requestSubmit==='function')el.form.requestSubmit();"
+        let enter_submit = if key == "Enter" && !ctrl && !alt && !shift && !meta {
+            "if(ok&&el&&!(el instanceof HTMLTextAreaElement)&&el.form&&typeof el.form.requestSubmit==='function')el.form.requestSubmit();"
         } else {
             ""
         };
         format!(
-            "(()=>{{{focus_js}const el=document.activeElement||document.body;if(!el)return;const init={{key:{encoded_key},bubbles:true,cancelable:true,ctrlKey:{ctrl},altKey:{alt},shiftKey:{shift},metaKey:{meta}}};el.dispatchEvent(new KeyboardEvent('keydown',init));el.dispatchEvent(new KeyboardEvent('keyup',init));{enter_submit}}})()"
+            "(()=>{{{focus_js}const el=document.activeElement||document.body;if(!el)return;const init={{key:{encoded_key},bubbles:true,cancelable:true,ctrlKey:{ctrl},altKey:{alt},shiftKey:{shift},metaKey:{meta}}};const ok=el.dispatchEvent(new KeyboardEvent('keydown',init));el.dispatchEvent(new KeyboardEvent('keyup',init));{enter_submit}}})()"
         )
     }
 }

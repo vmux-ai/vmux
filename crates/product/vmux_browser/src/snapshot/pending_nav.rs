@@ -1,16 +1,34 @@
 use bevy::prelude::*;
 use vmux_ecs::browser::BrowserSnapshotRequest;
-use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_layout::{Browser, Loading};
 
 use crate::host::PendingNavigationSnapshot;
 
 use super::routes::NavigationSnapshotResponseRoute;
 
-pub(super) struct NavSnapshotDeadline;
+struct NavSnapshotDeadline;
+
+pub(super) struct PendingNavPlugin;
+
+impl Plugin for PendingNavPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<TimePlugin>() {
+            app.add_plugins(TimePlugin);
+        }
+        app.add_plugins(DeadlinePlugin::<NavSnapshotDeadline>::default())
+            .add_systems(
+                Update,
+                drive
+                    .in_set(crate::BrowserSystemSet::DrivePendingNavigationSnapshots)
+                    .after(crate::BrowserSystemSet::ApplyPendingNavigation)
+                    .after(vmux_command::WriteCommandRequests),
+            );
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn drive_pending_nav_snapshots(
+fn drive(
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,

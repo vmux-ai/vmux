@@ -181,7 +181,7 @@
   window.addEventListener('unhandledrejection', (e) => {
     report('reject', String((e.reason && e.reason.stack) || e.reason));
   });
-  for (const level of ['error', 'warn', 'log']) {
+  for (const level of ['error', 'warn', 'info', 'log', 'debug']) {
     const original = console[level].bind(console);
     console[level] = (...args) => {
       report(level, args.map((a) => {

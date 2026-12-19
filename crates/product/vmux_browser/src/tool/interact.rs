@@ -1,8 +1,20 @@
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
 use vmux_api::protocol::AgentRequest;
 use vmux_ecs::ProcessAnchor;
-use vmux_tool::ToolQuery;
+use vmux_tool::{ToolDispatchSet, ToolQuery};
+
+pub(super) struct InteractToolPlugin;
+
+impl Plugin for InteractToolPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (scroll, click, fill, press_key, hover, select).in_set(ToolDispatchSet),
+        );
+    }
+}
 
 #[vmux_api::agent(Eq)]
 pub(crate) struct AgentBrowserScroll {
@@ -71,7 +83,7 @@ impl ScrollTarget {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserScrollTool {
+struct BrowserScrollTool {
     to: Option<ScrollTarget>,
     delta: Option<i32>,
     #[serde(rename = "ref")]
@@ -82,7 +94,7 @@ pub(super) struct BrowserScrollTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserClickTool {
+struct BrowserClickTool {
     #[serde(rename = "ref")]
     reference: u32,
     target: Option<String>,
@@ -91,7 +103,7 @@ pub(super) struct BrowserClickTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserFillTool {
+struct BrowserFillTool {
     #[serde(rename = "ref")]
     reference: u32,
     value: String,
@@ -103,7 +115,7 @@ pub(super) struct BrowserFillTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserPressKeyTool {
+struct BrowserPressKeyTool {
     key: String,
     #[serde(rename = "ref")]
     reference: Option<u32>,
@@ -113,7 +125,7 @@ pub(super) struct BrowserPressKeyTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserHoverTool {
+struct BrowserHoverTool {
     #[serde(rename = "ref")]
     reference: u32,
     target: Option<String>,
@@ -122,14 +134,14 @@ pub(super) struct BrowserHoverTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserSelectTool {
+struct BrowserSelectTool {
     #[serde(rename = "ref")]
     reference: u32,
     value: String,
     target: Option<String>,
 }
 
-pub(super) fn scroll(
+fn scroll(
     mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserScrollTool), Added<BrowserScrollTool>>,
 ) {
@@ -154,7 +166,7 @@ pub(super) fn scroll(
     }
 }
 
-pub(super) fn click(
+fn click(
     mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserClickTool), Added<BrowserClickTool>>,
 ) {
@@ -173,7 +185,7 @@ pub(super) fn click(
     }
 }
 
-pub(super) fn fill(
+fn fill(
     mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserFillTool), Added<BrowserFillTool>>,
 ) {
@@ -194,7 +206,7 @@ pub(super) fn fill(
     }
 }
 
-pub(super) fn press_key(
+fn press_key(
     mut commands: Commands,
     requests: Query<
         (Entity, Option<&ProcessAnchor>, &BrowserPressKeyTool),
@@ -222,7 +234,7 @@ pub(super) fn press_key(
     }
 }
 
-pub(super) fn hover(
+fn hover(
     mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserHoverTool), Added<BrowserHoverTool>>,
 ) {
@@ -241,7 +253,7 @@ pub(super) fn hover(
     }
 }
 
-pub(super) fn select(
+fn select(
     mut commands: Commands,
     requests: Query<(Entity, Option<&ProcessAnchor>, &BrowserSelectTool), Added<BrowserSelectTool>>,
 ) {

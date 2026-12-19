@@ -26,6 +26,8 @@ fn record(
     mut buffers: Query<&mut PageConsoleBuffer>,
     mut commands: Commands,
 ) {
+    let mut created: std::collections::HashMap<Entity, PageConsoleBuffer> =
+        std::collections::HashMap::new();
     for event in reader.read() {
         let entry = PageConsoleEntry {
             level: event.level.clone(),
@@ -37,10 +39,15 @@ fn record(
             }
             buffer.entries.push_back(entry);
         } else {
-            let mut buffer = PageConsoleBuffer::default();
+            let buffer = created.entry(event.webview).or_default();
+            if buffer.entries.len() >= MAX_CONSOLE_ENTRIES {
+                buffer.entries.pop_front();
+            }
             buffer.entries.push_back(entry);
-            commands.entity(event.webview).try_insert(buffer);
         }
+    }
+    for (webview, buffer) in created {
+        commands.entity(webview).try_insert(buffer);
     }
 }
 

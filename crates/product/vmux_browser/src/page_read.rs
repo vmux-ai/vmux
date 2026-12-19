@@ -154,11 +154,23 @@ fn start(
 
 #[derive(SystemParam)]
 struct PageReadResponder<'w, 's> {
+    scripts: MessageWriter<'w, PageScriptDispatch>,
     service_requests: MessageWriter<'w, ServiceRequest>,
     commands: Commands<'w, 's>,
 }
 
 impl PageReadResponder<'_, '_> {
+    fn restore_scroll(&mut self, operation: &PageReadOperation) {
+        if operation.step > 0
+            && let Some(origin_y) = operation.initial_scroll_y
+        {
+            self.scripts.write(PageScriptDispatch {
+                webview: operation.webview,
+                script: format!("window.scrollTo(0,{origin_y})"),
+            });
+        }
+    }
+
     fn finish(&mut self, entity: Entity, request_id: [u8; 16], result: Result<String, String>) {
         self.service_requests
             .write(ServiceRequest(ClientMessage::AgentQueryResult(
@@ -174,7 +186,6 @@ fn step(
     mut operations: Query<(Entity, &mut PageReadOperation)>,
     revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
-    mut scripts: MessageWriter<PageScriptDispatch>,
     mut dispatch: MessageWriter<PageSnapshotDispatch>,
     mut responder: PageReadResponder,
 ) {
@@ -206,14 +217,7 @@ fn step(
             Ok(json) => match serde_json::from_str::<RawSnapshot>(json) {
                 Ok(raw) => raw,
                 Err(error) => {
-                    if operation.step > 0
-                        && let Some(origin_y) = operation.initial_scroll_y
-                    {
-                        scripts.write(PageScriptDispatch {
-                            webview: operation.webview,
-                            script: format!("window.scrollTo(0,{origin_y})"),
-                        });
-                    }
+                    responder.restore_scroll(&operation);
                     responder.finish(
                         entity,
                         request_id,
@@ -223,6 +227,7 @@ fn step(
                 }
             },
             Err(error) => {
+                responder.restore_scroll(&operation);
                 let message = if error == "no page backend available" {
                     "browser snapshot request failed".to_string()
                 } else {
@@ -239,7 +244,7 @@ fn step(
         if let Some(delta) = PageReadOperationOps(&operation).next_scroll_delta(&raw) {
             operation.last_scroll_y = raw.viewport.as_ref().map(|vp| vp.scroll_y);
             operation.step = operation.step.saturating_add(1);
-            scripts.write(PageScriptDispatch {
+            responder.scripts.write(PageScriptDispatch {
                 webview: operation.webview,
                 script: ScrollScript {
                     to: None,
@@ -264,14 +269,7 @@ fn step(
             }
             continue;
         }
-        if operation.step > 0
-            && let Some(origin_y) = operation.initial_scroll_y
-        {
-            scripts.write(PageScriptDispatch {
-                webview: operation.webview,
-                script: format!("window.scrollTo(0,{origin_y})"),
-            });
-        }
+        responder.restore_scroll(&operation);
         let body = serde_json::to_string(&operation.digest).map_err(|error| error.to_string());
         responder.finish(entity, request_id, body);
     }

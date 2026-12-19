@@ -48,19 +48,20 @@ impl Plugin for PageWaitPlugin {
 
 #[derive(Component)]
 struct PageWaitOperation {
-    request_id: [u8; 16],
+    request_id: PageWaitRequestId,
     webview: Entity,
     text: Option<String>,
     in_flight: bool,
     poll_due: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct PageWaitRequestId([u8; 16]);
 
 impl PageWaitRequestId {
     const PREFIX: &'static str = "wait-";
 
-    fn encode(&self) -> String {
+    fn encode(self) -> String {
         let mut out = String::with_capacity(Self::PREFIX.len() + 32);
         out.push_str(Self::PREFIX);
         for byte in self.0 {
@@ -69,7 +70,7 @@ impl PageWaitRequestId {
         out
     }
 
-    fn decode(value: &str) -> Option<[u8; 16]> {
+    fn decode(value: &str) -> Option<Self> {
         let hex = value.strip_prefix(Self::PREFIX)?;
         if hex.len() != 32 || !hex.is_ascii() {
             return None;
@@ -78,10 +79,17 @@ impl PageWaitRequestId {
         for (index, slot) in bytes.iter_mut().enumerate() {
             *slot = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
         }
-        Some(bytes)
+        Some(Self(bytes))
     }
+}
 
-    fn matches_text(raw: &RawSnapshot, snapshot: &Snapshot, needle: &str) -> bool {
+struct PageWaitOperationOps<'a>(&'a PageWaitOperation);
+
+impl PageWaitOperationOps<'_> {
+    fn matches(&self, raw: &RawSnapshot, snapshot: &Snapshot) -> bool {
+        let Some(needle) = self.0.text.as_deref() else {
+            return true;
+        };
         let needle_lower = needle.to_lowercase();
         if snapshot.title.to_lowercase().contains(&needle_lower)
             || snapshot.url.to_lowercase().contains(&needle_lower)
@@ -118,7 +126,7 @@ fn start(
         };
         let timeout = Duration::from_millis(u64::from(request.timeout_ms.clamp(100, 30_000)));
         let mut spawned = commands.spawn(PageWaitOperation {
-            request_id: request.request_id,
+            request_id: PageWaitRequestId(request.request_id),
             webview,
             text: request.text.clone(),
             in_flight: false,
@@ -144,7 +152,7 @@ fn drive(
             .copied()
             .unwrap_or_default();
         dispatch.write(PageSnapshotDispatch {
-            request_id: PageWaitRequestId(operation.request_id).encode(),
+            request_id: operation.request_id.encode(),
             webview: operation.webview,
             doc_revision,
         });
@@ -156,6 +164,7 @@ fn drive(
 fn observe(
     mut reader: MessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageWaitOperation)>,
+    revisions: Query<&PageDocRevision>,
     clock: Option<Res<Clock>>,
     mut writer: MessageWriter<BrowserWaitForResponse>,
     mut commands: Commands,
@@ -171,6 +180,23 @@ fn observe(
             continue;
         };
         operation.in_flight = false;
+        let current_revision = revisions
+            .get(completed.webview)
+            .copied()
+            .unwrap_or_default();
+        if current_revision != completed.doc_revision {
+            if let Some(clock) = clock.as_deref() {
+                commands
+                    .entity(entity)
+                    .insert(Deadline::<PageWaitPollDeadline>::after(
+                        clock,
+                        POLL_INTERVAL,
+                    ));
+            } else {
+                operation.poll_due = true;
+            }
+            continue;
+        }
         let parsed = completed
             .result
             .as_deref()
@@ -178,11 +204,7 @@ fn observe(
             .and_then(|json| serde_json::from_str::<RawSnapshot>(json).ok());
         if let Some(raw) = parsed {
             let snapshot = Snapshot::from(raw.clone());
-            let matched = operation
-                .text
-                .as_deref()
-                .is_none_or(|needle| PageWaitRequestId::matches_text(&raw, &snapshot, needle));
-            if matched {
+            if PageWaitOperationOps(&operation).matches(&raw, &snapshot) {
                 let refs = snapshot
                     .nodes
                     .iter()
@@ -197,7 +219,7 @@ fn observe(
                         doc_revision: completed.doc_revision,
                     });
                 writer.write(BrowserWaitForResponse {
-                    request_id,
+                    request_id: request_id.0,
                     result: Ok(serde_json::to_string(&snapshot).unwrap_or_default()),
                 });
                 commands.entity(entity).despawn();
@@ -207,7 +229,7 @@ fn observe(
             && error == "no page backend available"
         {
             writer.write(BrowserWaitForResponse {
-                request_id,
+                request_id: request_id.0,
                 result: Err("browser_wait_for: no browser page backend available".to_string()),
             });
             commands.entity(entity).despawn();
@@ -249,7 +271,7 @@ fn on_timeout_deadline(
         None => "browser_wait_for timed out".to_string(),
     };
     writer.write(BrowserWaitForResponse {
-        request_id: operation.request_id,
+        request_id: operation.request_id.0,
         result: Err(reason),
     });
     commands.entity(trigger.entity).despawn();
@@ -266,7 +288,7 @@ fn cancel_missing(
             continue;
         }
         writer.write(BrowserWaitForResponse {
-            request_id: operation.request_id,
+            request_id: operation.request_id.0,
             result: Err("browser page closed before wait_for completed".to_string()),
         });
         commands.entity(entity).despawn();

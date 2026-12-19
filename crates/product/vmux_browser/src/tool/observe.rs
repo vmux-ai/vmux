@@ -1,8 +1,20 @@
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query};
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use serde::Deserialize;
 use vmux_api::protocol::AgentRequest;
 use vmux_ecs::ProcessAnchor;
-use vmux_tool::ToolQuery;
+use vmux_tool::{ToolDispatchSet, ToolQuery};
+
+pub(super) struct ObserveToolPlugin;
+
+impl Plugin for ObserveToolPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (snapshot, read_page, wait_for, console_messages).in_set(ToolDispatchSet),
+        );
+    }
+}
 
 #[vmux_api::agent(Eq)]
 pub(crate) struct AgentBrowserSnapshot {
@@ -36,14 +48,14 @@ pub(crate) struct AgentBrowserConsoleMessages {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserSnapshotTool {
+struct BrowserSnapshotTool {
     target: Option<String>,
 }
 
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserReadPageTool {
+struct BrowserReadPageTool {
     target: Option<String>,
     max_steps: Option<u8>,
 }
@@ -51,7 +63,7 @@ pub(super) struct BrowserReadPageTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserWaitForTool {
+struct BrowserWaitForTool {
     text: Option<String>,
     timeout_ms: Option<u32>,
     target: Option<String>,
@@ -60,14 +72,14 @@ pub(super) struct BrowserWaitForTool {
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct BrowserConsoleMessagesTool {
+struct BrowserConsoleMessagesTool {
     level: Option<String>,
     #[serde(default)]
     clear: bool,
     target: Option<String>,
 }
 
-pub(super) fn snapshot(
+fn snapshot(
     mut commands: Commands,
     requests: Query<
         (Entity, Option<&ProcessAnchor>, &BrowserSnapshotTool),
@@ -89,7 +101,7 @@ pub(super) fn snapshot(
     }
 }
 
-pub(super) fn read_page(
+fn read_page(
     mut commands: Commands,
     requests: Query<
         (Entity, Option<&ProcessAnchor>, &BrowserReadPageTool),
@@ -112,7 +124,7 @@ pub(super) fn read_page(
     }
 }
 
-pub(super) fn wait_for(
+fn wait_for(
     mut commands: Commands,
     requests: Query<
         (Entity, Option<&ProcessAnchor>, &BrowserWaitForTool),
@@ -140,7 +152,7 @@ pub(super) fn wait_for(
     }
 }
 
-pub(super) fn console_messages(
+fn console_messages(
     mut commands: Commands,
     requests: Query<
         (Entity, Option<&ProcessAnchor>, &BrowserConsoleMessagesTool),
