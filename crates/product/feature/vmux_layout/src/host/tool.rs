@@ -1,22 +1,24 @@
-use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use serde::Deserialize;
+use serde_json::{Map, Value, json};
 use vmux_api::BinEvent;
 use vmux_api::protocol::{
     AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, layout,
 };
 use vmux_ecs::ProcessAnchor;
+use vmux_ecs::cli::CliInvocation;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
+    AddedTool, CliResponder, CliToolSet, ToolCommand, ToolCommandFallback, ToolDispatchSet,
+    ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
 use super::agent::{
     AgentOpenBeside, AgentPaneDirection, AgentReadLayout, AgentSelectTab, AgentUpdateLayout,
 };
 use crate::apply::{LayoutApplyResponse, LayoutSnapshotRequest, LayoutSnapshotResponse};
+use crate::cli_commands::AgentLayoutOpenPage;
 
 pub struct LayoutToolPlugin;
 
@@ -45,7 +47,8 @@ impl Plugin for LayoutToolPlugin {
                     forward_apply_responses.after(crate::apply::Respond),
                     forward_snapshots,
                 ),
-            );
+            )
+            .add_systems(Update, route_open_page.in_set(CliToolSet::Route));
     }
 }
 
@@ -214,5 +217,82 @@ fn select_tab(
             ))
         };
         commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn route_open_page(
+    invocations: Query<(Entity, &CliInvocation, &AgentLayoutOpenPage), Added<AgentLayoutOpenPage>>,
+    mut responder: CliResponder,
+) {
+    for (entity, invocation, command) in &invocations {
+        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
+            continue;
+        };
+        let mut args = Map::new();
+        let target = command.target.as_deref().unwrap_or("auto");
+        if target == "auto" {
+            let Some(url) = command
+                .url
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            else {
+                responder.fail(entity, json, "URL is required when --in is auto".into());
+                continue;
+            };
+            args.insert("url".into(), url.into());
+            if let Some(direction) = &command.direction {
+                args.insert("direction".into(), direction.clone().into());
+            }
+            if command.focus {
+                args.insert("focus".into(), json!(true));
+            }
+            responder.spawn_tool(
+                entity,
+                &invocation.command,
+                json,
+                anchor,
+                profile,
+                "open_page",
+                Value::Object(args),
+            );
+            continue;
+        }
+        if command.direction.is_some() || command.focus {
+            responder.fail(
+                entity,
+                json,
+                format!(
+                    "--direction and --focus are only supported with --in auto (got --in {target})"
+                ),
+            );
+            continue;
+        }
+        let command_id = match target {
+            "place" => "open_in_place",
+            "stack" => "open_in_new_stack",
+            "tab" => "open_in_new_tab",
+            "space" => "open_in_new_space",
+            other => {
+                responder.fail(entity, json, format!("unknown --in target: {other}"));
+                continue;
+            }
+        };
+        if let Some(url) = &command.url {
+            args.insert("url".into(), url.clone().into());
+        }
+        let request = responder.spawn_tool(
+            entity,
+            &invocation.command,
+            json,
+            anchor,
+            profile,
+            command_id,
+            Value::Object(args),
+        );
+        responder
+            .commands
+            .entity(request)
+            .insert(ToolCommandFallback);
     }
 }

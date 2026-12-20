@@ -56,7 +56,6 @@ ref_wrapper|vmux_channel::message::MessageSenderOps
 ref_wrapper|vmux_channel::spawn::SpawnChannelOps
 ref_wrapper|vmux_channel::spawn::SpawnReceiverOps
 ref_wrapper|vmux_channel::spawn::SpawnSenderOps
-ref_wrapper|vmux_cli::agent::route::DeclarativeToolRouteOps
 ref_wrapper|vmux_cli::command::parser::CliParser
 ref_wrapper|vmux_command::core::descriptor::CommandArguments
 ref_wrapper|vmux_command::core::descriptor::CommandDefinitionOps

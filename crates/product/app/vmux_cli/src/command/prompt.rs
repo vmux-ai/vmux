@@ -388,6 +388,7 @@ mod tests {
             help: Some("Target platform".into()),
             arg_type: vmux_feature::cli::CliArgType::String,
             tool_arg: None,
+            transform: vmux_feature::cli::CliArgTransform::None,
         }
     }
 

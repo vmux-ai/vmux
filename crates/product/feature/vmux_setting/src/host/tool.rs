@@ -1,13 +1,15 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
+use serde_json::Value;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
+    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
+    ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
 use super::agent::{AgentGetSettings, AgentUpdateSettings};
@@ -29,7 +31,8 @@ impl Plugin for SettingToolPlugin {
                 answer_settings_queries
                     .in_set(ToolQueryRouteSet)
                     .after(ServiceMessageSet),
-            );
+            )
+            .add_systems(Update, format_get.in_set(CliToolSet::Format));
     }
 }
 
@@ -69,7 +72,7 @@ struct GetSettingsTool {}
 #[serde(deny_unknown_fields)]
 struct UpdateSettingsTool {
     path: String,
-    value: serde_json::Value,
+    value: Value,
 }
 
 fn get_settings(mut commands: Commands, calls: Query<Entity, AddedTool<GetSettingsTool>>) {
@@ -94,5 +97,157 @@ fn update_settings(
             })
         };
         commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn format_get(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    invocations: Query<&CliInvocation>,
+    mut commands: Commands,
+) {
+    for (entity, request, completed) in &requests {
+        if request.command != "agent.settings.get"
+            || completed.image.is_some()
+            || completed.command_ok
+        {
+            continue;
+        }
+        let Some(path) = invocations
+            .get(request.invocation)
+            .ok()
+            .and_then(|invocation| CliInvocationOps(invocation).value("path"))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
+            continue;
+        };
+        let result = serde_json::from_str::<Value>(&completed.text)
+            .map_err(|error| format!("invalid settings snapshot: {error}"))
+            .and_then(|root| {
+                let mut current = &root;
+                for segment in path.split('.') {
+                    if segment.is_empty() {
+                        continue;
+                    }
+                    if let Some((field, bracket)) = segment.split_once('[') {
+                        if !field.is_empty() {
+                            let Some(next) = current.get(field) else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            current = next;
+                        }
+                        let mut rest = bracket;
+                        loop {
+                            let Some((index_str, tail)) = rest.split_once(']') else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            let Ok(index) = index_str.parse::<usize>() else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            let Some(next) = current.get(index) else {
+                                return Err(format!("setting path not found: {path}"));
+                            };
+                            current = next;
+                            if let Some(next_rest) = tail.strip_prefix('[') {
+                                rest = next_rest;
+                            } else if tail.is_empty() {
+                                break;
+                            } else {
+                                return Err(format!("setting path not found: {path}"));
+                            }
+                        }
+                    } else {
+                        let Some(next) = current.get(segment) else {
+                            return Err(format!("setting path not found: {path}"));
+                        };
+                        current = next;
+                    }
+                }
+                if request.json {
+                    return Ok(current.to_string());
+                }
+                match current {
+                    Value::String(text) => Ok(text.clone()),
+                    other => serde_json::to_string_pretty(other).map_err(|error| error.to_string()),
+                }
+            });
+        commands.entity(entity).insert(CliRenderedOutput(result));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn settings_dot_path_extracts_nested_array_items() {
+        let mut app = App::new();
+        app.add_plugins(SettingToolPlugin);
+        let snapshot = r#"{"appearance":{"mode":"dark"},"terminal":{"themes":[{"font_size":14}]}}"#;
+
+        let inv_plain = app
+            .world_mut()
+            .spawn(CliInvocation {
+                command: "agent.settings.get".into(),
+                arguments: BTreeMap::from([("path".into(), vec!["appearance.mode".into()])]),
+            })
+            .id();
+        let req_plain = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: inv_plain,
+                    command: "agent.settings.get".into(),
+                    json: false,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: snapshot.into(),
+                    image: None,
+                    command_ok: false,
+                },
+            ))
+            .id();
+
+        let inv_json = app
+            .world_mut()
+            .spawn(CliInvocation {
+                command: "agent.settings.get".into(),
+                arguments: BTreeMap::from([(
+                    "path".into(),
+                    vec!["terminal.themes[0].font_size".into()],
+                )]),
+            })
+            .id();
+        let req_json = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: inv_json,
+                    command: "agent.settings.get".into(),
+                    json: true,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: snapshot.into(),
+                    image: None,
+                    command_ok: false,
+                },
+            ))
+            .id();
+
+        app.update();
+        assert_eq!(
+            app.world().get::<CliRenderedOutput>(req_plain).unwrap().0,
+            Ok("dark".into())
+        );
+        assert_eq!(
+            app.world().get::<CliRenderedOutput>(req_json).unwrap().0,
+            Ok("14".into())
+        );
     }
 }

@@ -350,3 +350,56 @@ fn typed_cli_command_macro_inserts_component_and_reports_parse_errors() {
         .unwrap_err();
     assert!(error.contains("invalid count value: bad"));
 }
+
+#[test]
+fn declarative_transforms_handle_out_file_input_file_json_payload_and_timeout() {
+    let dir = tempfile::tempdir().unwrap();
+    let note_file = dir.path().join("note.md");
+    std::fs::write(&note_file, "hello from file").unwrap();
+    let layout_file = dir.path().join("layout.json");
+    std::fs::write(&layout_file, r#"{"tabs":[]}"#).unwrap();
+
+    let (mut app, _) = dispatch(
+        "agent.screenshot",
+        &[("target", &["pane:1"]), ("out", &["/tmp/out.png"])],
+    );
+    let mut query = app
+        .world_mut()
+        .query::<(&Name, &JsonArguments, &CliToolRequest)>();
+    let (name, args, req) = query.single(app.world()).unwrap();
+    assert_eq!(name.as_str(), "screenshot");
+    assert_eq!(args.0, json!({ "target": "pane:1" }));
+    assert_eq!(req.out_path.as_deref(), Some(Path::new("/tmp/out.png")));
+
+    let (mut app, _) = dispatch(
+        "agent.knowledge.write",
+        &[
+            ("title", &["Daily"]),
+            ("file", &[note_file.to_str().unwrap()]),
+        ],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "write_knowledge");
+    assert_eq!(args["title"], "Daily");
+    assert_eq!(args["content"], "hello from file");
+
+    let (mut app, _) = dispatch(
+        "agent.layout.update",
+        &[("file", &[layout_file.to_str().unwrap()])],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "update_layout");
+    assert_eq!(args, json!({ "tabs": [] }));
+
+    let (mut app, _) = dispatch(
+        "agent.terminal.run",
+        &[("command", &["echo hi"]), ("timeout", &["45"])],
+    );
+    let mut query = app
+        .world_mut()
+        .query::<(&Name, &JsonArguments, &McpRequest)>();
+    let (name, args, mcp) = query.single(app.world()).unwrap();
+    assert_eq!(name.as_str(), "run");
+    assert_eq!(args.0, json!({ "command": "echo hi" }));
+    assert_eq!(mcp.run_block_timeout, Duration::from_secs(45));
+}

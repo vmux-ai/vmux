@@ -187,18 +187,20 @@
                         id: "agent.settings.get",
                         name: "get",
                         about: Some("Get all settings or one dot-path value"),
+                        tool: Some("get_settings"),
                         arguments: [
-                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                            (id: "path", index: Some(1), value_name: Some("PATH"), transform: Omit),
                         ],
                     ),
                     (
                         id: "agent.settings.set",
                         name: "set",
                         about: Some("Update one setting by dot path"),
+                        tool: Some("update_settings"),
                         arguments: [
                             (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
-                            (id: "value", index: Some(2), required: true, allow_hyphen_values: true, value_name: Some("VALUE")),
-                            (id: "string", long: Some("string"), flag: true, help: Some("Treat VALUE as a raw string instead of JSON")),
+                            (id: "value", index: Some(2), required: true, allow_hyphen_values: true, value_name: Some("VALUE"), transform: JsonOrString),
+                            (id: "string", long: Some("string"), flag: true, help: Some("Treat VALUE as a raw string instead of JSON"), transform: RawStringFlag),
                         ],
                     ),
                 ],

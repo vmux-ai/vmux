@@ -244,32 +244,7 @@ impl ManifestValidator<'_> {
             }
         }
         if let Some(cli) = &manifest.cli {
-            self.validate_cli_commands(&cli.commands)?;
-        }
-        Ok(())
-    }
-
-    fn validate_cli_commands(
-        self,
-        commands: &[crate::cli::CliCommandManifest],
-    ) -> Result<(), String> {
-        for command in commands {
-            if let Some(tool) = &command.tool
-                && tool.trim().is_empty()
-            {
-                return Err(format!("CLI command {} has empty tool binding", command.id));
-            }
-            for argument in &command.arguments {
-                if let Some(tool_arg) = &argument.tool_arg
-                    && tool_arg.trim().is_empty()
-                {
-                    return Err(format!(
-                        "CLI command {} argument {} has empty tool_arg",
-                        command.id, argument.id
-                    ));
-                }
-            }
-            self.validate_cli_commands(&command.commands)?;
+            cli.validate()?;
         }
         Ok(())
     }

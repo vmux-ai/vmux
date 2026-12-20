@@ -20,6 +20,54 @@ impl CliManifest {
             .transpose()
             .map_err(|error| error.to_string())
     }
+
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        Self::validate_commands(&self.commands)
+    }
+
+    fn validate_commands(commands: &[CliCommandManifest]) -> Result<(), String> {
+        for command in commands {
+            if let Some(tool) = &command.tool
+                && tool.trim().is_empty()
+            {
+                return Err(format!("CLI command {} has empty tool binding", command.id));
+            }
+            if command.default_timeout_secs == Some(0) {
+                return Err(format!(
+                    "CLI command {} default_timeout_secs must be at least 1",
+                    command.id
+                ));
+            }
+            let (mut out_files, mut payloads, mut timeouts, mut input_files, mut raw_flags) =
+                (0usize, 0usize, 0usize, 0usize, 0usize);
+            for argument in &command.arguments {
+                if let Some(tool_arg) = &argument.tool_arg
+                    && tool_arg.trim().is_empty()
+                {
+                    return Err(format!(
+                        "CLI command {} argument {} has empty tool_arg",
+                        command.id, argument.id
+                    ));
+                }
+                match argument.transform {
+                    CliArgTransform::OutFilePath => out_files += 1,
+                    CliArgTransform::JsonPayload => payloads += 1,
+                    CliArgTransform::TimeoutSecs => timeouts += 1,
+                    CliArgTransform::InputFile => input_files += 1,
+                    CliArgTransform::RawStringFlag => raw_flags += 1,
+                    _ => {}
+                }
+            }
+            if out_files > 1 || payloads > 1 || timeouts > 1 || input_files > 1 || raw_flags > 1 {
+                return Err(format!(
+                    "CLI command {} declares duplicate singleton argument transform",
+                    command.id
+                ));
+            }
+            Self::validate_commands(&command.commands)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -38,6 +86,10 @@ pub struct CliCommandManifest {
     pub hidden: bool,
     #[serde(default)]
     pub tool: Option<String>,
+    #[serde(default)]
+    pub default_timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub command_fallback: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -48,6 +100,21 @@ pub enum CliArgType {
     Uint,
     Bool,
     Flag,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum CliArgTransform {
+    #[default]
+    None,
+    AbsPath,
+    OutFilePath,
+    FileOrStdin,
+    InputFile,
+    JsonPayload,
+    JsonOrString,
+    RawStringFlag,
+    TimeoutSecs,
+    Omit,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -85,6 +152,8 @@ pub struct CliArgumentManifest {
     pub arg_type: CliArgType,
     #[serde(default)]
     pub tool_arg: Option<String>,
+    #[serde(default)]
+    pub transform: CliArgTransform,
 }
 
 #[cfg(feature = "ecs")]
@@ -197,6 +266,87 @@ mod tests {
         assert_eq!(command.arguments[3].arg_type, CliArgType::String);
         assert_eq!(command.arguments[3].tool_arg.as_deref(), Some("target"));
         assert_eq!(command.arguments[4].arg_type, CliArgType::Bool);
+        assert_eq!(command.arguments[4].transform, CliArgTransform::None);
+    }
+
+    #[test]
+    fn parses_declarative_transforms_and_timeout_metadata() {
+        let manifest = FeatureManifest::try_parse(
+            r#"(
+                cli: Some((
+                    commands: [(
+                        id: "agent.sample.run",
+                        name: "run",
+                        tool: Some("sample_run"),
+                        default_timeout_secs: Some(600),
+                        command_fallback: true,
+                        arguments: [
+                            (id: "path", transform: AbsPath),
+                            (id: "out", long: Some("out"), transform: OutFilePath),
+                            (id: "timeout", long: Some("timeout"), arg_type: Uint, transform: TimeoutSecs),
+                            (id: "content", transform: FileOrStdin),
+                            (id: "file", long: Some("file"), transform: InputFile),
+                            (id: "value", transform: JsonOrString),
+                            (id: "string", long: Some("string"), flag: true, transform: RawStringFlag),
+                        ],
+                    )],
+                )),
+            )"#,
+        )
+        .unwrap();
+        let command = &manifest.cli.unwrap().commands[0];
+        assert_eq!(command.default_timeout_secs, Some(600));
+        assert!(command.command_fallback);
+        assert_eq!(command.arguments[0].transform, CliArgTransform::AbsPath);
+        assert_eq!(command.arguments[1].transform, CliArgTransform::OutFilePath);
+        assert_eq!(command.arguments[2].transform, CliArgTransform::TimeoutSecs);
+        assert_eq!(command.arguments[3].transform, CliArgTransform::FileOrStdin);
+        assert_eq!(command.arguments[4].transform, CliArgTransform::InputFile);
+        assert_eq!(
+            command.arguments[5].transform,
+            CliArgTransform::JsonOrString
+        );
+        assert_eq!(
+            command.arguments[6].transform,
+            CliArgTransform::RawStringFlag
+        );
+    }
+
+    #[test]
+    fn rejects_zero_timeout_and_duplicate_singleton_transforms() {
+        assert!(
+            FeatureManifest::try_parse(
+                r#"(
+                    cli: Some((
+                        commands: [(
+                            id: "agent.bad_timeout",
+                            name: "bad",
+                            tool: Some("ok"),
+                            default_timeout_secs: Some(0),
+                        )],
+                    )),
+                )"#,
+            )
+            .is_err()
+        );
+        assert!(
+            FeatureManifest::try_parse(
+                r#"(
+                    cli: Some((
+                        commands: [(
+                            id: "agent.dup_out",
+                            name: "dup",
+                            tool: Some("ok"),
+                            arguments: [
+                                (id: "a", transform: OutFilePath),
+                                (id: "b", transform: OutFilePath),
+                            ],
+                        )],
+                    )),
+                )"#,
+            )
+            .is_err()
+        );
     }
 
     #[test]

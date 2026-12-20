@@ -922,9 +922,10 @@
                         id: "agent.layout.update",
                         name: "update",
                         about: Some("Submit a desired layout JSON tree (arg, --file, or stdin)"),
+                        tool: Some("update_layout"),
                         arguments: [
-                            (id: "payload", index: Some(1), value_name: Some("JSON")),
-                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("PATH")),
+                            (id: "payload", index: Some(1), value_name: Some("JSON"), transform: JsonPayload),
+                            (id: "file", long: Some("file"), short: Some('f'), value_name: Some("PATH"), transform: InputFile),
                         ],
                     ),
                     (
@@ -942,8 +943,10 @@
                         id: "agent.layout.open_file",
                         name: "open-file",
                         about: Some("Open a local file or directory in the Vmux editor"),
+                        tool: Some("open_file"),
+                        default_timeout_secs: Some(30),
                         arguments: [
-                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH"), transform: AbsPath),
                             (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
                             (id: "focus", long: Some("focus"), flag: true),
                         ],

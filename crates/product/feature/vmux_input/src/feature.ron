@@ -80,12 +80,13 @@
                 id: "agent.screenshot",
                 name: "screenshot",
                 about: Some("Capture the Vmux window or a pane as PNG"),
+                tool: Some("screenshot"),
                 arguments: [
                     (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
                     (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
                     (id: "target", long: Some("target"), value_name: Some("PANE_OR_STACK")),
-                    (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                    (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH"), transform: OutFilePath),
                 ],
             ),
             (
@@ -114,8 +115,9 @@
                         id: "agent.record.stop",
                         name: "stop",
                         about: Some("Stop the active recording and write output files"),
+                        tool: Some("record_stop"),
                         arguments: [
-                            (id: "dir", long: Some("dir"), value_name: Some("DIRECTORY")),
+                            (id: "dir", long: Some("dir"), value_name: Some("DIRECTORY"), transform: AbsPath),
                             (id: "name", long: Some("name"), value_name: Some("BASENAME")),
                         ],
                     ),

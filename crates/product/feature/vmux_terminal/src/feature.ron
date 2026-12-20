@@ -660,6 +660,8 @@
                         id: "agent.terminal.run",
                         name: "run",
                         about: Some("Run a command in a visible terminal pane and return its output"),
+                        tool: Some("run"),
+                        default_timeout_secs: Some(600),
                         arguments: [
                             (id: "command", index: Some(1), required: true, allow_hyphen_values: true, value_name: Some("COMMAND")),
                             (id: "shell", long: Some("shell"), value_name: Some("INTERPRETER")),
@@ -668,7 +670,7 @@
                             (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
                             (id: "beside", long: Some("beside"), value_name: Some("PAGE_OR_SELF")),
                             (id: "focus", long: Some("focus"), flag: true),
-                            (id: "timeout", long: Some("timeout"), arg_type: Uint, value_name: Some("SECONDS"), default: Some("600")),
+                            (id: "timeout", long: Some("timeout"), arg_type: Uint, value_name: Some("SECONDS"), default: Some("600"), transform: TimeoutSecs),
                         ],
                     ),
                     (

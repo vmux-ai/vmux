@@ -6,6 +6,7 @@ use vmux_layout::bookmark::{
 
 pub use tool::BookmarkToolPlugin;
 
+mod cli;
 #[cfg(target_os = "macos")]
 mod menu;
 mod tool;

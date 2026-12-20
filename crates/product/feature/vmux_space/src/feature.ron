@@ -226,17 +226,19 @@
                         id: "agent.project.select",
                         name: "select",
                         about: Some("Select a project by path or open the native project picker"),
+                        tool: Some("select_project"),
                         arguments: [
-                            (id: "path", index: Some(1), value_name: Some("PATH")),
+                            (id: "path", index: Some(1), value_name: Some("PATH"), transform: AbsPath),
                         ],
                     ),
                     (
                         id: "agent.project.worktree",
                         name: "worktree",
                         about: Some("Reuse or create an isolated Git worktree for the current tab"),
+                        tool: Some("create_worktree"),
                         arguments: [
                             (id: "branch", long: Some("branch"), value_name: Some("BRANCH")),
-                            (id: "path", long: Some("path"), value_name: Some("PATH")),
+                            (id: "path", long: Some("path"), value_name: Some("PATH"), transform: AbsPath),
                             (id: "task", long: Some("task"), value_name: Some("TASK")),
                             (id: "create", long: Some("create"), flag: true),
                         ],
@@ -254,7 +256,7 @@
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
                 ],
                 commands: [
-                    (id: "agent.space.list", name: "list", about: Some("List all spaces")),
+                    (id: "agent.space.list", name: "list", about: Some("List all spaces"), tool: Some("list_spaces")),
                     (
                         id: "agent.space.create",
                         name: "create",
