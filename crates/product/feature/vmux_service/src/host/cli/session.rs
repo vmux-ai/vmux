@@ -67,6 +67,22 @@ impl SessionCliSpawner<'_, '_> {
         }
     }
 
+    fn resolve_dir(&self, ops: &CliInvocationOps<'_>) -> Result<String, String> {
+        let Some(raw) = ops.value("dir") else {
+            return Ok(std::env::current_dir()
+                .ok()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "/".to_string()));
+        };
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
+            return Ok(trimmed.to_string());
+        }
+        std::env::current_dir()
+            .map(|dir| dir.join(trimmed).to_string_lossy().into_owned())
+            .map_err(|error| format!("cannot resolve current directory: {error}"))
+    }
+
     fn spawn_task<F>(&mut self, invocation: Entity, json: bool, future: F)
     where
         F: std::future::Future<Output = Result<SessionCliOutcome, String>> + Send + 'static,
@@ -117,22 +133,6 @@ fn list(
     }
 }
 
-fn resolve_dir(ops: &CliInvocationOps<'_>) -> Result<String, String> {
-    let Some(raw) = ops.value("dir") else {
-        return Ok(std::env::current_dir()
-            .ok()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "/".to_string()));
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
-        return Ok(trimmed.to_string());
-    }
-    std::env::current_dir()
-        .map(|dir| dir.join(trimmed).to_string_lossy().into_owned())
-        .map_err(|error| format!("cannot resolve current directory: {error}"))
-}
-
 fn create(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
@@ -148,7 +148,7 @@ fn create(
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let cwd = match resolve_dir(&ops) {
+        let cwd = match spawner.resolve_dir(&ops) {
             Ok(cwd) => cwd,
             Err(error) => {
                 spawner.fail(entity, json_out, error);
