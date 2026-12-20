@@ -11,7 +11,7 @@ use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
 use super::command_prompt::CommandPromptRenderer;
-use super::tree_picker::{FindWindowCanvas, OverlayChromeCanvas, TreePickerCanvas};
+use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
 use super::{FrameRenderer, HitMap};
 
 #[derive(Default)]
@@ -46,7 +46,7 @@ impl FramePowerOverlays {
         let (cols, rows) = dims;
         let (settings_modal, navigator, command_prompt) = modals;
         if let Some(pane_ids) = self.display_panes.as_deref() {
-            OverlayChromeCanvas { out, theme }.draw_display_panes(pane_ids, panes);
+            OverlayFrameCanvas { out, theme }.draw_display_panes(pane_ids, panes);
         }
         if let Some((selected, entries)) = self.tree_picker.as_ref() {
             TreePickerCanvas { out, ws, theme }.draw(*selected, entries);
@@ -55,7 +55,7 @@ impl FramePowerOverlays {
             FindWindowCanvas { out, ws, theme }.draw(query, *selected, entries);
         }
         if let Some(draft) = self.rename_tab.as_deref() {
-            OverlayChromeCanvas { out, theme }.draw_rename_tab(ws, draft);
+            OverlayFrameCanvas { out, theme }.draw_rename_tab(ws, draft);
         }
         if let Some((modal, settings_ui)) = settings_modal {
             SettingsRenderer(modal).draw(out, ws, settings_ui, theme, hits);

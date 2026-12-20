@@ -145,16 +145,14 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             scale.to_bits(),
         );
         let (b, m) = (&self.browsers, &mut self.memory);
-        if !browser_ready || m.raised_frame.get(&entity) != Some(&key) {
-            b.set_windowed_frame(
-                &entity,
-                frame.left,
-                frame.top,
-                frame.width,
-                frame.height,
-                scale,
-            );
-        }
+        b.set_windowed_frame(
+            &entity,
+            frame.left,
+            frame.top,
+            frame.width,
+            frame.height,
+            scale,
+        );
         if reveal && shown {
             b.set_windowed_hidden(&entity, false);
         }
