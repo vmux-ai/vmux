@@ -291,6 +291,7 @@ mod profile_tests {
                         "agent.project",
                         "agent.record",
                         "agent.screenshot",
+                        "agent.session",
                         "agent.settings",
                         "agent.simulator",
                         "agent.space",

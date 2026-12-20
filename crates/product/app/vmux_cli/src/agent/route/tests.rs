@@ -403,3 +403,171 @@ fn declarative_transforms_handle_out_file_input_file_json_payload_and_timeout() 
     assert_eq!(args.0, json!({ "command": "echo hi" }));
     assert_eq!(mcp.run_block_timeout, Duration::from_secs(45));
 }
+
+#[test]
+fn terminal_send_translates_tmux_keys_literal_hex_and_rejects_unknown_keys() {
+    let (mut app, _) = dispatch(
+        "agent.terminal.send",
+        &[("text", &["echo hi", "Enter"]), ("terminal", &["term-1"])],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "terminal_send");
+    assert_eq!(args["text"], "echo hi\r");
+    assert_eq!(args["raw_bytes"], json!(b"echo hi\r".to_vec()));
+    assert_eq!(args["terminal"], "term-1");
+
+    let (mut app, _) = dispatch(
+        "agent.terminal.send",
+        &[("text", &["C-c"]), ("literal", &["true"])],
+    );
+    assert_eq!(routed_tool(&mut app).1["text"], "C-c");
+
+    let (mut app, _) = dispatch(
+        "agent.terminal.send",
+        &[("text", &["1b 5b 41", "0x03"]), ("hex", &["true"])],
+    );
+    assert_eq!(
+        routed_tool(&mut app).1["raw_bytes"],
+        json!(vec![0x1b, 0x5b, 0x41, 0x03])
+    );
+
+    let (app, invocation) = dispatch("agent.terminal.send", &[("text", &["C-invalid"])]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch(
+        "agent.terminal.send",
+        &[("text", &["C-invalid"]), ("json", &["true"])],
+    );
+    assert_eq!(
+        app.world().get::<CliResult>(invocation).unwrap().0,
+        Ok(1),
+        "json mode must exit 1 with structured error"
+    );
+}
+
+#[test]
+fn terminal_read_forwards_capture_flags_and_validates_target_and_bounds() {
+    let pid = vmux_api::protocol::ProcessId::new().to_string();
+    let (mut app, _) = dispatch(
+        "agent.terminal.read",
+        &[
+            ("target", &[&pid]),
+            ("start", &["-50"]),
+            ("end", &["-"]),
+            ("escape_sequences", &["true"]),
+            ("join_lines", &["true"]),
+            ("alternate", &["true"]),
+        ],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "read_terminal");
+    assert_eq!(args["target"], pid);
+    assert_eq!(args["start_line"], -50);
+    assert_eq!(args["end_line"], i32::MAX);
+    assert_eq!(args["escape_sequences"], true);
+    assert_eq!(args["join_lines"], true);
+    assert_eq!(args["alternate_screen"], true);
+
+    let (app, invocation) = dispatch("agent.terminal.read", &[("target", &["bad:target:extra"])]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch(
+        "agent.terminal.read",
+        &[("terminal", &[&pid]), ("start", &["notanint"])],
+    );
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+}
+
+#[test]
+fn targeted_layout_space_and_terminal_commands_forward_target_directly_in_one_hop() {
+    let (mut app, _) = dispatch("agent.layout.read", &[("target", &["Work:0.1"])]);
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "read_layout");
+    assert_eq!(args["target"], "Work:0.1");
+
+    let (mut app, _) = dispatch("agent.layout.select_tab", &[("target", &["Work:logs"])]);
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "select_tab");
+    assert_eq!(args["target"], "Work:logs");
+
+    let (mut app, _) = dispatch("agent.space.list", &[("target", &["Work"])]);
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "list_spaces");
+    assert_eq!(args["target"], "Work");
+
+    let (mut app, _) = dispatch(
+        "agent.space.rename",
+        &[("target", &["Work"]), ("space_id", &["Office"])],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "rename_space");
+    assert_eq!(args["target"], "Work");
+    assert_eq!(args["name"], "Office");
+
+    let (mut app, _) = dispatch("agent.space.delete", &[("target", &["Work"])]);
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "delete_space");
+    assert_eq!(args["target"], "Work");
+
+    let (mut app, _) = dispatch(
+        "agent.terminal.run",
+        &[("command", &["echo hi"]), ("target", &["Work:0.1"])],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "run");
+    assert_eq!(args["target"], "Work:0.1");
+
+    let (mut app, _) = dispatch(
+        "agent.terminal.send",
+        &[("text", &["ls", "Enter"]), ("target", &["Work:0.1"])],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "terminal_send");
+    assert_eq!(args["target"], "Work:0.1");
+
+    let (mut app, _) = dispatch(
+        "agent.layout.open_page",
+        &[
+            ("url", &["https://example.com"]),
+            ("tmux_target", &["Work:0.1"]),
+        ],
+    );
+    let (tool, args, _) = routed_tool(&mut app);
+    assert_eq!(tool, "open_page");
+    assert_eq!(args["target"], "Work:0.1");
+}
+
+#[test]
+fn layout_space_and_session_routes_fail_fast_on_invalid_targets_or_missing_args() {
+    let (app, invocation) = dispatch("agent.layout.read", &[("target", &["work:.0"])]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch("agent.layout.select_tab", &[]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch("agent.space.delete", &[("target", &["a:b:c"])]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch("agent.session.kill", &[]);
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch(
+        "agent.layout.open_page",
+        &[
+            ("url", &["https://example.com"]),
+            ("target", &["tab"]),
+            ("tmux_target", &["Work:0.0"]),
+        ],
+    );
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+
+    let (app, invocation) = dispatch(
+        "agent.terminal.run",
+        &[
+            ("command", &["echo hi"]),
+            ("terminal", &["term-1"]),
+            ("target", &["Work:0.1"]),
+        ],
+    );
+    assert!(app.world().get::<CliResult>(invocation).unwrap().0.is_err());
+}

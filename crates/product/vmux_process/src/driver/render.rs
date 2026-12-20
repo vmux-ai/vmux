@@ -32,17 +32,15 @@ impl TermRow {
         term: &Term<T>,
         row_idx: usize,
         offset: i32,
+        preserve_indexed: bool,
     ) -> TermLine {
         let grid = term.grid();
         let num_cols = grid.columns();
         let row = &grid[Line(row_idx as i32 - offset)];
-        let mut spans = Vec::new();
-        let mut text = String::new();
-        let mut cur_fg = TermColor::Default;
-        let mut cur_bg = TermColor::Default;
-        let mut cur_flags: u16 = 0;
-        let mut span_col_start: u16 = 0;
-        let mut span_grid_cols: u16 = 0;
+        let (mut spans, mut text) = (Vec::new(), String::new());
+        let (mut cur_fg, mut cur_bg, mut cur_flags) =
+            (TermColor::Default, TermColor::Default, 0u16);
+        let (mut span_col_start, mut span_grid_cols) = (0u16, 0u16);
 
         for col_idx in 0..num_cols {
             let cell = &row[Column(col_idx)];
@@ -50,8 +48,8 @@ impl TermRow {
                 span_grid_cols += 1;
                 continue;
             }
-            let fg = Self::color_to_term_color(&cell.fg);
-            let bg = Self::color_to_term_color(&cell.bg);
+            let fg = Self::color_to_term_color(&cell.fg, preserve_indexed);
+            let bg = Self::color_to_term_color(&cell.bg, preserve_indexed);
             let flags = Self::cell_flags_to_u16(cell.flags);
             if fg != cur_fg || bg != cur_bg || flags != cur_flags {
                 if !text.is_empty() {
@@ -113,7 +111,7 @@ impl TermRow {
         }
     }
 
-    fn color_to_term_color(color: &Color) -> TermColor {
+    fn color_to_term_color(color: &Color, preserve_indexed: bool) -> TermColor {
         match color {
             Color::Named(named) => match named {
                 NamedColor::Foreground
@@ -123,7 +121,7 @@ impl TermRow {
                 | NamedColor::Cursor => TermColor::Default,
                 other => TermColor::Indexed(Self::named_to_ansi_index(other)),
             },
-            Color::Indexed(idx) if *idx < 16 => TermColor::Indexed(*idx),
+            Color::Indexed(idx) if preserve_indexed || *idx < 16 => TermColor::Indexed(*idx),
             Color::Indexed(idx) => {
                 let [r, g, b] = Self::ansi_256_to_rgb(*idx);
                 TermColor::Rgb(r, g, b)
@@ -132,7 +130,7 @@ impl TermRow {
         }
     }
 
-    fn named_to_ansi_index(named: &NamedColor) -> u8 {
+    pub(crate) fn named_to_ansi_index(named: &NamedColor) -> u8 {
         match named {
             NamedColor::Black | NamedColor::DimBlack => 0,
             NamedColor::Red | NamedColor::DimRed => 1,
@@ -154,7 +152,7 @@ impl TermRow {
         }
     }
 
-    fn cell_flags_to_u16(flags: CellFlags) -> u16 {
+    pub(crate) fn cell_flags_to_u16(flags: CellFlags) -> u16 {
         let mut f = 0u16;
         if flags.contains(CellFlags::BOLD) {
             f |= FLAG_BOLD;
@@ -178,15 +176,13 @@ impl TermRow {
     }
 
     fn ansi_256_to_rgb(idx: u8) -> [u8; 3] {
+        const CUBE: [u8; 6] = [0, 95, 135, 175, 215, 255];
         if idx < 16 {
             return [0, 0, 0];
         }
         if idx < 232 {
-            let i = idx - 16;
-            let r = (i / 36) * 51;
-            let g = ((i % 36) / 6) * 51;
-            let b = (i % 6) * 51;
-            [r, g, b]
+            let i = usize::from(idx - 16);
+            [CUBE[i / 36], CUBE[(i % 36) / 6], CUBE[i % 6]]
         } else {
             let v = 8 + (idx - 232) * 10;
             [v, v, v]

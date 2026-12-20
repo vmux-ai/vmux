@@ -94,9 +94,11 @@ pub mod session;
 mod session_plan;
 #[cfg(feature = "product")]
 pub mod space;
+pub mod target;
 #[cfg(feature = "product")]
 pub mod team;
 pub mod terminal;
+pub mod terminal_keys;
 mod ui_state;
 #[cfg(feature = "product")]
 pub mod vault;

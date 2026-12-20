@@ -8,6 +8,7 @@ use vmux_api::{ProcessId, TermSelectionRange};
 use channels::{ProcessQuerySenders, ProcessRequestSenders};
 pub(crate) use requests::*;
 
+use crate::capture::CaptureOptions;
 use crate::{ProcessSnapshot, ProcessUpdate};
 
 mod channels;
@@ -69,6 +70,16 @@ impl ProcessRuntime {
         self.request(&self.requests.subscribe, |reply| SubscribeRequest {
             process_id,
             reply,
+        })
+        .await?
+    }
+
+    pub async fn subscribe_output(
+        &self,
+        process_id: ProcessId,
+    ) -> Result<broadcast::Receiver<Vec<u8>>, String> {
+        self.request(&self.requests.subscribe_output, |reply| {
+            SubscribeOutputRequest { process_id, reply }
         })
         .await?
     }
@@ -273,6 +284,19 @@ impl ProcessRuntime {
     pub async fn output(&self, process_id: ProcessId) -> Result<String, String> {
         self.request(&self.queries.output, |reply| OutputRequest {
             process_id,
+            reply,
+        })
+        .await?
+    }
+
+    pub async fn capture(
+        &self,
+        process_id: ProcessId,
+        options: CaptureOptions,
+    ) -> Result<String, String> {
+        self.request(&self.queries.capture, |reply| CaptureRequest {
+            process_id,
+            options,
             reply,
         })
         .await?

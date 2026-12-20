@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use url::Url;
 use vmux_api::protocol::{AgentRequest, ProcessId};
+use vmux_api::target::TargetSpec;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection};
 use vmux_feature::manifest::FeaturePlugin;
@@ -54,6 +55,8 @@ struct OpenFileTool {
     direction: Option<PaneDirection>,
     #[serde(default)]
     focus: bool,
+    #[serde(default)]
+    target: Option<String>,
 }
 
 fn open_file(
@@ -62,13 +65,24 @@ fn open_file(
     protocol_requests: Query<&ToolExecutionContext>,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let parsed = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            OpenFileTarget(&args.path)
-                .parse_path()
-                .map(|path| (anchor, path))
-        });
+        let target = args
+            .target
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let parsed = (|| -> Result<(Option<ProcessId>, Option<String>, PathBuf), String> {
+            let resolved_anchor = if let Some(raw_target) = target.as_deref() {
+                TargetSpec::parse(raw_target)?;
+                anchor.map(|anchor| anchor.0)
+            } else {
+                Some(ProcessAnchor::required(anchor, name.as_str())?)
+            };
+            let path = OpenFileTarget(&args.path).parse_path()?;
+            Ok((resolved_anchor, target, path))
+        })();
         match parsed {
-            Ok((anchor, requested)) if protocol_requests.contains(entity) => {
+            Ok((anchor, target, requested)) if protocol_requests.contains(entity) => {
                 let direction = args.direction.map(PaneDirection::into_agent);
                 let focus = args.focus;
                 let profile = protocol_requests
@@ -79,13 +93,15 @@ fn open_file(
                     .entity(entity)
                     .insert(AsyncToolExecution::new(async move {
                         let execution = FileToolExecution {
-                            anchor: Some(anchor),
+                            anchor,
+                            target: target.as_deref(),
                             profile: profile.as_deref(),
                         };
                         let canonical = execution.scoped_path(&requested, "open_file").await?;
                         let url = OpenFileTarget::file_url(&canonical)?;
                         let command = AgentRequest::encode(&AgentOpenBeside {
                             anchor,
+                            target: target.clone(),
                             direction,
                             url,
                             focus,
@@ -93,12 +109,13 @@ fn open_file(
                         execution.send(command).await
                     }));
             }
-            Ok((anchor, requested)) => {
+            Ok((anchor, target, requested)) => {
                 let command = OpenFileTarget::scoped_cwd_path(&requested)
                     .and_then(|canonical| OpenFileTarget::file_url(&canonical))
                     .and_then(|url| {
                         AgentRequest::encode(&AgentOpenBeside {
                             anchor,
+                            target,
                             direction: args.direction.map(PaneDirection::into_agent),
                             url,
                             focus: args.focus,
@@ -167,18 +184,22 @@ impl OpenFileTarget<'_> {
 
 struct FileToolExecution<'a> {
     anchor: Option<ProcessId>,
+    target: Option<&'a str>,
     profile: Option<&'a str>,
 }
 
 impl FileToolExecution<'_> {
     async fn working_directory(&self) -> Result<PathBuf, String> {
-        let Some(anchor) = self.anchor else {
+        if self.anchor.is_none() && self.target.is_none() {
             return std::env::current_dir()
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
-        };
+        }
         let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
-            .query(AgentRequest::encode(&AgentWorkingDirectory { anchor })?)
+            .query(AgentRequest::encode(&AgentWorkingDirectory {
+                anchor: self.anchor,
+                target: self.target.map(str::to_string),
+            })?)
             .await?;
         if result.is_error {
             return Err(result.content);

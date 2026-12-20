@@ -8,9 +8,12 @@ use vmux_api::protocol::{
 use vmux_api::service::ServiceMessageVariant;
 use vmux_ecs::service::{ServiceMessageAppExt, ServiceMessageSet, ServiceRequest};
 
-#[vmux_api::agent(Copy, Eq)]
+#[vmux_api::agent(Eq)]
 pub struct AgentWorkingDirectory {
-    pub anchor: vmux_api::ProcessId,
+    #[serde(default)]
+    pub anchor: Option<vmux_api::ProcessId>,
+    #[serde(default)]
+    pub target: Option<String>,
 }
 
 pub struct ToolQueryPlugin;
@@ -148,7 +151,11 @@ mod tests {
         let anchor = ProcessId([9; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id: known,
-            query: AgentRequest::encode(&AgentWorkingDirectory { anchor }).unwrap(),
+            query: AgentRequest::encode(&AgentWorkingDirectory {
+                anchor: Some(anchor),
+                target: None,
+            })
+            .unwrap(),
         });
         app.world_mut().write_message(ToolQueryRequest {
             request_id: unknown,
@@ -179,7 +186,11 @@ mod tests {
         let anchor = ProcessId([7; 16]);
         app.world_mut().write_message(ToolQueryRequest {
             request_id,
-            query: AgentRequest::encode(&AgentWorkingDirectory { anchor }).unwrap(),
+            query: AgentRequest::encode(&AgentWorkingDirectory {
+                anchor: Some(anchor),
+                target: None,
+            })
+            .unwrap(),
         });
 
         app.update();
@@ -191,7 +202,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(routed.len(), 1);
         assert_eq!(routed[0].request_id, request_id);
-        assert_eq!(routed[0].payload.anchor, anchor);
+        assert_eq!(routed[0].payload.anchor, Some(anchor));
     }
 
     #[test]
@@ -203,7 +214,11 @@ mod tests {
         app.world_mut()
             .write_message(ServiceInbound(ServiceMessage::AgentQuery {
                 request_id,
-                query: AgentRequest::encode(&AgentWorkingDirectory { anchor }).unwrap(),
+                query: AgentRequest::encode(&AgentWorkingDirectory {
+                    anchor: Some(anchor),
+                    target: None,
+                })
+                .unwrap(),
             }));
 
         app.update();
@@ -217,7 +232,10 @@ mod tests {
         assert_eq!(queries[0].request_id, request_id);
         assert_eq!(
             queries[0].query.decode::<AgentWorkingDirectory>().unwrap(),
-            Some(AgentWorkingDirectory { anchor })
+            Some(AgentWorkingDirectory {
+                anchor: Some(anchor),
+                target: None,
+            })
         );
     }
 }

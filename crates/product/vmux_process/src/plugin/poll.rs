@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use super::{
     ProcessCommandStatus, ProcessDirectory, ProcessDirectoryControl, ProcessExit, ProcessInput,
-    ProcessRunCompletion, ProcessSize, ProcessUpdates,
+    ProcessRawOutput, ProcessRunCompletion, ProcessSize, ProcessUpdates,
 };
 use crate::driver::emulator::{TerminalEmulator, TerminalEmulatorMut};
 use crate::pty::NativePty;
@@ -23,27 +23,24 @@ impl ProcessPoller<'_> {
     pub(super) fn poll_process(
         &mut self,
         size: ProcessSize,
-        input: &ProcessInput,
-        updates: &ProcessUpdates,
+        io: (&ProcessInput, &ProcessUpdates, &ProcessRawOutput),
         pty: &mut NativePty,
         emulator: &mut TerminalEmulator,
-        selection: &mut ProcessSelection,
-        copy_mode: &ProcessCopyMode,
-        viewport: &mut ProcessViewport,
-        terminal_mode: &mut ProcessTerminalMode,
-        directory: &mut ProcessDirectory,
-        command_status: &mut ProcessCommandStatus,
-        run_completion: &mut ProcessRunCompletion,
+        state: (
+            &mut ProcessSelection,
+            &ProcessCopyMode,
+            &mut ProcessViewport,
+            &mut ProcessTerminalMode,
+        ),
+        meta: (
+            &mut ProcessDirectory,
+            &mut ProcessCommandStatus,
+            &mut ProcessRunCompletion,
+        ),
     ) -> (bool, Option<Duration>) {
-        let (got_data, pty_closed) = PtyChunkDrainer(self.0).drain_chunks(
-            input,
-            updates,
-            pty,
-            emulator,
-            directory,
-            command_status,
-            run_completion,
-        );
+        let (input, updates, _) = io;
+        let (selection, copy_mode, viewport, terminal_mode) = state;
+        let (got_data, pty_closed) = PtyChunkDrainer(self.0).drain_chunks(io, pty, emulator, meta);
         let in_copy_mode = copy_mode.state.is_some();
         if got_data {
             SelectionControl(selection).clear_on_output(in_copy_mode);
@@ -123,27 +120,25 @@ struct PtyChunkDrainer<'a>(&'a mut ProcessExit);
 impl PtyChunkDrainer<'_> {
     const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
 
-    #[allow(clippy::too_many_arguments)]
     fn drain_chunks(
         &mut self,
-        input: &ProcessInput,
-        updates: &ProcessUpdates,
+        io: (&ProcessInput, &ProcessUpdates, &ProcessRawOutput),
         pty: &mut NativePty,
         emulator: &mut TerminalEmulator,
-        directory: &mut ProcessDirectory,
-        command_status: &mut ProcessCommandStatus,
-        run_completion: &mut ProcessRunCompletion,
+        meta: (
+            &mut ProcessDirectory,
+            &mut ProcessCommandStatus,
+            &mut ProcessRunCompletion,
+        ),
     ) -> (bool, bool) {
-        let mut got_data = false;
-        let mut pty_closed = false;
-        let mut remaining = Self::MAX_PTY_CHUNKS_PER_POLL;
-        let mut drained_after_exit = false;
+        let (input, updates, raw_output) = io;
+        let (directory, command_status, run_completion) = meta;
+        let (mut got_data, mut pty_closed, mut remaining, mut drained_after_exit) =
+            (false, false, Self::MAX_PTY_CHUNKS_PER_POLL, false);
         loop {
             if remaining == 0 {
-                if self.0.code.is_none()
-                    && let Some(code) = pty.try_wait()
-                {
-                    self.0.code = Some(code);
+                if self.0.code.is_none() {
+                    self.0.code = pty.try_wait();
                 }
                 if self.0.code.is_some() && !drained_after_exit {
                     remaining = pty.queued_chunks();
@@ -164,23 +159,21 @@ impl PtyChunkDrainer<'_> {
                 }
             };
             remaining -= 1;
+            if raw_output.0.receiver_count() > 0 {
+                let _ = raw_output.0.send(data.clone());
+            }
             let (events, markers) = TerminalEmulatorMut(emulator).advance(&data);
             for event in events {
                 match event {
-                    ShellEvent::Directory(cwd) => {
-                        directory.0 = cwd;
-                        ProcessDirectoryControl(directory).publish(input, updates);
-                    }
+                    ShellEvent::Directory(cwd) => directory.0 = cwd,
                     ShellEvent::CommandStart => {
                         input.0.notify_command_start();
-                        ProcessDirectoryControl(directory).publish(input, updates);
                         let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
                             ProcessCommandLifecycle::Started,
                         ));
                     }
                     ShellEvent::CommandEnd(exit_code) => {
                         input.0.notify_command_end();
-                        ProcessDirectoryControl(directory).publish(input, updates);
                         command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
                         command_status.last_exit = exit_code;
                         let _ = updates.0.send(ProcessUpdate::CommandLifecycle(
@@ -188,8 +181,9 @@ impl PtyChunkDrainer<'_> {
                         ));
                     }
                 }
+                ProcessDirectoryControl(directory).publish(input, updates);
             }
-            for marker in markers {
+            if let Some(marker) = markers.into_iter().last() {
                 run_completion.0 = Some(marker);
             }
             got_data = true;

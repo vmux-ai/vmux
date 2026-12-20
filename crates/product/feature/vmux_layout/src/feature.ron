@@ -241,6 +241,7 @@
                         "direction": (type: String, values: ["right", "left", "top", "bottom"]),
                         "url": (type: String),
                         "focus": (type: Boolean),
+                        "target": (type: String),
                     },
                 ),
             ),
@@ -248,7 +249,12 @@
                 name: "read_layout",
                 description: r#"Returns the full vmux layout (tabs, recursive pane tree, focused). Call this FIRST before update_layout - you need the current tree (with ids) to construct a valid update. Useful for: answering questions about what's open; finding the focused tab/pane/stack; reading a stack's url/kind so you can duplicate it elsewhere. Terminal stacks appear as stacks with kind="terminal"; browser stacks use kind="browser"."#,
                 group: Some("layout"),
-                input_schema: (type: Object),
+                input_schema: (
+                    type: Object,
+                    properties: {
+                        "target": (type: String),
+                    },
+                ),
             ),
             (
                 name: "update_layout",
@@ -371,13 +377,13 @@
             ),
             (
                 name: "select_tab",
-                description: "Select a tab by index from 1 through 8.",
+                description: "Select a tab by index from 1 through 8 or by tmux-style target.",
                 group: Some("layout"),
                 input_schema: (
                     type: Object,
-                    required: ["index"],
                     properties: {
                         "index": (type: Integer, minimum: Some(1), maximum: Some(8)),
+                        "target": (type: String),
                     },
                 ),
             ),
@@ -910,7 +916,9 @@
                         id: "agent.layout.read",
                         name: "read",
                         about: Some("Read the current layout tree as JSON"),
-                        tool: Some("read_layout"),
+                        arguments: [
+                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
+                        ],
                     ),
                     (
                         id: "agent.layout.update",
@@ -929,6 +937,7 @@
                         arguments: [
                             (id: "url", index: Some(1), value_name: Some("URL")),
                             (id: "target", long: Some("in"), values: ["auto", "place", "stack", "tab", "space"], default: Some("auto"), value_name: Some("TARGET")),
+                            (id: "tmux_target", long: Some("target"), short: Some('t'), value_name: Some("SESSION_TARGET")),
                             (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
                             (id: "focus", long: Some("focus"), flag: true),
                         ],
@@ -941,6 +950,7 @@
                         default_timeout_secs: Some(30),
                         arguments: [
                             (id: "path", index: Some(1), required: true, value_name: Some("PATH"), transform: AbsPath),
+                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
                             (id: "direction", long: Some("direction"), values: ["right", "left", "top", "bottom"], value_name: Some("DIRECTION")),
                             (id: "focus", long: Some("focus"), flag: true),
                         ],
@@ -948,10 +958,10 @@
                     (
                         id: "agent.layout.select_tab",
                         name: "select-tab",
-                        about: Some("Select a tab by 1-based index (1-8)"),
-                        tool: Some("select_tab"),
+                        about: Some("Select a tab by 1-based index (1-8) or -t target"),
                         arguments: [
-                            (id: "index", index: Some(1), required: true, arg_type: Uint, value_name: Some("INDEX")),
+                            (id: "index", index: Some(1), arg_type: Uint, value_name: Some("INDEX")),
+                            (id: "target", long: Some("target"), short: Some('t'), value_name: Some("TARGET")),
                         ],
                     ),
                 ],

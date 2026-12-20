@@ -4,6 +4,7 @@ use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, CopyModeKey, Proc
 use vmux_api::{ProcessId, TermSelectionRange};
 
 use super::{ProcessCreated, ProcessLaunch};
+use crate::capture::CaptureOptions;
 use crate::{ProcessSnapshot, ProcessUpdate};
 
 #[derive(Component)]
@@ -20,6 +21,11 @@ pub(crate) struct CreateRequest {
 pub(crate) struct SubscribeRequest {
     pub(crate) process_id: ProcessId,
     pub(crate) reply: oneshot::Sender<Result<broadcast::Receiver<ProcessUpdate>, String>>,
+}
+
+pub(crate) struct SubscribeOutputRequest {
+    pub(crate) process_id: ProcessId,
+    pub(crate) reply: oneshot::Sender<Result<broadcast::Receiver<Vec<u8>>, String>>,
 }
 
 pub(crate) struct InputRequest {
@@ -127,6 +133,12 @@ pub(crate) struct CountRequest {
 
 pub(crate) struct OutputRequest {
     pub(crate) process_id: ProcessId,
+    pub(crate) reply: oneshot::Sender<Result<String, String>>,
+}
+
+pub(crate) struct CaptureRequest {
+    pub(crate) process_id: ProcessId,
+    pub(crate) options: CaptureOptions,
     pub(crate) reply: oneshot::Sender<Result<String, String>>,
 }
 

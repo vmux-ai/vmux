@@ -1,4 +1,6 @@
 #[cfg(feature = "runtime")]
+pub(crate) use command_exec::PromptExecContext;
+#[cfg(feature = "runtime")]
 pub(crate) use copy_mode::CopyModeInput;
 #[cfg(feature = "runtime")]
 pub use decoded_key::DecodedKey;
@@ -12,7 +14,11 @@ mod click;
 #[cfg(feature = "runtime")]
 mod command_exec;
 #[cfg(feature = "runtime")]
+mod command_options;
+#[cfg(feature = "runtime")]
 mod command_parse;
+#[cfg(feature = "runtime")]
+mod command_parse_tmux;
 #[cfg(feature = "runtime")]
 mod command_prompt;
 #[cfg(feature = "runtime")]

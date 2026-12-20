@@ -77,7 +77,8 @@ fn open(
                     }
                 };
                 AgentRequest::encode(&AgentOpenBeside {
-                    anchor,
+                    anchor: Some(anchor),
+                    target: None,
                     direction: None,
                     url,
                     focus: true,
