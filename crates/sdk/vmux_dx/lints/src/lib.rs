@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, PathBuf};
 
 mod aliases;
+mod conversion_impl;
 mod free_fn;
 mod naming;
 mod ownership;
@@ -79,6 +80,12 @@ rustc_session::declare_lint! {
     "free functions in Vmux source must be registered Bevy systems, observers, hooks, or framework entry points"
 }
 
+rustc_session::declare_lint! {
+    pub VMUX_ECS_CONVERSION_IMPL,
+    Deny,
+    "inherent encode/decode/into_*/to_* conversion methods belong in From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems"
+}
+
 #[unsafe(no_mangle)]
 pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintStore) {
     store.register_lints(&[
@@ -90,11 +97,12 @@ pub fn register_lints(_: &rustc_session::Session, store: &mut rustc_lint::LintSt
         VMUX_ECS_DRIVER_IO,
         VMUX_ECS_PURE_DATA,
         VMUX_ECS_FREE_FN,
+        VMUX_ECS_CONVERSION_IMPL,
     ]);
     store.register_late_lint_pass(Box::new(|_| Box::new(VmuxExportedSystem::default())));
 }
 
-rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO, VMUX_ECS_PURE_DATA, VMUX_ECS_FREE_FN]);
+rustc_session::impl_lint_pass!(VmuxExportedSystem<'_> => [VMUX_EXPORTED_SYSTEM, VMUX_SYSTEM_NAME, VMUX_PLUGIN_NAME, VMUX_ECS_OWNERSHIP, VMUX_ECS_RUNTIME, VMUX_ECS_DRIVER_IO, VMUX_ECS_PURE_DATA, VMUX_ECS_FREE_FN, VMUX_ECS_CONVERSION_IMPL]);
 
 #[derive(Default)]
 struct VmuxExportedSystem<'tcx> {
@@ -103,6 +111,7 @@ struct VmuxExportedSystem<'tcx> {
     plugin_types: HashSet<DefId>,
     ownership: ownership::Ownership<'tcx>,
     pure_data: pure_data::PureData,
+    conversion_impl: conversion_impl::ConversionImpl,
     free_fn: free_fn::FreeFn,
     reported: HashSet<DefId>,
     configurations: HashSet<HirId>,
@@ -133,6 +142,7 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
         self.ownership.finish(cx);
         if self.owned {
             self.pure_data.finish(cx, &self.ownership);
+            self.conversion_impl.finish(cx, &self.ownership);
             self.free_fn.finish(cx, &self.ownership, &self.systems);
         }
     }

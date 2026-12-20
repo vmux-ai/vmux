@@ -53,7 +53,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -83,7 +83,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
+                "-A vmux_ecs_runtime -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -113,7 +113,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -143,7 +143,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_free_fn",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -200,7 +200,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -272,6 +272,63 @@ impl Fixture {
         self.verify(name, output, expected, "vmux_ecs_ownership");
     }
 
+    fn check_conversion_impl(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env(
+                "DYLINT_RUSTFLAGS",
+                "-A vmux_ecs_runtime -A vmux_ecs_ownership -A vmux_ecs_driver_io -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
+            )
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_conversion_impl");
+    }
+
+    fn check_conversion_impl_default(&self, name: &str, source: &str, expected: &[&str]) {
+        std::fs::write(
+            self.directory
+                .path()
+                .join("examples")
+                .join(format!("{name}.rs")),
+            source,
+        )
+        .unwrap();
+        let output = Command::new("cargo")
+            .env("DYLINT_RUSTFLAGS", "")
+            .current_dir(self.directory.path())
+            .args([
+                "dylint",
+                "--path",
+                self.library.to_str().unwrap(),
+                "--",
+                "--locked",
+                "--example",
+                name,
+                "--message-format=json",
+            ])
+            .output()
+            .expect("run the prepared Dylint compiler");
+        self.verify(name, output, expected, "vmux_ecs_conversion_impl");
+    }
+
     fn check_default(&self, name: &str, source: &str, expected: &[&str], code: &str) {
         std::fs::write(
             self.directory
@@ -284,7 +341,7 @@ impl Fixture {
         let output = Command::new("cargo")
             .env(
                 "DYLINT_RUSTFLAGS",
-                "-A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn",
+                "-A vmux_ecs_ownership -A vmux_ecs_pure_data -A vmux_ecs_free_fn -A vmux_ecs_conversion_impl",
             )
             .current_dir(self.directory.path())
             .args([
@@ -369,6 +426,7 @@ impl Fixture {
                     | "vmux_ecs_driver_io"
                     | "vmux_ecs_pure_data"
                     | "vmux_ecs_free_fn"
+                    | "vmux_ecs_conversion_impl"
             ) {
                 let primary = spans
                     .iter()
@@ -862,6 +920,47 @@ fn free_fn_diagnostics_are_denied_by_default() {
         &[
             "free function `helper_add` is not a registered Bevy system, observer, hook, or framework entry point @ 7:1-7:33",
             "free function `exported_helper` is not a registered Bevy system, observer, hook, or framework entry point @ 11:1-11:42",
+        ],
+    );
+}
+
+#[test]
+fn conversion_impl_rejects_inherent_codec_and_conversion_methods_and_accepts_traits() {
+    let fixture = Fixture::new();
+    for (name, source, expected) in [
+        (
+            "conversion_impl_invalid",
+            include_str!("../ui/conversion_impl_invalid.rs"),
+            &[
+                "inherent conversion/codec method `WirePayload::encode` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 7:5-7:32",
+                "inherent conversion/codec method `WirePayload::decode` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 11:5-11:44",
+                "inherent conversion/codec method `WirePayload::into_string` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 15:5-15:35",
+                "inherent conversion/codec method `WirePayload::to_header` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 19:5-19:34",
+                "inherent conversion/codec method `DisposableEncoder::encode_prefixed` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 27:5-27:41",
+            ][..],
+        ),
+        (
+            "conversion_impl_valid",
+            include_str!("../ui/conversion_impl_valid.rs"),
+            &[][..],
+        ),
+    ] {
+        fixture.check_conversion_impl(name, source, expected);
+    }
+}
+
+#[test]
+fn conversion_impl_diagnostics_are_denied_by_default() {
+    let fixture = Fixture::new();
+    fixture.check_conversion_impl_default(
+        "conversion_impl_default",
+        include_str!("../ui/conversion_impl_invalid.rs"),
+        &[
+            "inherent conversion/codec method `WirePayload::encode` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 7:5-7:32",
+            "inherent conversion/codec method `WirePayload::decode` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 11:5-11:44",
+            "inherent conversion/codec method `WirePayload::into_string` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 15:5-15:35",
+            "inherent conversion/codec method `WirePayload::to_header` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 19:5-19:34",
+            "inherent conversion/codec method `DisposableEncoder::encode_prefixed` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems @ 27:5-27:41",
         ],
     );
 }
