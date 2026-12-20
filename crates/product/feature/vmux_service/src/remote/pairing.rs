@@ -101,8 +101,12 @@ impl PairingInfo {
             device: device.to_string(),
         };
         Ok(Self {
-            url: link.to_web_url().map_err(|error| error.to_string())?,
-            deep_link: link.to_deep_link().map_err(|error| error.to_string())?,
+            url: vmux_transport::PairingWebUrl::try_from(&link)
+                .map_err(|error| error.to_string())?
+                .0,
+            deep_link: vmux_transport::PairingDeepLink::try_from(&link)
+                .map_err(|error| error.to_string())?
+                .0,
         })
     }
 }

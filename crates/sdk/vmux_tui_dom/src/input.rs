@@ -9,13 +9,13 @@ pub struct TuiKeyModifiers {
     pub super_key: bool,
 }
 
-impl TuiKeyModifiers {
-    pub fn to_api(self) -> KeyModifiers {
-        KeyModifiers {
-            ctrl: self.ctrl,
-            shift: self.shift,
-            alt: self.alt,
-            super_key: self.super_key,
+impl From<TuiKeyModifiers> for KeyModifiers {
+    fn from(value: TuiKeyModifiers) -> Self {
+        Self {
+            ctrl: value.ctrl,
+            shift: value.shift,
+            alt: value.alt,
+            super_key: value.super_key,
         }
     }
 }
@@ -101,7 +101,7 @@ impl TuiKeyEvent {
     }
 
     pub fn effective_modifiers(&self) -> KeyModifiers {
-        let mut modifiers = self.modifiers.to_api();
+        let mut modifiers = KeyModifiers::from(self.modifiers);
         if matches!(self.code, TuiKeyCode::BackTab) {
             modifiers.shift = true;
         }

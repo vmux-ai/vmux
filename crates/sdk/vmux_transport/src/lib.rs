@@ -1,6 +1,6 @@
 pub use device::DeviceId;
 pub use driver::SingleWorkerRuntime;
-pub use pairing::{PairingLink, PairingLinkError};
+pub use pairing::{PairingDeepLink, PairingLink, PairingLinkError, PairingWebUrl};
 pub use quic::{
     Accepted, ClientCredential, ClientSetup, CloseCode, MessageType, PeerRole, Protocol,
     RelaySetup, SessionAccepted,

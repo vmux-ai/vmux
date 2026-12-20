@@ -152,7 +152,7 @@ impl PageShell<'_> {
         .with_body_class(page.body_class)
         .with_root_class(page.root_class)
         .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
-        .into_response()
+        .into()
     }
 }
 

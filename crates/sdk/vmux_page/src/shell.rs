@@ -65,22 +65,6 @@ impl InterpreterShell {
         self
     }
 
-    #[cfg(native_webview)]
-    pub(crate) fn into_response(mut self) -> wry::http::Response<Vec<u8>> {
-        let nonce = uuid::Uuid::new_v4().simple().to_string();
-        let csp = format!(
-            "default-src 'self' vmux: git:{CROSS_HOST_CSP} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{CROSS_HOST_CSP} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-        );
-        self.script_nonce = Some(nonce);
-        wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "text/html")
-            .header(wry::http::header::CACHE_CONTROL, "no-store")
-            .header("content-security-policy", csp)
-            .header("x-content-type-options", "nosniff")
-            .body(self.html().into_bytes())
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()))
-    }
-
     pub fn html(&self) -> String {
         let Self {
             root_id,
@@ -124,6 +108,24 @@ if (vmuxRoot != null) {{
 </body>
 </html>"#
         )
+    }
+}
+
+#[cfg(native_webview)]
+impl From<InterpreterShell> for wry::http::Response<Vec<u8>> {
+    fn from(mut shell: InterpreterShell) -> Self {
+        let nonce = uuid::Uuid::new_v4().simple().to_string();
+        let csp = format!(
+            "default-src 'self' vmux: git:{CROSS_HOST_CSP} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{CROSS_HOST_CSP} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+        );
+        shell.script_nonce = Some(nonce);
+        Self::builder()
+            .header(wry::http::header::CONTENT_TYPE, "text/html")
+            .header(wry::http::header::CACHE_CONTROL, "no-store")
+            .header("content-security-policy", csp)
+            .header("x-content-type-options", "nosniff")
+            .body(shell.html().into_bytes())
+            .unwrap_or_else(|_| Self::new(Vec::new()))
     }
 }
 
@@ -215,7 +217,8 @@ mod tests {
     #[cfg(native_webview)]
     #[test]
     fn into_response_emits_matching_nonce_in_csp_and_start_call_without_unsafe_eval() {
-        let response = InterpreterShell::new("main", "vmux://layout").into_response();
+        let response: wry::http::Response<Vec<u8>> =
+            InterpreterShell::new("main", "vmux://layout").into();
         let csp = response
             .headers()
             .get("content-security-policy")

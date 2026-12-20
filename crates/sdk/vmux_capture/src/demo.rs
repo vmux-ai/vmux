@@ -19,48 +19,64 @@ pub struct ChapterTrack {
 }
 
 impl ChapterTrack {
-    pub fn to_chapters_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
-    }
-
     pub fn from_chapters_json(raw: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(raw)
     }
+}
 
-    pub fn to_webvtt(&self, total_duration_sec: Option<f64>) -> String {
-        let mut out = String::from("WEBVTT\n");
-        for (idx, chapter) in self.chapters.iter().enumerate() {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChaptersJson(pub String);
+
+impl TryFrom<&ChapterTrack> for ChaptersJson {
+    type Error = serde_json::Error;
+
+    fn try_from(track: &ChapterTrack) -> Result<Self, Self::Error> {
+        serde_json::to_string_pretty(track).map(Self)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WebVtt<'a> {
+    pub track: &'a ChapterTrack,
+    pub total_duration_sec: Option<f64>,
+}
+
+impl std::fmt::Display for WebVtt<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("WEBVTT\n")?;
+        for (idx, chapter) in self.track.chapters.iter().enumerate() {
             let start = chapter.start_sec.max(0.0);
             let fallback_end = self
+                .track
                 .chapters
                 .get(idx + 1)
                 .map(|next| next.start_sec)
-                .or(total_duration_sec)
+                .or(self.total_duration_sec)
                 .unwrap_or(start + 5.0);
             let end = chapter.end_sec.unwrap_or(fallback_end).max(start + 0.1);
-            out.push('\n');
-            out.push_str(&format!("{}\n", idx + 1));
-            out.push_str(&format!(
-                "{} --> {}\n",
-                Self::format_vtt_timestamp(start),
-                Self::format_vtt_timestamp(end)
-            ));
+            let start_ms = (start * 1000.0).round() as u64;
+            let end_ms = (end * 1000.0).round() as u64;
+            writeln!(formatter)?;
+            writeln!(formatter, "{}", idx + 1)?;
+            writeln!(
+                formatter,
+                "{:02}:{:02}:{:02}.{:03} --> {:02}:{:02}:{:02}.{:03}",
+                start_ms / 3_600_000,
+                (start_ms % 3_600_000) / 60_000,
+                (start_ms % 60_000) / 1_000,
+                start_ms % 1_000,
+                end_ms / 3_600_000,
+                (end_ms % 3_600_000) / 60_000,
+                (end_ms % 60_000) / 1_000,
+                end_ms % 1_000,
+            )?;
             if chapter.detail.is_empty() {
-                out.push_str(&format!("{}\n", chapter.title));
+                writeln!(formatter, "{}", chapter.title)?;
             } else {
-                out.push_str(&format!("{}\n{}\n", chapter.title, chapter.detail));
+                writeln!(formatter, "{}\n{}", chapter.title, chapter.detail)?;
             }
         }
-        out
-    }
-
-    fn format_vtt_timestamp(seconds: f64) -> String {
-        let total_ms = (seconds.max(0.0) * 1000.0).round() as u64;
-        let hours = total_ms / 3_600_000;
-        let minutes = (total_ms % 3_600_000) / 60_000;
-        let secs = (total_ms % 60_000) / 1_000;
-        let millis = total_ms % 1_000;
-        format!("{hours:02}:{minutes:02}:{secs:02}.{millis:03}")
+        Ok(())
     }
 }
 
@@ -213,11 +229,17 @@ mod tests {
                 },
             ],
         };
-        let json = track.to_chapters_json().expect("serialize chapters");
+        let json = ChaptersJson::try_from(&track)
+            .expect("serialize chapters")
+            .0;
         let parsed = ChapterTrack::from_chapters_json(&json).expect("deserialize chapters");
         assert_eq!(parsed, track);
 
-        let vtt = track.to_webvtt(Some(12.25));
+        let vtt = WebVtt {
+            track: &track,
+            total_duration_sec: Some(12.25),
+        }
+        .to_string();
         assert!(vtt.starts_with("WEBVTT\n"));
         assert!(
             vtt.contains("00:00:00.000 --> 00:00:05.500\nReproduce live\nOpen app in Chromium")

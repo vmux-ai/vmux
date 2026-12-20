@@ -214,16 +214,14 @@ impl GitRepositorySnapshot {
         is_worktree: bool,
     ) -> Result<RepositorySummary, GitError> {
         let repo_root = super::GitRepositoryOps(repository).path();
-        let (stdout, stderr, ok) = GitCommand::read_bytes(
-            repo_root,
-            &[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-            ],
-        )?;
+        let args = [
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ];
+        let (stdout, stderr, ok) = GitCommand::read_bytes(repo_root, &args)?;
         if !ok {
             return Err(GitCommand::error(
                 &String::from_utf8_lossy(&stdout),
@@ -235,7 +233,7 @@ impl GitRepositorySnapshot {
         let upstream = parsed.upstream.clone();
         let ahead = parsed.ahead;
         let behind = parsed.behind;
-        let mut files = parsed.into_file_entries();
+        let mut files: Vec<_> = parsed.into();
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
         let repo_name = RepoInfo::name_at(repo_root);
         let base_ref = BaseRef::resolve(repo_root)

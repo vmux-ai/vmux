@@ -12,7 +12,7 @@ impl GitRepositoryOps<'_> {
         if diff.trim().is_empty() {
             return Err(GitError("no unstaged changes for this file".into()));
         }
-        let (header, hunks) = parse::HunkPatches::parse(&diff).into_parts();
+        let (header, hunks) = parse::HunkPatches::parse(&diff).into();
         let body = hunks
             .get(index as usize)
             .ok_or_else(|| GitError("hunk index out of range".into()))?;

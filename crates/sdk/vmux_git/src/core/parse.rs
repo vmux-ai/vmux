@@ -31,17 +31,6 @@ impl ParsedStatuses {
             .unwrap_or(FileStatus::Clean)
     }
 
-    pub fn into_file_statuses(self) -> HashMap<String, FileStatus> {
-        self.file_statuses
-            .into_iter()
-            .map(|(path, status)| (String::from_utf8_lossy(&path).into_owned(), status))
-            .collect()
-    }
-
-    pub fn into_file_entries(self) -> Vec<GitFileEntry> {
-        self.file_entries
-    }
-
     fn entry_path(record: &[u8], kind_tokens: usize) -> &[u8] {
         record
             .splitn(kind_tokens + 1, |byte| *byte == b' ')
@@ -157,7 +146,9 @@ impl ParsedStatuses {
     }
 
     pub fn changed_paths(out: &[u8]) -> HashSet<String> {
-        Self::parse(out).into_file_statuses().into_keys().collect()
+        HashMap::<String, FileStatus>::from(Self::parse(out))
+            .into_keys()
+            .collect()
     }
 }
 
@@ -382,6 +373,22 @@ impl HunkRange {
     }
 }
 
+impl From<ParsedStatuses> for HashMap<String, FileStatus> {
+    fn from(value: ParsedStatuses) -> Self {
+        value
+            .file_statuses
+            .into_iter()
+            .map(|(path, status)| (String::from_utf8_lossy(&path).into_owned(), status))
+            .collect()
+    }
+}
+
+impl From<ParsedStatuses> for Vec<GitFileEntry> {
+    fn from(value: ParsedStatuses) -> Self {
+        value.file_entries
+    }
+}
+
 pub struct HunkPatches {
     pub header: String,
     pub hunks: Vec<String>,
@@ -406,9 +413,11 @@ impl HunkPatches {
         }
         Self { header, hunks }
     }
+}
 
-    pub fn into_parts(self) -> (String, Vec<String>) {
-        (self.header, self.hunks)
+impl From<HunkPatches> for (String, Vec<String>) {
+    fn from(value: HunkPatches) -> Self {
+        (value.header, value.hunks)
     }
 }
 
@@ -442,9 +451,40 @@ impl DiffHeaderPath {
         out
     }
 
-    fn decode_c_quoted(bytes: &[u8], start: usize) -> Option<(String, usize)> {
-        if bytes.get(start) != Some(&b'"') {
+    fn find_trailing_quote_start(bytes: &[u8]) -> Option<usize> {
+        if bytes.len() < 2 || *bytes.last()? != b'"' {
             return None;
+        }
+        let mut i = bytes.len() - 1;
+        while i > 0 {
+            i -= 1;
+            if bytes[i] == b'"' {
+                let mut backslashes = 0usize;
+                let mut k = i;
+                while k > 0 && bytes[k - 1] == b'\\' {
+                    backslashes += 1;
+                    k -= 1;
+                }
+                if backslashes.is_multiple_of(2) {
+                    return Some(i);
+                }
+            }
+        }
+        None
+    }
+}
+
+struct CQuotedSegment {
+    text: String,
+    next_pos: usize,
+}
+
+impl TryFrom<(&[u8], usize)> for CQuotedSegment {
+    type Error = ();
+
+    fn try_from((bytes, start): (&[u8], usize)) -> Result<Self, Self::Error> {
+        if bytes.get(start) != Some(&b'"') {
+            return Err(());
         }
         let mut pos = start + 1;
         let mut out = Vec::new();
@@ -477,29 +517,10 @@ impl DiffHeaderPath {
         if pos < bytes.len() && bytes[pos] == b'"' {
             pos += 1;
         }
-        Some((String::from_utf8_lossy(&out).into_owned(), pos))
-    }
-
-    fn find_trailing_quote_start(bytes: &[u8]) -> Option<usize> {
-        if bytes.len() < 2 || *bytes.last()? != b'"' {
-            return None;
-        }
-        let mut i = bytes.len() - 1;
-        while i > 0 {
-            i -= 1;
-            if bytes[i] == b'"' {
-                let mut backslashes = 0usize;
-                let mut k = i;
-                while k > 0 && bytes[k - 1] == b'\\' {
-                    backslashes += 1;
-                    k -= 1;
-                }
-                if backslashes.is_multiple_of(2) {
-                    return Some(i);
-                }
-            }
-        }
-        None
+        Ok(Self {
+            text: String::from_utf8_lossy(&out).into_owned(),
+            next_pos: pos,
+        })
     }
 }
 
@@ -510,13 +531,13 @@ impl TryFrom<&str> for DiffHeaderPath {
         let rest = raw.strip_prefix("diff --git ").ok_or(())?;
         let bytes = rest.as_bytes();
         if rest.starts_with('"') {
-            let (_, mut pos) = Self::decode_c_quoted(bytes, 0).ok_or(())?;
+            let mut pos = CQuotedSegment::try_from((bytes, 0))?.next_pos;
             if bytes.get(pos) != Some(&b' ') {
                 return Err(());
             }
             pos += 1;
             let second = if bytes.get(pos) == Some(&b'"') {
-                Self::decode_c_quoted(bytes, pos).ok_or(())?.0
+                CQuotedSegment::try_from((bytes, pos))?.text
             } else {
                 rest.get(pos..).ok_or(())?.to_string()
             };
@@ -525,7 +546,7 @@ impl TryFrom<&str> for DiffHeaderPath {
         }
         if rest.ends_with('"') {
             let start = Self::find_trailing_quote_start(bytes).ok_or(())?;
-            let (second, _) = Self::decode_c_quoted(bytes, start).ok_or(())?;
+            let second = CQuotedSegment::try_from((bytes, start))?.text;
             let path = second.strip_prefix("b/").unwrap_or(&second);
             return Ok(Self(path.to_string()));
         }
@@ -708,7 +729,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         let path = "dir/tab\tline\nquote\"slash\\name ";
         let previous = "old\tname\n";
         let out = format!("2 R. N... 100644 100644 100644 aaa bbb R100 {path}\0{previous}\0");
-        let entries = ParsedStatuses::parse(out.as_bytes()).into_file_entries();
+        let entries = Vec::<GitFileEntry>::from(ParsedStatuses::parse(out.as_bytes()));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, path);
@@ -727,7 +748,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         out.extend_from_slice(path);
         out.push(0);
 
-        let entries = ParsedStatuses::parse(&out).into_file_entries();
+        let entries = Vec::<GitFileEntry>::from(ParsedStatuses::parse(&out));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path_bytes, path);

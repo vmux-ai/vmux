@@ -135,9 +135,9 @@ pub struct DocumentPath(pub PathBuf);
 
 pub struct DocumentUri<'a>(pub &'a Path);
 
-impl DocumentUri<'_> {
-    pub fn into_uri(&self) -> Option<String> {
-        url::Url::from_file_path(self.0).ok().map(String::from)
+impl From<DocumentUri<'_>> for Option<String> {
+    fn from(value: DocumentUri<'_>) -> Self {
+        url::Url::from_file_path(value.0).ok().map(String::from)
     }
 }
 

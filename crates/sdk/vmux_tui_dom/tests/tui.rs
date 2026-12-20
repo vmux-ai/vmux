@@ -393,7 +393,10 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     for (col, ch) in "hello".chars().enumerate() {
         CellGridMut(&mut grid).set_cell(col as u16, 0, &ch.to_string(), 1, style);
     }
-    let first = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+    let first = Vec::<u8>::from(FrameDiffEncoder {
+        profile: ColorProfile::TrueColor,
+        grid: &grid,
+    });
     let first_str = String::from_utf8(first).unwrap();
     assert!(first_str.starts_with("\x1b[?2026h"));
     assert!(first_str.ends_with("\x1b[?2026l"));
@@ -401,7 +404,10 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     assert!(first_str.contains("38;2;120;200;140"));
     CellGridMut(&mut grid).commit();
 
-    let unchanged = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+    let unchanged = Vec::<u8>::from(FrameDiffEncoder {
+        profile: ColorProfile::TrueColor,
+        grid: &grid,
+    });
     assert!(unchanged.is_empty());
 }
 
@@ -566,8 +572,11 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
     assert!(lead.style.modifiers.dim);
     assert!(!lead.continuation);
     assert!(cont.continuation);
-    let encoded =
-        String::from_utf8(FrameDiffEncoder(ColorProfile::TrueColor).encode(grid)).unwrap();
+    let encoded = String::from_utf8(Vec::<u8>::from(FrameDiffEncoder {
+        profile: ColorProfile::TrueColor,
+        grid,
+    }))
+    .unwrap();
     assert!(encoded.contains("日本語テスト"), "ansi diff:\n{encoded}");
 }
 

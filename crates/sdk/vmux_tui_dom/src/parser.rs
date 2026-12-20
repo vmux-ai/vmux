@@ -62,7 +62,7 @@ impl PendingBuffer {
         if !flush && Self::is_incomplete_utf8(&rest[1..]) {
             return None;
         }
-        let (ch, len) = ByteDecoder(&rest[1..]).decode_utf8_char();
+        let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(ByteDecoder(&rest[1..]));
         output.push(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
             TuiKeyCode::Char(ch),
             TuiKeyModifiers {
@@ -122,7 +122,7 @@ impl InputParser {
                     self.pending.0.extend_from_slice(rest);
                     break;
                 }
-                let (ch, len) = ByteDecoder(rest).decode_utf8_char();
+                let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(ByteDecoder(rest));
                 if self.paste_buffer.len() + ch.len_utf8() > Self::MAX_PASTE_BYTES {
                     self.in_paste = false;
                     output.push(TuiTerminalInput::Paste(std::mem::take(
@@ -198,7 +198,7 @@ impl ByteDecoder<'_> {
                 )
             }
             _ => {
-                let (ch, len) = self.decode_utf8_char();
+                let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(self);
                 let shift = ch.is_ascii_uppercase();
                 (
                     TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
@@ -210,28 +210,6 @@ impl ByteDecoder<'_> {
                     )),
                     len,
                 )
-            }
-        }
-    }
-
-    fn decode_utf8_char(self) -> (char, usize) {
-        let slice = self.0;
-        match std::str::from_utf8(slice) {
-            Ok(valid) => valid
-                .chars()
-                .next()
-                .map(|ch| (ch, ch.len_utf8()))
-                .unwrap_or(('\u{FFFD}', 1)),
-            Err(error) => {
-                if error.valid_up_to() > 0 {
-                    let valid = &slice[..error.valid_up_to()];
-                    if let Ok(text) = std::str::from_utf8(valid)
-                        && let Some(ch) = text.chars().next()
-                    {
-                        return (ch, ch.len_utf8());
-                    }
-                }
-                ('\u{FFFD}', error.error_len().unwrap_or(1))
             }
         }
     }
@@ -249,6 +227,32 @@ impl ByteDecoder<'_> {
             b'R' => Some(TuiKeyCode::Function(3)),
             b'S' => Some(TuiKeyCode::Function(4)),
             _ => None,
+        }
+    }
+}
+
+struct DecodedUtf8Char(char, usize);
+
+impl From<ByteDecoder<'_>> for DecodedUtf8Char {
+    fn from(input: ByteDecoder<'_>) -> Self {
+        let slice = input.0;
+        match std::str::from_utf8(slice) {
+            Ok(valid) => valid
+                .chars()
+                .next()
+                .map(|ch| Self(ch, ch.len_utf8()))
+                .unwrap_or(Self('\u{FFFD}', 1)),
+            Err(error) => {
+                if error.valid_up_to() > 0 {
+                    let valid = &slice[..error.valid_up_to()];
+                    if let Ok(text) = std::str::from_utf8(valid)
+                        && let Some(ch) = text.chars().next()
+                    {
+                        return Self(ch, ch.len_utf8());
+                    }
+                }
+                Self('\u{FFFD}', error.error_len().unwrap_or(1))
+            }
         }
     }
 }
@@ -350,7 +354,7 @@ impl CsiKeyParams<'_> {
             .and_then(|value| value.split(':').next())
             .and_then(|value| value.parse::<u16>().ok())
             .unwrap_or(1);
-        let modifiers = Self::decode_modifiers(mod_field);
+        let modifiers = TuiKeyModifiers::from(CsiModifierParam(mod_field));
         let code = match codepoint {
             13 => TuiKeyCode::Enter,
             27 => TuiKeyCode::Esc,
@@ -373,7 +377,7 @@ impl CsiKeyParams<'_> {
             .split(';')
             .nth(1)
             .and_then(|value| value.parse::<u16>().ok())
-            .map(Self::decode_modifiers)
+            .map(|value| TuiKeyModifiers::from(CsiModifierParam(value)))
             .unwrap_or_default();
         let code = match final_byte {
             b'A' => TuiKeyCode::Up,
@@ -403,10 +407,14 @@ impl CsiKeyParams<'_> {
         };
         Some(TuiKeyEvent::with_modifiers(code, modifiers))
     }
+}
 
-    fn decode_modifiers(encoded: u16) -> TuiKeyModifiers {
-        let bits = encoded.saturating_sub(1);
-        TuiKeyModifiers {
+struct CsiModifierParam(u16);
+
+impl From<CsiModifierParam> for TuiKeyModifiers {
+    fn from(value: CsiModifierParam) -> Self {
+        let bits = value.0.saturating_sub(1);
+        Self {
             shift: (bits & 1) != 0,
             alt: (bits & 2) != 0,
             ctrl: (bits & 4) != 0,

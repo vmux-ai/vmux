@@ -267,16 +267,15 @@ impl FlexNodeSpec<'_> {
                 let (width, height) = TextCells(sample).measure();
                 (Some(width.max(8)), Some(height.max(1)))
             }
-            NodeKind::Rule { vertical } => {
-                if *vertical {
-                    (Some(1), None)
-                } else {
-                    (None, Some(1))
-                }
-            }
+            NodeKind::Rule { vertical: true } => (Some(1), None),
+            NodeKind::Rule { vertical: false } => (None, Some(1)),
             _ => (None, None),
         };
-        crate::style::TuiStyleLayout(&node.spec.style).to_flex_node(intrinsic_w, intrinsic_h)
+        Node::from(crate::style::TuiStyleLayout {
+            style: &node.spec.style,
+            intrinsic_width: intrinsic_w,
+            intrinsic_height: intrinsic_h,
+        })
     }
 }
 
@@ -374,7 +373,10 @@ fn flush(
     let Some(mut grid) = grids.iter_mut().next() else {
         return;
     };
-    let bytes = FrameDiffEncoder(driver.color_profile()).encode(&grid);
+    let bytes = Vec::<u8>::from(FrameDiffEncoder {
+        profile: driver.color_profile(),
+        grid: &grid,
+    });
     if driver.write_frame(&bytes).is_err() {
         exits.write(AppExit::error());
         return;

@@ -210,17 +210,21 @@ pub struct ServiceCodec;
 
 struct AlignedDecode<'a>(&'a [u8]);
 
-impl AlignedDecode<'_> {
-    fn decode<T>(self) -> std::io::Result<T>
-    where
-        T: rkyv::Archive,
-        T::Archived: for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            > + rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
-    {
-        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(self.0.len());
-        aligned.extend_from_slice(self.0);
+struct DecodedMessage<T>(T);
+
+impl<T> TryFrom<AlignedDecode<'_>> for DecodedMessage<T>
+where
+    T: rkyv::Archive,
+    T::Archived: for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>
+        + rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
+{
+    type Error = std::io::Error;
+
+    fn try_from(input: AlignedDecode<'_>) -> std::io::Result<Self> {
+        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(input.0.len());
+        aligned.extend_from_slice(input.0);
         let decoded = rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned)
+            .map(Self)
             .map_err(|error| std::io::Error::other(error.to_string()));
         aligned.fill(0);
         decoded
@@ -238,10 +242,9 @@ impl ServiceCodec {
         Self::CODEC.write(writer, data).await
     }
 
-    pub async fn read_raw<R>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>>
-    where
-        R: AsyncRead + Unpin,
-    {
+    pub async fn read_raw<R: AsyncRead + Unpin>(
+        reader: &mut R,
+    ) -> std::io::Result<Option<Vec<u8>>> {
         Self::CODEC.read(reader).await
     }
 
@@ -284,7 +287,7 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        AlignedDecode(&bytes).decode().map(Some)
+        DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
     pub async fn read_service<R>(reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
@@ -295,7 +298,7 @@ impl ServiceCodec {
         if !Self::CODEC.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
-        AlignedDecode(&bytes).decode().map(Some)
+        DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
     pub fn write_client_blocking<W: std::io::Write>(
@@ -314,7 +317,7 @@ impl ServiceCodec {
         let Some(bytes) = Self::read_raw_blocking(reader)? else {
             return Ok(None);
         };
-        AlignedDecode(&bytes).decode().map(Some)
+        DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 }
 

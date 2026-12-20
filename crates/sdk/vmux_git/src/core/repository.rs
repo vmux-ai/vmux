@@ -127,20 +127,18 @@ impl<'a> GitRepositoryOps<'a> {
     }
 
     pub fn file_statuses(self) -> Result<HashMap<String, FileStatus>, GitError> {
-        let (stdout, stderr, ok) = GitCommand::read_bytes(
-            &self.0.0,
-            &[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-            ],
-        )?;
+        let args = [
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ];
+        let (stdout, stderr, ok) = GitCommand::read_bytes(&self.0.0, &args)?;
         if !ok {
             return Err(GitError(stderr.trim().to_string()));
         }
-        Ok(parse::ParsedStatuses::parse(&stdout).into_file_statuses())
+        Ok(parse::ParsedStatuses::parse(&stdout).into())
     }
 
     pub fn dirty_paths(self) -> Result<HashSet<String>, GitError> {
