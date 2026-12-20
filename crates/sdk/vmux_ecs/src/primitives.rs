@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 
 use crate::{
     Active, Busy, Collapsed, CollectionView, ContentDigest, Cwd, Description, Disabled, Failure,
-    FilePath, Icon, Loading, Order, Pin, Progress, Ready, Retired, TimestampPlugin, Uuid,
-    WorkspaceKind,
+    FilePath, Icon, Loading, Order, Pin, PipelinePlugin, Progress, Ready, Retired, TimestampPlugin,
+    Uuid, WorkspaceKind,
 };
 
 pub struct PrimitivesPlugin;
@@ -14,7 +14,8 @@ impl Plugin for PrimitivesPlugin {
         if !app.is_plugin_added::<TimestampPlugin>() {
             app.add_plugins(TimestampPlugin);
         }
-        app.register_type::<Cwd>()
+        app.add_plugins(PipelinePlugin)
+            .register_type::<Cwd>()
             .register_type::<FilePath>()
             .register_type::<ContentDigest>()
             .register_type::<Description>()
