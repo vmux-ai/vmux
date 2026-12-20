@@ -432,12 +432,11 @@ impl Dom {
         self.cancel_parked_poll();
         let abandoned = self.delivered_frame.borrow_mut().take().is_some();
         self.delivered_revision.set(0);
-        if !abandoned {
-            return false;
+        if abandoned {
+            self.page_flushed();
+            self.rebuild_from_scratch();
         }
-        self.page_flushed();
-        self.rebuild_from_scratch();
-        true
+        abandoned
     }
 
     fn cancel_parked_poll(&self) {

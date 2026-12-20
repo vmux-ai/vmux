@@ -102,27 +102,17 @@ impl MapStop {
                 "https://www.openstreetmap.org/?mlat={lat:.5}&mlon={lon:.5}#map=15/{lat:.5}/{lon:.5}"
             );
         }
-        format!(
-            "https://www.openstreetmap.org/search?query={}",
-            QueryEncoder(&self.name)
-        )
-    }
-}
-
-struct QueryEncoder<'a>(&'a str);
-
-impl std::fmt::Display for QueryEncoder<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for byte in self.0.bytes() {
+        let mut out = String::from("https://www.openstreetmap.org/search?query=");
+        for byte in self.name.bytes() {
             if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                std::fmt::Write::write_char(formatter, char::from(byte))?;
+                out.push(char::from(byte));
             } else if byte == b' ' {
-                std::fmt::Write::write_char(formatter, '+')?;
+                out.push('+');
             } else {
-                write!(formatter, "%{byte:02X}")?;
+                let _ = std::fmt::Write::write_fmt(&mut out, format_args!("%{byte:02X}"));
             }
         }
-        Ok(())
+        out
     }
 }
 
