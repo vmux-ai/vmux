@@ -22,6 +22,8 @@ mod crate_boundaries;
 mod driver_purity;
 #[path = "conventions/dx_isolation.rs"]
 mod dx_isolation;
+#[path = "conventions/entity_relationships.rs"]
+mod entity_relationships;
 #[path = "conventions/file_size.rs"]
 mod file_size;
 #[path = "conventions/free_fn_debt.rs"]
