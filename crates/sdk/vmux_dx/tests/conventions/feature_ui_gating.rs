@@ -416,16 +416,14 @@ fn build_script_emits_host_or_ui_cfg(source: &str) -> bool {
 
 fn contains_cfg_directive(source: &str, needle: &str) -> bool {
     let bytes = source.as_bytes();
-    let mut offset = 0;
-    while let Some(pos) = source[offset..].find(needle) {
-        let end = offset + pos + needle.len();
+    for (pos, _) in source.match_indices(needle) {
+        let end = pos + needle.len();
         let next_is_ident = bytes
             .get(end)
             .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
         if !next_is_ident {
             return true;
         }
-        offset = end;
     }
     false
 }
