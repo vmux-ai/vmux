@@ -282,8 +282,8 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
         fixture
             .app
             .world()
-            .resource::<McpObservationVersion>()
-            .valid
+            .get::<McpObservationVersion>(fixture.owner)
+            .is_some_and(|version| version.valid)
     );
     assert!(crate::ToolStoreOps(&fixture.store).lease().is_some());
     assert_eq!(std::fs::read(&mcp_path).unwrap(), before);
@@ -343,8 +343,8 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
         !fixture
             .app
             .world()
-            .resource::<McpObservationVersion>()
-            .valid
+            .get::<McpObservationVersion>(fixture.owner)
+            .is_some_and(|version| version.valid)
     );
 }
 
@@ -474,8 +474,13 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
                 fixture
                     .app
                     .world_mut()
-                    .resource_mut::<McpObservationVersion>()
-                    .current = 2;
+                    .entity_mut(fixture.owner)
+                    .insert(McpObservationVersion {
+                        next: 2,
+                        current: 2,
+                        valid: false,
+                        source_tick: None,
+                    });
             }
             "catalog-add" => {
                 fixture.app.world_mut().spawn(McpCatalogServer {
@@ -558,8 +563,8 @@ fn retired_sources_and_generations_keep_jobs_and_leases_until_late_delivery_drai
             !fixture
                 .app
                 .world()
-                .resource::<McpObservationVersion>()
-                .valid
+                .get::<McpObservationVersion>(fixture.owner)
+                .is_some_and(|version| version.valid)
         );
         if retirement == "page" {
             let state = fixture
@@ -607,8 +612,8 @@ fn canceled_queued_credentials_never_start_native_storage() {
         !fixture
             .app
             .world()
-            .resource::<McpObservationVersion>()
-            .valid
+            .get::<McpObservationVersion>(fixture.owner)
+            .is_some_and(|version| version.valid)
     );
 }
 
@@ -631,21 +636,24 @@ fn snapshot_from_an_old_profile_cannot_replace_current_global_observations() {
         .get_ref::<McpCredentials>()
         .unwrap()
         .last_changed();
-    {
-        let mut version = fixture
-            .app
-            .world_mut()
-            .resource_mut::<McpObservationVersion>();
-        version.current = 2;
-        version.owner = Some(current);
-        version.source_tick = Some(tick);
-        version.valid = true;
-    }
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(current)
+        .insert(McpObservationVersion {
+            next: 2,
+            current: 2,
+            source_tick: Some(tick),
+            valid: true,
+        });
     gate.add_permits(1);
     fixture.finish(operation);
-    let version = fixture.app.world().resource::<McpObservationVersion>();
+    let version = fixture
+        .app
+        .world()
+        .get::<McpObservationVersion>(current)
+        .unwrap();
     assert_eq!(version.current, 2);
-    assert_eq!(version.owner, Some(current));
     assert!(version.valid);
     assert!(
         !fixture
@@ -680,8 +688,8 @@ fn failed_manifest_read_drains_without_credential_io_or_authorization() {
         !fixture
             .app
             .world()
-            .resource::<McpObservationVersion>()
-            .valid
+            .get::<McpObservationVersion>(fixture.owner)
+            .is_some_and(|version| version.valid)
     );
     assert!(
         fixture
@@ -742,7 +750,7 @@ fn profile_replacement_while_waiting_for_a_credential_lease_drains_the_accepted_
         !fixture
             .app
             .world()
-            .resource::<McpObservationVersion>()
-            .valid
+            .get::<McpObservationVersion>(fixture.owner)
+            .is_some_and(|version| version.valid)
     );
 }

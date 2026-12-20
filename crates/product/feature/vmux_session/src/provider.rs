@@ -15,7 +15,7 @@ pub use types::{
 #[cfg(feature = "app")]
 pub use types::{NativeContext, NativeContextOps};
 
-use crate::{AgentFamily, ProviderSessionTombstones};
+use crate::AgentFamily;
 
 mod entries;
 mod import;
@@ -32,16 +32,15 @@ impl BevyPlugin for ProviderPlugin {
         if !app.is_plugin_added::<OperationPlugin>() {
             app.add_plugins(OperationPlugin);
         }
-        app.init_resource::<ProviderSessionTombstones>()
-            .configure_sets(
-                Update,
-                (IngestSet, ImportSet)
-                    .chain()
-                    .in_set(Ready)
-                    .after(Prepared)
-                    .before(crate::mutation::ReceiveSet),
-            )
-            .add_plugins((IngestPlugin, ImportPlugin));
+        app.configure_sets(
+            Update,
+            (IngestSet, ImportSet)
+                .chain()
+                .in_set(Ready)
+                .after(Prepared)
+                .before(crate::mutation::ReceiveSet),
+        )
+        .add_plugins((IngestPlugin, ImportPlugin));
     }
 }
 

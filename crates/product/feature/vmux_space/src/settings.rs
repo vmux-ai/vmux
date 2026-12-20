@@ -22,9 +22,6 @@ mod policy;
 mod tests;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct GlobalStartupDir(pub Option<String>);
-
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalStartupUrl(pub String);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Resource)]

@@ -50,7 +50,6 @@ impl Plugin for McpConnectionPlugin {
             remove::RemovePlugin,
             snapshot::SnapshotPlugin,
         ))
-        .init_resource::<McpObservationVersion>()
         .add_plugins((
             UiIpcEventPlugin::<(
                 McpServersRequest,
@@ -272,8 +271,11 @@ fn request_mcp_server(
         &McpServerFacts,
         &mut McpServerClaim,
     )>,
-    version: Res<McpObservationVersion>,
-    credentials: Query<(Entity, Ref<vmux_ecs::profile::McpCredentials>)>,
+    credentials: Query<(
+        Entity,
+        Ref<vmux_ecs::profile::McpCredentials>,
+        Option<&McpObservationVersion>,
+    )>,
     mut commands: Commands,
 ) {
     let target = trigger.event_target();
@@ -281,14 +283,14 @@ fn request_mcp_server(
     let Ok(mut state) = states.get_mut(target) else {
         return;
     };
+    let Ok((owner, source, Some(version))) = credentials.single() else {
+        return;
+    };
     if state.loading
         || state.pending
         || !version.valid
-        || version.owner.is_none()
-        || state.owner != version.owner
-        || !credentials.single().is_ok_and(|(owner, source)| {
-            Some(owner) == version.owner && Some(source.last_changed()) == version.source_tick
-        })
+        || state.owner != Some(owner)
+        || version.source_tick != Some(source.last_changed())
     {
         return;
     }
@@ -327,7 +329,7 @@ fn request_mcp_server(
             cancellation,
             PendingMcpOperation {
                 generation: state.generation,
-                owner: version.owner.unwrap(),
+                owner,
                 id: id.clone(),
                 disconnect,
             },
@@ -416,11 +418,10 @@ pub(super) struct McpConfiguredServer {
     pub(super) description: String,
 }
 
-#[derive(Resource, Default)]
+#[derive(Component, Default)]
 pub(super) struct McpObservationVersion {
     pub(super) next: u64,
     pub(super) current: u64,
-    pub(super) owner: Option<Entity>,
     pub(super) valid: bool,
     pub(super) source_tick: Option<bevy::ecs::change_detection::Tick>,
 }

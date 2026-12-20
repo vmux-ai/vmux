@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
@@ -136,21 +137,36 @@ impl SettingsPatch {
     }
 }
 
-pub struct SettingsSparseEncoder {
-    pub values: Map<String, Value>,
-    pub defaults: Map<String, Value>,
-    pub extra_ron: BTreeMap<String, String>,
+#[derive(SystemParam)]
+pub struct SettingsSparseCodec<'w> {
+    registry: Res<'w, SettingsRegistry>,
+    document: Res<'w, SettingsDocument>,
+    defaults: Res<'w, SettingsDefaults>,
 }
 
-impl SettingsSparseEncoder {
-    pub fn encode(&self, registry: &SettingsRegistry) -> Result<String, String> {
+impl SettingsSparseCodec<'_> {
+    pub fn encode(&self) -> Result<String, String> {
+        Self::encode_from(
+            &self.registry,
+            &self.document.values,
+            &self.defaults.values,
+            &self.document.extra_ron,
+        )
+    }
+
+    pub fn encode_from(
+        registry: &SettingsRegistry,
+        values: &Map<String, Value>,
+        defaults: &Map<String, Value>,
+        extra_ron: &BTreeMap<String, String>,
+    ) -> Result<String, String> {
         let mut parts = Vec::new();
         for entry in &registry.entries {
-            for (key, encoded) in (entry.sparse_ron_entries)(&self.values, &self.defaults)? {
+            for (key, encoded) in (entry.sparse_ron_entries)(values, defaults)? {
                 parts.push(format!("    {key}: {encoded},"));
             }
         }
-        for (key, raw) in &self.extra_ron {
+        for (key, raw) in extra_ron {
             if !registry.entries.iter().any(|entry| entry.owns_key(key)) {
                 parts.push(format!("    {key}: {raw},"));
             }
@@ -168,12 +184,7 @@ pub(crate) struct SettingsLoadOutcome {
     pub(crate) needs_migration: bool,
 }
 
-pub(crate) struct SettingsRonLoader {
-    pub(crate) source: String,
-    pub(crate) defaults: Map<String, Value>,
-}
-
-impl SettingsRonLoader {
+impl SettingsLoadOutcome {
     pub(crate) fn watch_matches(
         path: &std::path::Path,
         events: &[vmux_ecs::watch::FileWatchEvent],
@@ -209,13 +220,17 @@ impl SettingsRonLoader {
         })
     }
 
-    pub(crate) fn parse(&self, registry: &SettingsRegistry) -> Result<SettingsLoadOutcome, String> {
-        let raw = RawRonFields::try_from(self.source.as_str())?;
+    pub(crate) fn parse(
+        registry: &SettingsRegistry,
+        defaults: &Map<String, Value>,
+        source: &str,
+    ) -> Result<Self, String> {
+        let raw = RawRonFields::try_from(source)?;
         let needs_migration = registry
             .entries
             .iter()
             .any(|entry| (entry.needs_migration)(&raw.0));
-        let mut values = self.defaults.clone();
+        let mut values = defaults.clone();
         for entry in &registry.entries {
             (entry.apply_ron_to_map)(&mut values, &raw.0)?;
         }
@@ -225,7 +240,7 @@ impl SettingsRonLoader {
                 extra_ron.insert(key, val);
             }
         }
-        Ok(SettingsLoadOutcome {
+        Ok(Self {
             values,
             extra_ron,
             needs_migration,

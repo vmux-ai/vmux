@@ -18,7 +18,6 @@ pub(super) struct RetentionPlugin;
 impl Plugin for RetentionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ArchiveSequence>()
-            .init_resource::<ProviderSessionTombstones>()
             .add_message::<ArchiveRequest>()
             .add_message::<ProviderArchiveRequest>()
             .add_message::<ProviderArchiveWriteRequest>()
@@ -31,7 +30,6 @@ impl Plugin for RetentionPlugin {
                     archive,
                     archive_provider,
                     finish_provider_archives,
-                    sync_tombstones,
                     restore_tombstones,
                     cleanup,
                 )
@@ -125,81 +123,72 @@ impl ArchiveWrites<'_, '_> {
     }
 }
 
-#[derive(Resource, Default)]
-pub struct ProviderSessionTombstones {
-    entries: HashMap<ProviderKind, HashMap<ProviderSessionId, Option<Entity>>>,
+#[derive(SystemParam)]
+pub struct ProviderSessionTombstones<'w, 's> {
+    tombstones: Query<
+        'w,
+        's,
+        (Entity, &'static ProviderKind, &'static ProviderSessionId),
+        With<ProviderSessionTombstone>,
+    >,
+    index: Option<
+        Res<'w, ExternalIdentityIndex<ProviderKind, ProviderSessionId, ProviderSessionTombstone>>,
+    >,
+    changed: Query<
+        'w,
+        's,
+        (),
+        (
+            With<ProviderSessionTombstone>,
+            Or<(
+                Added<ProviderSessionTombstone>,
+                Changed<ProviderKind>,
+                Changed<ProviderSessionId>,
+            )>,
+        ),
+    >,
+    removed: RemovedComponents<'w, 's, ProviderSessionTombstone>,
 }
 
-impl ProviderSessionTombstones {
-    pub fn new(keys: impl IntoIterator<Item = ProviderSessionKey>) -> Self {
-        let mut tombstones = Self::default();
-        for key in keys {
-            tombstones
-                .entries
-                .entry(key.kind)
-                .or_default()
-                .insert(key.id, None);
-        }
-        tombstones
-    }
-}
-
-pub struct ProviderSessionTombstonesOps<'a>(pub &'a ProviderSessionTombstones);
-
-impl ProviderSessionTombstonesOps<'_> {
+impl ProviderSessionTombstones<'_, '_> {
     pub fn contains_family(&self, family: &crate::AgentFamily, id: &str) -> bool {
-        for (kind, entries) in &self.0.entries {
-            if crate::AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
-                && entries.contains_key(id)
-            {
-                return true;
-            }
-        }
-        false
+        self.tombstones.iter().any(|(_, kind, tid)| {
+            tid.0 == id
+                && crate::AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or(&kind.0)) == *family
+        })
     }
 
     pub fn contains(&self, kind: &str, id: &str) -> bool {
-        self.0
-            .entries
-            .get(kind)
-            .is_some_and(|entries| entries.contains_key(id))
-    }
-}
-
-struct ProviderSessionTombstonesMut<'a>(&'a mut ProviderSessionTombstones);
-
-impl ProviderSessionTombstonesMut<'_> {
-    fn insert(&mut self, key: ProviderSessionKey, entity: Entity) {
-        self.0
-            .entries
-            .entry(key.kind)
-            .or_default()
-            .insert(key.id, Some(entity));
-    }
-
-    fn remove(&mut self, key: &ProviderSessionKey) -> Option<Entity> {
-        let entries = self.0.entries.get_mut(key.kind.0.as_str())?;
-        let entity = entries.remove(key.id.0.as_str()).flatten();
-        let remove_kind = entries.is_empty();
-        if remove_kind {
-            self.0.entries.remove(key.kind.0.as_str());
+        if let Some(index) = self.index.as_deref()
+            && self.changed.is_empty()
+            && self.removed.is_empty()
+        {
+            return vmux_ecs::ExternalIdentityIndexOps(index)
+                .entity(
+                    &ProviderKind(kind.to_string()),
+                    &ProviderSessionId(id.to_string()),
+                )
+                .is_ok_and(|entity| entity.is_some());
         }
-        entity
+        self.tombstones
+            .iter()
+            .any(|(_, entry_kind, entry_id)| entry_kind.0 == kind && entry_id.0 == id)
     }
 
-    fn replace(
-        &mut self,
-        entries: HashMap<ProviderKind, HashMap<ProviderSessionId, Option<Entity>>>,
-    ) {
-        if self.0.entries != entries {
-            self.0.entries = entries;
-        }
+    pub fn is_changed(&mut self) -> bool {
+        let removed = self.removed.read().count() > 0;
+        !self.changed.is_empty() || removed
     }
 }
 
 #[derive(SystemParam)]
 struct TombstoneMutations<'w, 's> {
-    index: ResMut<'w, ProviderSessionTombstones>,
+    tombstones: Query<
+        'w,
+        's,
+        (Entity, &'static ProviderKind, &'static ProviderSessionId),
+        With<ProviderSessionTombstone>,
+    >,
     commands: Commands<'w, 's>,
 }
 
@@ -210,21 +199,30 @@ impl TombstoneMutations<'_, '_> {
     }
 
     fn dismiss(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
+        let mut seen = HashSet::new();
         for key in keys {
-            if ProviderSessionTombstonesOps(&self.index).contains(&key.kind.0, &key.id.0) {
+            if !seen.insert(key.clone()) {
                 continue;
             }
-            let entity = self
-                .commands
-                .spawn((ProviderSessionTombstone, key.kind.clone(), key.id.clone()))
-                .id();
-            ProviderSessionTombstonesMut(&mut self.index).insert(key, entity);
+            if self
+                .tombstones
+                .iter()
+                .any(|(_, kind, id)| *kind == key.kind && *id == key.id)
+            {
+                continue;
+            }
+            self.commands
+                .spawn((ProviderSessionTombstone, key.kind, key.id));
         }
     }
 
     fn restore(&mut self, keys: impl IntoIterator<Item = ProviderSessionKey>) {
-        for key in keys {
-            if let Some(entity) = ProviderSessionTombstonesMut(&mut self.index).remove(&key) {
+        let targets: HashSet<ProviderSessionKey> = keys.into_iter().collect();
+        if targets.is_empty() {
+            return;
+        }
+        for (entity, kind, id) in &self.tombstones {
+            if targets.contains(&ProviderSessionKey::from_components(kind, id)) {
                 self.commands.entity(entity).despawn();
             }
         }
@@ -380,36 +378,6 @@ fn finish_provider_archives(
             revision: operation.revision,
         });
     }
-}
-
-fn sync_tombstones(
-    tombstones: Query<(Entity, &ProviderKind, &ProviderSessionId), With<ProviderSessionTombstone>>,
-    changed: Query<
-        (),
-        (
-            With<ProviderSessionTombstone>,
-            Or<(
-                Added<ProviderSessionTombstone>,
-                Changed<ProviderKind>,
-                Changed<ProviderSessionId>,
-            )>,
-        ),
-    >,
-    mut removed_tombstones: RemovedComponents<ProviderSessionTombstone>,
-    mut index: ResMut<ProviderSessionTombstones>,
-) {
-    let removed = removed_tombstones.read().count() > 0;
-    if !index.is_added() && changed.is_empty() && !removed {
-        return;
-    }
-    let mut entries = HashMap::<ProviderKind, HashMap<ProviderSessionId, Option<Entity>>>::new();
-    for (entity, kind, id) in &tombstones {
-        entries
-            .entry(kind.clone())
-            .or_default()
-            .insert(id.clone(), Some(entity));
-    }
-    ProviderSessionTombstonesMut(&mut index).replace(entries);
 }
 
 fn restore_tombstones(

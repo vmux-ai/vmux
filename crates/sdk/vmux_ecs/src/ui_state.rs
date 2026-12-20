@@ -16,7 +16,7 @@ use vmux_api::{
 
 pub use bundle::UiPlugin;
 pub use state::{UiState, UiStateOps, UiStateWrite, UiStateWriteOps};
-use state::{UiStateCache, UiStateDelivery, UiStateDirty, UiStateMut};
+use state::{UiStateCache, UiStateDelivery, UiStateMut};
 
 use crate::ui::{
     RegisteredUiPermissions, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
@@ -86,7 +86,6 @@ impl UiStateRegistrar for StateAppRegistrar<'_> {
         if !self.app.world().contains_resource::<UiStateCache<S>>() {
             self.app
                 .init_resource::<UiStateCache<S>>()
-                .init_resource::<UiStateDirty<S>>()
                 .add_observer(collect::<S>)
                 .add_observer(replay::<S>)
                 .add_observer(replay_activated::<S>)
@@ -129,7 +128,6 @@ pub struct UiStateWriter<'w, 's, S: UiStateContract> {
     metadata: Query<'w, 's, &'static crate::PageMetadata>,
     updates: Query<'w, 's, &'static mut UiState<S>>,
     cache: ResMut<'w, UiStateCache<S>>,
-    dirty: ResMut<'w, UiStateDirty<S>>,
     commands: Commands<'w, 's>,
 }
 
@@ -146,7 +144,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
         let update = update.into();
         if let Ok(mut updates) = self.updates.get_mut(webview) {
             UiStateMut(&mut updates).push(key, update, &mut self.cache);
-            state::UiStateDirtyMut(&mut self.dirty).mark(webview);
+            updates.dirty = true;
             return;
         }
         self.commands.queue(move |world: &mut World| {
@@ -156,13 +154,16 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             world.resource_scope(|world, mut cache: Mut<UiStateCache<S>>| {
                 if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
                     UiStateMut(&mut updates).push(key, update, &mut cache);
+                    updates.dirty = true;
                     return;
                 }
-                let mut updates = UiState::<S>::default();
+                let mut updates = UiState::<S> {
+                    dirty: true,
+                    ..Default::default()
+                };
                 UiStateMut(&mut updates).push(key, update, &mut cache);
                 world.entity_mut(webview).insert(updates);
             });
-            state::UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(webview);
         });
     }
 
@@ -215,7 +216,7 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
         let key = metadata.and_then(state::UiStateCacheMut::<S>::key);
         if let Ok(mut updates) = self.updates.get_mut(webview) {
             UiStateMut(&mut updates).replace(key, state);
-            state::UiStateDirtyMut(&mut self.dirty).mark(webview);
+            updates.dirty = true;
             return;
         }
         self.commands.queue(move |world: &mut World| {
@@ -224,12 +225,15 @@ impl<S: UiStateContract> UiStateWriter<'_, '_, S> {
             }
             if let Some(mut updates) = world.get_mut::<UiState<S>>(webview) {
                 UiStateMut(&mut updates).replace(key, state);
+                updates.dirty = true;
             } else {
-                let mut updates = UiState::<S>::default();
+                let mut updates = UiState::<S> {
+                    dirty: true,
+                    ..Default::default()
+                };
                 UiStateMut(&mut updates).replace(key, state);
                 world.entity_mut(webview).insert(updates);
             }
-            state::UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(webview);
         });
     }
 }
@@ -242,7 +246,6 @@ fn replay<S: UiStateContract>(
     trigger: On<UiPageReady>,
     metadata: Query<&crate::PageMetadata>,
     mut cache: ResMut<UiStateCache<S>>,
-    mut dirty: ResMut<UiStateDirty<S>>,
     mut updates: Query<&mut UiState<S>>,
     mut commands: Commands,
 ) {
@@ -260,7 +263,7 @@ fn replay<S: UiStateContract>(
         }
         updates.replay = true;
         updates.synced = false;
-        state::UiStateDirtyMut(&mut dirty).mark(entity);
+        updates.dirty = true;
         return;
     }
     let Some(key) = key else {
@@ -271,18 +274,17 @@ fn replay<S: UiStateContract>(
     };
     let mut updates = UiState::<S> {
         key: Some(key),
+        dirty: true,
         ..Default::default()
     };
     UiStateMut(&mut updates).restore(Some(state));
     commands.entity(entity).try_insert(updates);
-    state::UiStateDirtyMut(&mut dirty).mark(entity);
 }
 
 fn replay_activated<S: UiStateContract>(
     trigger: On<UiPageActivated>,
     metadata: Query<&crate::PageMetadata>,
     mut cache: ResMut<UiStateCache<S>>,
-    mut dirty: ResMut<UiStateDirty<S>>,
     mut updates: Query<&mut UiState<S>>,
     mut commands: Commands,
 ) {
@@ -295,7 +297,7 @@ fn replay_activated<S: UiStateContract>(
         UiStateMut(&mut updates).bind(key, &mut cache);
         if !updates.synced {
             updates.replay = true;
-            state::UiStateDirtyMut(&mut dirty).mark(entity);
+            updates.dirty = true;
         }
         return;
     }
@@ -307,51 +309,46 @@ fn replay_activated<S: UiStateContract>(
     };
     let mut updates = UiState::<S> {
         key: Some(key),
+        dirty: true,
         ..Default::default()
     };
     UiStateMut(&mut updates).restore(Some(state));
     commands.entity(entity).try_insert(updates);
-    state::UiStateDirtyMut(&mut dirty).mark(entity);
 }
 
 fn retry_ready<S: UiStateContract>(
     trigger: On<Add<UiIpcReady>>,
-    states: Query<(), With<UiState<S>>>,
-    mut dirty: ResMut<UiStateDirty<S>>,
+    mut states: Query<&mut UiState<S>>,
 ) {
-    let entity = trigger.event_target();
-    if states.contains(entity) {
-        state::UiStateDirtyMut(&mut dirty).mark(entity);
+    if let Ok(mut state) = states.get_mut(trigger.event_target()) {
+        state.dirty = true;
     }
 }
 
 fn retry_unblocked<S: UiStateContract>(
     trigger: On<Remove<UiIpcBlocked>>,
-    states: Query<(), With<UiState<S>>>,
-    mut dirty: ResMut<UiStateDirty<S>>,
+    mut states: Query<&mut UiState<S>>,
 ) {
-    let entity = trigger.event_target();
-    if states.contains(entity) {
-        state::UiStateDirtyMut(&mut dirty).mark(entity);
+    if let Ok(mut state) = states.get_mut(trigger.event_target()) {
+        state.dirty = true;
     }
 }
 
 fn retry_permission<S: UiStateContract>(
     trigger: On<Add<UiEventPermissions>>,
     permissions: Query<&UiEventPermissions>,
-    states: Query<(Entity, &crate::PageMetadata), With<UiState<S>>>,
-    mut dirty: ResMut<UiStateDirty<S>>,
+    mut states: Query<(&mut UiState<S>, &crate::PageMetadata)>,
 ) {
     let Ok(permission) = permissions.get(trigger.event_target()) else {
         return;
     };
-    for (entity, metadata) in &states {
+    for (mut state, metadata) in &mut states {
         if vmux_api::page::UiPermissionCheck::allows_page(
             std::iter::once(permission),
             &metadata.url,
             S::PERMISSION,
         ) {
-            state::UiStateDirtyMut(&mut dirty).mark(entity);
+            state.dirty = true;
         }
     }
 }
@@ -380,14 +377,8 @@ fn cache_removed<S: UiStateContract>(
     state::UiStateCacheMut(&mut cache).put(key, retained);
 }
 
-#[derive(SystemParam)]
-struct UiStateStore<'w, S: UiStateContract> {
-    cache: ResMut<'w, UiStateCache<S>>,
-    dirty: ResMut<'w, UiStateDirty<S>>,
-}
-
 fn emit<S>(
-    mut updates: Query<&mut UiState<S>>,
+    mut updates: Query<(Entity, &mut UiState<S>)>,
     authority: Query<(
         &UiIpcGeneration,
         &UiIpcNavigationRevision,
@@ -398,7 +389,7 @@ fn emit<S>(
     ready: Query<(), With<UiIpcReady>>,
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
-    mut store: UiStateStore<S>,
+    mut cache: ResMut<UiStateCache<S>>,
     mut commands: Commands,
 ) where
     S: UiStateContract + serde::Serialize,
@@ -406,18 +397,18 @@ fn emit<S>(
     UiStateFrame<S, S::Update>:
         for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>>,
 {
-    let entities = std::mem::take(&mut store.dirty.entities);
-    for entity in entities {
-        let Ok(mut updates) = updates.get_mut(entity) else {
+    for (entity, mut updates) in &mut updates {
+        if !updates.dirty {
             continue;
-        };
+        }
+        let updates = updates.bypass_change_detection();
+        updates.dirty = false;
         let Ok((generation, navigation_revision, ipc_epoch, metadata, format)) =
             authority.get(entity)
         else {
             continue;
         };
-        let updates = updates.bypass_change_detection();
-        UiStateMut(updates).bind(state::UiStateCacheMut::<S>::key(metadata), &mut store.cache);
+        UiStateMut(updates).bind(state::UiStateCacheMut::<S>::key(metadata), &mut cache);
         if generation.0 == 0
             || navigation_revision.0 == 0
             || ipc_epoch.0 == 0

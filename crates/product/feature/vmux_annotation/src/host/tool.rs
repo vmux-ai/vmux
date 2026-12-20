@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
-    Res, ResMut,
+    Single,
 };
 use serde::Deserialize;
 use vmux_api::BinEvent;
@@ -215,7 +215,7 @@ fn route_queries(
 fn answer_list(
     mut queries: MessageReader<AnnotationListQuery>,
     records: Query<&AnnotationRecord>,
-    state: Option<Res<AnnotationState>>,
+    state: Option<Single<&AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
@@ -243,14 +243,14 @@ fn answer_list(
 
 fn answer_add(
     mut queries: MessageReader<AnnotationAddQuery>,
-    mut state: Option<ResMut<AnnotationState>>,
+    mut state: Option<Single<&mut AnnotationState>>,
     mut commands: Commands,
     mut capture_writer: MessageWriter<super::capture::AnnotationCaptureRequest>,
     mut enrich_writer: MessageWriter<super::enrich::AnnotationDomEnrichRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
-        let result = match state.as_deref_mut() {
+        let result = match state.as_mut() {
             Some(state) => {
                 let payload = &query.payload;
                 let anchor = AnnotationAnchor::VisualRegion {
@@ -289,11 +289,11 @@ fn answer_add(
 fn answer_resolve(
     mut queries: MessageReader<AnnotationResolveQuery>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: Option<ResMut<AnnotationState>>,
+    mut state: Option<Single<&mut AnnotationState>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for query in queries.read() {
-        let result = match state.as_deref_mut() {
+        let result = match state.as_mut() {
             Some(state) => {
                 let mut found = None;
                 for mut record in &mut records {
@@ -348,8 +348,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("mcp-space".to_string()));
         app.update();

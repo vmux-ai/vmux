@@ -5,29 +5,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
-use vmux_session::RunPlacementOverride;
 
 pub struct AgentSettingsPlugin;
 
 impl Plugin for AgentSettingsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(SettingsSectionPlugin::<AgentSettings>::default())
-            .init_resource::<RunPlacementOverride>()
-            .add_systems(Update, sync_run_placement_override);
-    }
-}
-
-fn sync_run_placement_override(
-    settings: Option<Res<AgentSettings>>,
-    mut policy: ResMut<RunPlacementOverride>,
-) {
-    let Some(settings) = settings else {
-        return;
-    };
-    if (settings.is_changed() || settings.is_added())
-        && policy.0 != settings.allow_run_placement_override
-    {
-        policy.0 = settings.allow_run_placement_override;
+        app.add_plugins(SettingsSectionPlugin::<AgentSettings>::default());
     }
 }
 

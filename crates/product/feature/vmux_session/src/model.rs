@@ -24,9 +24,9 @@ pub(crate) use metadata::MetadataPlugin;
 #[cfg(host)]
 pub(crate) use retention::ArchiveWrites;
 #[cfg(host)]
-use retention::RetentionPlugin;
+pub use retention::ProviderSessionTombstones;
 #[cfg(host)]
-pub use retention::{ProviderSessionTombstones, ProviderSessionTombstonesOps};
+use retention::RetentionPlugin;
 #[cfg(host)]
 use stage::Configuration;
 #[cfg(host)]
@@ -71,6 +71,11 @@ impl Plugin for EntityPlugin {
         app.add_plugins((
             ExternalIdentityIndexPlugin::<ProviderKind, ProviderSessionId, ProviderArchive>::default(
             ),
+            ExternalIdentityIndexPlugin::<
+                ProviderKind,
+                ProviderSessionId,
+                ProviderSessionTombstone,
+            >::default(),
             RetentionPlugin,
         ))
         .configure_sets(
@@ -78,6 +83,12 @@ impl Plugin for EntityPlugin {
             (
                 ExternalIdentityIndexSet::of::<ProviderKind, ProviderSessionId, ProviderArchive>()
                     .before(crate::mutation::ReceiveSet),
+                ExternalIdentityIndexSet::of::<
+                    ProviderKind,
+                    ProviderSessionId,
+                    ProviderSessionTombstone,
+                >()
+                .before(crate::mutation::ReceiveSet),
                 (CreateSet, RetentionSet)
                     .chain()
                     .in_set(crate::mutation::ReceiveSet),

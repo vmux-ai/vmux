@@ -129,9 +129,8 @@ impl Navigation {
 }
 
 fn publish(
-    catalog: Res<CatalogSnapshot>,
-    mut providers: crate::provider::Entries,
-    repositories: Res<SessionRepositories>,
+    mut catalog: crate::SessionCatalog,
+    mut repositories: super::RepositoryProjection,
     targets: Query<
         Entity,
         (
@@ -151,28 +150,30 @@ fn publish(
     >,
     mut commands: Commands,
 ) {
-    if !catalog.is_changed()
-        && !providers.is_changed()
-        && !repositories.is_changed()
-        && claimed.is_empty()
-    {
+    let catalog_changed = catalog.is_changed();
+    if !catalog_changed && !repositories.is_changed() && claimed.is_empty() {
         return;
     }
+    if targets.is_empty() {
+        return;
+    }
+    let snapshot = catalog.snapshot();
+    let repos = repositories.project(&snapshot);
+    let loading = catalog.loading();
     for target in &targets {
         commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
             target,
             &SessionCatalogUiStatePatch {
-                catalog: Some(Box::new(catalog.clone())),
-                repositories: Some(Box::new(repositories.clone())),
-                loading: Some(providers.loading()),
+                catalog: Some(Box::new(snapshot.clone())),
+                repositories: Some(Box::new(repos.clone())),
+                loading: Some(loading),
             },
         ));
     }
 }
 
 fn scope(
-    catalog: Res<CatalogSnapshot>,
-    sources: crate::catalog::CatalogSources,
+    mut catalog: crate::SessionCatalog,
     targets: Query<(Entity, &SessionScopeView), (With<PageReady>, With<KeyboardOwner>)>,
     claimed: Query<
         (),
@@ -188,8 +189,12 @@ fn scope(
     if !catalog.is_changed() && claimed.is_empty() && changed.is_empty() {
         return;
     }
+    if targets.is_empty() {
+        return;
+    }
+    let snapshot = catalog.snapshot();
     for (target, scope) in &targets {
-        let state = ScopeProjection(&scope.0).project(&sources.snapshot());
+        let state = ScopeProjection(&scope.0).project(&snapshot);
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));
@@ -222,15 +227,16 @@ struct DetailTargets<'w, 's> {
 }
 
 fn detail(
-    catalog: Res<CatalogSnapshot>,
-    repositories: Res<SessionRepositories>,
+    mut catalog: crate::SessionCatalog,
+    mut repositories: super::RepositoryProjection,
     plans: crate::PlanProjection,
     mut plan_changes: crate::PlanChanges,
     views: DetailTargets,
     mut commands: Commands,
 ) {
+    let catalog_changed = catalog.is_changed();
     let plans_dirty = plan_changes.is_dirty();
-    if !catalog.is_changed()
+    if !catalog_changed
         && !repositories.is_changed()
         && !plans_dirty
         && views.claimed.is_empty()
@@ -238,12 +244,17 @@ fn detail(
     {
         return;
     }
+    if views.targets.is_empty() {
+        return;
+    }
+    let snapshot = catalog.snapshot();
+    let repos = repositories.project(&snapshot);
     for (target, page) in &views.targets {
         let plan = match Route::parse(&page.url) {
             Some(Route::Session(id)) => plans.snapshot(&id.0),
             _ => None,
         };
-        let state = SessionDetailUiState::project(page, &catalog, &repositories, plan);
+        let state = SessionDetailUiState::project(page, &snapshot, &repos, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

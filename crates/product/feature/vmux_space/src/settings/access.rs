@@ -6,8 +6,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 
 use super::{
-    DirSource, GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides,
-    SpaceProject, StartupDir,
+    DirSource, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject, StartupDir,
 };
 
 const KNOWN_PROJECT_LIMIT: usize = 50;
@@ -101,14 +100,24 @@ impl SpaceProjectRecord {
 #[derive(SystemParam)]
 pub struct SpaceConfigRead<'w> {
     pub config: Option<Res<'w, SpaceConfig>>,
-    pub global_dir: Option<Res<'w, GlobalStartupDir>>,
+    pub settings_document: Option<Res<'w, vmux_setting::SettingsDocument>>,
     pub global_url: Option<Res<'w, GlobalStartupUrl>>,
 }
 
 impl SpaceConfigRead<'_> {
+    pub fn global_startup_dir(document: Option<&vmux_setting::SettingsDocument>) -> Option<&str> {
+        document
+            .and_then(|doc| doc.values.get("terminal"))
+            .and_then(|terminal| terminal.get("startup_dir"))
+            .and_then(serde_json::Value::as_str)
+    }
+
     pub fn is_changed(&self) -> bool {
         self.config.as_ref().is_some_and(|c| c.is_changed())
-            || self.global_dir.as_ref().is_some_and(|d| d.is_changed())
+            || self
+                .settings_document
+                .as_ref()
+                .is_some_and(|d| d.is_changed())
             || self.global_url.as_ref().is_some_and(|u| u.is_changed())
     }
 
@@ -140,14 +149,14 @@ impl SpaceConfigRead<'_> {
     }
 
     pub fn startup_dir(&self, space_id: &str) -> Option<PathBuf> {
-        let global = self.global_dir.as_deref().and_then(|d| d.0.as_deref());
+        let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
         let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
         StartupDir::resolve(spaces, global, space_id, None).map(|dir| dir.path)
     }
 
     pub fn startup_dir_source(&self, space_id: &str, tab_dir: Option<&str>) -> Option<DirSource> {
-        let global = self.global_dir.as_deref().and_then(|d| d.0.as_deref());
+        let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
         let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
         StartupDir::resolve(spaces, global, space_id, tab_dir).map(|dir| dir.source)
@@ -158,7 +167,7 @@ impl SpaceConfigRead<'_> {
         space_id: &str,
         tab_dir: Option<&str>,
     ) -> Result<Option<PathBuf>, String> {
-        let global = self.global_dir.as_deref().and_then(|d| d.0.as_deref());
+        let global = Self::global_startup_dir(self.settings_document.as_deref());
         let empty = std::collections::BTreeMap::new();
         let spaces = self.config.as_deref().map_or(&empty, |c| &c.spaces);
         StartupDir::workspace_dir(spaces, global, space_id, tab_dir)

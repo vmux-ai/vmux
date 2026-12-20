@@ -57,7 +57,7 @@ pub(crate) struct ImportLeases<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     entities: Query<'w, 's, Entity>,
-    tombstones: Res<'w, ProviderSessionTombstones>,
+    tombstones: ProviderSessionTombstones<'w, 's>,
 }
 
 impl ImportLeases<'_, '_> {
@@ -110,7 +110,8 @@ impl ImportLeases<'_, '_> {
         if parent.parent() != source
             || kind != entry_kind
             || id != entry_id
-            || crate::ProviderSessionTombstonesOps(&self.tombstones)
+            || self
+                .tombstones
                 .contains_family(&AgentFamily::of(&agent.0), &id.0)
         {
             return false;
@@ -151,7 +152,7 @@ struct ImportCatalog<'w, 's> {
         With<Import>,
     >,
     sources: Sources<'w, 's>,
-    tombstones: Res<'w, ProviderSessionTombstones>,
+    tombstones: ProviderSessionTombstones<'w, 's>,
 }
 
 impl ImportCatalog<'_, '_> {
@@ -166,7 +167,7 @@ impl ImportCatalog<'_, '_> {
         let family = AgentFamily::of(&found.0);
         if origin == Some(&Origin::Native) && !self.sources.fallback(&family)
             || AgentFamily::of(&agent.0) != family
-            || crate::ProviderSessionTombstonesOps(&self.tombstones).contains_family(&family, &id.0)
+            || self.tombstones.contains_family(&family, &id.0)
         {
             return None;
         }

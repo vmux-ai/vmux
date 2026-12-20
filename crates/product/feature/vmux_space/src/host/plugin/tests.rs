@@ -5,9 +5,7 @@ use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::space::CurrentSpace;
 use vmux_setting::SettingsSaveRequest;
 
-use crate::settings::{
-    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject,
-};
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 
 use super::*;
 
@@ -36,7 +34,6 @@ impl IdentityFixture {
         .add_message::<SettingsSaveRequest>()
         .add_message::<PageOpenRequest>()
         .insert_resource(GlobalStartupUrl("about:blank".to_string()))
-        .insert_resource(GlobalStartupDir::default())
         .insert_resource(test_settings());
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();

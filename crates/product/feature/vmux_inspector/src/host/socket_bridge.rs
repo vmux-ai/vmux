@@ -22,7 +22,7 @@ pub(super) struct SocketInspectPlugin;
 
 impl Plugin for SocketInspectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ExternalRuntimeCatalog>()
+        app.init_resource::<SocketDiscoveryConfig>()
             .add_plugins(JobPlugin::<(
                 SocketDiscoveryJob,
                 SocketQueryJob,
@@ -49,10 +49,17 @@ impl Plugin for SocketInspectPlugin {
     }
 }
 
+#[derive(Component, Clone, Debug, PartialEq)]
+pub(super) struct RuntimeTarget(pub(super) RuntimeTargetRow);
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub(super) struct OnlineSocket(pub(super) PathBuf);
+
+#[derive(Component, Clone, Debug)]
+pub(super) struct OfflinePostMortem(pub(super) PostMortemSnapshot);
+
 #[derive(Resource, Default)]
-pub(super) struct ExternalRuntimeCatalog {
-    pub(super) sockets: BTreeMap<String, (RuntimeTargetRow, PathBuf)>,
-    pub(super) offline: BTreeMap<String, PostMortemSnapshot>,
+pub(super) struct SocketDiscoveryConfig {
     pub(super) sockets_dir: Option<PathBuf>,
     pub(super) probed: bool,
     pub(super) next_offline_id: u64,
@@ -192,18 +199,18 @@ impl Job for LoadSnapshotFileJob {
 
 fn discover_local_sockets(
     watchers: Res<InspectWatchers>,
-    mut catalog: ResMut<ExternalRuntimeCatalog>,
+    mut config: ResMut<SocketDiscoveryConfig>,
     mut commands: Commands,
 ) {
     if watchers.count == 0 {
-        catalog.probed = false;
+        config.probed = false;
         return;
     }
-    if catalog.probed {
+    if config.probed {
         return;
     }
-    catalog.probed = true;
-    let dir = catalog
+    config.probed = true;
+    let dir = config
         .sockets_dir
         .clone()
         .unwrap_or_else(ServicePaths::inspect_sockets_dir);
@@ -215,7 +222,7 @@ fn discover_local_sockets(
 fn apply_socket_discovery(
     mut ready: MessageReader<JobReady<SocketDiscoveryJob>>,
     jobs: Query<&JobResult<SocketDiscoveryJob>>,
-    mut catalog: ResMut<ExternalRuntimeCatalog>,
+    mut existing: Query<(Entity, &mut RuntimeTarget, &mut OnlineSocket)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
@@ -223,12 +230,38 @@ fn apply_socket_discovery(
         let Ok(result) = jobs.get(event.entity) else {
             continue;
         };
-        if let Ok(updated) = &result.0
-            && *updated != catalog.sockets
-        {
-            catalog.sockets = updated.clone();
-            for mut session in &mut sessions {
-                session.dirty = true;
+        if let Ok(updated) = &result.0 {
+            let mut changed = false;
+            let mut seen = std::collections::BTreeSet::new();
+            for (entity, mut target, mut socket) in &mut existing {
+                match updated.get(&target.0.id) {
+                    Some((row, path)) => {
+                        seen.insert(target.0.id.clone());
+                        if target.0 != *row {
+                            target.0 = row.clone();
+                            changed = true;
+                        }
+                        if socket.0 != *path {
+                            socket.0 = path.clone();
+                            changed = true;
+                        }
+                    }
+                    None => {
+                        commands.entity(entity).try_despawn();
+                        changed = true;
+                    }
+                }
+            }
+            for (id, (row, path)) in updated {
+                if !seen.contains(id) {
+                    commands.spawn((RuntimeTarget(row.clone()), OnlineSocket(path.clone())));
+                    changed = true;
+                }
+            }
+            if changed {
+                for mut session in &mut sessions {
+                    session.dirty = true;
+                }
             }
         }
         commands.entity(event.entity).try_despawn();
@@ -264,7 +297,7 @@ fn apply_load_snapshot_file(
         &PendingSocketQuery,
         &JobResult<LoadSnapshotFileJob>,
     )>,
-    mut catalog: ResMut<ExternalRuntimeCatalog>,
+    mut config: ResMut<SocketDiscoveryConfig>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
@@ -278,11 +311,10 @@ fn apply_load_snapshot_file(
             match &result.0 {
                 Ok(Ok(loaded)) => {
                     let mut loaded = loaded.clone();
-                    catalog.next_offline_id = catalog.next_offline_id.saturating_add(1);
+                    config.next_offline_id = config.next_offline_id.saturating_add(1);
                     let runtime_id =
-                        format!("offline-{}:{}", catalog.next_offline_id, loaded.runtime.id);
+                        format!("offline-{}:{}", config.next_offline_id, loaded.runtime.id);
                     loaded.runtime.id = runtime_id.clone();
-                    catalog.offline.insert(runtime_id.clone(), loaded);
                     session.active_runtime = runtime_id;
                     session.runtime_generation = session.runtime_generation.wrapping_add(1);
                     session.selected_entity = None;
@@ -297,9 +329,11 @@ fn apply_load_snapshot_file(
                     session.compare_live = false;
                     session.remote_refresh_needed = false;
                     session.status_error = None;
-                    if let Some(offline) = catalog.offline.get(&session.active_runtime) {
-                        OfflineSnapshotProjector(offline).apply(&mut session);
-                    }
+                    OfflineSnapshotProjector(&loaded).apply(&mut session);
+                    commands.spawn((
+                        RuntimeTarget(loaded.runtime.clone()),
+                        OfflinePostMortem(loaded),
+                    ));
                     session.dirty = true;
                 }
                 Ok(Err(error)) | Err(error) => {
@@ -313,27 +347,34 @@ fn apply_load_snapshot_file(
 }
 
 fn sync_external_sessions(
-    catalog: Res<ExternalRuntimeCatalog>,
+    offline_targets: Query<(&RuntimeTarget, &OfflinePostMortem)>,
+    socket_targets: Query<(&RuntimeTarget, &OnlineSocket)>,
     mut sessions: Query<(Entity, &mut InspectorSession)>,
     mut commands: Commands,
 ) {
     for (page, mut session) in &mut sessions {
-        if let Some(offline) = catalog.offline.get(&session.active_runtime) {
+        if let Some((_, offline)) = offline_targets
+            .iter()
+            .find(|(target, _)| target.0.id == session.active_runtime)
+        {
             if !session.remote_refresh_needed && !session.dirty {
                 continue;
             }
-            OfflineSnapshotProjector(offline).apply(&mut session);
+            OfflineSnapshotProjector(&offline.0).apply(&mut session);
             continue;
         }
         if !session.remote_refresh_needed {
             continue;
         }
-        let Some((_, path)) = catalog.sockets.get(&session.active_runtime) else {
+        let Some((_, socket)) = socket_targets
+            .iter()
+            .find(|(target, _)| target.0.id == session.active_runtime)
+        else {
             continue;
         };
         session.remote_refresh_needed = false;
         let job = SocketQueryJob {
-            path: path.clone(),
+            path: socket.0.clone(),
             world_query: WorldInspectQuery {
                 search: session.search.clone(),
                 component_filter: (!session.component_filter.is_empty())

@@ -321,19 +321,10 @@ fn filter_and_selection_project_in_the_input_frame_without_page_readiness() {
 }
 
 #[test]
-fn retained_catalog_output_cannot_change_manager_membership() {
+fn manager_membership_derives_directly_from_canonical_sessions() {
     let mut fixture = ManagerFixture::new();
     fixture.session("actual", "Canonical task", vmux_ecs::UnixMillis::now().0);
     fixture.update();
-    fixture
-        .app
-        .world_mut()
-        .resource_mut::<crate::CatalogSnapshot>()
-        .sessions = vec![crate::SessionSummary {
-        id: "foreign".into(),
-        name: "Injected projection".into(),
-        ..Default::default()
-    }];
     fixture.input(ManagerQueryChanged {
         query: String::new(),
     });

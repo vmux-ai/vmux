@@ -1,11 +1,15 @@
 use crate::host::LayoutPointerCapture;
+use crate::native_bridge::NativeBridge;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, WebviewSource, WebviewWindowed};
 use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
 pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
-use frame::{FrameSyncMemory, HiddenWebviewSizing};
+use frame::{
+    HiddenWebviewSizing, RaisedWindowedFrame, WindowedFrameTracked, WindowedFrameVisible,
+    WindowedInteractivity,
+};
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
 use vmux_command::CommandBarPanelActive;
@@ -28,7 +32,6 @@ impl Plugin for PresentPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
             .add_plugins(crate::viewport::ViewportPlugin)
-            .init_resource::<FrameSyncMemory>()
             .add_plugins((
                 crate::layout_placement::LayoutPlacementPlugin,
                 LayoutPresentationPlugin,
@@ -103,21 +106,105 @@ type LayoutKeyboardCapture = Or<(
 pub(crate) type LayoutKeyboardHost = (With<LayoutCef>, LayoutKeyboardCapture);
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct VisibleWindowedFrameApplier<'w, 's> {
+struct WindowedFrameTracker<'w, 's> {
     browsers: NonSend<'w, Browsers>,
-    settings: Res<'w, LayoutSettings>,
-    clear_color: Res<'w, vmux_layout::window::WindowBackground>,
-    memory: ResMut<'w, FrameSyncMemory>,
     commands: Commands<'w, 's>,
 }
 
-impl VisibleWindowedFrameApplier<'_, '_> {
+impl WindowedFrameTracker<'_, '_> {
     fn clear_frame(&mut self, entity: Entity) {
         self.commands
             .entity(entity)
             .remove::<(PaneFrame, FocusRing, AllCorners)>();
     }
 
+    fn sync_interactivity(
+        &mut self,
+        entity: Entity,
+        current: Option<&WindowedInteractivity>,
+        generation: Option<&BinIpcSurfaceGeneration>,
+        interactive: bool,
+    ) {
+        let next = WindowedInteractivity {
+            generation: generation.map_or(0, |generation| generation.0),
+            interactive,
+        };
+        if current == Some(&next) {
+            return;
+        }
+        self.browsers.set_windowed_interactive(&entity, interactive);
+        self.commands.entity(entity).insert(next);
+    }
+
+    fn mark_hidden(
+        &mut self,
+        entity: Entity,
+        was_visible: bool,
+        was_raised: bool,
+        was_tracked: bool,
+    ) {
+        if HiddenWebviewSizing::should_hide_windowed(was_visible, was_raised, !was_tracked) {
+            self.browsers.set_windowed_hidden(&entity, true);
+        }
+        if was_visible {
+            self.commands
+                .entity(entity)
+                .remove::<WindowedFrameVisible>();
+        }
+        if !was_tracked {
+            self.commands.entity(entity).insert(WindowedFrameTracked);
+        }
+    }
+
+    fn record_visibility(
+        &mut self,
+        entity: Entity,
+        shown: bool,
+        was_visible: bool,
+        was_raised: bool,
+        was_tracked: bool,
+    ) {
+        if shown {
+            if !was_visible {
+                self.commands.entity(entity).insert(WindowedFrameVisible);
+            }
+            if !was_tracked {
+                self.commands.entity(entity).insert(WindowedFrameTracked);
+            }
+        } else {
+            self.mark_hidden(entity, was_visible, was_raised, was_tracked);
+        }
+    }
+
+    fn cleanup_untracked(
+        &mut self,
+        tracked: &Query<Entity, With<WindowedFrameTracked>>,
+        current: &[Entity],
+    ) {
+        for entity in tracked {
+            if !current.contains(&entity) {
+                self.commands.entity(entity).try_remove::<(
+                    PaneFrame,
+                    FocusRing,
+                    AllCorners,
+                    RaisedWindowedFrame,
+                    WindowedInteractivity,
+                    WindowedFrameVisible,
+                    WindowedFrameTracked,
+                )>();
+            }
+        }
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct VisibleWindowedFrameApplier<'w, 's> {
+    tracker: WindowedFrameTracker<'w, 's>,
+    settings: Res<'w, LayoutSettings>,
+    clear_color: Res<'w, vmux_layout::window::WindowBackground>,
+}
+
+impl VisibleWindowedFrameApplier<'_, '_> {
     #[allow(clippy::too_many_arguments)]
     fn apply(
         &mut self,
@@ -126,14 +213,20 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         (layout_hidden, visible_pane_count): (bool, usize),
         (focus_ring_width, focus_ring_rgb): (f32, [f32; 3]),
         (capture_or_transition, presentation): (bool, PresentationLayer),
+        (raised, interactivity, was_visible): (
+            Option<&RaisedWindowedFrame>,
+            Option<&WindowedInteractivity>,
+            bool,
+        ),
         generation: Option<&BinIpcSurfaceGeneration>,
         (shown, blocked, force_raise): (bool, bool, bool),
         (ready, paint_ready, presentation_ready, hosted): (bool, bool, bool, bool),
         in_focused_window: bool,
+        visible_frames: &mut Vec<WindowedFrameRect>,
     ) {
-        let became_visible = !self.memory.visible_pages.contains(&entity);
-        let browser_ready = self.browsers.windowed_view_ready(&entity);
-        let was_raised = self.memory.raised_frame.contains_key(&entity);
+        let became_visible = !was_visible;
+        let browser_ready = self.tracker.browsers.windowed_view_ready(&entity);
+        let was_raised = raised.is_some();
         let first_native_frame = browser_ready && !was_raised;
         let reveal = WindowedFrameRect::needs_reveal(became_visible, browser_ready, was_raised);
         let key = (
@@ -143,7 +236,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             frame.height.round() as i32,
             scale.to_bits(),
         );
-        let (b, m) = (&self.browsers, &mut self.memory);
+        let b = &self.tracker.browsers;
         b.set_windowed_frame(
             &entity,
             frame.left,
@@ -155,14 +248,17 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         if reveal && shown {
             b.set_windowed_hidden(&entity, false);
         }
-        frame::FrameSyncMemoryMut(m).sync_interactivity(b, entity, generation, !blocked);
+        self.tracker
+            .sync_interactivity(entity, interactivity, generation, !blocked);
+        let b = &self.tracker.browsers;
         let z = WindowedFrameRect::z_position(capture_or_transition, presentation);
         b.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self.settings.radius * scale;
         b.set_windowed_corner_radius(&entity, radius, scale, all_corners);
         b.set_windowed_focus_ring(&entity, focus_ring_width, scale, focus_ring_rgb);
-        self.commands.entity(entity).insert((
+        let mut cmds = self.tracker.commands.entity(entity);
+        cmds.insert((
             logical,
             FocusRing {
                 width: focus_ring_width / scale,
@@ -181,16 +277,12 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         );
         if browser_ready {
             if shown && ready && !paint_ready {
-                self.commands
-                    .entity(entity)
-                    .insert(vmux_layout::hosted_page::SurfacePaintReady);
+                cmds.insert(vmux_layout::hosted_page::SurfacePaintReady);
             }
             if shown && ready && !presentation_ready {
-                self.commands
-                    .entity(entity)
-                    .insert(vmux_layout::hosted_page::SurfacePresentationReady);
+                cmds.insert(vmux_layout::hosted_page::SurfacePresentationReady);
             }
-            m.raised_frame.insert(entity, key);
+            cmds.insert(RaisedWindowedFrame(key));
             if shown && (force_raise || became_visible || first_native_frame) {
                 b.raise_windowed_to_front(&entity);
             }
@@ -203,7 +295,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             && in_focused_window
             && !blocked
         {
-            m.visible_frames.push(frame);
+            visible_frames.push(frame);
         }
     }
 }
@@ -216,13 +308,23 @@ type WindowedBrowserQuery<'w, 's> = Query<
         &'static ComputedNode,
         &'static ChildOf,
         Option<&'static Visibility>,
-        Has<PendingWebviewReveal>,
-        Has<vmux_layout::hosted_page::SurfaceBlocked>,
-        Has<vmux_ecs::PageTransition>,
-        Has<PageReady>,
-        Has<vmux_layout::hosted_page::SurfacePaintReady>,
-        Has<vmux_layout::hosted_page::SurfacePresentationReady>,
-        Has<crate::HostedPageLifecycle>,
+        (
+            Has<PendingWebviewReveal>,
+            Has<vmux_layout::hosted_page::SurfaceBlocked>,
+            Has<vmux_ecs::PageTransition>,
+        ),
+        (
+            Has<PageReady>,
+            Has<vmux_layout::hosted_page::SurfacePaintReady>,
+            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
+            Has<crate::HostedPageLifecycle>,
+        ),
+        (
+            Option<&'static RaisedWindowedFrame>,
+            Option<&'static WindowedInteractivity>,
+            Has<WindowedFrameVisible>,
+            Has<WindowedFrameTracked>,
+        ),
         Option<&'static BinIpcSurfaceGeneration>,
         Option<&'static vmux_ecs::PageMetadata>,
     ),
@@ -234,35 +336,35 @@ type WindowedBrowserQuery<'w, 's> = Query<
     ),
 >;
 
+#[allow(clippy::too_many_arguments)]
 fn sync_windowed_frames(
     mut applier: VisibleWindowedFrameApplier,
     added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,
     mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
     rings: frame::FocusRingResolver,
     browser_q: WindowedBrowserQuery,
+    tracked_q: Query<Entity, With<WindowedFrameTracked>>,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
     capturing: Query<&bevy_cef::prelude::HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
 ) {
-    let force_raise = !added_hidden_windows.is_empty() || removed_hidden_windows.read().count() > 0;
-    let (mut hidden, mut visible) = (Vec::new(), Vec::new());
-    applier.memory.visible_frames.clear();
+    let removed_hidden = removed_hidden_windows.read().count() > 0;
+    let force_raise = !added_hidden_windows.is_empty() || removed_hidden;
+    let mut current_windowed = Vec::new();
+    let mut visible_frames = Vec::new();
     for (
         entity,
         self_computed,
         child_of,
         visibility,
-        pending_reveal,
-        surface_blocked,
-        transitioning,
-        ready,
-        paint_ready,
-        presentation_ready,
-        hosted,
+        (pending_reveal, surface_blocked, transitioning),
+        lifecycle,
+        (raised, interactivity, was_visible, was_tracked),
         generation,
         page_meta,
     ) in &browser_q
     {
+        current_windowed.push(entity);
         let parent = child_of.get();
         let (pane_entity, computed) = queries.pane_and_computed(parent, self_computed);
         let (tab, presentation) = (queries.tab_ancestor(parent), queries.presentation(parent));
@@ -282,19 +384,17 @@ fn sync_windowed_frames(
             stack_active,
             presentation == PresentationLayer::Retained,
         ) {
-            let mut mem = frame::FrameSyncMemoryMut(&mut applier.memory);
-            mem.sync_interactivity(&applier.browsers, entity, generation, false);
-            applier.clear_frame(entity);
-            hidden.push(entity);
+            applier
+                .tracker
+                .sync_interactivity(entity, interactivity, generation, false);
+            applier.tracker.clear_frame(entity);
+            applier
+                .tracker
+                .mark_hidden(entity, was_visible, raised.is_some(), was_tracked);
             continue;
         }
         let shown = !pending_reveal;
         let blocked = surface_blocked || transitioning || !shown || !layer.interactive();
-        if shown {
-            visible.push(entity);
-        } else {
-            hidden.push(entity);
-        }
         let host_window = queries.hierarchy.get(entity);
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);
@@ -306,7 +406,14 @@ fn sync_windowed_frames(
                 PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
             })
         else {
-            applier.clear_frame(entity);
+            applier.tracker.clear_frame(entity);
+            applier.tracker.record_visibility(
+                entity,
+                shown,
+                was_visible,
+                raised.is_some(),
+                was_tracked,
+            );
             continue;
         };
         let url = page_meta.map(|meta| meta.url.as_str());
@@ -318,19 +425,22 @@ fn sync_windowed_frames(
             (header_frame.is_none(), visible_pane_count),
             ring,
             (window_capturing || transitioning, presentation),
+            (raised, interactivity, was_visible),
             generation,
             (shown, blocked, force_raise),
-            (ready, paint_ready, presentation_ready, hosted),
+            lifecycle,
             host_window == focused_window.entity(),
+            &mut visible_frames,
         );
-    }
-    let mut mem = frame::FrameSyncMemoryMut(&mut applier.memory);
-    for entity in mem.finalize_windowed_pass(&applier.browsers, visible, hidden) {
+        let was_raised = raised.is_some() || applier.tracker.browsers.windowed_view_ready(&entity);
         applier
-            .commands
-            .entity(entity)
-            .try_remove::<(PaneFrame, FocusRing, AllCorners)>();
+            .tracker
+            .record_visibility(entity, shown, was_visible, was_raised, was_tracked);
     }
+    applier
+        .tracker
+        .cleanup_untracked(&tracked_q, &current_windowed);
+    let _ = NativeBridge::set_windowed_page_frames(visible_frames);
 }
 
 fn apply_repaint_nudge(browsers: NonSend<Browsers>, ready: Query<Entity, Changed<PageReady>>) {

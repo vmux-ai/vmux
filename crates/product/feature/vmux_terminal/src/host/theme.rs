@@ -14,7 +14,6 @@ pub struct TerminalThemePlugin;
 impl Plugin for TerminalThemePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::contract::TerminalContractPlugin)
-            .init_resource::<AppliedTerminalTheme>()
             .add_systems(Update, font_size.after(vmux_command::ReadCommandRequests))
             .add_systems(Update, sync.after(font_size));
     }
@@ -52,8 +51,8 @@ impl TerminalFontSizeCommand {
     }
 }
 
-#[derive(Resource, Default)]
-struct AppliedTerminalTheme(Option<u64>);
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct AppliedTerminalTheme(u64);
 
 struct ThemeSignature<'a>(&'a TerminalTheme);
 
@@ -106,14 +105,12 @@ fn font_size(
 }
 
 fn sync(
-    terminals: Query<Entity, With<Terminal>>,
-    new_terminals: Query<Entity, Added<Terminal>>,
+    terminals: Query<(Entity, Option<&AppliedTerminalTheme>), With<Terminal>>,
     newly_ready: Query<Entity, (With<Terminal>, Changed<PageReady>)>,
     browsers: Option<NonSend<Browsers>>,
     terminal_settings: Res<TerminalSettings>,
     palettes: TerminalPaletteLookup,
     scheme: Option<Single<&vmux_setting::ResolvedColorScheme>>,
-    mut applied: ResMut<AppliedTerminalTheme>,
     mut commands: Commands,
 ) {
     let Some(browsers) = browsers else {
@@ -131,11 +128,17 @@ fn sync(
     let colors = palettes.for_appearance(colors, dark, &terminal_settings.custom_themes);
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 
-    let theme_changed = applied.0 != Some(hash);
-    if !theme_changed && new_terminals.is_empty() && newly_ready.is_empty() {
+    let mut targets = Vec::new();
+    for (entity, applied) in &terminals {
+        if (applied.map(|value| value.0) != Some(hash) || newly_ready.contains(entity))
+            && browsers.can_emit_to(&entity)
+        {
+            targets.push(entity);
+        }
+    }
+    if targets.is_empty() {
         return;
     }
-    applied.0 = Some(hash);
 
     let event = TermThemeEvent {
         foreground: colors.foreground,
@@ -150,20 +153,12 @@ fn sync(
         cursor_blink: theme.cursor_blink,
         follow_app_theme,
     };
-    let targets: Vec<Entity> = if theme_changed {
-        terminals.iter().collect()
-    } else {
-        new_terminals.iter().chain(newly_ready.iter()).collect()
-    };
 
     for entity in targets {
-        if browsers.can_emit_to(&entity) {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<vmux_ecs::event::TerminalUiState>::from_event(
-                    entity, &event,
-                ),
-            );
-        }
+        commands.entity(entity).insert(AppliedTerminalTheme(hash));
+        commands.trigger(
+            vmux_ecs::UiStateWrite::<vmux_ecs::event::TerminalUiState>::from_event(entity, &event),
+        );
     }
 }
 

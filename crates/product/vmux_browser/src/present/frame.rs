@@ -1,6 +1,4 @@
-use crate::native_bridge::NativeBridge;
 use bevy::prelude::*;
-use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers};
 use vmux_flex::prelude::{ComputedNode, Visibility};
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::settings::LayoutSettings;
@@ -94,110 +92,23 @@ impl WindowedFrameRect {
     }
 }
 
-#[derive(Resource, Default)]
-pub(super) struct FrameSyncMemory {
-    pub(super) raised_frame: std::collections::HashMap<Entity, (i32, i32, i32, i32, u32)>,
-    interactivity: std::collections::HashMap<Entity, (u64, bool)>,
-    pub(super) visible_pages: Vec<Entity>,
-    pub(super) visible_frames: Vec<WindowedFrameRect>,
-    last_windowed_pages: Vec<Entity>,
-    pub(super) command_bar_open: bool,
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RaisedWindowedFrame(pub(super) (i32, i32, i32, i32, u32));
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct WindowedInteractivity {
+    pub(super) generation: u64,
+    pub(super) interactive: bool,
 }
 
-pub(super) struct FrameSyncMemoryMut<'a>(pub(super) &'a mut FrameSyncMemory);
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(super) struct WindowedFrameVisible;
 
-impl FrameSyncMemoryMut<'_> {
-    pub(super) fn finalize_windowed_pass(
-        &mut self,
-        browsers: &Browsers,
-        visible: Vec<Entity>,
-        hidden: Vec<Entity>,
-    ) -> Vec<Entity> {
-        let current_windowed: Vec<Entity> = visible.iter().chain(&hidden).copied().collect();
-        self.0
-            .raised_frame
-            .retain(|entity, _| current_windowed.contains(entity));
-        self.0
-            .interactivity
-            .retain(|entity, _| current_windowed.contains(entity));
-        let removed: Vec<Entity> = self
-            .0
-            .last_windowed_pages
-            .iter()
-            .copied()
-            .filter(|entity| !current_windowed.contains(entity))
-            .collect();
-        let newly_windowed: Vec<Entity> = current_windowed
-            .iter()
-            .copied()
-            .filter(|entity| !self.0.last_windowed_pages.contains(entity))
-            .collect();
-        let ever_shown: Vec<Entity> = self.0.raised_frame.keys().copied().collect();
-        for entity in FrameSyncMemoryOps::pages_to_hide(
-            &hidden,
-            &self.0.visible_pages,
-            &ever_shown,
-            &newly_windowed,
-        ) {
-            browsers.set_windowed_hidden(&entity, true);
-        }
-        self.0.visible_pages = visible;
-        self.0.last_windowed_pages = current_windowed;
-        self.0.visible_frames =
-            NativeBridge::set_windowed_page_frames(std::mem::take(&mut self.0.visible_frames));
-        removed
-    }
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(super) struct WindowedFrameTracked;
 
-    pub(super) fn sync_interactivity(
-        &mut self,
-        browsers: &Browsers,
-        entity: Entity,
-        generation: Option<&BinIpcSurfaceGeneration>,
-        interactive: bool,
-    ) {
-        let generation = generation.map_or(0, |generation| generation.0);
-        let next = (generation, interactive);
-        if self.0.interactivity.get(&entity) == Some(&next) {
-            return;
-        }
-        browsers.set_windowed_interactive(&entity, interactive);
-        self.0.interactivity.insert(entity, next);
-    }
-}
-
-pub(super) struct FrameSyncMemoryOps<'a>(#[allow(dead_code)] pub(super) &'a FrameSyncMemory);
-
-impl FrameSyncMemoryOps<'_> {
-    pub(super) fn pages_to_hide(
-        hidden: &[Entity],
-        prev_visible: &[Entity],
-        ever_shown: &[Entity],
-        newly_windowed: &[Entity],
-    ) -> Vec<Entity> {
-        hidden
-            .iter()
-            .copied()
-            .filter(|entity| {
-                prev_visible.contains(entity)
-                    || !ever_shown.contains(entity)
-                    || newly_windowed.contains(entity)
-            })
-            .collect()
-    }
-
-    pub(super) fn hidden_webview_sizing(
-        renderable: bool,
-        under_inactive_tab: bool,
-    ) -> HiddenWebviewSizing {
-        if renderable {
-            HiddenWebviewSizing::Render
-        } else if under_inactive_tab {
-            HiddenWebviewSizing::HideKeepSize
-        } else {
-            HiddenWebviewSizing::Collapse
-        }
-    }
-}
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(super) struct CommandBarWindowedOpen;
 
 #[derive(Component, Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct FocusRing {
@@ -305,6 +216,24 @@ pub(super) enum HiddenWebviewSizing {
 }
 
 impl HiddenWebviewSizing {
+    pub(super) fn should_hide_windowed(
+        was_visible: bool,
+        was_raised: bool,
+        newly_windowed: bool,
+    ) -> bool {
+        was_visible || !was_raised || newly_windowed
+    }
+
+    pub(super) fn classify(renderable: bool, under_inactive_tab: bool) -> Self {
+        if renderable {
+            Self::Render
+        } else if under_inactive_tab {
+            Self::HideKeepSize
+        } else {
+            Self::Collapse
+        }
+    }
+
     pub(super) fn is_renderable(
         size_px: Vec2,
         visibility: Option<&Visibility>,

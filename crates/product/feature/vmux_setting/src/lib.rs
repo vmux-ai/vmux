@@ -13,7 +13,7 @@ pub use host::{
 pub use runtime::{
     AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, LastSelfWriteHash,
     MonospaceFont, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsPatch,
-    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSparseEncoder,
+    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSparseCodec,
     SettingsSyncSet, UpdateChannel,
 };
 #[cfg(host)]

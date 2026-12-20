@@ -59,25 +59,29 @@ fn spawn_root(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let root = match roots.single() {
-        Ok(entity) => entity,
-        Err(_) => commands
-            .spawn((
-                MobileRoot,
-                ClientOperationSequence::default(),
-                MobileRoute::default(),
-                SessionGeneration::default(),
-                StreamConnected::default(),
-                PublishedConnectionState::default(),
-                PublishedSessionState::default(),
-                ComposerDraft::default(),
-                ComposerEffectRevision::default(),
-                MediaQueryState::default(),
-                ModelPollState::default(),
-                TeamPollState::default(),
-            ))
-            .id(),
-    };
+    let root =
+        match roots.single() {
+            Ok(entity) => entity,
+            Err(_) => commands
+                .spawn((
+                    MobileRoot,
+                    ClientOperationSequence::default(),
+                    MobileRoute::default(),
+                    vmux_ui::nav::NavigationSnapshot::<
+                        crate::client::presentation::MobileScreenRoute,
+                    >::default(),
+                    SessionGeneration::default(),
+                    StreamConnected::default(),
+                    PublishedConnectionState::default(),
+                    PublishedSessionState::default(),
+                    ComposerDraft::default(),
+                    ComposerEffectRevision::default(),
+                    MediaQueryState::default(),
+                    ModelPollState::default(),
+                    TeamPollState::default(),
+                ))
+                .id(),
+        };
     let (source, epoch, path) = match sources.single() {
         Ok((entity, epoch, path)) => (entity, epoch.0, path.clone()),
         Err(_) => {

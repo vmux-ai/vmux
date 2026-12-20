@@ -211,19 +211,19 @@ fn hidden_pending_reveal_webviews_resize_before_reveal() {
 #[test]
 fn inactive_tab_pages_keep_size_other_hidden_pages_collapse() {
     assert_eq!(
-        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(true, false),
+        HiddenWebviewSizing::classify(true, false),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(true, true),
+        HiddenWebviewSizing::classify(true, true),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(false, true),
+        HiddenWebviewSizing::classify(false, true),
         HiddenWebviewSizing::HideKeepSize
     );
     assert_eq!(
-        super::frame::FrameSyncMemoryOps::hidden_webview_sizing(false, false),
+        HiddenWebviewSizing::classify(false, false),
         HiddenWebviewSizing::Collapse
     );
 }
@@ -519,28 +519,18 @@ fn retained_page_releases_keyboard_while_the_incoming_stack_loads() {
 
 #[test]
 fn windowed_pages_hide_on_deactivate_and_first_show() {
-    let just_deactivated = Entity::from_bits(1);
-    let still_inactive = Entity::from_bits(2);
-    let never_shown = Entity::from_bits(3);
-
-    let hidden = [just_deactivated, still_inactive, never_shown];
-    let prev_visible = [just_deactivated];
-    let ever_shown = [just_deactivated, still_inactive];
-
-    assert_eq!(
-        super::frame::FrameSyncMemoryOps::pages_to_hide(&hidden, &prev_visible, &ever_shown, &[]),
-        vec![just_deactivated, never_shown]
-    );
+    assert!(HiddenWebviewSizing::should_hide_windowed(true, true, false));
+    assert!(!HiddenWebviewSizing::should_hide_windowed(
+        false, true, false
+    ));
+    assert!(HiddenWebviewSizing::should_hide_windowed(
+        false, false, false
+    ));
 }
 
 #[test]
 fn recreated_inactive_windowed_page_is_hidden() {
-    let page = Entity::from_bits(1);
-
-    assert_eq!(
-        super::frame::FrameSyncMemoryOps::pages_to_hide(&[page], &[], &[page], &[page]),
-        vec![page]
-    );
+    assert!(HiddenWebviewSizing::should_hide_windowed(false, true, true));
 }
 
 #[test]

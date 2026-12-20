@@ -2,7 +2,7 @@ use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On, Query, ResMut,
+    Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On, Query, Single,
 };
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
@@ -59,8 +59,8 @@ struct AnnotateToggleRequest;
 
 fn toggle_mode(
     mut requests: MessageReader<AnnotateToggleRequest>,
-    mut state: ResMut<AnnotationState>,
-    mut cache: ResMut<HoverSnapshotCache>,
+    mut state: Single<&mut AnnotationState>,
+    mut cache: Single<&mut HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     for _ in requests.read() {
@@ -80,8 +80,8 @@ fn toggle_mode(
 
 fn on_mode_toggle(
     trigger: On<UiEvent<AnnotationModeToggleRequest>>,
-    mut state: ResMut<AnnotationState>,
-    mut cache: ResMut<HoverSnapshotCache>,
+    mut state: Single<&mut AnnotationState>,
+    mut cache: Single<&mut HoverSnapshotCache>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
 ) {
     let req = &trigger.event().payload;
@@ -105,7 +105,7 @@ fn on_mode_toggle(
 
 fn on_tray_toggle(
     trigger: On<UiEvent<AnnotationTrayToggleRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let next = trigger.event().payload.open.unwrap_or(!state.tray_open);
     state.tray_open = next;
@@ -114,7 +114,7 @@ fn on_tray_toggle(
 
 fn on_drag_start(
     trigger: On<UiEvent<AnnotationDragStartRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     if !state.mode_active {
         return;
@@ -130,10 +130,10 @@ fn on_drag_start(
 
 fn on_pointer_move(
     trigger: On<UiEvent<AnnotationPointerMoveRequest>>,
-    mut cache: ResMut<HoverSnapshotCache>,
+    mut cache: Single<&mut HoverSnapshotCache>,
     cached_nodes: Query<&CachedDomNode>,
     mut hover_requests: MessageWriter<AnnotationHoverSnapshotRequest>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     if !state.mode_active || state.draft.is_some() {
         return;
@@ -190,8 +190,8 @@ fn on_pointer_move(
 
 fn on_hover_clear(
     _trigger: On<UiEvent<AnnotationHoverClearRequest>>,
-    mut cache: ResMut<HoverSnapshotCache>,
-    mut state: ResMut<AnnotationState>,
+    mut cache: Single<&mut HoverSnapshotCache>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     cache.last_pointer = None;
     if state.hover_target.take().is_some() {
@@ -199,7 +199,10 @@ fn on_hover_clear(
     }
 }
 
-fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut<AnnotationState>) {
+fn on_drag_end(
+    trigger: On<UiEvent<AnnotationDragEndRequest>>,
+    mut state: Single<&mut AnnotationState>,
+) {
     if !state.mode_active {
         return;
     }
@@ -284,7 +287,7 @@ fn on_drag_end(trigger: On<UiEvent<AnnotationDragEndRequest>>, mut state: ResMut
 
 fn on_draft_open(
     trigger: On<UiEvent<AnnotationDraftOpenRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let anchor = trigger.event().payload.anchor.clone();
     state.mode_active = false;
@@ -303,7 +306,7 @@ fn on_draft_open(
 
 fn on_draft_body(
     trigger: On<UiEvent<AnnotationDraftBodyRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     if let Some(draft) = state.draft.as_mut() {
         draft.body = trigger.event().payload.body.clone();
@@ -330,7 +333,7 @@ fn on_draft_commit(
 
 fn on_draft_cancel(
     _trigger: On<UiEvent<AnnotationDraftCancelRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     state.drag_origin = None;
     state.drag_preview = None;
@@ -341,7 +344,7 @@ fn on_draft_cancel(
 
 fn on_quick_note_body(
     trigger: On<UiEvent<AnnotationQuickNoteBodyRequest>>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     state.quick_note_draft = trigger.event().payload.body.clone();
     state.dirty_ui = true;
@@ -360,7 +363,7 @@ fn on_create(trigger: On<UiEvent<AnnotationCreateRequest>>, mut records: Annotat
 fn on_update(
     trigger: On<UiEvent<AnnotationUpdateRequest>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let req = &trigger.event().payload;
     let trimmed = req.body.trim().to_string();
@@ -381,7 +384,7 @@ fn on_update(
 fn on_status(
     trigger: On<UiEvent<AnnotationStatusRequest>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let req = &trigger.event().payload;
     for mut record in &mut records {
@@ -398,7 +401,7 @@ fn on_status(
 fn on_delete(
     trigger: On<UiEvent<AnnotationDeleteRequest>>,
     records: Query<(Entity, &AnnotationRecord)>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let target = &trigger.event().payload.id;
@@ -415,7 +418,7 @@ fn on_delete(
 fn on_clear_resolved(
     _trigger: On<UiEvent<AnnotationClearResolvedRequest>>,
     records: Query<(Entity, &AnnotationRecord)>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let mut removed = false;

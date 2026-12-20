@@ -403,14 +403,14 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
             .get_ref::<vmux_ecs::profile::McpCredentials>()
             .unwrap()
             .last_changed();
-        {
-            let mut version = app
-                .world_mut()
-                .resource_mut::<super::McpObservationVersion>();
-            version.owner = Some(owner);
-            version.source_tick = Some(tick);
-            version.valid = true;
-        }
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(super::McpObservationVersion {
+                next: 0,
+                current: 0,
+                source_tick: Some(tick),
+                valid: true,
+            });
         app.world_mut().spawn((
             Name::new("Linear"),
             super::McpCatalogServer {
@@ -489,14 +489,14 @@ fn one_server_binding_refuses_a_second_page_admission() {
         .get_ref::<vmux_ecs::profile::McpCredentials>()
         .unwrap()
         .last_changed();
-    {
-        let mut version = app
-            .world_mut()
-            .resource_mut::<super::McpObservationVersion>();
-        version.owner = Some(owner);
-        version.source_tick = Some(tick);
-        version.valid = true;
-    }
+    app.world_mut()
+        .entity_mut(owner)
+        .insert(super::McpObservationVersion {
+            next: 0,
+            current: 0,
+            source_tick: Some(tick),
+            valid: true,
+        });
     app.world_mut().spawn((
         Name::new("Linear"),
         super::McpCatalogServer {

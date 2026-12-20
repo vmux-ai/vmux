@@ -22,8 +22,7 @@ pub(crate) struct MutationPlugin;
 
 impl Plugin for MutationPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<crate::ProviderSessionTombstones>()
-            .add_plugins(SchemaPlugin::<MutationStore>::default())
+        app.add_plugins(SchemaPlugin::<MutationStore>::default())
             .register_type::<MutationKind>()
             .register_type::<Creation>()
             .add_message::<Request>()

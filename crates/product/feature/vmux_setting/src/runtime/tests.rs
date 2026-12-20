@@ -61,21 +61,12 @@ fn general_settings_update_and_sparse_save_roundtrip() {
     .apply(&registry, &mut doc)
     .unwrap();
     assert!(doc.pending_push);
-    let encoded = (SettingsSparseEncoder {
-        values: doc.values.clone(),
-        defaults: defaults.clone(),
-        extra_ron: BTreeMap::new(),
-    })
-    .encode(&registry)
-    .unwrap();
+    let encoded =
+        SettingsSparseCodec::encode_from(&registry, &doc.values, &defaults, &BTreeMap::new())
+            .unwrap();
     assert!(encoded.contains("update_channel: preview"), "{encoded}");
     assert!(!encoded.contains("auto_update"), "{encoded}");
-    let reloaded = (SettingsRonLoader {
-        source: encoded,
-        defaults,
-    })
-    .parse(&registry)
-    .unwrap();
+    let reloaded = SettingsLoadOutcome::parse(&registry, &defaults, &encoded).unwrap();
     assert_eq!(
         reloaded.values.get("update_channel"),
         Some(&serde_json::json!("preview"))
@@ -136,20 +127,11 @@ fn unregistered_sections_are_preserved_across_load_and_sparse_save() {
         appearance: (mode: dark),
         browser: (search_engine: "duckduckgo"),
     )"#;
-    let outcome = (SettingsRonLoader {
-        source: source.to_string(),
-        defaults: defaults.clone(),
-    })
-    .parse(&registry)
-    .unwrap();
+    let outcome = SettingsLoadOutcome::parse(&registry, &defaults, source).unwrap();
     assert!(outcome.extra_ron.contains_key("browser"));
-    let encoded = (SettingsSparseEncoder {
-        values: outcome.values,
-        defaults,
-        extra_ron: outcome.extra_ron,
-    })
-    .encode(&registry)
-    .unwrap();
+    let encoded =
+        SettingsSparseCodec::encode_from(&registry, &outcome.values, &defaults, &outcome.extra_ron)
+            .unwrap();
     assert!(encoded.contains("appearance"), "{encoded}");
     assert!(
         encoded.contains("browser: (search_engine: \"duckduckgo\")"),

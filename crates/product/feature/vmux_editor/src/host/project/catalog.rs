@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_ecs::{JobWake, TaskPoll};
-use vmux_session::CatalogSnapshot;
+use vmux_session::SessionCatalog;
 use vmux_session::host::ScopeProjectionRequest;
 
 use super::{
@@ -191,7 +191,7 @@ type CatalogReads<'w, 's> = Query<
 
 fn finish_catalogs(
     mut tasks: CatalogReads,
-    catalog: Option<Res<CatalogSnapshot>>,
+    catalog: SessionCatalog,
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
     details: Details,
@@ -225,10 +225,7 @@ fn finish_catalogs(
         commands.entity(entity).remove::<ProjectCatalogTask>();
         let state = Details::catalog(&registrations.snapshot(root), &branches);
         let mut state = if ProjectRoute::is_root(&page.url) {
-            match catalog.as_deref() {
-                Some(catalog) => Details::with_session_counts(state, catalog),
-                None => state,
-            }
+            Details::with_session_counts(state, &catalog.snapshot())
         } else {
             let Some(id) = id else {
                 continue;
@@ -270,7 +267,7 @@ fn finish_catalogs(
 }
 
 fn sync_session_counts(
-    catalog: Option<Res<CatalogSnapshot>>,
+    mut catalog: SessionCatalog,
     pages: Query<(
         Entity,
         &vmux_ecs::PageMetadata,
@@ -278,12 +275,10 @@ fn sync_session_counts(
     )>,
     mut commands: Commands,
 ) {
-    let Some(catalog) = catalog else {
-        return;
-    };
     if !catalog.is_changed() {
         return;
     }
+    let snapshot = catalog.snapshot();
     for (entity, page, state) in &pages {
         if !ProjectRoute::is_root(&page.url) {
             continue;
@@ -291,7 +286,7 @@ fn sync_session_counts(
         let Some(current) = vmux_ecs::UiStateOps(state).current() else {
             continue;
         };
-        let next = Details::with_session_counts(current.clone(), &catalog);
+        let next = Details::with_session_counts(current.clone(), &snapshot);
         if next == *current {
             continue;
         }

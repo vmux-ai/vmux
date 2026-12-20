@@ -32,9 +32,8 @@ use vmux_session::provider::{
 use vmux_session::{
     AgentFamily, AgentId, ArchiveRequest, ArchiveState, ConversationAppendReceived, CreateRequest,
     Created, ProviderArchive, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
-    ProviderSession, ProviderSessionId, ProviderSessionKey, ProviderSessionTombstones, Route,
-    RunState, Session, SessionId, SnapshotReceived, SourceUpdatedAt, TranscriptLoading,
-    Transcripts,
+    ProviderSession, ProviderSessionId, ProviderSessionKey, Route, RunState, Session, SessionId,
+    SnapshotReceived, SourceUpdatedAt, TranscriptLoading, Transcripts,
 };
 
 use super::catalog::{
@@ -330,7 +329,6 @@ impl CatalogFixture {
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_message::<ArchiveRequest>()
-            .init_resource::<ProviderSessionTombstones>()
             .add_plugins(ExternalPlugin);
         Self { app }
     }

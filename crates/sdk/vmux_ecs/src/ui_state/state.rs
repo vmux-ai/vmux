@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::marker::PhantomData;
 
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Resource, World};
@@ -9,29 +9,6 @@ use rkyv::util::AlignedVec;
 use vmux_api::{UiState as UiStateContract, UiStateFrame};
 
 use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiEmitReceipt, UiWireFormat};
-
-#[derive(Resource)]
-pub(super) struct UiStateDirty<S: UiStateContract> {
-    pub(super) entities: HashSet<Entity>,
-    state: PhantomData<fn() -> S>,
-}
-
-impl<S: UiStateContract> Default for UiStateDirty<S> {
-    fn default() -> Self {
-        Self {
-            entities: HashSet::new(),
-            state: PhantomData,
-        }
-    }
-}
-
-pub(super) struct UiStateDirtyMut<'a, S: UiStateContract>(pub(super) &'a mut UiStateDirty<S>);
-
-impl<S: UiStateContract> UiStateDirtyMut<'_, S> {
-    pub(super) fn mark(&mut self, entity: Entity) {
-        self.0.entities.insert(entity);
-    }
-}
 
 #[derive(Resource)]
 pub(super) struct UiStateCache<S: UiStateContract> {
@@ -106,6 +83,7 @@ pub struct UiState<S: UiStateContract> {
     pub(super) replay: bool,
     pub(super) synced: bool,
     pub(super) navigation_pending: bool,
+    pub(super) dirty: bool,
     pub(super) key: Option<String>,
     pub(super) authority: Option<(u64, u64, u64)>,
     pub(super) delivery_attempts: u8,
@@ -124,6 +102,7 @@ impl<S: UiStateContract> Default for UiState<S> {
             replay: false,
             synced: false,
             navigation_pending: false,
+            dirty: false,
             key: None,
             authority: None,
             delivery_attempts: 0,
@@ -369,13 +348,15 @@ impl<S: UiStateContract> Command for UiStateDelivery<S> {
         let retry = world
             .get_mut::<UiState<S>>(self.entity)
             .is_some_and(|mut state| {
-                UiStateMut(&mut state).finish_delivery(self.authority, receipt.delivered())
+                let retry =
+                    UiStateMut(&mut state).finish_delivery(self.authority, receipt.delivered());
+                if retry {
+                    state.dirty = true;
+                }
+                retry
             });
-        if retry {
-            UiStateDirtyMut(&mut world.resource_mut::<UiStateDirty<S>>()).mark(self.entity);
-            if let Some(wake) = world.get_resource::<crate::JobWake>() {
-                wake.0.wake_by_ref();
-            }
+        if retry && let Some(wake) = world.get_resource::<crate::JobWake>() {
+            wake.0.wake_by_ref();
         }
     }
 }

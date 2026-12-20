@@ -146,39 +146,56 @@ fn refresh_on_mcp_change(
 }
 
 fn invalidate(
-    credentials: Query<(Entity, Ref<McpCredentials>)>,
-    mut version: ResMut<McpObservationVersion>,
+    mut credentials: Query<(
+        Entity,
+        Ref<McpCredentials>,
+        Option<&mut McpObservationVersion>,
+    )>,
     mut states: Query<&mut McpPageState>,
 ) {
-    if !version.valid {
-        return;
-    }
-    if credentials.single().is_ok_and(|(owner, source)| {
-        Some(owner) == version.owner && Some(source.last_changed()) == version.source_tick
-    }) {
-        return;
-    }
-    version.valid = false;
+    let valid_owner = match credentials.single_mut() {
+        Ok((owner, source, Some(mut version))) => {
+            if version.valid && version.source_tick != Some(source.last_changed()) {
+                version.valid = false;
+            }
+            version.valid.then_some(owner)
+        }
+        Ok((_, _, None)) => None,
+        Err(_) => {
+            for (_, _, version) in &mut credentials {
+                if let Some(mut version) = version {
+                    version.valid = false;
+                }
+            }
+            None
+        }
+    };
     for mut state in &mut states {
-        state.loaded = false;
+        if state.loaded && state.owner != valid_owner {
+            state.loaded = false;
+        }
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn start(
     requests: Query<(Entity, &PendingMcpSnapshot)>,
-    credentials: Query<(
+    mut credentials: Query<(
         Entity,
         Ref<McpCredentials>,
         Option<&vmux_ecs::profile::ProfileDirectories>,
+        Option<&mut McpObservationVersion>,
     )>,
-    mut version: ResMut<McpObservationVersion>,
     mut states: Query<&mut McpPageState>,
     mut commands: Commands,
 ) {
-    let Ok((owner, credentials, directories)) = credentials.single() else {
-        version.valid = false;
-        version.owner = None;
-        version.source_tick = None;
+    let Ok((owner, credentials, directories, mut version)) = credentials.single_mut() else {
+        for (_, _, _, version) in &mut credentials {
+            if let Some(mut version) = version {
+                version.valid = false;
+                version.source_tick = None;
+            }
+        }
         for (target, request) in &requests {
             if let Ok(mut state) = states.get_mut(target) {
                 state.loading = false;
@@ -198,6 +215,8 @@ fn start(
         }
         return;
     };
+    let mut next_sequence = version.as_deref().map_or(0, |v| v.next);
+    let mut spawned_any = false;
     for (target, request) in &requests {
         commands.entity(target).remove::<PendingMcpSnapshot>();
         let Ok(mut state) = states.get_mut(target) else {
@@ -207,7 +226,8 @@ fn start(
             continue;
         }
         state.owner = Some(owner);
-        version.next = version.next.wrapping_add(1).max(1);
+        next_sequence = next_sequence.wrapping_add(1).max(1);
+        spawned_any = true;
         let (store, config_dir, profile_dir) = match directories {
             Some(paths) => (
                 ToolStore::new(paths.0.config(), paths.0.home()),
@@ -225,7 +245,7 @@ fn start(
             OperationRetained,
             SnapshotContext {
                 generation: request.generation,
-                sequence: version.next,
+                sequence: next_sequence,
                 owner,
                 source_tick: credentials.last_changed(),
                 result: request.result.clone(),
@@ -237,6 +257,16 @@ fn start(
                 profile_dir,
             },
         ));
+    }
+    if spawned_any {
+        if let Some(ref mut version) = version {
+            version.next = next_sequence;
+        } else {
+            commands.entity(owner).insert(McpObservationVersion {
+                next: next_sequence,
+                ..Default::default()
+            });
+        }
     }
 }
 
@@ -251,14 +281,18 @@ fn cancel(
         Without<Refused>,
     >,
     states: Query<&McpPageState>,
-    credentials: Query<(Entity, Ref<McpCredentials>)>,
-    version: Res<McpObservationVersion>,
+    credentials: Query<(Entity, Ref<McpCredentials>, Option<&McpObservationVersion>)>,
     mut commands: Commands,
 ) {
     for (entity, snapshot, target, state) in &snapshots {
-        let current = credentials.single().is_ok_and(|(owner, source)| {
-            owner == snapshot.owner && source.last_changed() == snapshot.source_tick
+        let single = credentials.single().ok();
+        let current = single.as_ref().is_some_and(|(owner, source, _)| {
+            *owner == snapshot.owner && source.last_changed() == snapshot.source_tick
         });
+        let current_seq = single
+            .as_ref()
+            .and_then(|(_, _, version)| version.as_ref())
+            .map_or(0, |version| version.current);
         let page = target.and_then(|target| states.get(target.entity()).ok());
         let reason = if !current {
             "MCP source Profile was replaced"
@@ -268,7 +302,7 @@ fn cancel(
             "MCP snapshot page was retired"
         } else if !matches!(state, OperationState::Pending | OperationState::Running) {
             "MCP snapshot was canceled"
-        } else if snapshot.sequence < version.current {
+        } else if snapshot.sequence < current_seq {
             "MCP snapshot was superseded"
         } else {
             continue;

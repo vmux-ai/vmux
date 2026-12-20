@@ -1,4 +1,3 @@
-use bevy_ecs::prelude::Resource;
 #[cfg(host)]
 use vmux_api::session::{AssistantBlock, Message};
 
@@ -6,7 +5,6 @@ use vmux_api::session::{AssistantBlock, Message};
 use crate::AgentConversationTitle;
 
 #[vmux_api::contract(Default, Eq)]
-#[derive(Resource)]
 pub struct CatalogSnapshot {
     pub stages: Vec<StageSummary>,
     pub sessions: Vec<SessionSummary>,

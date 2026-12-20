@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use bevy::prelude::*;
 use bevy_cef::core::prelude::WebviewCommittedNavigationEvent;
 use bevy_cef::prelude::{
@@ -14,14 +12,18 @@ use super::{
     PageSnapshotDispatch,
 };
 
-#[derive(Resource, Default)]
-struct CefPendingSnapshots {
-    pending: HashMap<String, (Entity, PageDocRevision)>,
+#[derive(Component)]
+struct CefPendingSnapshot {
+    request_id: String,
+    webview: Entity,
+    doc_revision: PageDocRevision,
 }
 
-#[derive(Resource, Default)]
-struct CefPendingEvals {
-    pending: HashMap<(Entity, i32), String>,
+#[derive(Component)]
+struct CefPendingEval {
+    webview: Entity,
+    message_id: i32,
+    request_id: String,
 }
 
 impl From<(String, CefEvalResultEvent)> for PageEvalCompleted {
@@ -100,19 +102,17 @@ pub(super) struct CefPageBackendPlugin;
 
 impl Plugin for CefPageBackendPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CefPendingSnapshots>()
-            .init_resource::<CefPendingEvals>()
-            .add_systems(
-                Update,
-                (
-                    sync_revisions.before(PageAutomationSet::Prepare),
-                    (dispatch_scripts, dispatch_snapshots, dispatch_evals)
-                        .chain()
-                        .in_set(PageAutomationSet::Dispatch),
-                    (drain_snapshots, drain_evals, drain_console, drain_network)
-                        .in_set(PageAutomationSet::Drain),
-                ),
-            );
+        app.add_systems(
+            Update,
+            (
+                sync_revisions.before(PageAutomationSet::Prepare),
+                (dispatch_scripts, dispatch_snapshots, dispatch_evals)
+                    .chain()
+                    .in_set(PageAutomationSet::Dispatch),
+                (drain_snapshots, drain_evals, drain_console, drain_network)
+                    .in_set(PageAutomationSet::Drain),
+            ),
+        );
     }
 }
 
@@ -165,7 +165,7 @@ fn dispatch_snapshots(
     mut requests: MessageReader<PageSnapshotDispatch>,
     cef_browsers: Option<NonSend<Browsers>>,
     mut dispatched: ResMut<PageDispatchedSnapshots>,
-    mut pending: ResMut<CefPendingSnapshots>,
+    mut commands: Commands,
 ) {
     let Some(cef_browsers) = cef_browsers else {
         return;
@@ -176,10 +176,14 @@ fn dispatch_snapshots(
         }
         if cef_browsers.request_snapshot(&request.webview, &request.request_id) {
             dispatched.claimed.insert(request.request_id.clone());
-            pending.pending.insert(
-                request.request_id.clone(),
-                (request.webview, request.doc_revision),
-            );
+            commands.spawn((
+                ChildOf(request.webview),
+                CefPendingSnapshot {
+                    request_id: request.request_id.clone(),
+                    webview: request.webview,
+                    doc_revision: request.doc_revision,
+                },
+            ));
         }
     }
 }
@@ -188,7 +192,7 @@ fn dispatch_evals(
     mut requests: MessageReader<PageEvalDispatch>,
     cef_browsers: Option<NonSend<Browsers>>,
     mut dispatched: ResMut<PageDispatchedEvals>,
-    mut pending: ResMut<CefPendingEvals>,
+    mut commands: Commands,
 ) {
     let Some(cef_browsers) = cef_browsers else {
         return;
@@ -203,25 +207,35 @@ fn dispatch_evals(
         );
         if let Some(message_id) = cef_browsers.evaluate_js_with_result(&request.webview, &wrapped) {
             dispatched.claimed.insert(request.request_id.clone());
-            pending
-                .pending
-                .insert((request.webview, message_id), request.request_id.clone());
+            commands.spawn((
+                ChildOf(request.webview),
+                CefPendingEval {
+                    webview: request.webview,
+                    message_id,
+                    request_id: request.request_id.clone(),
+                },
+            ));
         }
     }
 }
 
 fn drain_snapshots(
     mut results: MessageReader<SnapshotResult>,
-    mut pending: ResMut<CefPendingSnapshots>,
+    pending: Query<(Entity, &CefPendingSnapshot)>,
     mut completed: MessageWriter<PageSnapshotCompleted>,
+    mut commands: Commands,
 ) {
     for result in results.read() {
-        let doc_revision = pending
-            .pending
-            .remove(&result.request_id)
-            .filter(|(webview, _)| *webview == result.webview)
-            .map(|(_, revision)| revision)
-            .unwrap_or_default();
+        let mut doc_revision = PageDocRevision::default();
+        if let Some((entity, item)) = pending
+            .iter()
+            .find(|(_, item)| item.request_id == result.request_id)
+        {
+            if item.webview == result.webview {
+                doc_revision = item.doc_revision;
+            }
+            commands.entity(entity).try_despawn();
+        }
         completed.write(PageSnapshotCompleted {
             request_id: result.request_id.clone(),
             webview: result.webview,
@@ -233,16 +247,22 @@ fn drain_snapshots(
 
 fn drain_evals(
     receiver: Option<Res<CefEvalResultReceiver>>,
-    mut pending: ResMut<CefPendingEvals>,
+    pending: Query<(Entity, &CefPendingEval)>,
     mut completed: MessageWriter<PageEvalCompleted>,
+    mut commands: Commands,
 ) {
     let Some(receiver) = receiver else {
         return;
     };
     while let Ok(event) = receiver.0.try_recv() {
-        let Some(request_id) = pending.pending.remove(&(event.webview, event.message_id)) else {
+        let Some((entity, item)) = pending
+            .iter()
+            .find(|(_, item)| item.webview == event.webview && item.message_id == event.message_id)
+        else {
             continue;
         };
+        let request_id = item.request_id.clone();
+        commands.entity(entity).try_despawn();
         completed.write(PageEvalCompleted::from((request_id, event)));
     }
 }

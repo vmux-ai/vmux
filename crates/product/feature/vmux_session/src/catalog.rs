@@ -1,6 +1,4 @@
 #[cfg(host)]
-use bevy_app::{App, Plugin, PostUpdate};
-#[cfg(host)]
 use bevy_ecs::prelude::*;
 #[cfg(host)]
 use bevy_ecs::system::SystemParam;
@@ -34,22 +32,7 @@ mod summary;
 mod tests;
 
 #[cfg(host)]
-pub(crate) struct CatalogPlugin;
-
-#[cfg(host)]
-impl Plugin for CatalogPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<CatalogSnapshot>().add_systems(
-            PostUpdate,
-            project
-                .after(crate::model::CanonicalizeSet)
-                .after(crate::plan::PlanSet),
-        );
-    }
-}
-
-#[cfg(host)]
-type SessionCatalog<'w, 's> = Query<
+type SessionCatalogQuery<'w, 's> = Query<
     'w,
     's,
     (
@@ -125,34 +108,40 @@ type ProviderArchives<'w, 's> = Query<
 #[cfg(host)]
 #[derive(SystemParam)]
 pub(crate) struct CatalogSources<'w, 's> {
-    sessions: SessionCatalog<'w, 's>,
+    sessions: SessionCatalogQuery<'w, 's>,
     linked_sessions: LinkedSessions<'w, 's>,
     stages: StageCatalog<'w, 's>,
     providers: crate::provider::Entries<'w, 's>,
     operations: ArchiveWrites<'w, 's>,
     provider_stages: ProviderStages<'w, 's>,
     provider_archives: ProviderArchives<'w, 's>,
-    provider_tombstones: Res<'w, ProviderSessionTombstones>,
+    tombstones: ProviderSessionTombstones<'w, 's>,
     transcripts: Transcripts<'w, 's>,
 }
 
 #[cfg(host)]
-fn project(
-    mut sources: CatalogSources,
-    mut changes: CatalogChanges,
-    mut catalog: ResMut<CatalogSnapshot>,
-) {
-    if !catalog.is_added()
-        && !sources.providers.is_changed()
-        && !sources.operations.is_changed()
-        && !sources.provider_tombstones.is_changed()
-        && !changes.any()
-    {
-        return;
+#[derive(SystemParam)]
+pub struct SessionCatalog<'w, 's> {
+    sources: CatalogSources<'w, 's>,
+    changes: CatalogChanges<'w, 's>,
+}
+
+#[cfg(host)]
+impl SessionCatalog<'_, '_> {
+    pub fn is_changed(&mut self) -> bool {
+        let providers = self.sources.providers.is_changed();
+        let operations = self.sources.operations.is_changed();
+        let tombstones = self.sources.tombstones.is_changed();
+        let changes = self.changes.any();
+        providers || operations || tombstones || changes
     }
-    let next = sources.snapshot();
-    if *catalog != next {
-        *catalog = next;
+
+    pub fn snapshot(&self) -> CatalogSnapshot {
+        self.sources.snapshot()
+    }
+
+    pub fn loading(&self) -> bool {
+        self.sources.loading()
     }
 }
 
@@ -403,24 +392,17 @@ impl CatalogSources<'_, '_> {
                 None => ArchiveState::Active(at.0),
             });
         let key = ProviderSessionKey::new(session.kind.clone(), session.id.clone());
-        if linked_families.contains(&(AgentFamily::of(&session.agent.0), session.id.0.clone()))
-            || crate::ProviderSessionTombstonesOps(&self.provider_tombstones)
-                .contains_family(&AgentFamily::of(&session.agent.0), &session.id.0)
+        let family = AgentFamily::of(&session.agent.0);
+        if self.tombstones.contains_family(&family, &session.id.0)
+            || linked_families.contains(&(family, session.id.0.clone()))
         {
             return None;
         }
         let provider_updated_at = session.source_updated_at();
-        let stage_override =
-            provider_stages
-                .get(&key)
-                .filter(|(_, changed_at, source_updated_at)| {
-                    let source_updated_at = if *source_updated_at == 0 {
-                        *changed_at
-                    } else {
-                        *source_updated_at
-                    };
-                    source_updated_at >= provider_updated_at
-                });
+        let stage_override = provider_stages.get(&key).filter(|(_, changed, updated)| {
+            let effective = if *updated == 0 { *changed } else { *updated };
+            effective >= provider_updated_at
+        });
         let stage = stage_override
             .map(|(stage, _, _)| stage.clone())
             .unwrap_or_else(|| default_stage.to_string());

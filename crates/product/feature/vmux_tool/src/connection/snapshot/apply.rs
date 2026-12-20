@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
@@ -143,10 +143,10 @@ fn materialize(
     )>,
     catalog: Query<(Entity, Ref<McpCatalogServer>)>,
     extras: Query<Entity, With<McpConfiguredServer>>,
-    mut version: ResMut<McpObservationVersion>,
+    mut versions: Query<&mut McpObservationVersion>,
     mut commands: Commands,
 ) {
-    let mut latest = version.current;
+    let mut latest_by_owner = HashMap::<Entity, u64>::new();
     for (entity, snapshot, manifest, refused) in &snapshots {
         if refused || manifest.0.is_err() {
             continue;
@@ -156,7 +156,9 @@ fn materialize(
         }) {
             continue;
         }
-        latest = latest.max(snapshot.sequence);
+        let base = versions.get(snapshot.owner).map_or(0, |v| v.current);
+        let entry = latest_by_owner.entry(snapshot.owner).or_insert(base);
+        *entry = (*entry).max(snapshot.sequence);
     }
     for (entity, snapshot, manifest, refused) in &snapshots {
         if reads.iter().any(|(parent, _, facts, _)| {
@@ -165,6 +167,7 @@ fn materialize(
             continue;
         }
         commands.entity(entity).remove::<Reading>().insert(Ready);
+        let latest = latest_by_owner.get(&snapshot.owner).copied().unwrap_or(0);
         if refused || snapshot.sequence < latest {
             continue;
         }
@@ -216,10 +219,20 @@ fn materialize(
                 },
             ));
         }
-        version.current = snapshot.sequence;
-        version.owner = Some(snapshot.owner);
-        version.source_tick = Some(snapshot.source_tick);
-        version.valid = true;
+        if let Ok(mut version) = versions.get_mut(snapshot.owner) {
+            version.current = snapshot.sequence;
+            version.source_tick = Some(snapshot.source_tick);
+            version.valid = true;
+        } else {
+            commands
+                .entity(snapshot.owner)
+                .try_insert(McpObservationVersion {
+                    next: snapshot.sequence,
+                    current: snapshot.sequence,
+                    source_tick: Some(snapshot.source_tick),
+                    valid: true,
+                });
+        }
     }
 }
 
@@ -246,7 +259,7 @@ fn finish(
         Has<CredentialReadRequest>,
     )>,
     mut states: Query<&mut McpPageState>,
-    mut version: ResMut<McpObservationVersion>,
+    mut versions: Query<&mut McpObservationVersion>,
     mut commands: Commands,
 ) {
     for (entity, snapshot, manifest, refused, target) in &snapshots {
@@ -260,24 +273,37 @@ fn finish(
             (_, Some(manifest)) => manifest.0.as_ref().map(|_| ()).map_err(Clone::clone),
             _ => Err("MCP snapshot has no manifest".into()),
         };
-        if refused.is_none() && result.is_err() && snapshot.sequence >= version.current {
-            version.current = snapshot.sequence;
-            version.owner = Some(snapshot.owner);
-            version.source_tick = Some(snapshot.source_tick);
-            version.valid = false;
+        if refused.is_none() && result.is_err() {
+            if let Ok(mut version) = versions.get_mut(snapshot.owner) {
+                if snapshot.sequence >= version.current {
+                    version.current = snapshot.sequence;
+                    version.source_tick = Some(snapshot.source_tick);
+                    version.valid = false;
+                }
+            } else {
+                commands
+                    .entity(snapshot.owner)
+                    .try_insert(McpObservationVersion {
+                        next: snapshot.sequence,
+                        current: snapshot.sequence,
+                        source_tick: Some(snapshot.source_tick),
+                        valid: false,
+                    });
+            }
         }
         for mut state in &mut states {
             if state.owner == Some(snapshot.owner) {
                 state.set_changed();
             }
         }
+        let valid_owner = versions.get(snapshot.owner).is_ok_and(|v| v.valid);
         if let Some(target) = target
             && let Ok(mut state) = states.get_mut(target.entity())
             && state.generation == snapshot.generation
         {
             state.loading = false;
             state.pending = false;
-            state.loaded = result.is_ok() && version.valid && version.owner == Some(snapshot.owner);
+            state.loaded = result.is_ok() && valid_owner;
             let completion = match &result {
                 Ok(()) => snapshot.result.clone(),
                 Err(error) => Some(McpCompletion {

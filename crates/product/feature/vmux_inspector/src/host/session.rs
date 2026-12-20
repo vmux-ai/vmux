@@ -19,8 +19,8 @@ use vmux_inspect::{
     MUTATION_BUILD_ENABLED,
 };
 
-use super::service_bridge::{RuntimeScope, ServiceRuntimeCatalog};
-use super::socket_bridge::ExternalRuntimeCatalog;
+use super::service_bridge::{RuntimeScope, ServiceProbeState};
+use super::socket_bridge::{RuntimeTarget, SocketDiscoveryConfig};
 use crate::{
     DebugRoute, InspectorFilterRequest, InspectorRefreshRequest, InspectorSelectEntityRequest,
     InspectorSelectPluginRequest, InspectorSelectResourceRequest, InspectorSelectRuntimeRequest,
@@ -97,8 +97,9 @@ pub(crate) struct InspectorSession {
 
 #[derive(SystemParam)]
 pub(crate) struct InspectorSessions<'w, 's> {
-    pub(crate) service: ResMut<'w, ServiceRuntimeCatalog>,
-    pub(crate) external: ResMut<'w, ExternalRuntimeCatalog>,
+    pub(crate) service_probe: ResMut<'w, ServiceProbeState>,
+    pub(crate) socket_config: ResMut<'w, SocketDiscoveryConfig>,
+    pub(crate) targets: Query<'w, 's, &'static RuntimeTarget>,
     pub(crate) sessions: Query<'w, 's, &'static mut InspectorSession>,
 }
 
@@ -116,20 +117,12 @@ impl InspectorSessions<'_, '_> {
         session.dirty = true;
     }
 
-    pub(crate) fn is_remote(session: &InspectorSession, catalog: &ServiceRuntimeCatalog) -> bool {
-        catalog.target.as_ref().is_some_and(|row| {
-            !session.active_runtime.is_empty() && row.id == session.active_runtime
-        })
-    }
-
-    pub(crate) fn is_external(
-        session: &InspectorSession,
-        service: &ServiceRuntimeCatalog,
-        external: &ExternalRuntimeCatalog,
-    ) -> bool {
-        Self::is_remote(session, service)
-            || external.sockets.contains_key(&session.active_runtime)
-            || external.offline.contains_key(&session.active_runtime)
+    pub(crate) fn is_external(&self, session: &InspectorSession) -> bool {
+        !session.active_runtime.is_empty()
+            && self
+                .targets
+                .iter()
+                .any(|target| target.0.id == session.active_runtime)
     }
 }
 
@@ -269,6 +262,10 @@ fn on_select_runtime(
     event: On<UiEvent<InspectorSelectRuntimeRequest>>,
     mut sessions: InspectorSessions,
 ) {
+    let is_external = sessions
+        .targets
+        .iter()
+        .any(|target| target.0.id == event.payload.runtime_id);
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.active_runtime = event.payload.runtime_id.clone();
         session.runtime_generation = session.runtime_generation.wrapping_add(1);
@@ -290,20 +287,22 @@ fn on_select_runtime(
         session.compare_after = None;
         session.compare_live = false;
         session.status_error = None;
-        session.remote_refresh_needed =
-            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
+        session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
 }
 
 fn on_filter(event: On<UiEvent<InspectorFilterRequest>>, mut sessions: InspectorSessions) {
+    let is_external = sessions
+        .sessions
+        .get(event.event_target())
+        .is_ok_and(|session| sessions.is_external(session));
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.search = event.payload.search.clone();
         session.component_filter = event.payload.component_filter.clone();
         session.plugin_owner = event.payload.plugin_owner.clone();
         session.offset = event.payload.offset;
-        session.remote_refresh_needed =
-            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
+        session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
 }
@@ -322,12 +321,15 @@ fn on_select_entity(
     event: On<UiEvent<InspectorSelectEntityRequest>>,
     mut sessions: InspectorSessions,
 ) {
+    let is_external = sessions
+        .sessions
+        .get(event.event_target())
+        .is_ok_and(|session| sessions.is_external(session));
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_entity = event.payload.entity;
         session.selected_resource = None;
         session.resource_detail = None;
-        session.remote_refresh_needed =
-            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
+        session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
 }
@@ -336,23 +338,29 @@ fn on_select_resource(
     event: On<UiEvent<InspectorSelectResourceRequest>>,
     mut sessions: InspectorSessions,
 ) {
+    let is_external = sessions
+        .sessions
+        .get(event.event_target())
+        .is_ok_and(|session| sessions.is_external(session));
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.selected_resource = event.payload.resource_name.clone();
         session.selected_entity = None;
         session.entity_detail = None;
-        session.remote_refresh_needed =
-            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
+        session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
 }
 
 fn on_refresh(event: On<UiEvent<InspectorRefreshRequest>>, mut sessions: InspectorSessions) {
-    sessions.service.probed = false;
-    sessions.external.probed = false;
+    sessions.service_probe.probed = false;
+    sessions.socket_config.probed = false;
+    let is_external = sessions
+        .sessions
+        .get(event.event_target())
+        .is_ok_and(|session| sessions.is_external(session));
     if let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) {
         session.status_error = None;
-        session.remote_refresh_needed =
-            InspectorSessions::is_external(&session, &sessions.service, &sessions.external);
+        session.remote_refresh_needed = is_external;
         session.dirty = true;
     }
 }
@@ -471,22 +479,9 @@ fn publish_projections(
             session.dirty = true;
         }
         let mut runtimes = projection.runtimes.clone();
-        if let Some(service) = &scope.service.target
-            && !runtimes.iter().any(|row| row.id == service.id)
-        {
-            runtimes.push(service.clone());
-        }
-        for (row, _) in scope.external.sockets.values() {
+        for row in scope.external_runtimes() {
             if !runtimes.iter().any(|existing| existing.id == row.id) {
-                runtimes.push(row.clone());
-            }
-        }
-        for offline in scope.external.offline.values() {
-            if !runtimes
-                .iter()
-                .any(|existing| existing.id == offline.runtime.id)
-            {
-                runtimes.push(offline.runtime.clone());
+                runtimes.push(row);
             }
         }
         let url = metadata

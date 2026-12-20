@@ -17,7 +17,7 @@ use vmux_feature::settings::{RawRonFields, SettingsRegistry};
 
 use super::save::{SettingsSavePlugin, SettingsSaveSet};
 use super::{
-    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsRonLoader,
+    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsLoadOutcome, SettingsLoadSet,
 };
 use crate::schema::{FieldSpec, SectionSpec};
 
@@ -184,11 +184,7 @@ fn load_settings(world: &mut World) {
             {
                 *hash = LastSelfWriteHash::from(source.as_bytes());
             }
-            let loader = SettingsRonLoader {
-                source,
-                defaults: defaults.clone(),
-            };
-            match loader.parse(&registry) {
+            match SettingsLoadOutcome::parse(&registry, &defaults, &source) {
                 Ok(outcome) => {
                     values = outcome.values;
                     extra_ron = outcome.extra_ron;
@@ -259,7 +255,7 @@ fn reload_settings_on_change(world: &mut World) {
     if world
         .get::<SettingsSaveDebounce>(runtime_entity)
         .is_some_and(|pending| pending.due.is_some())
-        || !SettingsRonLoader::watch_matches(&path, &events)
+        || !SettingsLoadOutcome::watch_matches(&path, &events)
     {
         return;
     }
@@ -282,12 +278,9 @@ fn reload_settings_on_change(world: &mut World) {
         .get_resource::<SettingsRegistry>()
         .cloned()
         .unwrap_or_default();
-    let Ok(outcome) = (SettingsRonLoader {
-        source: text,
-        defaults,
-    })
-    .parse(&registry)
-    .inspect_err(|e| warn!("Settings reload failed (parse error): {e}")) else {
+    let Ok(outcome) = SettingsLoadOutcome::parse(&registry, &defaults, &text)
+        .inspect_err(|e| warn!("Settings reload failed (parse error): {e}"))
+    else {
         return;
     };
     info!("Settings reloaded from {}", path.display());

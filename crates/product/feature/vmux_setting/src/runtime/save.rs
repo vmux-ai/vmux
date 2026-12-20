@@ -9,7 +9,7 @@ use super::persistence::{
     LastSelfWriteHash, SettingsFileLocation, SettingsPersistenceSet, SettingsSaveDebounce,
     SettingsSaveRequest, SettingsWriteRequest,
 };
-use super::{SettingsDefaults, SettingsDocument, SettingsSparseEncoder};
+use super::{SettingsDefaults, SettingsDocument, SettingsSparseCodec};
 
 pub(super) struct SettingsSaveWake;
 
@@ -55,9 +55,7 @@ fn flush(
         Has<Deadline<SettingsSaveWake>>,
     )>,
     clock: Res<Clock>,
-    registry: Res<SettingsRegistry>,
-    document: Res<SettingsDocument>,
-    defaults: Res<SettingsDefaults>,
+    codec: SettingsSparseCodec,
     mut writes: MessageWriter<SettingsWriteRequest>,
     mut commands: Commands,
 ) {
@@ -77,12 +75,7 @@ fn flush(
     commands
         .entity(debounce.0)
         .remove::<Deadline<SettingsSaveWake>>();
-    let encoder = SettingsSparseEncoder {
-        values: document.values.clone(),
-        defaults: defaults.values.clone(),
-        extra_ron: document.extra_ron.clone(),
-    };
-    match encoder.encode(&registry) {
+    match codec.encode() {
         Ok(ron_bytes) => {
             writes.write(SettingsWriteRequest { ron_bytes });
         }
@@ -132,18 +125,14 @@ fn flush_on_exit(world: &mut World) {
         .get_resource::<SettingsDefaults>()
         .map(|d| d.values.clone())
         .unwrap_or_default();
-    let encoder = SettingsSparseEncoder {
-        values,
-        defaults,
-        extra_ron,
-    };
-    let ron_bytes = match encoder.encode(&registry) {
-        Ok(ron_bytes) => ron_bytes,
-        Err(error) => {
-            warn!("settings: exit save serialize failed: {error}");
-            return;
-        }
-    };
+    let ron_bytes =
+        match SettingsSparseCodec::encode_from(&registry, &values, &defaults, &extra_ron) {
+            Ok(ron_bytes) => ron_bytes,
+            Err(error) => {
+                warn!("settings: exit save serialize failed: {error}");
+                return;
+            }
+        };
     let Some(path) = world
         .query::<&SettingsFileLocation>()
         .iter(world)

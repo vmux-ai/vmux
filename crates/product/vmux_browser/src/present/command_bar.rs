@@ -1,4 +1,4 @@
-use super::frame::{FrameSyncMemory, WindowedFrameRect};
+use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::{CommandBarRoute, NATIVE_COMMAND_BAR_ROUTE};
 #[cfg(target_os = "macos")]
 use crate::native_bridge::CommandBarPointerEvent;
@@ -106,12 +106,22 @@ impl CommandBarWindowedFrame {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct CommandBarWindowedSync<'w> {
+struct CommandBarWindowedSync<'w, 's> {
     browsers: NonSend<'w, Browsers>,
-    memory: ResMut<'w, FrameSyncMemory>,
+    commands: Commands<'w, 's>,
 }
 
-impl CommandBarWindowedSync<'_> {
+impl CommandBarWindowedSync<'_, '_> {
+    fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {
+        if open && !was_open {
+            self.commands.entity(entity).insert(CommandBarWindowedOpen);
+        } else if !open && was_open {
+            self.commands
+                .entity(entity)
+                .remove::<CommandBarWindowedOpen>();
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sync_view(
         &mut self,
@@ -120,6 +130,7 @@ impl CommandBarWindowedSync<'_> {
         scale: f32,
         owns_input: bool,
         render_hidden: bool,
+        was_open: bool,
         native_size: Option<&CommandBarNativeSize>,
         size_changed: bool,
     ) {
@@ -154,7 +165,7 @@ impl CommandBarWindowedSync<'_> {
                 scale,
             );
             self.browsers.set_windowed_hidden(&entity, false);
-            self.memory.command_bar_open = false;
+            self.set_open(entity, was_open, false);
             return;
         }
         CommandBarWindowedFrame::publish_route(owns_input, Some(frame), scale);
@@ -180,13 +191,14 @@ impl CommandBarWindowedSync<'_> {
         self.browsers.set_windowed_hidden(&entity, false);
         self.browsers.raise_windowed_to_front(&entity);
         self.browsers.set_windowed_focus(&entity, true);
-        if !self.memory.command_bar_open || size_changed {
+        if !was_open || size_changed {
             self.browsers.nudge_windowed_repaint(&entity);
-            self.memory.command_bar_open = true;
+            self.set_open(entity, was_open, true);
         }
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn sync_windowed(
     mut sync: CommandBarWindowedSync,
     modal_q: Query<
@@ -197,6 +209,7 @@ fn sync_windowed(
             Has<KeyboardOwner>,
             Has<WebviewWindowed>,
             Has<vmux_ecs::overlay::OverlayShownInline>,
+            Has<CommandBarWindowedOpen>,
             Option<&HostWindow>,
             Option<&CommandBarNativeSize>,
         ),
@@ -213,12 +226,12 @@ fn sync_windowed(
         has_keyboard_target,
         is_windowed,
         shown_inline,
+        was_open,
         host_window,
         native_size,
     )) = modal_q.single()
     else {
         CommandBarWindowedFrame::publish_route(false, None, 1.0);
-        sync.memory.command_bar_open = false;
         return;
     };
     if shown_inline {
@@ -227,7 +240,7 @@ fn sync_windowed(
             sync.browsers.set_windowed_focus(&entity, false);
             sync.browsers.set_windowed_hidden(&entity, true);
         }
-        sync.memory.command_bar_open = false;
+        sync.set_open(entity, was_open, false);
         return;
     }
     let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
@@ -240,7 +253,7 @@ fn sync_windowed(
             sync.browsers.set_windowed_focus(&entity, false);
             sync.browsers.set_windowed_hidden(&entity, true);
         }
-        sync.memory.command_bar_open = false;
+        sync.set_open(entity, was_open, false);
         return;
     }
     if !sync.browsers.has_browser(entity) {
@@ -267,7 +280,7 @@ fn sync_windowed(
                 height_px: size.shell_height * scale,
             });
         CommandBarWindowedFrame::publish_route(owns_input, frame, scale);
-        sync.memory.command_bar_open = open;
+        sync.set_open(entity, was_open, open);
         return;
     }
     sync.sync_view(
@@ -276,6 +289,7 @@ fn sync_windowed(
         scale,
         owns_input,
         render_hidden,
+        was_open,
         native_size,
         native_size_changed.contains(entity),
     );
