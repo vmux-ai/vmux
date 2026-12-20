@@ -124,24 +124,17 @@ impl MenuSpawner<'_, '_> {
                 parent = if let Some(&existing) = submenus.get(&key) {
                     existing
                 } else {
-                    let message_id = CommandGroupId::resolve(
-                        index,
-                        segment,
-                        &definition.group_message_ids,
-                        english,
-                    )
-                    .map(|id| id.0);
-                    let title = message_id
-                        .as_deref()
-                        .map(|id| state.locale.translate(id))
-                        .unwrap_or_else(|| segment.to_string());
-                    let entity = self
-                        .commands
-                        .spawn((Submenu::new(title), ChildOf(parent)))
-                        .id();
+                    let explicit = &definition.group_message_ids;
+                    let message_id = CommandGroupId::resolve(index, segment, explicit, english);
+                    let title = match &message_id {
+                        Some(id) => state.locale.translate(&id.0),
+                        None => segment.to_string(),
+                    };
+                    let mut submenu = self.commands.spawn((Submenu::new(title), ChildOf(parent)));
                     if let Some(id) = message_id {
-                        self.commands.entity(entity).insert(LocalizedSubmenu(id));
+                        submenu.insert(LocalizedSubmenu(id.0));
                     }
+                    let entity = submenu.id();
                     submenus.insert(key, entity);
                     entity
                 };
