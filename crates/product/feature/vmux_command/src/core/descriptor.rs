@@ -280,46 +280,6 @@ impl CommandDefinitionOps<'_> {
     }
 }
 
-pub struct CommandGroupId(pub String);
-
-impl CommandGroupId {
-    pub fn resolve(
-        index: usize,
-        segment: &str,
-        explicit: &[String],
-        locale: &Locale,
-    ) -> Option<Self> {
-        if let Some(id) = explicit
-            .get(index)
-            .map(String::as_str)
-            .map(str::trim)
-            .filter(|id| !id.is_empty())
-        {
-            return Some(Self(id.to_string()));
-        }
-        let kebab = segment
-            .split_whitespace()
-            .map(str::to_ascii_lowercase)
-            .collect::<Vec<_>>()
-            .join("-");
-        let primary = if index == 0 {
-            format!("menu-{kebab}")
-        } else {
-            format!("command-group-{kebab}")
-        };
-        if locale.translate(&primary) != primary {
-            return Some(Self(primary));
-        }
-        if index > 0 {
-            let fallback = format!("menu-{kebab}");
-            if locale.translate(&fallback) != fallback {
-                return Some(Self(fallback));
-            }
-        }
-        None
-    }
-}
-
 struct CommandBindings(Vec<Binding>);
 
 impl From<&CommandDefinition> for CommandBindings {

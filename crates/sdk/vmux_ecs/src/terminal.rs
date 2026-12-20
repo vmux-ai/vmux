@@ -1,8 +1,6 @@
 use bevy_ecs::prelude::{Component, Entity, Message, ReflectComponent};
 use bevy_reflect::Reflect;
 
-pub const TERMINAL_PAGE_URL: &str = "vmux://terminal/";
-
 #[cfg(feature = "ui")]
 pub type TerminalUiStateUpdates = super::UiState<crate::event::TerminalUiState>;
 

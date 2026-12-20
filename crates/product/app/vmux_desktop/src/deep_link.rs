@@ -209,7 +209,7 @@ mod tests {
     #[derive(Resource, Default)]
     struct CapturedDeepLinks(Vec<DeepLinkIntent>);
 
-    fn capture_deep_link(trigger: On<DeepLinkReceived>, mut captured: ResMut<CapturedDeepLinks>) {
+    fn capture(trigger: On<DeepLinkReceived>, mut captured: ResMut<CapturedDeepLinks>) {
         captured.0.push(trigger.0.clone());
     }
 
@@ -217,7 +217,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ShowAllWindowsRequest>()
             .init_resource::<CapturedDeepLinks>()
-            .add_observer(capture_deep_link)
+            .add_observer(capture)
             .add_plugins(DeepLinkPlugin);
         app
     }

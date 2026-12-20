@@ -3,8 +3,7 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_command::{
-    BindCommands, CommandDefinition, CommandDefinitionOps, CommandGroupId, CommandShortcutsOps,
-    ResolvedLocale,
+    BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps, ResolvedLocale,
 };
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
@@ -100,57 +99,6 @@ impl MenuSpawner<'_, '_> {
         #[cfg(not(feature = "tray"))]
         let _ = app_menu;
     }
-
-    fn spawn_command_menus(
-        &mut self,
-        bar: Entity,
-        state: &OsMenuState,
-        definitions: &Query<(Entity, &CommandDefinition)>,
-        english: &Locale,
-    ) {
-        let mut submenus = HashMap::<(Entity, String), Entity>::new();
-        for (command_entity, definition) in definitions {
-            if definition.hidden || !definition.native_menu {
-                continue;
-            }
-            let mut parent = bar;
-            let mut has_group = false;
-            for (index, segment) in definition.group.split(" > ").enumerate() {
-                if segment.is_empty() {
-                    continue;
-                }
-                has_group = true;
-                let key = (parent, segment.to_string());
-                parent = if let Some(&existing) = submenus.get(&key) {
-                    existing
-                } else {
-                    let explicit = &definition.group_message_ids;
-                    let message_id = CommandGroupId::resolve(index, segment, explicit, english);
-                    let title = match &message_id {
-                        Some(id) => state.locale.translate(&id.0),
-                        None => segment.to_string(),
-                    };
-                    let mut submenu = self.commands.spawn((Submenu::new(title), ChildOf(parent)));
-                    if let Some(id) = message_id {
-                        submenu.insert(LocalizedSubmenu(id.0));
-                    }
-                    let entity = submenu.id();
-                    submenus.insert(key, entity);
-                    entity
-                };
-            }
-            if !has_group {
-                continue;
-            }
-            let mut entry = Entry::new(MenuLabels(state).localized_command_leaf(definition), true)
-                .with_id(&definition.id);
-            if let Some(accelerator) = CommandShortcutsOps(definition).native_menu_accelerator() {
-                entry = entry.with_accelerator(accelerator);
-            }
-            self.commands
-                .spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
-        }
-    }
 }
 
 fn setup(
@@ -171,7 +119,77 @@ fn setup(
         .spawn((Name::new("Application menu bar"), MenuBar))
         .id();
     spawner.spawn_application_menu(bar, &state);
-    spawner.spawn_command_menus(bar, &state, &definitions, &english);
+
+    let mut submenus = HashMap::<(Entity, String), Entity>::new();
+    for (command_entity, definition) in &definitions {
+        if definition.hidden || !definition.native_menu {
+            continue;
+        }
+        let mut parent = bar;
+        let mut has_group = false;
+        for (index, segment) in definition.group.split(" > ").enumerate() {
+            if segment.is_empty() {
+                continue;
+            }
+            has_group = true;
+            let key = (parent, segment.to_string());
+            parent = if let Some(&existing) = submenus.get(&key) {
+                existing
+            } else {
+                let mut message_id = definition
+                    .group_message_ids
+                    .get(index)
+                    .map(|id| id.trim())
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_string);
+                if message_id.is_none() {
+                    let kebab = segment
+                        .split_whitespace()
+                        .map(str::to_ascii_lowercase)
+                        .collect::<Vec<_>>()
+                        .join("-");
+                    let primary = if index == 0 {
+                        format!("menu-{kebab}")
+                    } else {
+                        format!("command-group-{kebab}")
+                    };
+                    if english.translate(&primary) != primary {
+                        message_id = Some(primary);
+                    } else if index > 0 {
+                        let fallback = format!("menu-{kebab}");
+                        if english.translate(&fallback) != fallback {
+                            message_id = Some(fallback);
+                        }
+                    }
+                }
+                let title = match &message_id {
+                    Some(id) => state.locale.translate(id),
+                    None => segment.to_string(),
+                };
+                let mut submenu = spawner
+                    .commands
+                    .spawn((Submenu::new(title), ChildOf(parent)));
+                if let Some(id) = message_id {
+                    submenu.insert(LocalizedSubmenu(id));
+                }
+                let entity = submenu.id();
+                submenus.insert(key, entity);
+                entity
+            };
+        }
+        if !has_group {
+            continue;
+        }
+        let mut entry = Entry::new(MenuLabels(&state).localized_command_leaf(definition), true)
+            .with_id(&definition.id);
+        if let Some(accelerator) = CommandShortcutsOps(definition).native_menu_accelerator() {
+            entry = entry.with_accelerator(accelerator);
+        }
+        spawner
+            .commands
+            .spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
+    }
+
     spawner.commands.spawn((
         Submenu::standard_edit(state.locale.translate("menu-edit")),
         LocalizedSubmenu("menu-edit".to_string()),

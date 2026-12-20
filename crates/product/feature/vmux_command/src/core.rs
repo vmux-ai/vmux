@@ -12,7 +12,7 @@ pub use shortcut::{
     Modifiers, ResolvedKey, Shortcut, Source, When,
 };
 
-pub use descriptor::{CommandArguments, CommandDefinitionOps, CommandGroupId, CommandShortcutsOps};
+pub use descriptor::{CommandArguments, CommandDefinitionOps, CommandShortcutsOps};
 
 pub(crate) mod definition;
 pub(crate) mod descriptor;
