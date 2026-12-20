@@ -55,7 +55,16 @@ jobs:
           base, version = sys.argv[1], sys.argv[2]
           old = f"version = \"={base}\""
           new = f"version = \"={version}\""
-          for manifest in [pathlib.Path("Cargo.toml"), *pathlib.Path("crates").glob("*/*/Cargo.toml"), *pathlib.Path("patches").glob("*/Cargo.toml"), pathlib.Path("examples/Cargo.toml")]:
+          manifests = [
+              pathlib.Path("Cargo.toml"),
+              *(
+                  p
+                  for root in ("crates", "patches", "examples")
+                  for p in pathlib.Path(root).rglob("Cargo.toml")
+                  if "target" not in p.parts
+              ),
+          ]
+          for manifest in manifests:
               if not manifest.is_file():
                   continue
               text = manifest.read_text()
