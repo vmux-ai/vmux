@@ -359,16 +359,32 @@ impl PrefixDispatch<'_, '_> {
         }
         let prefix_combo = KeyCombo::from(prefix);
         if self.bindings.1.repeating {
-            if just_pressed.contains(&prefix_combo) {
+            let mut matched_repeat: Option<vmux_command::ChordMatch> = None;
+            let mut rearmed_prefix = false;
+            for pressed in just_pressed {
+                if *pressed == prefix_combo {
+                    rearmed_prefix = true;
+                    continue;
+                }
+                if self.bindings.0.repeat_timeout_ms > 0
+                    && let Some(matched) =
+                        ChordLookup::from((&*self.bindings.0, prefix_combo, *pressed)).0
+                    && matched.repeatable
+                {
+                    if matched_repeat.is_none() {
+                        matched_repeat = Some(matched);
+                    }
+                    continue;
+                }
+                self.clear();
+                return false;
+            }
+            if rearmed_prefix {
                 self.bindings.1.accepted = Some((prefix, now));
                 self.bindings.1.repeating = false;
                 return true;
             }
-            if let Some(matched) = just_pressed.iter().find_map(|pressed| {
-                ChordLookup::from((&*self.bindings.0, prefix_combo, *pressed)).0
-            }) && matched.repeatable
-                && self.bindings.0.repeat_timeout_ms > 0
-            {
+            if let Some(matched) = matched_repeat {
                 self.invocations.write(vmux_command::CommandInvocation::new(
                     caller,
                     matched.command,

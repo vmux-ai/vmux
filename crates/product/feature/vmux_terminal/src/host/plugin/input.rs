@@ -19,7 +19,7 @@ pub(super) struct TerminalInputPlugin;
 
 impl Plugin for TerminalInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, initialize_state)
+        app.add_systems(PreUpdate, (initialize_state, clear_shortcuts_on_blur))
             .add_systems(Update, format_url.after(PidIndexSet))
             .add_plugins((MousePlugin, LinkPlugin, ProcessControlPlugin))
             .add_observer(term_key);
@@ -61,6 +61,35 @@ fn initialize_state(terminals: Query<Entity, Added<Terminal>>, mut commands: Com
             TerminalShortcutState::default(),
             TerminalMouseState::default(),
         ));
+    }
+}
+
+fn clear_shortcuts_on_blur(
+    windows: Query<(&Window, Has<vmux_ecs::Active>, Has<vmux_ecs::TuiWindow>)>,
+    mut terminals: Query<&mut TerminalShortcutState, With<Terminal>>,
+) {
+    let mut active_blurred = false;
+    let mut has_non_tui = false;
+    let mut any_focused = false;
+    for (window, active, is_tui) in &windows {
+        if is_tui {
+            continue;
+        }
+        has_non_tui = true;
+        if window.focused {
+            any_focused = true;
+        } else if active {
+            active_blurred = true;
+        }
+    }
+    if !active_blurred && (!has_non_tui || any_focused) {
+        return;
+    }
+    for mut state in &mut terminals {
+        if state.pending_prefix.is_some() || state.repeating {
+            state.pending_prefix = None;
+            state.repeating = false;
+        }
     }
 }
 
@@ -424,5 +453,38 @@ mod tests {
                 command: None,
             }
         );
+    }
+
+    #[test]
+    fn web_terminal_shortcuts_clear_on_window_blur() {
+        let mut app = App::new();
+        app.add_systems(PreUpdate, clear_shortcuts_on_blur);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), vmux_ecs::Active))
+            .id();
+        let terminal = app
+            .world_mut()
+            .spawn((
+                Terminal,
+                TerminalShortcutState {
+                    pending_prefix: Some((
+                        vmux_command::KeyCombo::parse("Ctrl+b").unwrap(),
+                        Instant::now(),
+                    )),
+                    repeating: true,
+                },
+            ))
+            .id();
+        app.update();
+        let state = app.world().get::<TerminalShortcutState>(terminal).unwrap();
+        assert!(state.pending_prefix.is_some());
+        assert!(state.repeating);
+
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        app.update();
+        let state = app.world().get::<TerminalShortcutState>(terminal).unwrap();
+        assert!(state.pending_prefix.is_none());
+        assert!(!state.repeating);
     }
 }

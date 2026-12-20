@@ -83,6 +83,17 @@ pub struct ProcessMode {
     pub focus_reporting: bool,
 }
 
+impl From<(TermMode, bool)> for ProcessMode {
+    fn from((mode, copy_mode): (TermMode, bool)) -> Self {
+        Self {
+            mouse_capture: mode.intersects(TermMode::MOUSE_MODE),
+            copy_mode,
+            alt_screen: mode.contains(TermMode::ALT_SCREEN),
+            focus_reporting: mode.contains(TermMode::FOCUS_IN_OUT),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProcessCommandLifecycle {
     Started,
@@ -110,7 +121,7 @@ impl ProcessSnapshot {
 }
 
 #[derive(Component, Default)]
-pub(crate) struct ProcessTerminalMode(Option<ProcessMode>);
+pub(crate) struct ProcessTerminalMode(pub(crate) Option<ProcessMode>);
 
 pub(crate) struct TerminalModeBroadcaster<'a>(pub(crate) &'a mut ProcessTerminalMode);
 
@@ -121,12 +132,7 @@ impl TerminalModeBroadcaster<'_> {
         copy_mode: bool,
         updates: &broadcast::Sender<ProcessUpdate>,
     ) {
-        let current = ProcessMode {
-            mouse_capture: mode.intersects(TermMode::MOUSE_MODE),
-            copy_mode,
-            alt_screen: mode.contains(TermMode::ALT_SCREEN),
-            focus_reporting: mode.contains(TermMode::FOCUS_IN_OUT),
-        };
+        let current = ProcessMode::from((mode, copy_mode));
         if self.0.0 != Some(current) {
             self.0.0 = Some(current);
             let _ = updates.send(ProcessUpdate::Mode(current));

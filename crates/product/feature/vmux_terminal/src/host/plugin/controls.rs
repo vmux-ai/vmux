@@ -213,49 +213,41 @@ fn send_prefix(
                 ..Default::default()
             },
         });
+    let label = leader.key_label();
     let base = if leader.modifiers.ctrl {
-        let ctrl_keys = [
-            (KeyCode::KeyA, 0x01),
-            (KeyCode::KeyB, 0x02),
-            (KeyCode::KeyC, 0x03),
-            (KeyCode::KeyD, 0x04),
-            (KeyCode::KeyE, 0x05),
-            (KeyCode::KeyF, 0x06),
-            (KeyCode::KeyG, 0x07),
-            (KeyCode::KeyH, 0x08),
-            (KeyCode::KeyI, 0x09),
-            (KeyCode::KeyJ, 0x0a),
-            (KeyCode::KeyK, 0x0b),
-            (KeyCode::KeyL, 0x0c),
-            (KeyCode::KeyM, 0x0d),
-            (KeyCode::KeyN, 0x0e),
-            (KeyCode::KeyO, 0x0f),
-            (KeyCode::KeyP, 0x10),
-            (KeyCode::KeyQ, 0x11),
-            (KeyCode::KeyR, 0x12),
-            (KeyCode::KeyS, 0x13),
-            (KeyCode::KeyT, 0x14),
-            (KeyCode::KeyU, 0x15),
-            (KeyCode::KeyV, 0x16),
-            (KeyCode::KeyW, 0x17),
-            (KeyCode::KeyX, 0x18),
-            (KeyCode::KeyY, 0x19),
-            (KeyCode::KeyZ, 0x1a),
-            (KeyCode::Space, 0x00),
-            (KeyCode::Digit2, 0x00),
-            (KeyCode::BracketLeft, 0x1b),
-            (KeyCode::Backslash, 0x1c),
-            (KeyCode::BracketRight, 0x1d),
-            (KeyCode::Digit6, 0x1e),
-            (KeyCode::Minus, 0x1f),
-        ];
-        ctrl_keys
-            .into_iter()
-            .find_map(|(code, byte)| (code == leader.key).then_some(byte))
-    } else if leader.key == KeyCode::Backquote {
-        Some(if leader.modifiers.shift { b'~' } else { b'`' })
-    } else if leader.key == KeyCode::Space {
-        Some(b' ')
+        match label.as_bytes() {
+            [b @ b'A'..=b'Z'] => Some(b - b'A' + 1),
+            b"Space" | b"2" => Some(0x00),
+            b"[" => Some(0x1b),
+            b"\\" => Some(0x1c),
+            b"]" => Some(0x1d),
+            b"6" => Some(0x1e),
+            b"-" => Some(0x1f),
+            _ => None,
+        }
+    } else if !leader.modifiers.super_key {
+        let shift = leader.modifiers.shift;
+        match label.as_bytes() {
+            [b @ b'A'..=b'Z'] => Some(if shift { *b } else { b.to_ascii_lowercase() }),
+            [b @ b'0'..=b'9'] => Some(if shift {
+                b")!@#$%^&*("[usize::from(b - b'0')]
+            } else {
+                *b
+            }),
+            b"Space" => Some(b' '),
+            b"`" => Some(if shift { b'~' } else { b'`' }),
+            b"-" => Some(if shift { b'_' } else { b'-' }),
+            b"=" => Some(if shift { b'+' } else { b'=' }),
+            b"[" => Some(if shift { b'{' } else { b'[' }),
+            b"]" => Some(if shift { b'}' } else { b']' }),
+            b"\\" => Some(if shift { b'|' } else { b'\\' }),
+            b";" => Some(if shift { b':' } else { b';' }),
+            b"'" => Some(if shift { b'"' } else { b'\'' }),
+            b"," => Some(if shift { b'<' } else { b',' }),
+            b"." => Some(if shift { b'>' } else { b'.' }),
+            b"/" => Some(if shift { b'?' } else { b'/' }),
+            _ => None,
+        }
     } else {
         None
     };
@@ -482,6 +474,13 @@ mod tests {
             ("Ctrl+b", vec![0x02]),
             ("Ctrl+a", vec![0x01]),
             ("Ctrl+Space", vec![0x00]),
+            ("Alt+a", vec![0x1b, b'a']),
+            ("Alt+Shift+a", vec![0x1b, b'A']),
+            ("Alt+;", vec![0x1b, b';']),
+            ("`", vec![b'`']),
+            ("Shift+`", vec![b'~']),
+            ("Space", vec![b' ']),
+            ("Shift+1", vec![b'!']),
         ] {
             let mut keymap = Keymap::defaults();
             keymap.leader = KeyCombo::parse(leader_spec);

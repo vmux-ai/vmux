@@ -68,6 +68,18 @@ struct Sequences<'w, 's> {
 }
 
 impl Sequences<'_, '_> {
+    fn reset_stale(&mut self, focused: Option<Entity>, force_clear: bool) {
+        for (_, parent, mut chord) in &mut self.streams {
+            let Ok(map) = self.maps.get(parent.parent()) else {
+                continue;
+            };
+            if map.is_changed() || chord.focused_window != focused || force_clear {
+                chord.prefix = None;
+            }
+            chord.focused_window = focused;
+        }
+    }
+
     fn match_command(
         chord: &mut NativeChord,
         map: &Keymap,
@@ -167,7 +179,7 @@ impl RoutingOutput<'_, '_> {
 
 #[derive(SystemParam)]
 struct Routing<'w, 's> {
-    windows: Query<'w, 's, Entity, (With<Window>, With<Active>)>,
+    windows: Query<'w, 's, (Entity, &'static Window), With<Active>>,
     tui_windows: Query<'w, 's, &'static Window, With<vmux_ecs::TuiWindow>>,
     contexts: Query<'w, 's, &'static KeyboardContext>,
     captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
@@ -176,6 +188,15 @@ struct Routing<'w, 's> {
 }
 
 impl Routing<'_, '_> {
+    fn active_window(&self) -> (Option<Entity>, bool) {
+        self.windows
+            .iter()
+            .next()
+            .map_or((None, false), |(entity, window)| {
+                (Some(entity), !window.focused)
+            })
+    }
+
     fn claim(&self, input: &NativeKeyInput) -> (bool, Option<Entity>) {
         let mut passed = false;
         let mut feature = None;
@@ -198,22 +219,14 @@ fn route(
     routing: Routing,
     mut output: RoutingOutput,
 ) {
-    let focused = routing.windows.iter().next();
+    let (focused, blurred) = routing.active_window();
     let text_entry = routing
         .contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
     let caller = routing.user.single().unwrap_or(Entity::PLACEHOLDER);
     let mut capture_active = !routing.captures.is_empty();
-    for (_, parent, mut chord) in &mut sequences.streams {
-        let Ok(map) = sequences.maps.get(parent.parent()) else {
-            continue;
-        };
-        if map.is_changed() || chord.focused_window != focused || text_entry || capture_active {
-            chord.prefix = None;
-        }
-        chord.focused_window = focused;
-    }
+    sequences.reset_stale(focused, blurred || text_entry || capture_active);
     let Sequences { streams, maps } = &mut sequences;
     for packet in packets.read() {
         let mut forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;

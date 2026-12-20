@@ -145,7 +145,6 @@ impl KeymapMut<'_> {
     }
 
     pub fn set_leader(&mut self, leader: &KeyCombo) {
-        self.0.leader = Some(*leader);
         for (_, binding) in &mut self.0.bindings {
             if let Shortcut::Chord(prefix, _) = &mut binding.shortcut {
                 *prefix = *leader;

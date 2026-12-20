@@ -40,17 +40,36 @@ pub(super) struct SpaceCycleNextRequest;
 
 fn track_last_active(
     mut mains: Query<(Entity, Option<&mut LastActiveSpace>), With<Main>>,
-    spaces: Query<(&SpaceId, &ChildOf), (With<Space>, With<Active>)>,
+    spaces: Query<(&SpaceId, Has<Active>, &ChildOf), With<Space>>,
     mut commands: Commands,
 ) {
     for (main, history) in &mut mains {
-        let Some((active_id, _)) = spaces.iter().find(|(_, parent)| parent.parent() == main) else {
+        let Some((active_id, _, _)) = spaces
+            .iter()
+            .find(|(_, active, parent)| *active && parent.parent() == main)
+        else {
             continue;
         };
         match history {
             Some(mut history) => {
                 if history.current.as_deref() != Some(active_id.0.as_str()) {
-                    history.previous = history.current.take();
+                    let old_current = history.current.take();
+                    let old_exists = old_current.as_deref().is_some_and(|id| {
+                        spaces
+                            .iter()
+                            .any(|(sid, _, parent)| parent.parent() == main && sid.0 == id)
+                    });
+                    if old_exists {
+                        history.previous = old_current;
+                    } else if history.previous.as_deref() == Some(active_id.0.as_str())
+                        || !history.previous.as_deref().is_some_and(|id| {
+                            spaces
+                                .iter()
+                                .any(|(sid, _, parent)| parent.parent() == main && sid.0 == id)
+                        })
+                    {
+                        history.previous = None;
+                    }
                     history.current = Some(active_id.0.clone());
                 }
             }
@@ -209,6 +228,38 @@ mod tests {
         assert_eq!(active_space_id(&mut app), "s1");
 
         app.world_mut().write_message(SpaceCyclePrevRequest);
+        app.update();
+        assert_eq!(active_space_id(&mut app), "s3");
+
+        app.world_mut().write_message(SpaceLastRequest);
+        app.update();
+        assert_eq!(active_space_id(&mut app), "s1");
+    }
+
+    #[test]
+    fn deleting_current_space_retains_surviving_previous_space() {
+        let (mut app, _) = nav_app();
+        app.world_mut().write_message(SpaceCycleNextRequest);
+        app.update();
+        assert_eq!(active_space_id(&mut app), "s2");
+
+        let (s2, s3) = {
+            let mut query = app
+                .world_mut()
+                .query_filtered::<(Entity, &SpaceId), With<Space>>();
+            let mut s2 = None;
+            let mut s3 = None;
+            for (entity, id) in query.iter(app.world()) {
+                if id.0 == "s2" {
+                    s2 = Some(entity);
+                } else if id.0 == "s3" {
+                    s3 = Some(entity);
+                }
+            }
+            (s2.unwrap(), s3.unwrap())
+        };
+        app.world_mut().entity_mut(s2).despawn();
+        app.world_mut().entity_mut(s3).insert(Active);
         app.update();
         assert_eq!(active_space_id(&mut app), "s3");
 

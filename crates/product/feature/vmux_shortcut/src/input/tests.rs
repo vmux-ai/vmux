@@ -654,3 +654,39 @@ fn unbind_tombstone_disables_default_shortcut_binding() {
 
     assert!(ShortcutFixture::invocations(&mut app).is_empty());
 }
+
+#[test]
+fn repeat_window_cancels_when_non_matching_key_shares_frame_with_repeatable_key() {
+    let mut app = ShortcutFixture::app(Some(ShortcutFixture::settings_with_leader("b")));
+
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert_eq!(ShortcutFixture::invocations(&mut app), ["select_pane_left"]);
+    ShortcutFixture::release(&mut app, KeyCode::KeyH);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::KeyQ);
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(
+        ShortcutFixture::invocations(&mut app).is_empty(),
+        "non-matching key in the same frame must cancel repeat instead of dispatching repeatable key"
+    );
+    ShortcutFixture::release(&mut app, KeyCode::KeyQ);
+    ShortcutFixture::release(&mut app, KeyCode::KeyH);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
+}
