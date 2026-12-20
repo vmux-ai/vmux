@@ -62,6 +62,10 @@ impl PtySpawn {
             }
             cmd
         };
+        let paths = vmux_profile::ProfilePaths::current();
+        if paths.isolated() {
+            let _ = std::fs::create_dir_all(paths.tool_home());
+        }
         LoginShellEnvironment::apply_pty_isolation(&mut cmd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");

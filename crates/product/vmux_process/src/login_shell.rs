@@ -18,6 +18,7 @@ static CACHE: EnvironmentCache = EnvironmentCache::new();
 struct EnvironmentCache {
     values: OnceLock<Vec<(String, String)>>,
     capture: Mutex<()>,
+    allow_isolation: bool,
 }
 
 impl EnvironmentCache {
@@ -25,6 +26,16 @@ impl EnvironmentCache {
         Self {
             values: OnceLock::new(),
             capture: Mutex::new(()),
+            allow_isolation: true,
+        }
+    }
+
+    #[cfg(test)]
+    const fn native() -> Self {
+        Self {
+            values: OnceLock::new(),
+            capture: Mutex::new(()),
+            allow_isolation: false,
         }
     }
 
@@ -45,7 +56,8 @@ impl EnvironmentCache {
         if let Some(values) = self.values.get() {
             return values;
         }
-        let Some(values) = LoginShellEnvironment::capture_snapshot(shell) else {
+        let Some(values) = LoginShellEnvironment::capture_snapshot(shell, self.allow_isolation)
+        else {
             return &[];
         };
         if vmux_job::BlockingCancellation::canceled() {
@@ -155,13 +167,15 @@ impl LoginShellEnvironment {
         LoginShellDriver::isolated(home, inherited)
     }
 
-    fn capture_snapshot(shell: &str) -> Option<Vec<(String, String)>> {
-        let paths = vmux_profile::ProfilePaths::current();
-        if paths.isolates_agent_home() {
-            return Some(LoginShellDriver::isolated(
-                &paths.tool_home(),
-                std::env::vars(),
-            ));
+    fn capture_snapshot(shell: &str, allow_isolation: bool) -> Option<Vec<(String, String)>> {
+        if allow_isolation {
+            let paths = vmux_profile::ProfilePaths::current();
+            if paths.isolates_agent_home() {
+                return Some(LoginShellDriver::isolated(
+                    &paths.tool_home(),
+                    std::env::vars(),
+                ));
+            }
         }
         let args = Self::capture_args(shell);
         LoginShellDriver::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
@@ -169,7 +183,7 @@ impl LoginShellEnvironment {
 
     #[cfg(test)]
     fn capture(shell: &str) -> Vec<(String, String)> {
-        Self::capture_snapshot(shell).unwrap_or_default()
+        Self::capture_snapshot(shell, true).unwrap_or_default()
     }
 
     #[cfg(test)]

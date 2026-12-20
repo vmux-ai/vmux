@@ -173,7 +173,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         "ready-shell",
         &format!("printf '%s\n' '{ENV_BEGIN}' 'VMUX_CAPTURE_FIXTURE=retained' '{ENV_END}'"),
     );
-    let cache = std::sync::Arc::new(EnvironmentCache::new());
+    let cache = std::sync::Arc::new(EnvironmentCache::native());
     let captured = cache.clone();
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::BlockingRuntime::default();
