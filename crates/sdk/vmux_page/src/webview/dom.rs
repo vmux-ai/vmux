@@ -432,12 +432,11 @@ impl Dom {
         self.cancel_parked_poll();
         let abandoned = self.delivered_frame.borrow_mut().take().is_some();
         self.delivered_revision.set(0);
-        if !abandoned {
-            return false;
+        if abandoned {
+            self.page_flushed();
+            self.rebuild_from_scratch();
         }
-        self.page_flushed();
-        self.rebuild_from_scratch();
-        true
+        abandoned
     }
 
     fn cancel_parked_poll(&self) {
@@ -493,7 +492,7 @@ impl Dom {
     }
 
     fn handle_event(&self, event: EventRequest, selection: EventSelection) -> EventOutcome {
-        let event = event.into();
+        let event = dioxus_html::HtmlEvent::from(event);
         let _reactor = self.reactor.enter();
         let _host = HostScope::enter(self.host.clone());
         let Ok(mut page) = self.page.try_borrow_mut() else {
