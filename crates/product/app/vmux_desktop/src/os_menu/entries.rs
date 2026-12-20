@@ -8,6 +8,8 @@ use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
 use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 
+#[cfg(feature = "tray")]
+use super::QuitAppMenuEntry;
 use super::{CommandMenuEntry, HideWindowsMenuEntry, OsMenuState};
 
 pub(super) struct OsMenuEntriesPlugin;
@@ -86,28 +88,42 @@ impl MenuSpawner<'_, '_> {
             }
             _ => format!("v{}", env!("CARGO_PKG_VERSION")),
         };
+        let app_menu = self
+            .commands
+            .spawn((
+                Submenu::new(app_name),
+                ChildOf(bar),
+                children![
+                    (
+                        Predefined::About,
+                        About {
+                            version: Some(version),
+                            copyright: Some(String::new()),
+                            ..default()
+                        },
+                    ),
+                    Separator,
+                    (
+                        Name::new("Close Vmux menu item"),
+                        Entry::new(MenuLabels(state).close_product_label(), true)
+                            .with_id("app_quit")
+                            .with_accelerator("super+q"),
+                        HideWindowsMenuEntry,
+                    ),
+                ],
+            ))
+            .id();
+        #[cfg(feature = "tray")]
         self.commands.spawn((
-            Submenu::new(app_name),
-            ChildOf(bar),
-            children![
-                (
-                    Predefined::About,
-                    About {
-                        version: Some(version),
-                        copyright: Some(String::new()),
-                        ..default()
-                    },
-                ),
-                Separator,
-                (
-                    Name::new("Close Vmux menu item"),
-                    Entry::new(MenuLabels(state).close_product_label(), true)
-                        .with_id("app_quit")
-                        .with_accelerator("super+q"),
-                    HideWindowsMenuEntry,
-                ),
-            ],
+            Name::new("Quit Vmux menu item"),
+            Entry::new(state.locale.translate("tray-quit"), true)
+                .with_id("app_force_quit")
+                .with_accelerator("alt+super+q"),
+            QuitAppMenuEntry,
+            ChildOf(app_menu),
         ));
+        #[cfg(not(feature = "tray"))]
+        let _ = app_menu;
     }
 
     fn spawn_command_menus(
@@ -197,6 +213,14 @@ fn sync_locale(
     mut state: Single<&mut OsMenuState>,
     mut submenus: Query<(&mut Submenu, &LocalizedSubmenu)>,
     mut close_entries: Query<&mut Entry, (With<HideWindowsMenuEntry>, Without<CommandMenuEntry>)>,
+    #[cfg(feature = "tray")] mut quit_entries: Query<
+        &mut Entry,
+        (
+            With<QuitAppMenuEntry>,
+            Without<HideWindowsMenuEntry>,
+            Without<CommandMenuEntry>,
+        ),
+    >,
     mut command_entries: Query<(&mut Entry, &CommandMenuEntry), Without<HideWindowsMenuEntry>>,
     definitions: Query<&CommandDefinition>,
 ) {
@@ -214,6 +238,13 @@ fn sync_locale(
     let close_label = labels.close_product_label();
     for mut entry in &mut close_entries {
         entry.label.clone_from(&close_label);
+    }
+    #[cfg(feature = "tray")]
+    {
+        let quit_label = state.locale.translate("tray-quit");
+        for mut entry in &mut quit_entries {
+            entry.label.clone_from(&quit_label);
+        }
     }
     for (mut entry, command_entry) in &mut command_entries {
         if let Ok(definition) = definitions.get(command_entry.0) {
