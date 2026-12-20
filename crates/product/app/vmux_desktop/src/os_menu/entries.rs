@@ -176,14 +176,6 @@ impl MenuSpawner<'_, '_> {
                 .spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
         }
     }
-
-    fn spawn_standard_edit_menu(&mut self, bar: Entity, state: &OsMenuState) {
-        self.commands.spawn((
-            Submenu::standard_edit(state.locale.translate("menu-edit")),
-            LocalizedSubmenu("menu-edit"),
-            ChildOf(bar),
-        ));
-    }
 }
 
 fn setup(
@@ -205,7 +197,11 @@ fn setup(
         .id();
     spawner.spawn_application_menu(bar, &state);
     spawner.spawn_command_menus(bar, &state, &definitions, &english);
-    spawner.spawn_standard_edit_menu(bar, &state);
+    spawner.commands.spawn((
+        Submenu::standard_edit(state.locale.translate("menu-edit")),
+        LocalizedSubmenu("menu-edit"),
+        ChildOf(bar),
+    ));
 }
 
 fn sync_locale(
