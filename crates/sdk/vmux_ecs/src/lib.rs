@@ -138,6 +138,7 @@ pub use palette::{
     PaletteCloseRequest, PaletteOpenRequest, PalettePlugin, PaletteQueryRequest, PaletteSet,
     PaletteState, PaletteStepDirection, PaletteStepSelectionRequest,
 };
+pub use pipeline::{DomainSet, FinalizeSet, IngressSet, PipelinePlugin, PresentSet};
 pub use popover::{
     PopoverCloseRequest, PopoverDismissAllRequest, PopoverEntry, PopoverOpen, PopoverOpenRequest,
     PopoverPlacement, PopoverPlugin, PopoverSet, PopoverToggleRequest,
@@ -281,6 +282,7 @@ pub mod page_metadata;
 pub mod page_open;
 mod pagination;
 mod palette;
+pub mod pipeline;
 mod popover;
 mod primitives;
 #[cfg(feature = "contracts")]
