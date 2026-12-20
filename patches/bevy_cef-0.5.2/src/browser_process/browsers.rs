@@ -2421,8 +2421,9 @@ impl Browsers {
     pub fn close(&mut self, webview: &Entity) {
         crate::browser_process::permission_handler::revoke_webview_permissions(*webview);
         if let Some(browser) = self.browsers.remove(webview) {
+            browser.host.close_dev_tools();
             #[cfg(target_os = "macos")]
-            {
+            objc2::rc::autoreleasepool(|_| {
                 use objc2::ClassType;
                 use objc2_app_kit::NSView;
                 #[cfg(feature = "native-video-overlay")]
@@ -2444,17 +2445,33 @@ impl Browsers {
                 if let Some(glass) = &browser.native_liquid_glass {
                     glass.setContentView(None);
                     glass.as_super().removeFromSuperview();
-                } else if browser.windowed {
+                }
+                if browser.windowed {
                     let handle = browser.host.window_handle();
                     if !handle.is_null() {
                         let view: &NSView = unsafe { &*handle.cast::<NSView>() };
                         view.removeFromSuperview();
                     }
                 }
-            }
+            });
             browser.host.close_browser(true as _);
             debug!("Closed browser with webview: {:?}", webview);
         }
+    }
+
+    /// Force-closes every browser still tracked in [`Self::browsers`], returning the closed
+    /// webview entities.
+    pub fn close_all(&mut self) -> Vec<Entity> {
+        let entities: Vec<Entity> = self.browsers.keys().copied().collect();
+        for entity in &entities {
+            self.close(entity);
+        }
+        entities
+    }
+
+    /// Drops the shared CEF request context before `cef::shutdown()`.
+    pub fn release_shared_context(&mut self) {
+        self.shared_disk_context = None;
     }
 
     /// Shows the DevTools for the specified webview.
@@ -3197,7 +3214,158 @@ impl Browsers {
 }
 
 #[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use cef::rc::ConvertReturnValue;
+    use cef_dll_sys::{_cef_browser_host_t, _cef_browser_t, cef_base_ref_counted_t};
+    use std::os::raw::c_int;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Debug, Default)]
+    pub(crate) struct FakeCloseLog {
+        pub(crate) devtools_closed: usize,
+        pub(crate) force_closes: Vec<(Entity, bool)>,
+    }
+
+    #[repr(C)]
+    struct FakeBrowser {
+        raw: _cef_browser_t,
+        refs: AtomicUsize,
+    }
+
+    #[repr(C)]
+    struct FakeBrowserHost {
+        raw: _cef_browser_host_t,
+        refs: AtomicUsize,
+        entity: Entity,
+        log: Arc<Mutex<FakeCloseLog>>,
+    }
+
+    unsafe extern "C" fn browser_add_ref(base: *mut cef_base_ref_counted_t) {
+        let this = unsafe { &*(base as *mut FakeBrowser) };
+        this.refs.fetch_add(1, Ordering::Relaxed);
+    }
+
+    unsafe extern "C" fn browser_release(base: *mut cef_base_ref_counted_t) -> c_int {
+        let ptr = base as *mut FakeBrowser;
+        let prev = unsafe { &*ptr }.refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            unsafe { drop(Box::from_raw(ptr)) };
+            1
+        } else {
+            0
+        }
+    }
+
+    unsafe extern "C" fn host_add_ref(base: *mut cef_base_ref_counted_t) {
+        let this = unsafe { &*(base as *mut FakeBrowserHost) };
+        this.refs.fetch_add(1, Ordering::Relaxed);
+    }
+
+    unsafe extern "C" fn host_release(base: *mut cef_base_ref_counted_t) -> c_int {
+        let ptr = base as *mut FakeBrowserHost;
+        let prev = unsafe { &*ptr }.refs.fetch_sub(1, Ordering::AcqRel);
+        if prev == 1 {
+            unsafe { drop(Box::from_raw(ptr)) };
+            1
+        } else {
+            0
+        }
+    }
+
+    unsafe extern "C" fn host_close_browser(self_: *mut _cef_browser_host_t, force_close: c_int) {
+        let this = unsafe { &*(self_ as *mut FakeBrowserHost) };
+        this.log
+            .lock()
+            .unwrap()
+            .force_closes
+            .push((this.entity, force_close != 0));
+    }
+
+    unsafe extern "C" fn host_close_dev_tools(self_: *mut _cef_browser_host_t) {
+        let this = unsafe { &*(self_ as *mut FakeBrowserHost) };
+        this.log.lock().unwrap().devtools_closed += 1;
+    }
+
+    impl Browsers {
+        pub(crate) fn insert_fake_browser_for_test(
+            &mut self,
+            webview: Entity,
+            log: Arc<Mutex<FakeCloseLog>>,
+        ) {
+            let mut raw_browser: _cef_browser_t = unsafe { std::mem::zeroed() };
+            raw_browser.base.size = size_of::<_cef_browser_t>();
+            raw_browser.base.add_ref = Some(browser_add_ref);
+            raw_browser.base.release = Some(browser_release);
+            let browser_ptr = Box::into_raw(Box::new(FakeBrowser {
+                raw: raw_browser,
+                refs: AtomicUsize::new(1),
+            }));
+            let client: Browser = (browser_ptr as *mut _cef_browser_t).wrap_result();
+
+            let mut raw_host: _cef_browser_host_t = unsafe { std::mem::zeroed() };
+            raw_host.base.size = size_of::<_cef_browser_host_t>();
+            raw_host.base.add_ref = Some(host_add_ref);
+            raw_host.base.release = Some(host_release);
+            raw_host.close_browser = Some(host_close_browser);
+            raw_host.close_dev_tools = Some(host_close_dev_tools);
+            let host_ptr = Box::into_raw(Box::new(FakeBrowserHost {
+                raw: raw_host,
+                refs: AtomicUsize::new(1),
+                entity: webview,
+                log,
+            }));
+            let host: BrowserHost = (host_ptr as *mut _cef_browser_host_t).wrap_result();
+
+            let (popup_tx, _) = async_channel::unbounded();
+            let (eval_tx, _) = async_channel::unbounded();
+            let entry = WebviewBrowser {
+                client,
+                host,
+                size: Rc::new(Cell::new(Vec2::ONE)),
+                device_scale: Rc::new(Cell::new(1.0)),
+                windowless_frame_rate: Cell::new(DEFAULT_WINDOWLESS_FRAME_RATE),
+                hidden: Cell::new(false),
+                last_mouse_move: Cell::new(None),
+                last_frame: Cell::new(None),
+                last_corner_radius: Cell::new(None),
+                last_corner_radius_all_corners: Cell::new(None),
+                last_focus_ring: Cell::new(None),
+                last_z_position: Cell::new(None),
+                last_renderer_focus: Cell::new(None),
+                windowed: false,
+                bin_ipc_context: BinIpcContext::new(1, "https://example.com/", false),
+                allow_native_focus: false,
+                webview_popup_sender: popup_tx,
+                eval_tx,
+                devtools_observer: RefCell::new(None),
+                texture_wake: None,
+                #[cfg(target_os = "macos")]
+                native_liquid_glass: None,
+                #[cfg(target_os = "macos")]
+                child_window: RefCell::new(None),
+                #[cfg(target_os = "macos")]
+                interaction_shield: RefCell::new(None),
+                #[cfg(all(target_os = "macos", feature = "native-video-overlay"))]
+                media_overlay: RefCell::new(None),
+                #[cfg(target_os = "macos")]
+                corner_cover: RefCell::new(None),
+                last_corner_cover: Cell::new(None),
+                #[cfg(target_os = "macos")]
+                agent_badge: RefCell::new(None),
+                #[cfg(target_os = "macos")]
+                agent_badge_img: RefCell::new(None),
+                last_badge: Cell::new(None),
+            };
+            self.browsers.insert(webview, entry);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::test_support::FakeCloseLog;
     use super::{
         BACKGROUND_WINDOWLESS_FRAME_RATE, Browsers, DEFAULT_WINDOWLESS_FRAME_RATE,
         HIDDEN_WINDOWLESS_FRAME_RATE, MAX_CEF_WHEEL_DELTA, cef_mouse_wheel_event,
@@ -3208,7 +3376,33 @@ mod tests {
         NativeMouseButtons, modifiers_from_mouse_buttons, modifiers_from_native_mouse_buttons,
     };
     use bevy::prelude::*;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
+
+    #[test]
+    fn close_all_force_closes_every_tracked_browser_and_devtools() {
+        let mut world = World::new();
+        let first = world.spawn_empty().id();
+        let second = world.spawn_empty().id();
+        let log = Arc::new(Mutex::new(FakeCloseLog::default()));
+        let mut browsers = Browsers::default();
+        browsers.insert_fake_browser_for_test(first, Arc::clone(&log));
+        browsers.insert_fake_browser_for_test(second, Arc::clone(&log));
+
+        let closed = browsers.close_all();
+
+        assert_eq!(closed.len(), 2);
+        assert!(closed.contains(&first));
+        assert!(closed.contains(&second));
+        assert!(!browsers.has_browser(first));
+        assert!(!browsers.has_browser(second));
+        let recorded = log.lock().unwrap();
+        assert_eq!(recorded.devtools_closed, 2);
+        assert_eq!(recorded.force_closes.len(), 2);
+        assert!(recorded.force_closes.iter().all(|(_, force)| *force));
+        assert!(recorded.force_closes.contains(&(first, true)));
+        assert!(recorded.force_closes.contains(&(second, true)));
+    }
 
     #[test]
     fn registered_extension_free_scheme_route_selects_extension_free_context() {

@@ -22,7 +22,8 @@ impl Plugin for BootStatusPlugin {
                 (arm_deadline, request_dismissal)
                     .chain()
                     .in_set(SplashRequestSet)
-                    .after(WindowRevealSet),
+                    .after(WindowRevealSet)
+                    .run_if(not(on_message::<AppExit>)),
             );
     }
 }

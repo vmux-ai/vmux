@@ -31,8 +31,17 @@ impl Plugin for RuntimePlatformPlugin {
             .add_systems(PostStartup, seed)
             .add_message::<vmux_ecs::overlay::PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()
-            .add_systems(Update, activate)
-            .add_systems(Update, (grab_key_window_on_pane_hover, key).chain())
+            .add_systems(Update, activate.run_if(not(on_message::<AppExit>)))
+            .add_systems(
+                Update,
+                (grab_key_window_on_pane_hover, key)
+                    .chain()
+                    .run_if(not(on_message::<AppExit>)),
+            )
+            .add_systems(
+                Last,
+                detach_native_input_handles.run_if(on_message::<AppExit>),
+            )
             .add_systems(
                 Startup,
                 (
@@ -104,6 +113,10 @@ impl Drop for NativeInputHandles {
             }
         }
     }
+}
+
+fn detach_native_input_handles(mut handles: NonSendMut<NativeInputHandles>) {
+    *handles = NativeInputHandles::default();
 }
 
 fn install_activation_monitor(

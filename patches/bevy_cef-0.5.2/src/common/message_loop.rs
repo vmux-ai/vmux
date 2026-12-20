@@ -110,6 +110,7 @@ impl Plugin for MessageLoopPlugin {
             .add_systems(
                 Last,
                 close_all_browsers_then_cef_shutdown
+                    .in_set(crate::webview::CefSystems::Shutdown)
                     .after(bevy::window::ExitSystems)
                     .run_if(on_message::<AppExit>),
             );
@@ -336,35 +337,87 @@ fn close_all_browsers_then_cef_shutdown(
     mut pump_controller: Option<NonSendMut<cef_pump_timer::Controller>>,
     _: NonSend<RunOnMainThread>,
 ) {
-    for _ in exits.read() {
-        if state.started {
-            continue;
-        }
-        state.started = true;
-        if let Some(controller) = pump_controller.as_mut() {
-            controller.stop();
-        }
-        let entities: Vec<Entity> = webviews.iter().collect();
-        for e in entities {
-            browsers.close(&e);
-            commands.entity(e).despawn();
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while LifeSpanHandlerBuilder::open_browser_count() > 0
-            && std::time::Instant::now() < deadline
-        {
-            cef::do_message_loop_work();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        if LifeSpanHandlerBuilder::open_browser_count() == 0 {
-            cef::do_message_loop_work();
-            shutdown();
-        } else {
-            error!(
-                "CEF shutdown skipped with {} browsers still closing",
-                LifeSpanHandlerBuilder::open_browser_count()
-            );
-        }
+    if exits.read().next().is_none() || state.started {
+        return;
+    }
+    let webview_entities: Vec<Entity> = webviews.iter().collect();
+    let remaining = shutdown_browsers_and_drain(
+        &mut browsers,
+        &webview_entities,
+        &mut commands,
+        &mut state,
+        pump_controller.as_deref_mut(),
+        std::time::Duration::from_secs(2),
+        LifeSpanHandlerBuilder::open_browser_count,
+        pump_shutdown_iteration,
+        finalize_cef_shutdown,
+    );
+    if remaining > 0 {
+        error!("CEF shutdown skipped with {remaining} browsers still closing");
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn shutdown_browsers_and_drain(
+    browsers: &mut Browsers,
+    webview_entities: &[Entity],
+    commands: &mut Commands,
+    state: &mut CefShutdownState,
+    pump_controller: Option<&mut cef_pump_timer::Controller>,
+    timeout: std::time::Duration,
+    mut open_browser_count: impl FnMut() -> usize,
+    mut pump_iteration: impl FnMut(),
+    mut shutdown_cef: impl FnMut(),
+) -> usize {
+    if state.started {
+        return open_browser_count();
+    }
+    state.started = true;
+    if let Some(controller) = pump_controller {
+        controller.stop();
+    }
+    for &entity in webview_entities {
+        browsers.close(&entity);
+        commands.entity(entity).try_despawn();
+    }
+    for entity in browsers.close_all() {
+        commands.entity(entity).try_despawn();
+    }
+    browsers.release_shared_context();
+    let deadline = std::time::Instant::now() + timeout;
+    while open_browser_count() > 0 && std::time::Instant::now() < deadline {
+        pump_iteration();
+    }
+    let remaining = open_browser_count();
+    if remaining == 0 {
+        shutdown_cef();
+    }
+    remaining
+}
+
+fn pump_shutdown_iteration() {
+    #[cfg(target_os = "macos")]
+    objc2::rc::autoreleasepool(|_| {
+        cef::do_message_loop_work();
+        cef_pump_timer::pump_run_loop_once(0.001);
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        cef::do_message_loop_work();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+fn finalize_cef_shutdown() {
+    #[cfg(target_os = "macos")]
+    objc2::rc::autoreleasepool(|_| {
+        cef::do_message_loop_work();
+        shutdown();
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        cef::do_message_loop_work();
+        shutdown();
     }
 }
 
@@ -407,6 +460,74 @@ pub fn early_exit_if_subprocess() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::core::prelude::test_support::FakeCloseLog;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    #[test]
+    fn shutdown_force_closes_all_tracked_browsers_including_ones_without_webview_source() {
+        let mut world = World::new();
+        let with_source = world.spawn(WebviewSource::new("https://example.com/")).id();
+        let without_source = world.spawn_empty().id();
+        let log = Arc::new(Mutex::new(FakeCloseLog::default()));
+        let mut browsers = Browsers::default();
+        browsers.insert_fake_browser_for_test(with_source, Arc::clone(&log));
+        browsers.insert_fake_browser_for_test(without_source, Arc::clone(&log));
+        let mut state = CefShutdownState::default();
+        let open = Arc::new(AtomicUsize::new(2));
+        let pumps = Arc::new(AtomicUsize::new(0));
+        let shutdown_calls = Arc::new(AtomicUsize::new(0));
+
+        let webview_entities: Vec<Entity> = world
+            .query_filtered::<Entity, With<WebviewSource>>()
+            .iter(&world)
+            .collect();
+        assert_eq!(webview_entities, vec![with_source]);
+
+        let remaining = {
+            let mut commands = world.commands();
+            let open_read = Arc::clone(&open);
+            let open_pump = Arc::clone(&open);
+            let pumps_ref = Arc::clone(&pumps);
+            let shutdown_ref = Arc::clone(&shutdown_calls);
+            shutdown_browsers_and_drain(
+                &mut browsers,
+                &webview_entities,
+                &mut commands,
+                &mut state,
+                None,
+                Duration::from_millis(100),
+                move || open_read.load(Ordering::Acquire),
+                move || {
+                    pumps_ref.fetch_add(1, Ordering::Relaxed);
+                    let _ = open_pump
+                        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
+                },
+                move || {
+                    shutdown_ref.fetch_add(1, Ordering::Relaxed);
+                },
+            )
+        };
+        world.flush();
+
+        assert_eq!(remaining, 0);
+        assert!(state.started());
+        assert_eq!(pumps.load(Ordering::Relaxed), 2);
+        assert_eq!(shutdown_calls.load(Ordering::Relaxed), 1);
+        assert!(!browsers.has_browser(with_source));
+        assert!(!browsers.has_browser(without_source));
+        assert!(world.get_entity(with_source).is_err());
+        assert!(world.get_entity(without_source).is_err());
+        let recorded = log.lock().unwrap();
+        assert_eq!(recorded.devtools_closed, 2);
+        assert_eq!(
+            recorded.force_closes,
+            vec![(with_source, true), (without_source, true)]
+        );
+    }
+
     #[cfg(all(target_os = "macos", feature = "debug"))]
     #[test]
     fn debug_subprocesses_share_the_hosts_main_bundle() {
@@ -451,10 +572,16 @@ mod cef_pump_timer {
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         static kCFRunLoopCommonModes: *const c_void;
+        static kCFRunLoopDefaultMode: *const c_void;
         fn CFRunLoopGetMain() -> CFRunLoopRef;
         fn CFAbsoluteTimeGetCurrent() -> f64;
         fn CFRunLoopAddTimer(rl: CFRunLoopRef, timer: CFRunLoopTimerRef, mode: *const c_void);
         fn CFRunLoopRemoveTimer(rl: CFRunLoopRef, timer: CFRunLoopTimerRef, mode: *const c_void);
+        fn CFRunLoopRunInMode(
+            mode: *const c_void,
+            seconds: f64,
+            return_after_source_handled: u8,
+        ) -> i32;
         fn CFRunLoopTimerCreate(
             allocator: *const c_void,
             fire_date: f64,
@@ -466,6 +593,13 @@ mod cef_pump_timer {
         ) -> CFRunLoopTimerRef;
         fn CFRunLoopTimerInvalidate(timer: CFRunLoopTimerRef);
         fn CFRelease(cf: *const c_void);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn pump_run_loop_once(seconds: f64) {
+        unsafe {
+            let _ = CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1);
+        }
     }
 
     #[cfg(target_os = "macos")]

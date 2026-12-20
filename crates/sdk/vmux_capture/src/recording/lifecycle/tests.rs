@@ -819,6 +819,14 @@ fn graceful_exit_retains_late_open_and_preserves_the_original_error() {
 }
 
 #[test]
+fn idle_recording_exit_preserves_app_exit_without_draining() {
+    let mut fixture = Fixture::new();
+    fixture.app.world_mut().write_message(AppExit::Success);
+    fixture.app.update();
+    assert_eq!(fixture.app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
 fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_retained_attempts() {
     struct CountWake(AtomicUsize);
 

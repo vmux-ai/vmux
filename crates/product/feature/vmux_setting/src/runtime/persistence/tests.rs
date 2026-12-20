@@ -230,6 +230,7 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     app.world_mut().write_message(bevy_app::AppExit::Success);
     app.update();
 
+    assert_eq!(app.should_exit(), Some(bevy_app::AppExit::Success));
     assert!(
         app.world()
             .get::<SettingsSaveDebounce>(runtime)
@@ -239,4 +240,21 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     );
     let written = std::fs::read_to_string(&config).expect("settings flushed on exit");
     assert!(written.contains("ja"), "{written}");
+}
+
+#[test]
+fn exit_flush_preserves_app_exit_for_other_last_systems_and_should_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("settings.ron");
+    let mut app = save_test_app();
+    app.world_mut().spawn((
+        SettingsSaveDebounce { due: None },
+        SettingsFileLocation(config),
+        LastSelfWriteHash::default(),
+    ));
+
+    app.world_mut().write_message(bevy_app::AppExit::Success);
+    app.update();
+
+    assert_eq!(app.should_exit(), Some(bevy_app::AppExit::Success));
 }

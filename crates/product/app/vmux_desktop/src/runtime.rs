@@ -51,11 +51,23 @@ impl Plugin for RuntimePlugin {
                     .in_set(ShowAllWindowsSet)
                     .after(hide_all_windows),
             )
-            .add_systems(Update, keep_awake_while_revealing);
+            .add_systems(
+                Update,
+                keep_awake_while_revealing.run_if(not(on_message::<AppExit>)),
+            )
+            .configure_sets(
+                Last,
+                vmux_ecs::store::AutoSaveSet::Flush.before(bevy_cef::prelude::CefSystems::Shutdown),
+            );
         #[cfg(feature = "tray")]
         app.add_plugins(NativeDialogPlugin)
             .add_message::<QuitRequest>()
-            .add_systems(Update, request_quit.after(show_all_windows))
+            .add_systems(
+                Update,
+                request_quit
+                    .after(show_all_windows)
+                    .after(vmux_menu::MenuSet::Dispatch),
+            )
             .add_systems(Update, start_quit_confirmation.after(request_quit))
             .add_systems(
                 Update,
@@ -63,9 +75,19 @@ impl Plugin for RuntimePlugin {
                     .after(start_quit_confirmation)
                     .after(NativeDialogSet::Collect),
             )
-            .add_systems(Update, sync_winit_power_mode.after(request_quit));
+            .add_systems(
+                Update,
+                sync_winit_power_mode
+                    .after(request_quit)
+                    .run_if(not(on_message::<AppExit>)),
+            );
         #[cfg(not(feature = "tray"))]
-        app.add_systems(Update, sync_winit_power_mode.after(show_all_windows));
+        app.add_systems(
+            Update,
+            sync_winit_power_mode
+                .after(show_all_windows)
+                .run_if(not(on_message::<AppExit>)),
+        );
     }
 }
 
