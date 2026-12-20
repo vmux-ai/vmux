@@ -4,8 +4,10 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, Has, MessageReader, Name, Query, Res, With, Without,
 };
 use vmux_ecs::EntityTarget;
+use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
-use vmux_setting::AppSettings;
+
+use crate::AgentSettings;
 
 use super::{InstallContext, InstallPhase};
 use crate::host::acp::registry::RegistryAgent;
@@ -54,7 +56,8 @@ fn queue(
     focused: vmux_layout::stack::FocusedStack,
     queues: vmux_session::QueuedPrompts,
     local_policy: LocalAgentPolicy,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
+    default_shell: Option<Res<DefaultShell>>,
 ) {
     let Some(settings) = settings else {
         return;
@@ -66,7 +69,10 @@ fn queue(
         return;
     }
     let agents = paths.agents();
-    let shell = vmux_setting::AppSettingsOps(&settings).shell();
+    let shell = default_shell
+        .as_deref()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|| DefaultShell::default().0);
     let focused_session = focused
         .as_ref()
         .and_then(|focused| focused.stack)
@@ -99,7 +105,6 @@ fn queue(
                 .remove::<(OfflineBlocked, RunError)>();
         }
         let fallback = settings
-            .agent
             .acp
             .iter()
             .find(|config| config.id == agent_id.0)

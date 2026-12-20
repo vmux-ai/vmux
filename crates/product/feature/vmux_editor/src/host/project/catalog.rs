@@ -35,7 +35,7 @@ impl Plugin for CatalogPlugin {
 
 fn queue(
     mut queries: ProjectPageQueries,
-    settings: Res<vmux_setting::AppSettings>,
+    settings: Res<vmux_setting::AppearanceSettings>,
     projects: vmux_ecs::profile::Projects,
     registrations: Registrations,
     wake: Option<Res<JobWake>>,
@@ -137,7 +137,7 @@ fn queue(
 }
 
 fn sync_icons(
-    settings: Res<vmux_setting::AppSettings>,
+    settings: Res<vmux_setting::AppearanceSettings>,
     mut pages: Query<(
         Entity,
         &mut vmux_ecs::PageMetadata,
@@ -165,7 +165,7 @@ fn sync_icons(
             };
             page.icon = vmux_api::PageIcon::favicon(IdenticonSpec::favicon_with_variant(
                 seed,
-                settings.appearance.project_icon,
+                settings.project_icon,
             ));
         }
         if next != *current {

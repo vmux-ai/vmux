@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::{Resource, SystemSet};
 use serde::{Deserialize, Serialize};
 pub use vmux_command::ResolvedLocale;
+use vmux_feature::settings::SettingsSection;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LayoutStartupSet {
@@ -10,7 +11,7 @@ pub enum LayoutStartupSet {
     Post,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
 pub struct LayoutSettings {
     #[serde(default = "RadiusDefault::value")]
     pub radius: f32,
@@ -24,6 +25,10 @@ pub struct LayoutSettings {
     pub focus_ring: FocusRingSettings,
 }
 
+impl SettingsSection for LayoutSettings {
+    const KEY: Option<&'static str> = Some("layout");
+}
+
 #[derive(Clone, Copy)]
 struct RadiusDefault;
 
@@ -33,7 +38,7 @@ impl RadiusDefault {
     }
 }
 
-#[derive(Clone, Copy, Debug, Resource)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Resource)]
 pub struct ConfirmCloseSettings {
     pub enabled: bool,
 }
@@ -44,7 +49,23 @@ impl Default for ConfirmCloseSettings {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Resource)]
+pub struct DefaultShell(pub String);
+
+impl Default for DefaultShell {
+    fn default() -> Self {
+        Self(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string()))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Resource)]
+pub struct MonospaceFont {
+    pub font_family: String,
+    pub font_size: f32,
+    pub line_height: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SideSheetSettings {
     #[serde(default = "SideSheetSettings::default_width")]
     pub width: f32,
@@ -64,7 +85,7 @@ impl Default for SideSheetSettings {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct WindowSettings {
     #[serde(default = "WindowSettings::default_padding")]
     pub padding: f32,
@@ -100,7 +121,7 @@ impl Default for WindowSettings {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct FocusRingColor {
     pub r: f32,
     pub g: f32,
@@ -117,7 +138,7 @@ impl Default for FocusRingColor {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct FocusRingSettings {
     #[serde(default = "FocusRingSettings::default_width")]
     pub width: f32,
@@ -144,7 +165,7 @@ impl Default for FocusRingSettings {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct PaneSettings {
     #[serde(default = "PaneSettings::default_gap")]
     pub gap: f32,

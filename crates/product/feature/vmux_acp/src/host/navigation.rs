@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -15,7 +16,6 @@ use vmux_session::event::ChatRetrySession;
 use vmux_session::host::{ImportedConversation, SessionManagerView, SessionView};
 use vmux_session::state::{ChatUiState, SessionDetailUiState};
 use vmux_session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
-use vmux_setting::AppSettings;
 use vmux_start::{StartInlineTransition, StartInlineTransitionView};
 
 pub(super) use self::transition::InlineTransitionSnapshot;
@@ -120,7 +120,7 @@ struct TabWorkspacePrep<'w, 's> {
             Option<&'static TabDirDecided>,
         ),
     >,
-    settings: Option<Res<'w, AppSettings>>,
+    spaces: vmux_space::SpaceConfigRead<'w>,
     active_space: FocusedSpace<'w, 's>,
 }
 
@@ -149,14 +149,17 @@ impl TabWorkspacePrep<'_, '_> {
             ));
             return;
         }
-        let configured_project_dir = self.settings.as_deref().and_then(|settings| {
+        let configured_project_dir = {
             let space_id = self
                 .space_hierarchy
                 .id(task.stack)
-                .or_else(|| self.active_space.id().map(str::to_string))?;
-            vmux_setting::StartupDir::resolve(settings, &space_id, None)
-                .map(|dir| dir.path.to_string_lossy().into_owned())
-        });
+                .or_else(|| self.active_space.id().map(str::to_string));
+            space_id.and_then(|space_id| {
+                self.spaces
+                    .startup_dir(&space_id)
+                    .map(|path| path.to_string_lossy().into_owned())
+            })
+        };
         let Ok((_, mut tab, workspace, metadata, ready, decided)) = self.tabs.get_mut(tab_entity)
         else {
             return;
@@ -343,7 +346,7 @@ fn discard_stale_inline_transitions(
 
 fn swap(
     mut reader: MessageReader<SwapStackSession>,
-    settings: Res<AppSettings>,
+    settings: Res<AgentSettings>,
     catalog: AcpCatalog,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<(&SessionId, &Name, &Cwd), With<Session>>,
@@ -351,7 +354,7 @@ fn swap(
 ) {
     for ev in reader.read() {
         let id = ev.target_agent.as_str();
-        if !settings.agent.acp.iter().any(|cfg| cfg.id == id) && catalog.agent(id).is_none() {
+        if !settings.acp.iter().any(|cfg| cfg.id == id) && catalog.agent(id).is_none() {
             tracing::warn!("swap: ACP agent unavailable for '{id}'");
             continue;
         };
@@ -390,7 +393,7 @@ fn swap(
             .commands
             .entity(session_entity)
             .insert((AgentId(id.to_string()), Cwd(cwd.clone())));
-        let cfg = settings.agent.acp.iter().find(|cfg| cfg.id == id);
+        let cfg = settings.acp.iter().find(|cfg| cfg.id == id);
         let icon = catalog.icon(id);
         let agent_name = catalog.profile_name(id, cfg);
         let navigation = vmux_ecs::PageOpenId::new();

@@ -3,11 +3,10 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::page::PageReady;
-use vmux_setting::{
-    AppSettings, SettingsSaveRequest,
-    themes::{TerminalColorScheme, TerminalColorSchemeRegistry, TerminalColorSchemes},
-};
+use vmux_setting::SettingsSaveRequest;
 
+use crate::settings::{TerminalSettings, TerminalTheme};
+use crate::themes::{TerminalColorScheme, TerminalPaletteLookup};
 use crate::{Terminal, event::TermThemeEvent};
 
 pub struct TerminalThemePlugin;
@@ -56,7 +55,7 @@ impl TerminalFontSizeCommand {
 #[derive(Resource, Default)]
 struct AppliedTerminalTheme(Option<u64>);
 
-struct ThemeSignature<'a>(&'a vmux_setting::TerminalTheme);
+struct ThemeSignature<'a>(&'a TerminalTheme);
 
 impl ThemeSignature<'_> {
     fn compute(&self, colors: &TerminalColorScheme, follow_app_theme: bool) -> u64 {
@@ -78,24 +77,19 @@ impl ThemeSignature<'_> {
 
 fn font_size(
     mut reader: MessageReader<TerminalFontSizeCommand>,
-    mut settings: ResMut<AppSettings>,
+    mut terminal: ResMut<TerminalSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     for cmd in reader.read() {
-        let Some(terminal) = settings.terminal.as_ref() else {
-            continue;
-        };
         let name = terminal.default_theme.clone();
         let idx = match terminal.themes.iter().position(|theme| theme.name == name) {
             Some(idx) => idx,
             None => {
-                let resolved = terminal.resolve_theme(&name);
-                let terminal = settings.terminal.as_mut().unwrap();
+                let resolved = TerminalTheme::resolve_from(&terminal, &name);
                 terminal.themes.push(resolved);
                 terminal.themes.len() - 1
             }
         };
-        let terminal = settings.terminal.as_mut().unwrap();
         let current = terminal.themes[idx].font_size;
         let next = match cmd.change {
             TerminalFontSizeChange::Increase => (current + 1.0).min(40.0),
@@ -116,27 +110,25 @@ fn sync(
     new_terminals: Query<Entity, Added<Terminal>>,
     newly_ready: Query<Entity, (With<Terminal>, Changed<PageReady>)>,
     browsers: Option<NonSend<Browsers>>,
-    settings: Res<AppSettings>,
-    color_schemes: Option<Res<TerminalColorSchemes>>,
+    terminal_settings: Res<TerminalSettings>,
+    palettes: TerminalPaletteLookup,
     scheme: Option<Single<&vmux_setting::ResolvedColorScheme>>,
     mut applied: ResMut<AppliedTerminalTheme>,
     mut commands: Commands,
 ) {
-    let (Some(browsers), Some(color_schemes)) = (browsers, color_schemes) else {
-        return;
-    };
-    let Some(terminal_settings) = &settings.terminal else {
+    let Some(browsers) = browsers else {
         return;
     };
 
-    let theme = terminal_settings.resolve_theme(&terminal_settings.default_theme);
+    let theme = TerminalTheme::resolve_from(&terminal_settings, &terminal_settings.default_theme);
     let dark = scheme
         .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
         .unwrap_or(true);
     let follow_app_theme = true;
-    let registry = TerminalColorSchemeRegistry(&color_schemes);
-    let colors = registry.resolve("github-dark", &terminal_settings.custom_themes);
-    let colors = registry.for_appearance(colors, dark, &terminal_settings.custom_themes);
+    let Some(colors) = palettes.resolve("github-dark", &terminal_settings.custom_themes) else {
+        return;
+    };
+    let colors = palettes.for_appearance(colors, dark, &terminal_settings.custom_themes);
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 
     let theme_changed = applied.0 != Some(hash);
@@ -184,8 +176,8 @@ mod tests {
     struct ThemeFixture;
 
     impl ThemeFixture {
-        fn terminal_theme(font_size: f32) -> vmux_setting::TerminalTheme {
-            vmux_setting::TerminalTheme {
+        fn terminal_theme(font_size: f32) -> TerminalTheme {
+            TerminalTheme {
                 name: "default".to_string(),
                 color_scheme: "catppuccin-mocha".to_string(),
                 font_family: "JetBrainsMono Nerd Font".to_string(),
@@ -199,19 +191,16 @@ mod tests {
         }
 
         fn run_font_size(start: f32, command: TerminalFontSizeCommand) -> (f32, usize) {
-            let settings = AppSettings {
-                terminal: Some(vmux_setting::TerminalSettings {
-                    default_theme: "default".to_string(),
-                    themes: vec![Self::terminal_theme(start)],
-                    ..Default::default()
-                }),
+            let settings = TerminalSettings {
+                default_theme: "default".to_string(),
+                themes: vec![Self::terminal_theme(start)],
                 ..Default::default()
             };
             Self::run_with_settings(settings, command)
         }
 
         fn run_with_settings(
-            settings: AppSettings,
+            settings: TerminalSettings,
             command: TerminalFontSizeCommand,
         ) -> (f32, usize) {
             let mut app = App::new();
@@ -224,10 +213,7 @@ mod tests {
             app.update();
             let size = app
                 .world()
-                .resource::<AppSettings>()
-                .terminal
-                .as_ref()
-                .unwrap()
+                .resource::<TerminalSettings>()
                 .themes
                 .iter()
                 .find(|theme| theme.name == "default")
@@ -244,12 +230,9 @@ mod tests {
 
     #[test]
     fn font_size_materializes_missing_default_theme() {
-        let settings = AppSettings {
-            terminal: Some(vmux_setting::TerminalSettings {
-                default_theme: "default".to_string(),
-                themes: Vec::new(),
-                ..Default::default()
-            }),
+        let settings = TerminalSettings {
+            default_theme: "default".to_string(),
+            themes: Vec::new(),
             ..Default::default()
         };
         let (size, saves) =

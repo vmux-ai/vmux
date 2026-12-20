@@ -440,7 +440,7 @@ fn skill_file_read_does_not_open_follow_pane() {
 #[test]
 fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     let mut settings = test_settings();
-    settings.agent.follow_files = false;
+    settings.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -504,7 +504,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
 #[test]
 fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     let mut settings = test_settings();
-    settings.agent.follow_files = false;
+    settings.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -579,7 +579,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         .to_string_lossy()
         .into_owned();
     let mut settings = test_settings();
-    settings.agent.follow_files = false;
+    settings.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -676,8 +676,7 @@ fn live_view_editor_policy_gates_file_follow_over_global_setting() {
     );
 
     app.world_mut()
-        .resource_mut::<AppSettings>()
-        .agent
+        .resource_mut::<crate::AgentSettings>()
         .follow_files = false;
     app.world_mut().entity_mut(session).insert(LiveViewPolicy {
         editor: true,

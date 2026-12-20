@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::{AcpAgentConfig, AgentSettings};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -11,7 +12,6 @@ use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, Opera
 use vmux_job::{JobRequest, JobResult};
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
-use vmux_setting::{AcpAgentConfig, AppSettings};
 use vmux_tool::io::{LoopbackGet, ObservationIoPlugin};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -80,7 +80,7 @@ pub(crate) struct LocalAgentPolicy<'w, 's> {
     targets: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
     spaces: SpaceHierarchy<'w, 's>,
     focused_space: FocusedSpace<'w, 's>,
-    settings: Option<Res<'w, AppSettings>>,
+    settings: Option<Res<'w, AgentSettings>>,
 }
 
 impl LocalAgentPolicy<'_, '_> {
@@ -97,7 +97,7 @@ impl LocalAgentPolicy<'_, '_> {
         let config = self
             .settings
             .as_deref()
-            .and_then(|settings| settings.agent.acp.iter().find(|cfg| cfg.id == agent_id));
+            .and_then(|settings| settings.acp.iter().find(|cfg| cfg.id == agent_id));
         !Self::is_local_config(agent_id, config)
     }
 

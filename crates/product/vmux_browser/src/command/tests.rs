@@ -17,13 +17,13 @@ use vmux_layout::event::{
 };
 use vmux_layout::pane::Pane;
 use vmux_layout::pane::PaneSplit;
+use vmux_layout::settings::LayoutSettings;
 use vmux_layout::side_sheet::{SideSheet, SideSheetPosition, SideSheetSectionsExpanded};
 use vmux_layout::space::CurrentSpace;
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
-use vmux_setting::AppSettings;
 
 #[derive(Resource, Default)]
 struct CefNavigations(Vec<Entity>);
@@ -723,8 +723,8 @@ fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
 
 #[test]
 fn side_sheet_resize_is_live_but_saved_only_when_settled() {
-    let mut settings = AppSettings::default();
-    settings.layout.side_sheet.width = 220.0;
+    let mut settings = LayoutSettings::default();
+    settings.side_sheet.width = 220.0;
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SideSheetCommandPlugin))
         .insert_resource(settings)
@@ -749,11 +749,7 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
         Val::Px(320.0)
     );
     assert_eq!(
-        app.world()
-            .resource::<AppSettings>()
-            .layout
-            .side_sheet
-            .width,
+        app.world().resource::<LayoutSettings>().side_sheet.width,
         220.0
     );
     assert_eq!(
@@ -773,11 +769,7 @@ fn side_sheet_resize_is_live_but_saved_only_when_settled() {
     app.world_mut().flush();
 
     assert_eq!(
-        app.world()
-            .resource::<AppSettings>()
-            .layout
-            .side_sheet
-            .width,
+        app.world().resource::<LayoutSettings>().side_sheet.width,
         320.0
     );
     assert_eq!(

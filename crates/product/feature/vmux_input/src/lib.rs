@@ -11,6 +11,7 @@ pub use pointer::{
     PointerInput, PointerPlugin, PointerSet, PointerState, PointerStateMut, PointerUpdated,
     WindowGesture,
 };
+pub use settings::RecordingSettings;
 pub use wheel::{
     NativeWheelInput, WheelInbox, WheelInboxHandle, WheelInputSet, WheelPhase, WheelPlugin,
 };
@@ -25,6 +26,7 @@ mod driver;
 mod keyboard;
 mod native_key;
 mod pointer;
+mod settings;
 mod wheel;
 
 pub struct InputPlugin;
@@ -37,6 +39,7 @@ impl Plugin for InputPlugin {
         app.add_plugins((
             PointerPlugin,
             capture::CapturePlugin,
+            vmux_feature::settings::SettingsSectionPlugin::<RecordingSettings>::default(),
             vmux_ecs::UiIpcEventPlugin::<(
                 vmux_api::input::KeyStroke,
                 vmux_api::input::KeyContextRequest,

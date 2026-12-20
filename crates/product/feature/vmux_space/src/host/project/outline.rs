@@ -40,7 +40,7 @@ fn tree_toggle(
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
     space_ids: Query<&vmux_layout::space::SpaceId>,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    settings: crate::settings::SpaceConfigRead,
     mut expanded: Query<&mut ExpandedProjectDirs>,
     mut commands: Commands,
 ) {
@@ -57,11 +57,7 @@ fn tree_toggle(
     let is_active = space_ids
         .get(space)
         .ok()
-        .and_then(|id| {
-            settings
-                .as_deref()
-                .and_then(|s| vmux_setting::AppSettingsOps(s).space(&id.0))
-        })
+        .and_then(|id| settings.space(&id.0))
         .and_then(|space| space.active_dir())
         .is_some_and(|active| active == path);
     if let Ok(mut dirs) = expanded.get_mut(space) {

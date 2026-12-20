@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::settings::SpaceConfigRead;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
@@ -8,7 +9,6 @@ use vmux_git::worktree::CheckoutInfo;
 use vmux_layout::space::FocusedSpace;
 use vmux_layout::worktree::WorktreeNameOps;
 use vmux_session::host::USER_CHOICE_REQUESTED;
-use vmux_setting::AppSettings;
 
 use super::super::cwd::WorkspaceCwd;
 use super::super::workspace::{
@@ -239,7 +239,7 @@ fn create(
     workspace: AgentWorkspaceState,
     active: FocusedSpace,
     hierarchy: vmux_layout::space::SpaceHierarchy,
-    settings: Res<AppSettings>,
+    settings: SpaceConfigRead,
     mut commands: Commands,
 ) {
     for (operation, gate, input) in &requests {
@@ -282,7 +282,7 @@ fn create(
             .or_else(|| active.id().map(str::to_string));
         let configured = space_id
             .as_deref()
-            .and_then(|space| vmux_setting::AppSettingsOps(&settings).startup_dir(space));
+            .and_then(|space| settings.startup_dir(space));
         let selected = workspace.workspaces.get(tab).ok().and_then(|workspace| {
             WorkspaceCwd::from_tab(Some(&workspace.project_dir))
                 .ok()

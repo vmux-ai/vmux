@@ -21,7 +21,11 @@ use vmux_layout::space::{
 };
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest, LayoutStartupSet};
-use vmux_setting::{AppSettings, SettingsLoadSet};
+use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
+
+use crate::settings::{
+    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin,
+};
 
 use super::SpaceToolPlugin;
 use super::agent::SpaceAgentPlugin;
@@ -77,8 +81,14 @@ impl Plugin for SpacePlugin {
             SpaceLifecyclePlugin,
             SpaceSyncPlugin,
         ))
-        .add_plugins(SpaceToolPlugin)
-        .add_plugins(LayoutContractPlugin)
+        .add_plugins((
+            SettingsSectionPlugin::<SpaceConfig>::default(),
+            SpaceSettingsPolicyPlugin,
+            SpaceToolPlugin,
+            LayoutContractPlugin,
+        ))
+        .init_resource::<GlobalStartupDir>()
+        .init_resource::<GlobalStartupUrl>()
         .add_plugins(UiStatePlugin::<SpacesUiState>::default())
         .add_plugins(UiStatePlugin::<ProjectNavigation>::default())
         .add_message::<SpaceAttachRequest>()
@@ -151,7 +161,7 @@ fn ensure_bootstrap(
     spaces: Query<(), With<Space>>,
     mains: Query<Entity, With<Main>>,
     restore: Query<&WorkspaceRestore>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<SpaceConfig>>,
     profile: CurrentProfile,
     mut layout: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
@@ -259,7 +269,7 @@ struct CommandBarSpaceOpenRequest;
 pub(super) struct ToggleOfflineRequest;
 
 fn update_effective_startup(
-    settings: Option<Res<AppSettings>>,
+    settings: SpaceConfigRead,
     startup_page: StartupPageUrl,
     mut spaces: Query<
         (
@@ -271,23 +281,14 @@ fn update_effective_startup(
         With<Space>,
     >,
 ) {
-    let settings_changed = settings
-        .as_ref()
-        .is_some_and(|settings| settings.is_changed());
+    let settings_changed = settings.is_changed();
     for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
-        let next_url = settings
-            .as_deref()
-            .map(|settings| {
-                vmux_setting::AppSettingsOps(settings)
-                    .startup_url(&id.0, startup_page.get().unwrap_or_default())
-            })
-            .unwrap_or_else(|| startup_page.get().unwrap_or_default().to_string());
+        let next_url = settings.startup_url(&id.0, startup_page.get().unwrap_or_default());
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
         }
         let next_offline = settings
-            .as_deref()
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(&id.0))
+            .space(&id.0)
             .is_some_and(|overrides| overrides.offline_only);
         if (settings_changed || id.is_changed() || offline_mode.is_added())
             && offline_mode.0 != next_offline
@@ -301,9 +302,7 @@ fn update_effective_startup(
         {
             continue;
         }
-        let next = settings
-            .as_deref()
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id.0));
+        let next = settings.startup_dir(&id.0);
         if effective_dir.0 != next {
             effective_dir.0 = next;
         }

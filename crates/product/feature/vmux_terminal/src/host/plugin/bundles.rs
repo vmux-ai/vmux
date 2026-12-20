@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::prelude::*;
 use bevy_cef::prelude::{WebviewSize, WebviewWindowed};
 use vmux_api::PageIcon;
@@ -8,7 +9,6 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::page::{BindsEditingChords, HostsPage};
 use vmux_flex::prelude::*;
 use vmux_layout::{Browser, CloseRequiresConfirmation};
-use vmux_setting::{AppSettings, TerminalTheme};
 
 use super::TerminalPlugin;
 use crate::Terminal;
@@ -61,34 +61,26 @@ pub struct TerminalBundle {
 }
 
 impl TerminalBundle {
-    pub(super) fn default_shell(settings: &AppSettings) -> String {
-        settings
-            .terminal
-            .as_ref()
-            .map(|terminal| terminal.resolve_theme(&terminal.default_theme).shell)
-            .unwrap_or_else(TerminalTheme::default_shell)
+    pub(super) fn default_shell(settings: &TerminalSettings) -> String {
+        TerminalTheme::resolve_from(settings, &settings.default_theme).shell
     }
 
-    pub fn new(settings: &AppSettings) -> Self {
+    pub fn new(settings: &TerminalSettings) -> Self {
         Self::with_cwd(settings, None)
     }
 
-    pub fn with_cwd(settings: &AppSettings, cwd: Option<&Path>) -> Self {
+    pub fn with_cwd(settings: &TerminalSettings, cwd: Option<&Path>) -> Self {
         Self::with_shell(settings, cwd, None)
     }
 
     pub(super) fn with_shell(
-        settings: &AppSettings,
+        settings: &TerminalSettings,
         cwd: Option<&Path>,
         shell: Option<&str>,
     ) -> Self {
-        let shell = shell.map(str::to_string).unwrap_or_else(|| {
-            settings
-                .terminal
-                .as_ref()
-                .map(|t| t.resolve_theme(&t.default_theme).shell)
-                .unwrap_or_else(TerminalTheme::default_shell)
-        });
+        let shell = shell
+            .map(str::to_string)
+            .unwrap_or_else(|| Self::default_shell(settings));
         let cwd = cwd
             .filter(|directory| !directory.to_string_lossy().contains("://"))
             .map(|directory| directory.to_string_lossy().to_string())

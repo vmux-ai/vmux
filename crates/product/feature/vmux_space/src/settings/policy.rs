@@ -4,12 +4,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
+use vmux_setting::SettingsSaveRequest;
 
-use super::runtime::{AppSettings, SettingsSaveRequest, SpaceProject};
+use super::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
 
-pub struct SettingsPolicyPlugin;
+pub struct SpaceSettingsPolicyPlugin;
 
-impl Plugin for SettingsPolicyPlugin {
+impl Plugin for SpaceSettingsPolicyPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<RememberSpaceProject>()
             .add_message::<ActivateSpaceProject>()
@@ -19,22 +20,22 @@ impl Plugin for SettingsPolicyPlugin {
             .add_systems(
                 Update,
                 (
-                    apply_remember_space_project,
-                    apply_activate_space_project,
-                    apply_forget_space_project,
+                    remember_project,
+                    activate_project,
+                    forget_project,
                     apply_rename_known_project,
                     apply_associate_known_project,
-                    sync_space_and_project_entities,
-                    verify_space_settings_index,
+                    sync_entities,
+                    verify_index,
                 )
                     .chain()
-                    .in_set(SettingsPolicySet),
+                    .in_set(SpaceSettingsPolicySet),
             );
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SettingsPolicySet;
+pub struct SpaceSettingsPolicySet;
 
 #[derive(Component)]
 pub struct SpaceSetting;
@@ -158,12 +159,11 @@ impl SpaceSettings<'_, '_> {
     }
 
     pub fn space_entity(&self, space_id: &str) -> Option<Entity> {
-        let target = crate::core::runtime::AppSettingsOps::normalize_space_key(space_id);
+        let target = SpaceKey(space_id.to_string()).normalized();
         self.spaces
             .iter()
             .find(|(_, key, _, _)| {
-                key.0 == space_id
-                    || crate::core::runtime::AppSettingsOps::normalize_space_key(&key.0) == target
+                key.0 == space_id || SpaceKey(key.0.clone()).normalized() == target
             })
             .map(|(entity, _, _, _)| entity)
     }
@@ -260,16 +260,14 @@ impl SpaceSettings<'_, '_> {
     }
 }
 
-fn apply_remember_space_project(
+fn remember_project(
     mut requests: MessageReader<RememberSpaceProject>,
-    mut settings: ResMut<AppSettings>,
+    mut writer: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if crate::core::runtime::AppSettingsMut(&mut settings)
-            .remember_space_project(&request.space_id, request.project.clone())
-        {
+        if writer.remember_space_project(&request.space_id, request.project.clone()) {
             changed = true;
         }
     }
@@ -278,16 +276,14 @@ fn apply_remember_space_project(
     }
 }
 
-fn apply_activate_space_project(
+fn activate_project(
     mut requests: MessageReader<ActivateSpaceProject>,
-    mut settings: ResMut<AppSettings>,
+    mut writer: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if crate::core::runtime::AppSettingsMut(&mut settings)
-            .activate_space_project(&request.space_id, &request.path)
-        {
+        if writer.activate_space_project(&request.space_id, &request.path) {
             changed = true;
         }
     }
@@ -296,16 +292,14 @@ fn apply_activate_space_project(
     }
 }
 
-fn apply_forget_space_project(
+fn forget_project(
     mut requests: MessageReader<ForgetSpaceProject>,
-    mut settings: ResMut<AppSettings>,
+    mut writer: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if crate::core::runtime::AppSettingsMut(&mut settings)
-            .forget_space_project(&request.space_id, &request.path)
-        {
+        if writer.forget_space_project(&request.space_id, &request.path) {
             changed = true;
         }
     }
@@ -316,14 +310,12 @@ fn apply_forget_space_project(
 
 fn apply_rename_known_project(
     mut requests: MessageReader<RenameKnownProject>,
-    mut settings: ResMut<AppSettings>,
+    mut writer: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if crate::core::runtime::AppSettingsProjectsMut(&mut settings)
-            .rename_project(&request.id, &request.name)
-        {
+        if writer.rename_project(&request.id, &request.name) {
             changed = true;
         }
     }
@@ -334,14 +326,12 @@ fn apply_rename_known_project(
 
 fn apply_associate_known_project(
     mut requests: MessageReader<AssociateKnownProject>,
-    mut settings: ResMut<AppSettings>,
+    mut writer: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
-        if crate::core::runtime::AppSettingsProjectsMut(&mut settings)
-            .associate_project(&request.path, &request.id)
-        {
+        if writer.associate_project(&request.path, &request.id) {
             changed = true;
         }
     }
@@ -350,20 +340,20 @@ fn apply_associate_known_project(
     }
 }
 
-fn sync_space_and_project_entities(
-    settings: Option<Res<AppSettings>>,
+fn sync_entities(
+    config: Option<Res<SpaceConfig>>,
     existing_spaces: Query<Entity, With<SpaceSetting>>,
     existing_projects: Query<Entity, With<KnownProject>>,
     existing_bindings: Query<Entity, With<SpaceProjectBinding>>,
     mut commands: Commands,
 ) {
-    let Some(settings) = settings else {
+    let Some(config) = config else {
         return;
     };
-    if !settings.is_added()
-        && !settings.is_changed()
-        && (!existing_spaces.is_empty() || settings.spaces.is_empty())
-        && (!existing_projects.is_empty() || settings.projects.is_empty())
+    if !config.is_added()
+        && !config.is_changed()
+        && (!existing_spaces.is_empty() || config.spaces.is_empty())
+        && (!existing_projects.is_empty() || config.projects.is_empty())
     {
         return;
     }
@@ -379,7 +369,7 @@ fn sync_space_and_project_entities(
 
     let mut projects_by_path: HashMap<String, Entity> = HashMap::new();
     let mut next_order = 0usize;
-    for project in &settings.projects {
+    for project in &config.projects {
         let entity = commands
             .spawn((
                 KnownProject,
@@ -394,7 +384,7 @@ fn sync_space_and_project_entities(
         next_order += 1;
     }
 
-    let sorted_spaces: BTreeMap<_, _> = settings.spaces.iter().collect();
+    let sorted_spaces: BTreeMap<_, _> = config.spaces.iter().collect();
     for (key, overrides) in sorted_spaces {
         let space_entity = commands
             .spawn((
@@ -434,7 +424,7 @@ fn sync_space_and_project_entities(
     }
 }
 
-fn verify_space_settings_index(spaces: SpaceSettings) {
+fn verify_index(spaces: SpaceSettings) {
     let _ = spaces.space_count();
 }
 
@@ -451,9 +441,9 @@ mod tests {
     impl PolicyFixture {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins(SettingsPolicyPlugin)
+            app.add_plugins(SpaceSettingsPolicyPlugin)
                 .add_message::<SettingsSaveRequest>()
-                .init_resource::<AppSettings>();
+                .init_resource::<SpaceConfig>();
             Self { app }
         }
 

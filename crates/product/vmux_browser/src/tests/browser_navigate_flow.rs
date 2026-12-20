@@ -17,34 +17,17 @@ use vmux_layout::pane::Pane;
 use vmux_layout::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
-use vmux_setting::{AppSettings, BrowserSettings, ShortcutSettings};
 use vmux_terminal::Terminal;
 
 use bevy_cef::prelude::RequestNavigate;
 
-fn test_settings() -> AppSettings {
-    AppSettings {
-        browser: BrowserSettings {
-            startup_url: "about:blank".to_string(),
-            ..Default::default()
-        },
-        layout: LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 0.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        },
-        shortcuts: ShortcutSettings::default(),
-        terminal: None,
-        auto_update: false,
-        update_channel: Default::default(),
-        agent: vmux_setting::AgentSettings::default(),
-        spaces: Default::default(),
-        projects: Default::default(),
-        recording: Default::default(),
-        editor: Default::default(),
-        appearance: Default::default(),
+fn test_layout_settings() -> LayoutSettings {
+    LayoutSettings {
+        radius: 0.0,
+        window: WindowSettings { padding: 0.0 },
+        pane: PaneSettings::default(),
+        side_sheet: SideSheetSettings::default(),
+        focus_ring: FocusRingSettings::default(),
     }
 }
 
@@ -136,7 +119,7 @@ struct CapturedNavigateUrls(Vec<String>);
 fn browser_navigate_routes_the_url_through_page_open() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings())
+    app.insert_resource(test_layout_settings())
         .init_resource::<CapturedNavigateUrls>();
 
     let pane = app.world_mut().spawn(Pane).id();
@@ -188,7 +171,7 @@ fn browser_navigate_routes_the_url_through_page_open() {
 fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
 
@@ -239,7 +222,7 @@ fn browser_navigate_auto_spawns_tab_when_pane_is_empty() {
 fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
@@ -287,7 +270,7 @@ fn agent_browser_navigate_stacks_new_page_and_waits_for_snapshot() {
 fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let first_stack = app
@@ -330,7 +313,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
 fn browser_navigate_targets_specific_pane_when_id_provided() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane_a = app.world_mut().spawn(Pane).id();
     let pane_b = app.world_mut().spawn(Pane).id();
@@ -370,7 +353,7 @@ fn browser_navigate_targets_specific_pane_when_id_provided() {
 fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -410,7 +393,7 @@ fn browser_navigate_with_terminal_url_spawns_terminal_in_focused_pane() {
 fn browser_navigate_replaces_the_start_page_stack() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -461,7 +444,7 @@ fn browser_navigate_replaces_the_start_page_stack() {
 fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsumerPlugin));
-    app.insert_resource(test_settings())
+    app.insert_resource(test_layout_settings())
         .init_resource::<CapturedNavigateUrls>()
         .add_observer(
             |trigger: On<RequestNavigate>, mut captured: ResMut<CapturedNavigateUrls>| {
@@ -513,7 +496,7 @@ fn browser_navigate_replaces_the_start_page_stack_with_a_web_page() {
 fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -558,7 +541,7 @@ fn browser_navigate_keeps_the_start_page_for_an_explicit_new_stack() {
 fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane_a = app.world_mut().spawn(Pane).id();
     let pane_b = app.world_mut().spawn(Pane).id();
@@ -601,7 +584,7 @@ fn browser_navigate_with_terminal_url_and_target_pane_uses_target() {
 fn browser_navigate_with_unknown_vmux_url_errors() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -670,7 +653,7 @@ fn deferred_page_open_is_not_claimed_by_fallback() {
 fn page_open_error_renders_error_page() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -718,7 +701,7 @@ fn page_open_error_renders_error_page() {
 fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);
@@ -753,7 +736,7 @@ fn browser_navigate_with_claude_url_does_not_spawn_standalone_browser() {
 fn browser_navigate_with_codex_url_does_not_spawn_standalone_browser() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, vmux_command::CommandPlugin, ConsumerPlugin));
-    app.insert_resource(test_settings());
+    app.insert_resource(test_layout_settings());
 
     let pane = app.world_mut().spawn(Pane).id();
     set_focus(&mut app, Some(pane), None);

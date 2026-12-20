@@ -14,7 +14,9 @@ use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::Tab;
 use vmux_layout::window::WindowScope;
 use vmux_layout::{LayoutCef, LayoutUiStateUpdates};
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{SpaceConfigRead, SpaceConfigWrite};
 
 use super::super::identity::SpaceIdentity;
 use super::super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
@@ -154,7 +156,7 @@ fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut command
 pub(super) struct SpaceRows<'w, 's> {
     spaces: SpaceListQuery<'w, 's>,
     tabs: Query<'w, 's, (), With<Tab>>,
-    settings: Option<Res<'w, AppSettings>>,
+    settings: SpaceConfigRead<'w>,
     profile: CurrentProfile<'w, 's>,
 }
 
@@ -174,8 +176,7 @@ impl SpaceRows<'_, '_> {
             let offline_only = offline_mode.is_some_and(|mode| mode.0)
                 || self
                     .settings
-                    .as_deref()
-                    .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(&sid.0))
+                    .space(&sid.0)
                     .is_some_and(|overrides| overrides.offline_only);
             if let Some((existing_order, row)) =
                 rows.iter_mut().find(|(_, existing)| existing.id == sid.0)
@@ -191,8 +192,7 @@ impl SpaceRows<'_, '_> {
             }
             let startup_dir = self
                 .settings
-                .as_deref()
-                .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&sid.0))
+                .startup_dir(&sid.0)
                 .map(|path| Self::display_dir(&path))
                 .unwrap_or_default();
             rows.push((
@@ -294,7 +294,7 @@ fn project_activate(
     space_of_pane: SpaceOfPane,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
@@ -313,14 +313,10 @@ fn project_activate(
             None => origin,
         }
     };
-    let space_id = space.and_then(|space| spaces.get(space).ok());
-    let (Some(space_id), Some(mut settings)) = (space_id, settings) else {
+    let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    let changed = vmux_setting::AppSettingsMut(settings.bypass_change_detection())
-        .activate_space_project(&space_id.0, trigger.event().payload.path.trim());
-    if changed {
-        settings.set_changed();
+    if settings.activate_space_project(&space_id.0, trigger.event().payload.path.trim()) {
         saves.write(SettingsSaveRequest);
     }
 }
@@ -330,7 +326,7 @@ fn project_forget(
     active: FocusedSpace,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
@@ -339,14 +335,10 @@ fn project_forget(
     } else {
         scope.current_space(webview)
     };
-    let space_id = space.and_then(|space| spaces.get(space).ok());
-    let (Some(space_id), Some(mut settings)) = (space_id, settings) else {
+    let Some(space_id) = space.and_then(|space| spaces.get(space).ok()) else {
         return;
     };
-    let changed = vmux_setting::AppSettingsMut(settings.bypass_change_detection())
-        .forget_space_project(&space_id.0, trigger.event().payload.path.trim());
-    if changed {
-        settings.set_changed();
+    if settings.forget_space_project(&space_id.0, trigger.event().payload.path.trim()) {
         saves.write(SettingsSaveRequest);
     }
 }

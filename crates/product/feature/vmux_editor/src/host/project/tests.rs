@@ -57,7 +57,8 @@ impl ProjectPage {
             vmux_project::ProjectPlugin,
             ProjectPagePlugin,
         ))
-        .init_resource::<vmux_setting::AppSettings>()
+        .init_resource::<vmux_setting::AppearanceSettings>()
+        .init_resource::<vmux_space::SpaceConfig>()
         .init_resource::<CatalogSnapshot>()
         .add_message::<RepositoryProvisionCompleted>()
         .add_message::<RepositoryProvisionRequest>()

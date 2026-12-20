@@ -13,7 +13,9 @@ use vmux_project::{
     ProjectChanged, ProjectId, ProjectRoute, ProjectSaved, Registrations, RemoveProjectRequest,
     SaveProjectRequest, StoreSet,
 };
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{SpaceConfigWrite, SpaceProject};
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{
     FolderPickRequest, FolderPickResult, NativeDialogPlugin, NativeDialogSet,
@@ -104,14 +106,15 @@ fn associate(
     projects: Projects,
     registrations: Registrations,
     mut changed: MessageReader<ProjectChanged>,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let updated = changed.read().count() > 0;
-    let Some(mut settings) = settings else {
+    let is_changed = settings.config.as_ref().is_some_and(|s| s.is_changed());
+    let Some(config) = settings.config.as_deref() else {
         return;
     };
-    if !updated && !settings.is_changed() {
+    if !updated && !is_changed {
         return;
     }
     let Ok(root) = projects.path() else {
@@ -122,10 +125,10 @@ fn associate(
     }
     let root = root.to_path_buf();
     let mut candidates = BTreeMap::new();
-    for project in settings
+    for project in config
         .projects
         .iter()
-        .chain(settings.spaces.values().flat_map(|space| &space.projects))
+        .chain(config.spaces.values().flat_map(|space| &space.projects))
     {
         candidates
             .entry(project.path.clone())
@@ -137,11 +140,9 @@ fn associate(
         let Some(id) = registrations.url_for_directory(&root, directory) else {
             continue;
         };
-        associated |= vmux_setting::AppSettingsProjectsMut(settings.bypass_change_detection())
-            .associate_project(&project.path, &id);
+        associated |= settings.associate_project(&project.path, &id);
     }
     if associated {
-        settings.set_changed();
         saves.write(SettingsSaveRequest);
     }
 }
@@ -206,11 +207,10 @@ fn finish_picks(
     )>,
     projects: Projects,
     registrations: Registrations,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
-    let mut settings = settings;
     for (entity, picker, result, state) in &pending {
         let Some(result) = result else {
             if !matches!(state, OperationState::Pending | OperationState::Running) {
@@ -233,9 +233,14 @@ fn finish_picks(
                 } else {
                     let id = format!("{}{}", ProjectRoute::ROOT, uuid::Uuid::new_v4());
                     let name = settings
+                        .config
                         .as_deref()
-                        .and_then(|settings| {
-                            vmux_setting::AppSettingsOps(settings).project(&path.to_string_lossy())
+                        .and_then(|config| {
+                            SpaceProject::find_in(
+                                &config.spaces,
+                                &config.projects,
+                                &path.to_string_lossy(),
+                            )
                         })
                         .map(|project| project.display_label().to_string())
                         .unwrap_or_else(|| {
@@ -261,10 +266,7 @@ fn finish_picks(
                     ));
                     id
                 };
-                if let Some(settings) = settings.as_mut()
-                    && vmux_setting::AppSettingsProjectsMut(&mut *settings)
-                        .associate_project(&path.to_string_lossy(), &id)
-                {
+                if settings.associate_project(&path.to_string_lossy(), &id) {
                     saves.write(SettingsSaveRequest);
                 }
             }

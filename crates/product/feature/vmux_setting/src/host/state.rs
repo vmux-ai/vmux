@@ -15,7 +15,10 @@ use crate::event::{
     SettingsRequest, SettingsResetRequest,
 };
 use crate::state::SettingsUiState;
-use crate::{AppSettings, SettingsSaveRequest};
+use crate::{
+    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsPatch, SettingsRegistry,
+    SettingsSaveRequest, SettingsSyncSet,
+};
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 use super::projection::SettingsRenderProjection;
@@ -49,7 +52,7 @@ impl Plugin for StatePlugin {
             .add_observer(filter)
             .add_observer(reset)
             .add_observer(check_for_updates)
-            .add_systems(Update, clear_external_drafts);
+            .add_systems(Update, clear_external_drafts.after(SettingsSyncSet::Pull));
     }
 }
 
@@ -91,7 +94,8 @@ fn issue_open_settings(
 fn settings_request(
     trigger: On<UiEvent<SettingsRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
-    mut settings: ResMut<AppSettings>,
+    registry: Res<SettingsRegistry>,
+    mut document: ResMut<SettingsDocument>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -107,7 +111,12 @@ fn settings_request(
             return;
         }
     };
-    match crate::AppSettingsMut(&mut settings).apply_update(&evt.path, value) {
+    let patch = SettingsPatch {
+        path: evt.path.clone(),
+        value,
+        from_agent: false,
+    };
+    match patch.apply(&registry, &mut document) {
         Ok(()) => {
             local_edit.0 = true;
             for mut view in &mut views {
@@ -157,7 +166,9 @@ impl NumericBounds {
 fn edit(
     trigger: On<UiEvent<SettingsEditRequest>>,
     mut views: Query<(Entity, &mut SettingsViewState, &SettingsRenderProjection), With<Settings>>,
-    mut settings: ResMut<AppSettings>,
+    registry: Res<SettingsRegistry>,
+    mut document: ResMut<SettingsDocument>,
+    appearance: Option<Res<AppearanceSettings>>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
@@ -171,7 +182,11 @@ fn edit(
     let Some(field) = projection.0.fields.iter().find(|field| field.path == *path) else {
         return;
     };
-    let locale = Locale::requested(Some(&settings.appearance.locale));
+    let locale_str = appearance
+        .as_deref()
+        .map(|a| a.locale.as_str())
+        .unwrap_or("system");
+    let locale = Locale::requested(Some(locale_str));
     let bounds = NumericBounds {
         min: field.min,
         max: field.max,
@@ -219,7 +234,12 @@ fn edit(
         crate::state::SettingsRenderFieldKind::Text { .. } => serde_json::json!(draft),
         _ => return,
     };
-    match crate::AppSettingsMut(&mut settings).apply_update(path, value) {
+    let patch = SettingsPatch {
+        path: path.clone(),
+        value,
+        from_agent: false,
+    };
+    match patch.apply(&registry, &mut document) {
         Ok(()) => {
             local_edit.0 = true;
             for (entity, mut view, _) in &mut views {
@@ -240,11 +260,11 @@ fn edit(
 }
 
 fn clear_external_drafts(
-    settings: Res<AppSettings>,
+    document: Res<SettingsDocument>,
     mut local_edit: ResMut<LocalEditApplied>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
 ) {
-    if !settings.is_changed() {
+    if !document.is_changed() {
         return;
     }
     if local_edit.0 {
@@ -260,18 +280,24 @@ fn clear_external_drafts(
 fn reset(
     trigger: On<UiEvent<SettingsResetRequest>>,
     mut views: Query<&mut SettingsViewState, With<Settings>>,
-    mut settings: ResMut<AppSettings>,
+    registry: Res<SettingsRegistry>,
+    mut document: ResMut<SettingsDocument>,
     mut local_edit: ResMut<LocalEditApplied>,
-    defaults: Option<Res<crate::core::runtime::SettingsDefaults>>,
+    defaults: Option<Res<SettingsDefaults>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let event = trigger.event();
     let path = &event.payload.path;
-    let fallback = AppSettings::default();
-    let baseline = defaults.as_deref().map_or(&fallback, |d| &d.0);
-    let default_value = serde_json::to_value(baseline)
-        .ok()
-        .and_then(|root| super::projection::DefaultLookup(&root).get(path).cloned());
+    let mut fallback = serde_json::Map::new();
+    for entry in &registry.entries {
+        let _ = (entry.write_default)(&mut fallback);
+    }
+    let baseline = match defaults.as_deref() {
+        Some(d) if !d.values.is_empty() => &d.values,
+        _ => &fallback,
+    };
+    let root = serde_json::Value::Object(baseline.clone());
+    let default_value = super::projection::DefaultLookup(&root).get(path).cloned();
     let Some(default_value) = default_value else {
         let error = format!("unknown default setting path: {path}");
         tracing::warn!("settings: reset {path} rejected: {error}");
@@ -280,7 +306,12 @@ fn reset(
         }
         return;
     };
-    match crate::AppSettingsMut(&mut settings).apply_update(path, default_value) {
+    let patch = SettingsPatch {
+        path: path.clone(),
+        value: default_value,
+        from_agent: false,
+    };
+    match patch.apply(&registry, &mut document) {
         Ok(()) => {
             local_edit.0 = true;
             for mut view in &mut views {
@@ -344,7 +375,9 @@ mod page_open_tests {
             .add_message::<vmux_ecs::LauncherDismissRequest>()
             .add_message::<CloseTabRequest>()
             .add_message::<SettingsSaveRequest>()
-            .init_resource::<AppSettings>()
+            .init_resource::<SettingsRegistry>()
+            .init_resource::<SettingsDocument>()
+            .init_resource::<AppearanceSettings>()
             .init_resource::<vmux_layout::settings::LayoutSettings>()
             .configure_sets(
                 Update,
@@ -522,11 +555,11 @@ mod page_open_tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            crate::SettingsRuntimePlugin,
+            crate::SettingsSectionPlugin::<vmux_layout::settings::LayoutSettings>::default(),
             StatePlugin,
             super::super::projection::ProjectionPlugin,
-        ))
-        .add_message::<SettingsSaveRequest>()
-        .init_resource::<AppSettings>();
+        ));
         let page = app.world_mut().spawn(Settings).id();
         app.update();
 
@@ -573,11 +606,16 @@ mod page_open_tests {
                 .drafts
                 .contains_key("layout.pane.gap")
         );
-        assert_eq!(app.world().resource::<AppSettings>().layout.pane.gap, 18.0);
+        assert_eq!(
+            app.world()
+                .resource::<vmux_layout::settings::LayoutSettings>()
+                .pane
+                .gap,
+            18.0
+        );
 
         app.world_mut()
-            .resource_mut::<AppSettings>()
-            .layout
+            .resource_mut::<vmux_layout::settings::LayoutSettings>()
             .pane
             .gap = 24.0;
         app.update();
@@ -600,8 +638,11 @@ mod page_open_tests {
         assert!(!view.drafts.contains_key("layout.pane.gap"));
         assert!(!view.errors.contains_key("layout.pane.gap"));
         assert_eq!(
-            app.world().resource::<AppSettings>().layout.pane.gap,
-            AppSettings::default().layout.pane.gap
+            app.world()
+                .resource::<vmux_layout::settings::LayoutSettings>()
+                .pane
+                .gap,
+            vmux_layout::settings::LayoutSettings::default().pane.gap
         );
     }
 }

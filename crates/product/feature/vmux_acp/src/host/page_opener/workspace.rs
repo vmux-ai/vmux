@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -7,7 +7,7 @@ use vmux_ecs::{PendingPrompt, PendingPromptAttachments};
 use vmux_layout::space::FocusedSpace;
 use vmux_layout::tab::TabWorkspace;
 use vmux_session::AgentConversationTitle;
-use vmux_setting::AppSettings;
+use vmux_space::SpaceConfigRead;
 
 use super::PageOpener;
 
@@ -15,19 +15,16 @@ use super::PageOpener;
 pub(in crate::host) struct AgentPageOpenWorkspace<'w, 's> {
     active_space: FocusedSpace<'w, 's>,
     hierarchy: vmux_layout::space::SpaceHierarchy<'w, 's>,
+    spaces: SpaceConfigRead<'w>,
 }
 
 impl AgentPageOpenWorkspace<'_, '_> {
-    pub(in crate::host) fn startup_dir(
-        &self,
-        entity: Entity,
-        settings: &AppSettings,
-    ) -> Option<vmux_setting::StartupDir> {
+    pub(in crate::host) fn startup_dir(&self, entity: Entity) -> Option<PathBuf> {
         let space_id = self
             .hierarchy
             .id(entity)
             .or_else(|| self.active_space.id().map(str::to_string))?;
-        vmux_setting::StartupDir::resolve(settings, &space_id, None)
+        self.spaces.startup_dir(&space_id)
     }
 }
 

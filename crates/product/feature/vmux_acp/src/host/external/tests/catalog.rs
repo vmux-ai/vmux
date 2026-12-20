@@ -68,8 +68,7 @@ fn pending_readiness_keeps_source_until_wire_cancellation_and_reuses_its_identit
     fixture
         .app
         .world_mut()
-        .resource_mut::<AppSettings>()
-        .agent
+        .resource_mut::<crate::AgentSettings>()
         .acp
         .clear();
     fixture
@@ -96,16 +95,18 @@ fn pending_readiness_keeps_source_until_wire_cancellation_and_reuses_its_identit
 
 #[test]
 fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
-    let mut settings = AppSettings::default();
-    settings.agent.acp = vec![vmux_setting::AcpAgentConfig {
-        id: "codex".into(),
-        name: "Codex".into(),
-        command: "npx".into(),
-        args: Vec::new(),
-        env: Vec::new(),
-        cwd: None,
-        version: None,
-    }];
+    let settings = crate::AgentSettings {
+        acp: vec![crate::AcpAgentConfig {
+            id: "codex".into(),
+            name: "Codex".into(),
+            command: "npx".into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+            version: None,
+        }],
+        ..Default::default()
+    };
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -156,8 +157,7 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
             .is_none()
     );
     app.world_mut()
-        .resource_mut::<AppSettings>()
-        .agent
+        .resource_mut::<crate::AgentSettings>()
         .acp
         .clear();
     app.update();

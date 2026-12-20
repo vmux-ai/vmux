@@ -4,26 +4,22 @@
     clippy::new_ret_no_self
 )]
 
-#[cfg(host)]
-pub use core::{
-    AcpAgentConfig, ActivateSpaceProject, AgentSettings, AppSettings, AppSettingsMut,
-    AppSettingsOps, AppSettingsProjectsMut, AppSettingsSparse, AppearanceSettings,
-    AssociateKnownProject, AutoRejectCookiesSetting, BookmarkDefaults, BookmarkFolderSettings,
-    BrowserSettings, ColorScheme, DirSource, ForgetSpaceProject, KeyComboDef, KnownProject,
-    KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder, KnownProjectPath,
-    RememberSpaceProject, RenameKnownProject, SearchEngineSetting, SettingsLoadSet,
-    SettingsPolicyPlugin, SettingsPolicySet, SettingsReloaded, SettingsRuntimePlugin,
-    SettingsSaveRequest, ShortcutDef, ShortcutEntry, ShortcutSettings, SpaceActiveProject,
-    SpaceBindingCheckout, SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget,
-    SpaceOverrides, SpaceProject, SpaceProjectBinding, SpaceSetting, SpaceSettingKey,
-    SpaceSettings, SpaceStartupUrl, StartupDir, TerminalSettings, TerminalTheme, UpdateChannel,
-};
 #[cfg(all(host, feature = "host"))]
 pub use host::{
     ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SettingToolPlugin, Settings,
     SettingsPlugin, SystemAppearance,
 };
-pub use state::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH};
+#[cfg(host)]
+pub use runtime::{
+    AppearanceSettings, ColorScheme, GeneralSettings, LastSelfWriteHash, SettingsDefaults,
+    SettingsDocument, SettingsLoadSet, SettingsPatch, SettingsReloaded, SettingsRuntimePlugin,
+    SettingsSaveRequest, SettingsSparseEncoder, SettingsSyncSet, UpdateChannel,
+};
+#[cfg(host)]
+pub use vmux_feature::settings::{
+    RawRonFields, SettingsPath, SettingsRegistry, SettingsSection, SettingsSectionDescriptor,
+    SettingsSectionPlugin,
+};
 
 #[cfg(all(host, feature = "host"))]
 #[vmux_feature::manifest]
@@ -31,8 +27,6 @@ pub struct Feature;
 
 pub mod event;
 pub mod state;
-#[cfg(host)]
-pub mod themes;
 
 #[cfg(host)]
 mod schema;
@@ -41,7 +35,7 @@ mod schema;
 pub mod ui;
 
 #[cfg(host)]
-mod core;
+mod runtime;
 
 #[cfg(all(host, feature = "host"))]
 mod host;

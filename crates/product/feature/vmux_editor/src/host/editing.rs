@@ -1,3 +1,4 @@
+use crate::EditorSettings;
 use crate::event::{
     DocumentFindInput, DocumentKeyInput, DocumentPointerInput, DocumentPropertyInput,
     DocumentTextInput,
@@ -20,7 +21,6 @@ use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, WriteCommandBarRequ
 use vmux_command::{KeyCombo, KeyContext, Keymap, KeymapOps};
 use vmux_ecs::event::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_setting::AppSettings;
 
 use crate::edit::{EditCommand, Motion, Selection};
 use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
@@ -165,7 +165,7 @@ impl From<Entity> for FileFindCloseRequest {
 
 fn open_file_find(
     trigger: On<FileFindOpenRequest>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<EditorSettings>>,
     mut states: Query<&mut FileFindState>,
     mut commands: Commands,
 ) {
@@ -178,7 +178,7 @@ fn open_file_find(
     state.query.clear();
     state.regex = settings
         .as_deref()
-        .is_some_and(|settings| settings.editor.keymap == KeymapKind::Vim);
+        .is_some_and(|settings| settings.keymap == KeymapKind::Vim);
     state.revision = state.revision.wrapping_add(1).max(1);
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(
         entity,
@@ -277,7 +277,7 @@ impl EditRequest {
 }
 
 fn reapply_keymap_on_change(
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<EditorSettings>>,
     mut q: Query<(
         Entity,
         Edit,

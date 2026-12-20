@@ -2,13 +2,13 @@ use super::dispatch::RequestsPlugin;
 use super::offers::CodeActionsPlugin;
 use super::reporting::DiagnosticsPlugin;
 use super::*;
+use crate::EditorSettings;
 use crate::lsp::PathDiagnostics;
 use bevy_cef::prelude::Browsers;
 use vmux_ecs::Operation;
 use vmux_ecs::event::FileLine;
 use vmux_ecs::event::StyledSpan;
 use vmux_lsp::{ServerBinding, Transport};
-use vmux_setting::AppSettings;
 
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
@@ -174,8 +174,8 @@ impl RestartFixture {
             server.is_file(),
             "missing Rust LSP fixture; run cargo test --locked -p vmux_editor host::lsp::manager::tests without --lib"
         );
-        let mut settings = AppSettings::default();
-        settings.editor.lsp.servers.insert("rs".into(), serde_json::from_value(serde_json::json!({
+        let mut settings = EditorSettings::default();
+        settings.lsp.servers.insert("rs".into(), serde_json::from_value(serde_json::json!({
             "command": server, "args": ["--record"], "language_id": "rust", "root_markers": [".git"]
         })).unwrap());
         let mut app = App::new();

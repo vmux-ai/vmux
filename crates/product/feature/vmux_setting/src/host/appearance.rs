@@ -76,15 +76,15 @@ fn track_window_theme(
 }
 
 fn resolve(
-    settings: Res<crate::AppSettings>,
+    appearance: Res<crate::AppearanceSettings>,
     system: Single<Ref<SystemAppearance>>,
     mut resolved: Single<&mut ResolvedColorScheme>,
     mut changed: MessageWriter<ColorSchemeChanged>,
 ) {
-    if !settings.is_changed() && !system.is_changed() {
+    if !appearance.is_changed() && !system.is_changed() {
         return;
     }
-    let next = ResolvedColorScheme::from_mode(settings.appearance.mode, system.0).0;
+    let next = ResolvedColorScheme::from_mode(appearance.mode, system.0).0;
     if resolved.0 != next {
         resolved.0 = next;
         changed.write(ColorSchemeChanged(next));

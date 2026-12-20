@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::AgentSettings;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
@@ -11,7 +12,6 @@ use vmux_ecs::{
 use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::host::{SessionView, SetupTarget, SetupView};
 use vmux_session::{AgentId, QueuedPrompts, Route, Session, SessionId};
-use vmux_setting::AppSettings;
 use vmux_ui::i18n::translate;
 
 pub(super) use self::catalog::AcpCatalog;
@@ -55,7 +55,7 @@ pub(super) struct PageOpener<'w, 's> {
     queues: QueuedPrompts<'w, 's>,
     transcripts: vmux_session::Transcripts<'w, 's>,
     pub(super) commands: Commands<'w, 's>,
-    pub(super) settings: Res<'w, AppSettings>,
+    pub(super) settings: Res<'w, AgentSettings>,
     time: Res<'w, Time>,
     catalog: AcpCatalog<'w, 's>,
 }
@@ -70,7 +70,7 @@ pub(super) struct RetryRequested;
 
 impl PageOpener<'_, '_> {
     pub(super) fn waiting_for_installed(&self, task: &PageOpenTask) -> bool {
-        if !self.settings.agent.acp.is_empty() || !self.catalog.pending() {
+        if !self.settings.acp.is_empty() || !self.catalog.pending() {
             return false;
         }
         let Some(Route::Session(id)) = Route::parse(&task.url) else {
@@ -106,8 +106,8 @@ impl PageOpener<'_, '_> {
         if let Some(path) = vmux_space::WorkspaceCwd::from_tab(tab_dir)? {
             return Ok(path);
         }
-        if let Some(startup) = workspace.startup_dir(task.stack, &self.settings) {
-            return Ok(startup.path);
+        if let Some(startup) = workspace.startup_dir(task.stack) {
+            return Ok(startup);
         }
         projects.path().map(Path::to_path_buf)
     }
@@ -225,18 +225,11 @@ impl PageOpener<'_, '_> {
             return Err(format!("Session '{}' was not found", id.0));
         };
         let agent_id = selected_agent
-            .or_else(|| {
-                self.settings
-                    .agent
-                    .acp
-                    .first()
-                    .map(|config| config.id.clone())
-            })
+            .or_else(|| self.settings.acp.first().map(|config| config.id.clone()))
             .or_else(|| self.catalog.installed_id())
             .ok_or_else(|| "no ACP agent is configured or installed".to_string())?;
         let config = self
             .settings
-            .agent
             .acp
             .iter()
             .find(|config| config.id == agent_id);
@@ -429,7 +422,7 @@ mod tests {
     #[test]
     fn deferred_attachment_owns_the_initial_prompt() {
         let mut world = World::new();
-        world.insert_resource(AppSettings::default());
+        world.insert_resource(AgentSettings::default());
         world.insert_resource(Time::<()>::default());
         let attachment = AgentAttachment {
             path: "/tmp/image.png".into(),
@@ -460,7 +453,7 @@ mod tests {
     #[test]
     fn cold_session_handoff_times_out_if_the_page_never_paints() {
         let mut world = World::new();
-        world.insert_resource(AppSettings::default());
+        world.insert_resource(AgentSettings::default());
         world.insert_resource(Time::<()>::default());
         let navigation = vmux_ecs::PageOpenId::new();
 

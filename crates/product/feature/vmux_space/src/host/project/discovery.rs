@@ -14,7 +14,9 @@ use vmux_git::{GitRuntime, GitTask};
 use vmux_layout::space::{EffectiveStartupSet, Space, SpaceHierarchy, SpaceId};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_project::Registered;
-use vmux_setting::{AppSettings, SettingsSaveRequest, SpaceProject};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
 
 pub(super) struct ProjectDiscoveryPlugin;
 
@@ -100,7 +102,7 @@ fn start_repository_scans(
         (Entity, &SpaceId, Option<&ProjectRepositoryFact>),
         (With<Space>, Without<ProjectRepositoryScan>),
     >,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<SpaceConfig>>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -133,8 +135,8 @@ fn start_repository_scans(
         return;
     };
     for (entity, space_id, fact) in &spaces {
-        let Some(active) = vmux_setting::AppSettingsOps(settings)
-            .space(&space_id.0)
+        let Some(active) = SpaceKey(space_id.0.clone())
+            .find_in(&settings.spaces)
             .and_then(|space| space.active_dir())
         else {
             continue;
@@ -213,16 +215,13 @@ fn remember(
     )>,
     space_of_tab: SpaceOfTab,
     roots: Single<&RepoRoots>,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
-    if bound.is_empty() {
+    if bound.is_empty() || settings.config.is_none() {
         return;
     }
-    let Some(mut settings) = settings else {
-        return;
-    };
     for (tab_entity, workspace, worktree, tab) in &bound {
         if !workspace.is_changed()
             && !worktree
@@ -272,11 +271,8 @@ fn remember(
                 }
             }
         };
-        if vmux_setting::AppSettingsMut(settings.bypass_change_detection())
-            .remember_space_project(&space_id, project)
-        {
+        if settings.remember_space_project(&space_id, project) {
             saves.write(SettingsSaveRequest);
-            settings.set_changed();
         }
     }
 }
@@ -307,11 +303,10 @@ fn finish_repo_root_resolutions(
     worktrees: Query<(), With<TabWorktree>>,
     space_of_tab: SpaceOfTab,
     mut roots: Single<&mut RepoRoots>,
-    settings: Option<ResMut<AppSettings>>,
+    mut settings: SpaceConfigWrite,
     mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
-    let mut settings = settings;
     for (entity, pending, mut task) in &mut tasks {
         let Some(output) = task.0.poll() else {
             continue;
@@ -326,16 +321,13 @@ fn finish_repo_root_resolutions(
             .is_ok_and(|workspace| workspace.project_dir.trim() == pending.dir)
             && !worktrees.contains(entity)
             && space_of_tab.find(entity).as_deref() == Some(pending.space_id.as_str());
-        if current && let Some(settings) = settings.as_mut() {
+        if current && settings.config.is_some() {
             let project = match root {
                 Some(root) => SpaceProject::checked_out(&root, &pending.dir),
                 None => SpaceProject::at(&pending.dir),
             };
-            if vmux_setting::AppSettingsMut(settings.bypass_change_detection())
-                .remember_space_project(&pending.space_id, project)
-            {
+            if settings.remember_space_project(&pending.space_id, project) {
                 saves.write(SettingsSaveRequest);
-                settings.set_changed();
             }
         }
         commands

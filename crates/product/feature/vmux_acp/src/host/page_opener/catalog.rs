@@ -31,7 +31,7 @@ impl AcpCatalog<'_, '_> {
     pub(in crate::host) fn profile_name(
         &self,
         id: &str,
-        config: Option<&vmux_setting::AcpAgentConfig>,
+        config: Option<&crate::AcpAgentConfig>,
     ) -> String {
         self.agent(id)
             .map(|agent| agent.name.trim())

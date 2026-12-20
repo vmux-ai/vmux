@@ -1,3 +1,5 @@
+#[cfg(feature = "host")]
+use bevy_app::Update;
 use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
@@ -5,7 +7,7 @@ use moonshine_save::prelude::*;
 use std::path::Path;
 use std::time::Duration;
 use tracing::{error, warn};
-use vmux_api::bookmark::SmartBookmarkFolder;
+use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
@@ -17,7 +19,6 @@ use vmux_ecs::{
     StatusPlugin, Uuid,
 };
 use vmux_layout::LayoutStartupSet;
-use vmux_setting::BookmarkDefaults;
 
 mod bootstrap;
 mod ranking;
@@ -55,6 +56,48 @@ impl Plugin for BookmarkStorePlugin {
                 .after(LayoutStartupSet::Store),
         )
         .add_systems(PostStartup, recover_failed_load);
+        #[cfg(feature = "host")]
+        app.add_systems(
+            Startup,
+            sync_defaults
+                .after(vmux_setting::SettingsLoadSet)
+                .before(LayoutStartupSet::Store),
+        )
+        .add_systems(Update, sync_defaults);
+    }
+}
+
+#[derive(Resource, Clone, Default, PartialEq, Eq)]
+pub struct BookmarkDefaults {
+    pub urls: Vec<String>,
+    pub folders: Vec<BookmarkFolderSettings>,
+}
+
+#[cfg(feature = "host")]
+fn sync_defaults(
+    document: Option<Res<vmux_setting::SettingsDocument>>,
+    mut defaults: ResMut<BookmarkDefaults>,
+) {
+    let Some(document) = document else {
+        return;
+    };
+    if !document.is_changed() && !document.is_added() {
+        return;
+    }
+    let Some(browser) = document.values.get("browser") else {
+        return;
+    };
+    let urls = browser
+        .get("bookmarks")
+        .and_then(|value| serde_json::from_value::<Vec<String>>(value.clone()).ok())
+        .unwrap_or_default();
+    let folders = browser
+        .get("bookmark_folders")
+        .and_then(|value| serde_json::from_value::<Vec<BookmarkFolderSettings>>(value.clone()).ok())
+        .unwrap_or_default();
+    let next = BookmarkDefaults { urls, folders };
+    if *defaults != next {
+        *defaults = next;
     }
 }
 

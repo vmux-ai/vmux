@@ -5,8 +5,8 @@ use vmux_artifact::archive::ArchiveKind;
 use vmux_artifact::package_path::PackagePath;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
+use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, SessionId};
-use vmux_setting::AppSettings;
 
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunch, InstallState};
@@ -94,28 +94,23 @@ impl AcpLaunch {
         cwd: &Cwd,
         anchor: &ProcessAnchor,
         resume: Option<&AcpSessionId>,
-        settings: Option<&AppSettings>,
+        default_shell: Option<&DefaultShell>,
         managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
     ) -> ClientMessage {
-        let profile = vmux_ecs::profile::Profile::current().into_id();
-        let builtin_mcp = std::env::var("VMUX_ACP_BUILTIN_MCP").as_deref() == Ok("1");
-        let spec = if builtin_mcp {
-            let shell = settings
-                .map(|settings| vmux_setting::AppSettingsOps(settings).shell())
-                .unwrap_or_else(|| std::env::var("SHELL").unwrap_or_default());
+        let spec = if std::env::var("VMUX_ACP_BUILTIN_MCP").as_deref() == Ok("1") {
+            let shell = default_shell.map_or_else(
+                || std::env::var("SHELL").unwrap_or_default(),
+                |shell| shell.0.clone(),
+            );
             crate::driver::mcp::McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
         } else {
             crate::driver::mcp::McpLaunchSpec::proxy(&cwd.0)
         };
         let mcp = spec
             .resolve()
-            .inspect_err(|error| {
-                tracing::warn!(
-                    "acp: vmux sidecar unresolved; managed MCP proxy unavailable: {error}"
-                );
-            })
+            .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
             .ok();
-        let mut env = self.session_env(anchor, &profile);
+        let mut env = self.session_env(anchor, &vmux_ecs::profile::Profile::current().into_id());
         if !env.iter().any(|(key, _)| key == "BROWSER")
             && let Some(mcp) = &mcp
             && mcp.command != "cargo"

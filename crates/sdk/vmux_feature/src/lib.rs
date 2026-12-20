@@ -57,6 +57,8 @@ mod registry;
 #[cfg(feature = "ecs")]
 mod runtime;
 mod serde_map;
+#[cfg(feature = "ecs")]
+pub mod settings;
 pub mod snapshot;
 #[cfg(feature = "manifest")]
 pub mod __private {

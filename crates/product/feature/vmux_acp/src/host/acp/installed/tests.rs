@@ -799,7 +799,7 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
             selected_agent: Some(agent),
             agent_id: "agent".into(),
             shell: "/bin/sh".into(),
-            fallback: Some(vmux_setting::AcpAgentConfig {
+            fallback: Some(crate::AcpAgentConfig {
                 id: "agent".into(),
                 name: "Agent".into(),
                 command: "fallback".into(),

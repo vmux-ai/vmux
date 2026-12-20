@@ -23,7 +23,6 @@ impl PageOpener<'_, '_> {
         let title = if setup {
             let config = self
                 .settings
-                .agent
                 .acp
                 .iter()
                 .find(|config| config.id == agent_id);

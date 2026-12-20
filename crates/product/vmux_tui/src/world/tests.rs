@@ -552,7 +552,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         },
     });
     app.update();
-    assert!(app.world().resource::<AppSettings>().layout.pane.gap > 0.0);
+    assert!(app.world().resource::<LayoutSettings>().pane.gap > 0.0);
     app.world_mut().trigger(UiEvent {
         page: settings_entity,
         payload: SettingsRequest {
@@ -561,13 +561,8 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         },
     });
     app.update();
-    let terminal = app
-        .world()
-        .resource::<AppSettings>()
-        .terminal
-        .as_ref()
-        .unwrap();
-    let resolved = terminal.resolve_theme(&terminal.default_theme);
+    let terminal = app.world().resource::<vmux_terminal::TerminalSettings>();
+    let resolved = vmux_terminal::TerminalTheme::resolve_from(terminal, &terminal.default_theme);
     assert_eq!(
         ThemePreset::parse(&resolved.color_scheme),
         Some(ThemePreset::TokyoNight)
@@ -580,13 +575,14 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     let store_root = dir.path().join("tui");
     fs::create_dir_all(&store_root).unwrap();
     let mut cfg = DesktopConfig::for_test(dir.path());
-    if let Some(settings) = cfg.settings.as_mut() {
-        settings.spaces.clear();
-        vmux_setting::AppSettingsMut(settings).remember_space_project(
-            "mistral",
-            vmux_setting::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
-        );
-        settings
+    if let Some(spaces) = cfg.spaces.as_mut() {
+        spaces.spaces.clear();
+        vmux_space::SpaceProjectRecord {
+            space_id: "mistral".to_string(),
+            project: vmux_space::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+        }
+        .remember_into(spaces);
+        spaces
             .spaces
             .entry(BOOTSTRAP_SPACE_ID.to_owned())
             .or_default();
@@ -676,22 +672,24 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     fs::create_dir_all(&tui_store).unwrap();
 
     let mut desktop_cfg = DesktopConfig::for_test(dir.path());
-    let mut shared = desktop_cfg.settings.take().unwrap();
+    let mut shared = desktop_cfg.spaces.take().unwrap();
     shared.spaces.clear();
-    vmux_setting::AppSettingsMut(&mut shared).remember_space_project(
-        "mistral",
-        vmux_setting::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
-    );
+    vmux_space::SpaceProjectRecord {
+        space_id: "mistral".to_string(),
+        project: vmux_space::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
+    }
+    .remember_into(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("mistral") {
         entry.name = Some("Mistral".into());
         entry.order = Some(0);
         entry.profile = Some("tui-test".into());
         entry.active = true;
     }
-    vmux_setting::AppSettingsMut(&mut shared).remember_space_project(
-        "vmux",
-        vmux_setting::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
-    );
+    vmux_space::SpaceProjectRecord {
+        space_id: "vmux".to_string(),
+        project: vmux_space::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+    }
+    .remember_into(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("vmux") {
         entry.name = Some("vmux".into());
         entry.order = Some(1);
@@ -699,9 +697,17 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     }
     let config_dir = tui_store.join("config");
     fs::create_dir_all(&config_dir).unwrap();
-    let serialized = vmux_setting::AppSettingsSparse(&shared)
-        .sparse_with_defaults(&AppSettings::default())
-        .unwrap();
+    let entries = vmux_feature::settings::SettingsSection::sparse_ron_entries(
+        &shared,
+        &vmux_space::SpaceConfig::default(),
+    )
+    .unwrap();
+    let body = entries
+        .into_iter()
+        .map(|(k, v)| format!("    {k}: {v},"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let serialized = format!("(\n{body}\n)\n");
     fs::write(config_dir.join("settings.ron"), serialized).unwrap();
     let mut tui = boot_test_app(120, 36, tui_store.clone(), desktop_cfg);
     let paths = tui
@@ -736,9 +742,13 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .expect("an active space must exist");
     assert_eq!(active.id, "mistral");
     assert_eq!(active.name, "Mistral");
-    let resolved =
-        vmux_setting::StartupDir::resolve(tui.world().resource::<AppSettings>(), "mistral", None)
-            .and_then(|dir| dir.path.canonicalize().ok());
+    let spaces = tui.world().resource::<vmux_space::SpaceConfig>();
+    let global_dir = tui
+        .world()
+        .get_resource::<vmux_space::GlobalStartupDir>()
+        .and_then(|dir| dir.0.as_deref());
+    let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None)
+        .and_then(|dir| dir.path.canonicalize().ok());
     assert_eq!(resolved, proj_dir.canonicalize().ok());
 
     let webview = {

@@ -8,7 +8,7 @@ use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
 };
 use vmux_layout::placement::PlacementCommitSet;
-use vmux_setting::AppSettings;
+use vmux_session::RunPlacementOverride;
 
 use super::allocation::{PendingAgentPlacement, PendingAgentPlacementMut};
 use super::targeting::{
@@ -136,7 +136,7 @@ fn prepare_run(
     event: On<PrepareRun>,
     requests: Query<(&ReceivedRun, Option<&BlockedRun>)>,
     context: AgentRunContext,
-    settings: Res<AppSettings>,
+    placement_policy: Option<Res<RunPlacementOverride>>,
     mut regions: Query<&mut AgentTerminalRegion>,
     mut pending: Query<(
         Entity,
@@ -162,7 +162,8 @@ fn prepare_run(
         if let Some(reason) = blocked {
             break 'run AgentCommandResult::Error(reason.0.clone());
         }
-        if let Err(error) = run.validate_placement(placement_override, &settings) {
+        let allow_override = placement_policy.as_deref().is_some_and(|p| p.0);
+        if let Err(error) = run.validate_placement(placement_override, allow_override) {
             break 'run AgentCommandResult::Error(error.into());
         }
         let focus = request.origin.allows_focus(run.focus);

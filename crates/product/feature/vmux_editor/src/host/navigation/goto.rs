@@ -50,7 +50,7 @@ fn apply_file(
         &mut PageMetadata,
     )>,
     mut lsp_closes: Option<MessageWriter<crate::lsp::manager::LspDocumentCloseRequest>>,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    settings: Option<Res<crate::EditorSettings>>,
     mut commands: Commands,
 ) {
     let request = trigger.event();

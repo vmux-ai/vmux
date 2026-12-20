@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use vmux_ecs::event::TerminalViewportState;
 use vmux_ecs::profile::Profile;
-#[cfg(test)]
-use vmux_setting::TerminalSettings;
-use vmux_setting::{AppSettings, TerminalTheme};
+use vmux_layout::settings::LayoutSettings;
+use vmux_space::SpaceConfig;
 #[cfg(test)]
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
+use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::driver::io::TuiFs;
 
@@ -114,7 +114,10 @@ pub struct PaneView {
 #[derive(Clone)]
 pub struct DesktopConfig {
     pub profile: Profile,
-    pub settings: Option<AppSettings>,
+    pub layout: Option<LayoutSettings>,
+    pub terminal: Option<TerminalSettings>,
+    pub spaces: Option<SpaceConfig>,
+    pub startup_url: Option<String>,
     pub shell_override: Option<String>,
     pub cwd: PathBuf,
     pub isolated_config: bool,
@@ -128,7 +131,10 @@ impl DesktopConfig {
     pub fn load_for_profile(cwd: &Path, profile: Profile) -> Self {
         Self {
             profile,
-            settings: None,
+            layout: None,
+            terminal: None,
+            spaces: None,
+            startup_url: None,
             shell_override: None,
             cwd: cwd.to_path_buf(),
             isolated_config: false,
@@ -137,48 +143,52 @@ impl DesktopConfig {
 
     #[cfg(test)]
     pub fn for_test(cwd: &Path) -> Self {
-        let mut settings = AppSettings::default();
-        settings.browser.startup_url = "vmux://terminal/".into();
-        settings.terminal = Some(TerminalSettings {
+        let terminal = TerminalSettings {
             shell: Some("/bin/sh".into()),
             confirm_close: false,
-            themes: vec![TerminalSettings::default().resolve_theme("default")],
+            themes: vec![TerminalTheme::resolve_from(
+                &TerminalSettings::default(),
+                "default",
+            )],
             ..Default::default()
-        });
+        };
+        let mut spaces = SpaceConfig::default();
         let cwd_text = cwd.to_string_lossy();
         if !cwd_text.is_empty() {
-            vmux_setting::AppSettingsMut(&mut settings).remember_space_project(
-                BOOTSTRAP_SPACE_ID,
-                vmux_setting::SpaceProject::at(cwd_text.into_owned()),
-            );
+            vmux_space::SpaceProjectRecord {
+                space_id: BOOTSTRAP_SPACE_ID.to_string(),
+                project: vmux_space::SpaceProject::at(cwd_text.into_owned()),
+            }
+            .remember_into(&mut spaces);
         }
         Self {
             profile: Profile::named("tui-test"),
-            settings: Some(settings),
+            layout: Some(LayoutSettings::default()),
+            terminal: Some(terminal),
+            spaces: Some(spaces),
+            startup_url: Some("vmux://terminal/".into()),
             shell_override: Some("/bin/sh".into()),
             cwd: cwd.to_path_buf(),
             isolated_config: true,
         }
     }
 
-    pub(crate) fn resolve_shell_override(settings: &AppSettings) -> Option<String> {
+    pub(crate) fn resolve_shell_override(terminal: &TerminalSettings) -> Option<String> {
         if let Ok(override_shell) = env::var("VMUX_SHELL")
             && !override_shell.trim().is_empty()
         {
             return Some(override_shell);
         }
         let default_env_shell = TerminalTheme::default_shell();
-        let has_explicit_shell = settings.terminal.as_ref().is_some_and(|terminal| {
-            terminal
-                .shell
-                .as_deref()
-                .is_some_and(|value| !value.trim().is_empty())
-                || terminal.themes.iter().any(|entry| {
-                    entry.name == terminal.default_theme
-                        && !entry.shell.trim().is_empty()
-                        && entry.shell != default_env_shell
-                })
-        });
+        let has_explicit_shell = terminal
+            .shell
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
+            || terminal.themes.iter().any(|entry| {
+                entry.name == terminal.default_theme
+                    && !entry.shell.trim().is_empty()
+                    && entry.shell != default_env_shell
+            });
         if has_explicit_shell {
             None
         } else {
@@ -189,7 +199,10 @@ impl DesktopConfig {
 
 #[derive(Resource, Clone)]
 pub(crate) struct BootConfig {
-    pub settings: Option<AppSettings>,
+    pub layout: Option<LayoutSettings>,
+    pub terminal: Option<TerminalSettings>,
+    pub spaces: Option<SpaceConfig>,
+    pub startup_url: Option<String>,
     pub shell_override: Option<String>,
     pub cwd: PathBuf,
     pub isolated_config: bool,

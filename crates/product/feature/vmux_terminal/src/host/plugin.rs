@@ -78,6 +78,7 @@ impl Plugin for TerminalPlugin {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalSpawnRequest>()
         .add_plugins((
+            crate::TerminalSettingsPlugin,
             pid::PidPlugin,
             crate::host::request::TerminalRequestPlugin,
             TerminalServicePlugin,

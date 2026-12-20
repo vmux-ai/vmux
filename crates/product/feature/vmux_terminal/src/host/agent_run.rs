@@ -1,12 +1,12 @@
 use std::path::Path;
 
+use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};
 use vmux_layout::AgentPaneDirection;
 use vmux_layout::placement::{PlacementCommitSet, PlacementPlugin};
-use vmux_setting::AppSettings;
 
 use crate::launch::TerminalLaunch;
 use crate::{TerminalReinputRequest, TerminalStackSpawnRequest};
@@ -173,11 +173,11 @@ impl AgentRunShell<'_> {
     }
 
     pub(super) fn for_new_terminal(
-        settings: &AppSettings,
+        settings: &TerminalSettings,
         command: &str,
         token: Option<&str>,
     ) -> (String, Vec<u8>) {
-        let shell = vmux_setting::AppSettingsOps(settings).shell();
+        let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
         let input = AgentRunShell(&shell).format_input(command, token, true);
         (shell, input)
     }
@@ -201,13 +201,13 @@ impl AgentRun {
     fn validate_placement(
         &self,
         placement_override: bool,
-        settings: &AppSettings,
+        allow_override: bool,
     ) -> Result<(), &'static str> {
         let requested_override = placement_override
             || self.beside.is_some()
             || self.mode != PlacementMode::Auto
             || self.direction != AgentPaneDirection::Right;
-        if requested_override && !settings.agent.allow_run_placement_override {
+        if requested_override && !allow_override {
             Err(Self::OVERRIDE_DISABLED)
         } else {
             Ok(())

@@ -281,7 +281,7 @@ mod tests {
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))
-            .init_resource::<vmux_setting::AppSettings>()
+            .init_resource::<vmux_setting::AppearanceSettings>()
             .init_resource::<vmux_session::CatalogSnapshot>()
             .insert_non_send(bevy_cef::prelude::Browsers::default())
             .add_observer(Self::deliver);

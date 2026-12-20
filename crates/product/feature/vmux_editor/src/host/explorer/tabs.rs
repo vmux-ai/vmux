@@ -123,7 +123,7 @@ fn restore_buffers(
 fn resume(
     request: On<ResumeEditors>,
     views: Query<&FileView>,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    settings: Option<Res<crate::EditorSettings>>,
     mut buffers: Buffers,
 ) {
     let Ok(file) = views.get(request.view) else {

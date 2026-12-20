@@ -1,7 +1,9 @@
+use crate::settings::{
+    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject,
+};
 use vmux_layout::pane::Pane;
 use vmux_layout::space::CurrentSpace;
 use vmux_layout::tab::Tab;
-use vmux_setting::{SpaceOverrides, SpaceProject, TerminalSettings};
 
 use super::super::*;
 use super::{IdentityFixture, test_settings};
@@ -9,7 +11,6 @@ use super::{IdentityFixture, test_settings};
 #[test]
 fn effective_startup_url_reflects_active_space_override() {
     let mut settings = test_settings();
-    settings.browser.startup_url = "https://global.example".into();
     settings.spaces.insert(
         "work".into(),
         SpaceOverrides {
@@ -24,6 +25,7 @@ fn effective_startup_url_reflects_active_space_override() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
+    .insert_resource(GlobalStartupUrl("https://global.example".into()))
     .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
     let space = app
@@ -84,7 +86,7 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
         None
     );
     app.world_mut()
-        .resource_mut::<AppSettings>()
+        .resource_mut::<SpaceConfig>()
         .spaces
         .get_mut("work")
         .unwrap()
@@ -251,18 +253,18 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         pane_id: Some(pane.to_bits()),
     });
 
-    let settings = fixture.app.world().resource::<AppSettings>();
+    let settings = fixture.app.world().resource::<SpaceConfig>();
     assert_eq!(
-        vmux_setting::AppSettingsOps(settings)
-            .space("work")
+        SpaceKey("work".to_string())
+            .find_in(&settings.spaces)
             .unwrap()
             .active_project
             .as_deref(),
         Some("/repo/work")
     );
     assert_eq!(
-        vmux_setting::AppSettingsOps(settings)
-            .space("other")
+        SpaceKey("other".to_string())
+            .find_in(&settings.spaces)
             .unwrap()
             .active_project
             .as_deref(),
@@ -403,10 +405,6 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
     let fallback = tempfile::tempdir().unwrap();
     let primary_path = primary.path().to_path_buf();
     let mut settings = test_settings();
-    settings.terminal = Some(TerminalSettings {
-        startup_dir: Some(fallback.path().to_string_lossy().into_owned()),
-        ..Default::default()
-    });
     settings.spaces.insert(
         "work".into(),
         SpaceOverrides {
@@ -420,6 +418,9 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
+    .insert_resource(GlobalStartupDir(Some(
+        fallback.path().to_string_lossy().into_owned(),
+    )))
     .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
     let space = app

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
@@ -35,7 +36,6 @@ use vmux_session::{
     RunState, Session, SessionId, SnapshotReceived, SourceUpdatedAt, TranscriptLoading,
     Transcripts,
 };
-use vmux_setting::AppSettings;
 
 use super::catalog::{
     AcpCatalogRead, AcpCatalogReceived, CATALOG_CONCURRENCY, CatalogBinding, CatalogControl,
@@ -78,16 +78,18 @@ impl QueuedCatalogFixture {
     fn new(started: bool) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
-        let mut settings = AppSettings::default();
-        settings.agent.acp = vec![vmux_setting::AcpAgentConfig {
-            id: "agent".into(),
-            name: "Agent".into(),
-            command: "configured-fallback".into(),
-            args: Vec::new(),
-            env: Vec::new(),
-            cwd: None,
-            version: None,
-        }];
+        let settings = AgentSettings {
+            acp: vec![AcpAgentConfig {
+                id: "agent".into(),
+                name: "Agent".into(),
+                command: "configured-fallback".into(),
+                args: Vec::new(),
+                env: Vec::new(),
+                cwd: None,
+                version: None,
+            }],
+            ..Default::default()
+        };
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),

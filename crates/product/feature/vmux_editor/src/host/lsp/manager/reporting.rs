@@ -1,9 +1,9 @@
 use super::{LspRequestOperation, LspSynced};
+use crate::EditorSettings;
 use crate::lsp::store;
 use std::path::Path;
 #[cfg(test)]
 use vmux_ecs::event::FileLine;
-use vmux_setting::AppSettings;
 
 use bevy_app::prelude::*;
 use bevy_cef::prelude::Browsers;
@@ -349,7 +349,7 @@ fn lint_on_open(
 fn publish_status(
     q: Query<(Entity, &FileView, Option<&LspStatusSent>), With<PageReady>>,
     registry: Single<&LspRegistry>,
-    settings: Res<AppSettings>,
+    settings: Res<EditorSettings>,
     manager: LspManager,
     browsers: NonSend<Browsers>,
     mut installs: MessageWriter<crate::lsp::manager_page::PackageInstallRequest>,

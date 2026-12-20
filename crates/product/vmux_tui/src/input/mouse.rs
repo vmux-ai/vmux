@@ -2,7 +2,7 @@ use bevy::prelude::MessageWriter;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::service::ServiceRequest;
 use vmux_layout::SelectRequest;
-use vmux_setting::AppSettings;
+use vmux_layout::settings::LayoutSettings;
 
 use crate::render::HitMap;
 use crate::session::{PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals};
@@ -20,7 +20,7 @@ impl TuiModals<'_, '_> {
         sidebar_drag: &mut SidebarResizeDrag,
         pane_drag: &mut PaneResizeDrag,
         boot: &BootConfig,
-        app_settings: &AppSettings,
+        layout_settings: &LayoutSettings,
         projection: &LayoutProjection,
         select_requests: &mut MessageWriter<SelectRequest>,
         service_requests: &mut MessageWriter<ServiceRequest>,
@@ -52,7 +52,7 @@ impl TuiModals<'_, '_> {
             return;
         }
         if mouse.button == 64 || mouse.button == 65 {
-            let pane_gap = app_settings.layout.pane.gap > 0.0;
+            let pane_gap = layout_settings.pane.gap > 0.0;
             if let Some((_, pane)) = self.pane_at(mouse.col, mouse.row)
                 && let Some(terminal) = pane.terminal
             {

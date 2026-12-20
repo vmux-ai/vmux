@@ -206,8 +206,10 @@ mod input_lifecycle_tests {
             let directory = tempfile::tempdir().unwrap();
             let path = directory.path().join("input.rs");
             std::fs::write(&path, "original\n").unwrap();
-            let mut settings = AppSettings::default();
-            settings.editor.keymap = KeymapKind::Vim;
+            let settings = crate::EditorSettings {
+                keymap: KeymapKind::Vim,
+                ..Default::default()
+            };
             let mut app = App::new();
             app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .insert_resource(settings)

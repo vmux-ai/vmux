@@ -1,3 +1,4 @@
+use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId, ProcessId};
@@ -9,7 +10,6 @@ use vmux_ecs::profile::ProjectsDirectory;
 use vmux_layout::AgentPaneDirection;
 use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter};
 use vmux_layout::placement::PlaceStackRequest;
-use vmux_setting::{TerminalSettings, TerminalTheme};
 use vmux_space::WorkspaceCwd;
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
@@ -323,8 +323,7 @@ fn run_command_line_embeds_marker_when_token_present() {
 
 #[test]
 fn new_agent_run_terminal_uses_configured_shell_for_launch_and_input() {
-    let mut settings = test_settings();
-    settings.terminal = Some(TerminalSettings {
+    let settings = TerminalSettings {
         default_theme: "default".to_string(),
         themes: vec![TerminalTheme {
             name: "default".to_string(),
@@ -338,7 +337,7 @@ fn new_agent_run_terminal_uses_configured_shell_for_launch_and_input() {
             shell: "/opt/homebrew/bin/nu".to_string(),
         }],
         ..Default::default()
-    });
+    };
 
     let (shell, input) = AgentRunShell::for_new_terminal(&settings, "cd /tmp", Some("tok9"));
 
@@ -551,7 +550,6 @@ fn run_placement_policy_rejects_override_by_default() {
 
 #[test]
 fn run_placement_policy_allows_bare_run() {
-    let settings = test_settings();
     let run = AgentRun {
         anchor: ProcessId::new(),
         command: "pwd".into(),
@@ -562,13 +560,11 @@ fn run_placement_policy_allows_bare_run() {
         terminal: None,
         done_marker: None,
     };
-    assert_eq!(run.validate_placement(false, &settings), Ok(()));
+    assert_eq!(run.validate_placement(false, false), Ok(()));
 }
 
 #[test]
 fn run_placement_policy_honors_user_opt_out() {
-    let mut settings = test_settings();
-    settings.agent.allow_run_placement_override = true;
     let run = AgentRun {
         anchor: ProcessId::new(),
         command: "pwd".into(),
@@ -579,7 +575,7 @@ fn run_placement_policy_honors_user_opt_out() {
         terminal: None,
         done_marker: None,
     };
-    assert_eq!(run.validate_placement(true, &settings), Ok(()));
+    assert_eq!(run.validate_placement(true, true), Ok(()));
 }
 
 #[test]

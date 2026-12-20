@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers};
 use vmux_flex::prelude::{ComputedNode, Visibility};
 use vmux_layout::active_pane::ActiveStack;
-use vmux_setting::AppSettings;
+use vmux_layout::settings::LayoutSettings;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WindowedFrameRect {
@@ -205,27 +205,51 @@ pub(crate) struct FocusRing {
     pub(crate) rgb: [f32; 3],
 }
 
-pub(super) struct FocusRingOps<'a>(#[allow(dead_code)] pub(super) &'a FocusRing);
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct FocusRingResolver<'w, 's> {
+    focus: vmux_layout::stack::FocusedStack<'w, 's>,
+    active_panes: vmux_layout::active_pane::ActivePaneQuery<'w, 's>,
+    settings: Res<'w, LayoutSettings>,
+}
 
-impl FocusRingOps<'_> {
+impl FocusRingResolver<'_, '_> {
     pub(super) fn windowed_for(
+        &self,
+        stack: Entity,
+        pane_entity: Entity,
+        visible_pane_count: usize,
+        page_url: Option<&str>,
+        scale: f32,
+    ) -> (f32, [f32; 3]) {
+        Self::resolve(
+            stack,
+            &self.focus,
+            visible_pane_count,
+            self.active_panes.agent_in_pane(pane_entity),
+            page_url,
+            &self.settings,
+            scale,
+        )
+    }
+
+    pub(super) fn resolve(
         stack: Entity,
         focus: &ActiveStack,
         visible_pane_count: usize,
         agent: Option<(&str, ActiveStack)>,
         page_url: Option<&str>,
-        settings: &AppSettings,
+        settings: &LayoutSettings,
         scale: f32,
     ) -> (f32, [f32; 3]) {
-        let width = settings.layout.focus_ring.width * scale;
-        let user = &settings.layout.focus_ring.color;
+        let width = settings.focus_ring.width * scale;
+        let user = &settings.focus_ring.color;
         if focus.stack == Some(stack) && visible_pane_count > 1 {
             return (width, [user.r, user.g, user.b]);
         }
         if let Some((profile, _)) = agent
             && !Self::is_own_session(profile, page_url)
         {
-            return (width, Self::agent_color_for_key(profile));
+            return (width, vmux_api::avatar::IdenticonSpec::accent_rgb(profile));
         }
         (0.0, [user.r, user.g, user.b])
     }
@@ -244,10 +268,6 @@ impl FocusRingOps<'_> {
                 .split('/')
                 .next()
                 .is_some_and(|sid| !sid.is_empty() && sid == profile)
-    }
-
-    fn agent_color_for_key(key: &str) -> [f32; 3] {
-        vmux_api::avatar::IdenticonSpec::accent_rgb(key)
     }
 }
 

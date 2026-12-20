@@ -2,13 +2,11 @@ use bevy_cef::prelude::Browsers;
 use bevy_window::Window;
 use vmux_ecs::profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_layout::TabLayoutSpawnRequest;
-use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-};
 use vmux_layout::space::CurrentSpace;
-use vmux_setting::{
-    AgentSettings, BrowserSettings, SettingsSaveRequest, ShortcutSettings, SpaceOverrides,
-    SpaceProject,
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{
+    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject,
 };
 
 use super::*;
@@ -16,30 +14,8 @@ use super::*;
 mod lifecycle;
 mod projects;
 
-fn test_settings() -> AppSettings {
-    AppSettings {
-        browser: BrowserSettings {
-            startup_url: "about:blank".to_string(),
-            ..Default::default()
-        },
-        layout: LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 0.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        },
-        shortcuts: ShortcutSettings::default(),
-        terminal: None,
-        auto_update: false,
-        update_channel: Default::default(),
-        agent: AgentSettings::default(),
-        spaces: Default::default(),
-        projects: Default::default(),
-        recording: Default::default(),
-        editor: Default::default(),
-        appearance: Default::default(),
-    }
+fn test_settings() -> SpaceConfig {
+    SpaceConfig::default()
 }
 
 struct IdentityFixture {
@@ -59,6 +35,8 @@ impl IdentityFixture {
         .add_message::<TabLayoutSpawnRequest>()
         .add_message::<SettingsSaveRequest>()
         .add_message::<PageOpenRequest>()
+        .insert_resource(GlobalStartupUrl("about:blank".to_string()))
+        .insert_resource(GlobalStartupDir::default())
         .insert_resource(test_settings());
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
@@ -106,8 +84,8 @@ impl IdentityFixture {
     }
 
     fn project_state(&self) -> (Vec<String>, Option<String>) {
-        let space = vmux_setting::AppSettingsOps(self.app.world().resource::<AppSettings>())
-            .space("work")
+        let space = SpaceKey("work".to_string())
+            .find_in(&self.app.world().resource::<SpaceConfig>().spaces)
             .expect("space");
         (
             space

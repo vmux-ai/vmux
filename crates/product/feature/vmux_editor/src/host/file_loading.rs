@@ -159,7 +159,7 @@ fn accept(
             Without<FileLoadTask>,
         ),
     >,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    settings: Option<Res<crate::EditorSettings>>,
     mut buffers: Buffers,
     mut commands: Commands,
 ) {
@@ -450,7 +450,7 @@ fn read(
 fn loaded(
     texts: Query<(Entity, &Text, Has<Heavy>)>,
     loads: Loads,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    settings: Option<Res<crate::EditorSettings>>,
     scheme: Option<Res<HighlightScheme>>,
     mut revisions: Query<&mut super::editor::FileDocumentRevision>,
     mut commands: Commands,

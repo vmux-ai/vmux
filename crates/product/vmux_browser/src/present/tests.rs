@@ -13,7 +13,7 @@ use vmux_layout::{
     LayoutCef, pane::Pane, presentation::Layer as PresentationLayer, tab::Tab, window::VmuxWindow,
 };
 
-use crate::tests::test_app_settings_with_radius;
+use crate::tests::test_layout_settings_with_radius;
 use bevy::ecs::system::RunSystemOnce;
 
 use vmux_history::LastActivatedAt;
@@ -23,8 +23,8 @@ use vmux_layout::stack::Stack;
 fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
     let mut world = World::new();
     let stack = world.spawn_empty().id();
-    let settings = test_app_settings_with_radius(0.0);
-    let user = &settings.layout.focus_ring.color;
+    let settings = test_layout_settings_with_radius(0.0);
+    let user = &settings.focus_ring.color;
 
     let agent = (
         "claude",
@@ -36,7 +36,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
     );
     let unfocused = ActiveStack::default();
 
-    let (width, rgb) = super::frame::FocusRingOps::windowed_for(
+    let (width, rgb) = super::frame::FocusRingResolver::resolve(
         stack,
         &unfocused,
         2,
@@ -52,7 +52,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         "and it is not the user's colour"
     );
 
-    let (own_width, _) = super::frame::FocusRingOps::windowed_for(
+    let (own_width, _) = super::frame::FocusRingResolver::resolve(
         stack,
         &unfocused,
         2,
@@ -66,7 +66,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         "an agent looking at its own session pane must not draw an agent focus border"
     );
 
-    let (other_session_width, _) = super::frame::FocusRingOps::windowed_for(
+    let (other_session_width, _) = super::frame::FocusRingResolver::resolve(
         stack,
         &unfocused,
         2,
@@ -84,7 +84,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
         stack: Some(stack),
         ..Default::default()
     };
-    let (width, rgb) = super::frame::FocusRingOps::windowed_for(
+    let (width, rgb) = super::frame::FocusRingResolver::resolve(
         stack,
         &focused,
         2,
@@ -97,7 +97,7 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
     assert_eq!(rgb, [user.r, user.g, user.b]);
 
     let (width, _) =
-        super::frame::FocusRingOps::windowed_for(stack, &focused, 1, None, None, &settings, 1.0);
+        super::frame::FocusRingResolver::resolve(stack, &focused, 1, None, None, &settings, 1.0);
     assert_eq!(width, 0.0);
 }
 

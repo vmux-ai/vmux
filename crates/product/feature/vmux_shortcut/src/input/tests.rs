@@ -4,18 +4,14 @@ use bevy_input::ButtonInput;
 use vmux_command::{CommandInvocation, CommandPlugin};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_layout::pane::PaneCommandPlugin;
-use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-};
 use vmux_layout::tab::TabCommandPlugin;
-use vmux_setting::{
-    AppSettings, BrowserSettings, KeyComboDef, ShortcutDef, ShortcutEntry, ShortcutSettings,
-};
+
+use crate::settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
 struct ShortcutFixture;
 
 impl ShortcutFixture {
-    fn app(settings: Option<AppSettings>) -> App {
+    fn app(settings: Option<ShortcutSettings>) -> App {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -46,44 +42,22 @@ impl ShortcutFixture {
             .collect()
     }
 
-    fn settings_with_leader(key: &str) -> AppSettings {
-        AppSettings {
-            browser: BrowserSettings {
-                startup_url: "about:blank".to_string(),
-                ..Default::default()
+    fn settings_with_leader(key: &str) -> ShortcutSettings {
+        ShortcutSettings {
+            leader: KeyComboDef {
+                key: key.to_string(),
+                ctrl: true,
+                shift: false,
+                alt: false,
+                super_key: false,
             },
-            layout: LayoutSettings {
-                radius: 0.0,
-                window: WindowSettings { padding: 0.0 },
-                pane: PaneSettings::default(),
-                side_sheet: SideSheetSettings::default(),
-                focus_ring: FocusRingSettings::default(),
-            },
-            shortcuts: ShortcutSettings {
-                leader: KeyComboDef {
-                    key: key.to_string(),
-                    ctrl: true,
-                    shift: false,
-                    alt: false,
-                    super_key: false,
-                },
-                ..Default::default()
-            },
-            terminal: None,
-            auto_update: false,
-            update_channel: Default::default(),
-            agent: vmux_setting::AgentSettings::default(),
-            spaces: Default::default(),
-            projects: Default::default(),
-            recording: Default::default(),
-            editor: Default::default(),
-            appearance: Default::default(),
+            ..Default::default()
         }
     }
 
-    fn split_settings_with_leader(key: &str) -> AppSettings {
+    fn split_settings_with_leader(key: &str) -> ShortcutSettings {
         let mut settings = Self::settings_with_leader(key);
-        settings.shortcuts.bindings.push(ShortcutEntry {
+        settings.bindings.push(ShortcutBindingConfig {
             command: "split_v".into(),
             binding: ShortcutDef::Leader(KeyComboDef {
                 key: "%".into(),
@@ -94,7 +68,7 @@ impl ShortcutFixture {
             }),
             when: None,
         });
-        settings.shortcuts.bindings.push(ShortcutEntry {
+        settings.bindings.push(ShortcutBindingConfig {
             command: "split_h".into(),
             binding: ShortcutDef::Leader(KeyComboDef {
                 key: "\"".into(),
@@ -108,9 +82,9 @@ impl ShortcutFixture {
         settings
     }
 
-    fn current_settings_with_leader(key: &str) -> AppSettings {
+    fn current_settings_with_leader(key: &str) -> ShortcutSettings {
         let mut settings = Self::split_settings_with_leader(key);
-        settings.shortcuts.bindings.push(ShortcutEntry {
+        settings.bindings.push(ShortcutBindingConfig {
             command: "toggle_pane".into(),
             binding: ShortcutDef::Leader(KeyComboDef {
                 key: "o".into(),
@@ -121,7 +95,7 @@ impl ShortcutFixture {
             }),
             when: None,
         });
-        settings.shortcuts.bindings.push(ShortcutEntry {
+        settings.bindings.push(ShortcutBindingConfig {
             command: "close_pane".into(),
             binding: ShortcutDef::Leader(KeyComboDef {
                 key: "x".into(),
@@ -135,14 +109,14 @@ impl ShortcutFixture {
         settings
     }
 
-    fn tab_settings_with_leader(key: &str) -> AppSettings {
+    fn tab_settings_with_leader(key: &str) -> ShortcutSettings {
         let mut settings = Self::settings_with_leader(key);
         for (command, second) in [
             ("open_in_new_tab", "c"),
             ("next_tab", "n"),
             ("prev_tab", "p"),
         ] {
-            settings.shortcuts.bindings.push(ShortcutEntry {
+            settings.bindings.push(ShortcutBindingConfig {
                 command: command.into(),
                 binding: ShortcutDef::Leader(KeyComboDef {
                     key: second.into(),
@@ -518,7 +492,7 @@ fn leader_c_emits_open_in_new_tab() {
 #[test]
 fn large_chord_timeout_ms_does_not_panic_on_prefix() {
     let mut settings = ShortcutFixture::settings_with_leader("b");
-    settings.shortcuts.chord_timeout_ms = u64::MAX;
+    settings.chord_timeout_ms = u64::MAX;
     let mut app = ShortcutFixture::app(Some(settings));
 
     ShortcutFixture::press(&mut app, KeyCode::ControlLeft);

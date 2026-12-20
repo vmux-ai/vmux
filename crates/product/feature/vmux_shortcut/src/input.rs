@@ -10,7 +10,9 @@ use vmux_command::{Binding, Source, When};
 use vmux_command::{KeyCombo, Keymap, KeymapMut, KeymapOps, Modifiers};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_input::NativeKeyCapture;
-use vmux_setting::{AppSettings, SettingsLoadSet};
+use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
+
+use crate::settings::ShortcutSettings;
 
 struct ChordPrefixTimeout;
 
@@ -24,28 +26,31 @@ impl Plugin for ShortcutInputPlugin {
         if !app.is_plugin_added::<TimePlugin>() {
             app.add_plugins(TimePlugin);
         }
-        app.add_plugins(DeadlinePlugin::<ChordPrefixTimeout>::default())
-            .add_observer(retire_prefix)
-            .add_observer(on_chord_prefix_timeout)
-            .add_systems(PreUpdate, (initialize_prefix, ApplyDeferred).chain())
-            .add_systems(
-                Startup,
-                sync.in_set(Initialize)
-                    .after(SettingsLoadSet)
-                    .after(vmux_command::BindCommands),
-            )
-            .add_systems(Update, sync.before(WriteCommandRequests))
-            .add_systems(
-                Update,
-                (dispatch, sync_prefix_deadline)
-                    .chain()
-                    .in_set(WriteCommandRequests),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<ChordPrefixTimeout>::default(),
+            SettingsSectionPlugin::<ShortcutSettings>::default(),
+        ))
+        .add_observer(retire_prefix)
+        .add_observer(on_chord_prefix_timeout)
+        .add_systems(PreUpdate, (initialize_prefix, ApplyDeferred).chain())
+        .add_systems(
+            Startup,
+            sync.in_set(Initialize)
+                .after(SettingsLoadSet)
+                .after(vmux_command::BindCommands),
+        )
+        .add_systems(Update, sync.before(WriteCommandRequests))
+        .add_systems(
+            Update,
+            (dispatch, sync_prefix_deadline)
+                .chain()
+                .in_set(WriteCommandRequests),
+        );
     }
 }
 
 fn sync(
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<ShortcutSettings>>,
     definitions: Query<Ref<vmux_command::CommandDefinition>>,
     mut keymap: Single<&mut Keymap>,
 ) {
@@ -65,14 +70,14 @@ fn sync(
         .collect::<Vec<_>>();
     let mut next = Keymap::defaults_with(&definitions);
     if let Some(settings) = settings {
-        let leader = settings.shortcuts.leader.to_key_combo();
-        next.chord_timeout_ms = settings.shortcuts.chord_timeout_ms;
+        let leader = settings.leader.to_key_combo();
+        next.chord_timeout_ms = settings.chord_timeout_ms;
         if let Some(leader) = &leader {
             KeymapMut(&mut next).set_leader(leader);
         }
 
         let mut configured = Vec::new();
-        for entry in &settings.shortcuts.bindings {
+        for entry in &settings.bindings {
             let shortcut = match leader.as_ref() {
                 Some(leader) => entry.binding.to_shortcut_with_leader(leader),
                 None => entry.binding.to_shortcut(),

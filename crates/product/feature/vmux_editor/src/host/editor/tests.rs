@@ -149,7 +149,7 @@ impl Session {
     fn present(&mut self) {
         let rendered = self.rendered.clone();
         self.app
-            .init_resource::<vmux_setting::AppSettings>()
+            .init_resource::<crate::EditorSettings>()
             .add_plugins(crate::host::status::StatusPlugin)
             .add_observer(move |request: On<vmux_ecs::FileUiStateWrite>| {
                 let state = <vmux_ecs::event::FileUiState as vmux_api::UiState>::from_updates(

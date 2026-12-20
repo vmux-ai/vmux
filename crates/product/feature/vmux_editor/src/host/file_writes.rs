@@ -155,7 +155,7 @@ mod tests {
             vmux_lsp::LspPlugin,
             crate::lsp::manager::ManagerPlugin,
         ))
-        .insert_resource(vmux_setting::AppSettings::default())
+        .insert_resource(crate::EditorSettings::default())
         .insert_non_send(Browsers::default())
         .insert_resource(ClipboardHandle(false))
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
