@@ -4,10 +4,10 @@ use crate::util::IntoString;
 use bevy::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
-    Browser, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler,
+    Browser, Callback, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler,
     ImplResourceRequestHandler, ImplResponse, Request, RequestHandler, ResourceRequestHandler,
-    ResourceType, Response, TerminationStatus, UrlrequestStatus, WindowOpenDisposition,
-    WrapRequestHandler, WrapResourceRequestHandler, sys,
+    ResourceType, Response, ReturnValue, TerminationStatus, UrlrequestStatus,
+    WindowOpenDisposition, WrapRequestHandler, WrapResourceRequestHandler, sys,
 };
 use std::os::raw::c_int;
 
@@ -92,6 +92,16 @@ impl WrapResourceRequestHandler for NetworkResourceRequestHandler {
 }
 
 impl ImplResourceRequestHandler for NetworkResourceRequestHandler {
+    fn on_before_resource_load(
+        &self,
+        _browser: Option<&mut Browser>,
+        _frame: Option<&mut Frame>,
+        _request: Option<&mut Request>,
+        _callback: Option<&mut Callback>,
+    ) -> ReturnValue {
+        ReturnValue::CONTINUE
+    }
+
     fn on_resource_load_complete(
         &self,
         _browser: Option<&mut Browser>,
@@ -329,5 +339,24 @@ impl ImplRequestHandler for RequestHandlerBuilder {
 
     fn get_raw(&self) -> *mut sys::_cef_request_handler_t {
         self.object.cast()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_resource_request_handler_allows_requests_to_continue() {
+        let (tx, _rx) = async_channel::bounded(1);
+        let handler = NetworkResourceRequestHandler {
+            object: core::ptr::null_mut(),
+            webview: Entity::PLACEHOLDER,
+            network_tx: tx,
+        };
+        assert_eq!(
+            handler.on_before_resource_load(None, None, None, None),
+            ReturnValue::CONTINUE
+        );
     }
 }

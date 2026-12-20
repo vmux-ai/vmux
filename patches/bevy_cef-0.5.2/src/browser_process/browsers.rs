@@ -1665,7 +1665,7 @@ impl Browsers {
         scale: f32,
     ) {
         use objc2::ClassType;
-        use objc2_app_kit::NSView;
+        use objc2_app_kit::{NSAutoresizingMaskOptions, NSView};
         use objc2_foundation::{NSPoint, NSRect, NSSize};
         let Some(browser) = self.browsers.get(webview) else {
             return;
@@ -1717,9 +1717,11 @@ impl Browsers {
         browser.last_frame.set(Some(frame));
         let rect = NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
         if let Some(glass_view) = glass_view {
+            glass_view.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
             glass_view.setFrame(rect);
             view.setFrame(glass_view.bounds());
         } else {
+            view.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
             view.setFrame(rect);
         }
         Self::refresh_windowed_transparency(browser, view);

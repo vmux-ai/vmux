@@ -28,6 +28,8 @@
 	<string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Vmux uses Bluetooth for cross-device passkeys and WebAuthn security keys in the embedded browser.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright 2024-2025 Junichi Sugiura. GPL-3.0-or-later.</string>
 	<key>LSUIElement</key>
