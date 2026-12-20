@@ -119,7 +119,7 @@ impl From<InterpreterShell> for wry::http::Response<Vec<u8>> {
             "default-src 'self' vmux: git:{CROSS_HOST_CSP} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{CROSS_HOST_CSP} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );
         shell.script_nonce = Some(nonce);
-        Self::builder()
+        wry::http::Response::builder()
             .header(wry::http::header::CONTENT_TYPE, "text/html")
             .header(wry::http::header::CACHE_CONTROL, "no-store")
             .header("content-security-policy", csp)

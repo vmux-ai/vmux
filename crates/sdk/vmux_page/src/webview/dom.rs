@@ -493,7 +493,7 @@ impl Dom {
     }
 
     fn handle_event(&self, event: EventRequest, selection: EventSelection) -> EventOutcome {
-        let event = event.into();
+        let event = dioxus_html::HtmlEvent::from(event);
         let _reactor = self.reactor.enter();
         let _host = HostScope::enter(self.host.clone());
         let Ok(mut page) = self.page.try_borrow_mut() else {
