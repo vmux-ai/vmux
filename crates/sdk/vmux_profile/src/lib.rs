@@ -185,10 +185,6 @@ impl ProfilePaths {
         }
     }
 
-    pub fn current() -> Self {
-        Self::for_profile(Profile::current())
-    }
-
     pub(crate) fn native_paths(data: &Path, isolated: bool) -> (PathBuf, PathBuf) {
         if isolated {
             return (data.join("config"), data.join("home"));
