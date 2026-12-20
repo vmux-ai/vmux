@@ -18,8 +18,8 @@ use vmux_ecs::{KeyboardOwner, PagePresented, UiPageReady};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_ui::i18n::Locale;
 
+use vmux_command::ResolvedLocale;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
-use vmux_layout::settings::ResolvedLocale;
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_layout::workspace_snapshot::TabGather;
 

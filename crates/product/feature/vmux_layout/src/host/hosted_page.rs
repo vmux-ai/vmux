@@ -1,11 +1,9 @@
-use std::marker::PhantomData;
 use std::time::Duration;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::BinIpcBlocked;
-use vmux_ecs::page::{HostedPage, HostsPage, PageManifest};
-use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId, PageOpenSet, PageTransition};
+use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId, PageTransition};
 
 use crate::cef::Browser;
 use crate::page_slot::{Current, CurrentOps, Transition, TransitionOps};
@@ -16,76 +14,6 @@ mod handoff;
 mod routing;
 #[cfg(test)]
 mod tests;
-
-pub struct HostedUiPlugin<M: Component + Default> {
-    manifest: PageManifest,
-    marker: PhantomData<fn() -> M>,
-}
-
-impl<M: Component + Default> HostedUiPlugin<M> {
-    pub const fn new(manifest: PageManifest) -> Self {
-        Self {
-            manifest,
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<M: Component + Default> Plugin for HostedUiPlugin<M> {
-    fn build(&self, app: &mut App) {
-        let hosted = if self.manifest.owns_subtree {
-            HostedPage::subtree(self.manifest.url, self.manifest.title)
-        } else {
-            HostedPage::page(self.manifest.url, self.manifest.title)
-        };
-        app.insert_resource(HostedUiManifest::<M>::new(self.manifest))
-            .add_plugins(
-                vmux_ecs::page::PageManifestOps(&self.manifest)
-                    .plugin()
-                    .hosted(hosted),
-            )
-            .add_systems(
-                Update,
-                sync_hosted_view::<M>.after(PageOpenSet::HandleKnownPages),
-            );
-    }
-}
-
-#[derive(Resource)]
-struct HostedUiManifest<M> {
-    page: PageManifest,
-    marker: PhantomData<fn() -> M>,
-}
-
-impl<M> HostedUiManifest<M> {
-    const fn new(page: PageManifest) -> Self {
-        Self {
-            page,
-            marker: PhantomData,
-        }
-    }
-}
-
-fn sync_hosted_view<M: Component + Default>(
-    manifest: Res<HostedUiManifest<M>>,
-    views: Query<(Entity, &PageMetadata, Has<M>), (With<HostsPage>, Changed<PageMetadata>)>,
-    mut commands: Commands,
-) {
-    for (entity, page, marked) in &views {
-        match (
-            vmux_ecs::page::PageManifestOps(&manifest.page).answers_for(&page.url),
-            marked,
-        ) {
-            (true, false) => {
-                commands.entity(entity).try_insert(M::default());
-            }
-            (false, true) => {
-                commands.entity(entity).remove::<M>();
-            }
-            _ => {}
-        }
-    }
-}
 
 #[derive(EntityEvent)]
 pub struct SurfaceCancelRequest {

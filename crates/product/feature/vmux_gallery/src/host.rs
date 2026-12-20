@@ -2,9 +2,9 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Component, Query};
 use bevy_ecs::system::SystemParam;
 use preview::PreviewPlugin;
+use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{UiIpcEventPlugin, UiState};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::hosted_page::HostedUiPlugin;
 
 use crate::{
     ArgsPatch, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,

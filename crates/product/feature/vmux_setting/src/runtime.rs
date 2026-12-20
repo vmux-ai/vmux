@@ -7,7 +7,9 @@ use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
 use vmux_feature::settings::{RawRonFields, SettingsPath, SettingsRegistry, SettingsSectionPlugin};
 
-pub use general::{AppearanceSettings, ColorScheme, GeneralSettings, UpdateChannel};
+pub use general::{
+    AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, MonospaceFont, UpdateChannel,
+};
 #[cfg(feature = "host")]
 pub(crate) use persistence::SettingsManifest;
 pub use persistence::{LastSelfWriteHash, SettingsReloaded, SettingsSaveRequest};
@@ -36,9 +38,12 @@ impl Plugin for SettingsRuntimePlugin {
         .add_message::<SettingsReloaded>()
         .init_resource::<SettingsDocument>()
         .init_resource::<SettingsDefaults>()
+        .init_resource::<DefaultShell>()
+        .init_resource::<MonospaceFont>()
+        .init_resource::<vmux_command::ResolvedLocale>()
         .configure_sets(
             Startup,
-            SettingsLoadSet.before(vmux_layout::LayoutStartupSet::Window),
+            SettingsLoadSet.before(vmux_ecs::LayoutStartupSet::Window),
         )
         .configure_sets(
             Update,

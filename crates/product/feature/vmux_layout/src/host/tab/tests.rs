@@ -247,7 +247,7 @@ fn build_app() -> App {
         .add_message::<FocusRequest>()
         .add_message::<MoveRequest>()
         .add_message::<crate::TerminalLayoutSpawnRequest>()
-        .add_message::<crate::NewTabRequest>()
+        .add_message::<vmux_ecs::NewTabRequest>()
         .add_message::<CloseTabRequest>()
         .add_message::<PageOpenRequest>()
         .add_message::<LauncherDismissRequest>()
@@ -316,8 +316,8 @@ fn a_new_tab_carries_its_pending_prompt_onto_the_stack() {
     build_main_and_tab(&mut app, "");
 
     app.world_mut()
-        .resource_mut::<Messages<crate::NewTabRequest>>()
-        .write(crate::NewTabRequest {
+        .resource_mut::<Messages<vmux_ecs::NewTabRequest>>()
+        .write(vmux_ecs::NewTabRequest {
             url: "vmux://sessions/codex/cli".to_string(),
             pending_prompt: Some("continue from my phone".to_string()),
         });
@@ -766,7 +766,7 @@ fn closing_active_rightmost_tab_activates_left_neighbor_not_first() {
     ))
     .add_message::<CloseRequest>()
     .add_message::<TabLayoutSpawnRequest>()
-    .add_message::<crate::NewTabRequest>()
+    .add_message::<vmux_ecs::NewTabRequest>()
     .add_systems(Update, close.in_set(TabCommandSet));
 
     app.world_mut()

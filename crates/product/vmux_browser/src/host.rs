@@ -7,13 +7,14 @@ use bevy::prelude::*;
 use bevy_cef::core::prelude::CommandLineConfig;
 use std::sync::{LazyLock, Mutex};
 use vmux_command::CommandBarPanelActive;
+use vmux_ecs::bookmark::BookmarkContextMenuActive;
 use vmux_flex::prelude::*;
 #[cfg(test)]
 pub(crate) use vmux_layout::state_source::{LayoutFixedOffsets, LayoutWindowPadding};
 use vmux_layout::{
-    Header, Open, bookmark::BookmarkContextMenuActive, event::HEADER_HEIGHT_PX,
-    event::SideSheetResizeEvent, overlay::LayoutOverlayActive, settings::LayoutSettings,
-    side_sheet::SideSheet, toggle::LayoutHidden, zen_peek::ZenPeek,
+    Header, Open, event::HEADER_HEIGHT_PX, event::SideSheetResizeEvent,
+    overlay::LayoutOverlayActive, settings::LayoutSettings, side_sheet::SideSheet,
+    toggle::LayoutHidden, zen_peek::ZenPeek,
 };
 
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};

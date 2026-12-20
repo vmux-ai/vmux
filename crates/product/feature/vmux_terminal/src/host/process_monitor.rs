@@ -6,11 +6,11 @@ use vmux_api::service::{
     ProcessEntry, ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent,
     ProcessSearchRequest, ProcessUsageUiState, ProcessesUiState,
 };
+use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{Order, UiIpcEventPlugin, UiState, UiStatePlugin};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::hosted_page::HostedUiPlugin;
 use vmux_layout::stack::{OpenPolicy, OpenRequest};
 use vmux_ui::i18n::Locale;
 

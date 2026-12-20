@@ -1,6 +1,5 @@
 use super::*;
 use crate::host::command::LayoutRequestPlugin;
-use crate::settings::ConfirmCloseSettings;
 use crate::tab::Tab;
 use bevy::window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
@@ -33,7 +32,6 @@ fn zoom_command_inserts_zoomed_with_correct_hidden_set() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 
@@ -97,7 +95,6 @@ fn zoom_command_on_zoomed_tab_removes_zoomed() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 
@@ -160,7 +157,6 @@ fn zoom_command_on_single_pane_tab_is_noop() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 
@@ -223,7 +219,6 @@ fn split_command_auto_unzooms_first() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 
@@ -295,7 +290,6 @@ fn select_command_auto_unzooms() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 
@@ -526,7 +520,6 @@ fn closing_zoomed_pane_mid_transition_restores_hidden_panes_and_gaps() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, CommandPlugin, LayoutRequestPlugin))
         .add_message::<LauncherDismissRequest>()
-        .init_resource::<ConfirmCloseSettings>()
         .insert_resource(test_settings())
         .add_plugins(PaneZoomPlugin);
 

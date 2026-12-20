@@ -1,21 +1,12 @@
 use bevy::prelude::*;
+pub use vmux_ecs::{OpenPolicy, OpenRequest};
 
 use super::super::target::SiblingDirection;
 
 #[vmux_command::command("open_in_new_stack")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct OpenRequest {
+pub(super) struct OpenCommandRequest {
     pub url: Option<String>,
-    #[command(value = OpenPolicy::ReplaceStartup)]
-    pub policy: OpenPolicy,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenPolicy {
-    NewStack,
-    ReplaceStartup,
-    FocusExact,
-    FocusReusable,
 }
 
 #[vmux_command::command("stack_close")]

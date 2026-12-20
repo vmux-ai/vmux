@@ -125,7 +125,8 @@ pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState,
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub use page_open::{
-    CefPageAttachRequest, PageNavigation, PageNavigationOps, PageOpenDeferred, PageOpenError,
+    AgentOpenBeside, AgentPaneDirection, CefPageAttachRequest, NewTabRequest, OpenPolicy,
+    OpenRequest, PageNavigation, PageNavigationOps, PageOpenDeferred, PageOpenError,
     PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, PageOpenTask,
     PageTransition,
 };
@@ -219,11 +220,12 @@ pub use ui_state::{
     UiPlugin, UiState, UiStateEmitSet, UiStateFlushSet, UiStateOps, UiStatePlugin, UiStateWrite,
     UiStateWriteOps, UiStateWriter,
 };
+pub use update::{UpdateStage, UpdateState};
 #[cfg(all(feature = "contracts", feature = "product"))]
 pub use workflow::ActiveWorkflowRun;
 pub use workspace::WorkspaceKind;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
-pub use workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
+pub use workspace::{ComputeFocusSet, LayoutStartupSet, StackCommandSet, TabCommandSet};
 
 mod accordion;
 #[cfg(all(host, feature = "host", feature = "product"))]
@@ -232,6 +234,8 @@ pub mod address;
 pub mod agent;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 mod archive;
+#[cfg(all(host, feature = "headless-host", feature = "product"))]
+pub mod bookmark;
 #[cfg(all(host, feature = "headless-host", feature = "product"))]
 pub mod browser;
 mod checkbox_group;
@@ -334,6 +338,7 @@ pub mod types;
 pub mod ui;
 #[cfg(feature = "ui")]
 mod ui_state;
+pub mod update;
 #[cfg(feature = "clipboard")]
 pub mod clipboard {
     pub use crate::driver::clipboard::Clipboard;

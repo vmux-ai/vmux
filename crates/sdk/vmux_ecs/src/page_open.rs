@@ -84,6 +84,53 @@ pub struct PageOpenError {
 }
 
 #[derive(Message, Clone, Debug)]
+pub struct NewTabRequest {
+    pub url: String,
+    pub pending_prompt: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenPolicy {
+    NewStack,
+    ReplaceStartup,
+    FocusExact,
+    FocusReusable,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct OpenRequest {
+    pub url: Option<String>,
+    pub policy: OpenPolicy,
+}
+
+#[vmux_api::contract(Copy, Eq)]
+pub enum AgentPaneDirection {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl From<AgentPaneDirection> for vmux_api::open_target::PaneDirection {
+    fn from(direction: AgentPaneDirection) -> Self {
+        match direction {
+            AgentPaneDirection::Top => vmux_api::open_target::PaneDirection::Top,
+            AgentPaneDirection::Right => vmux_api::open_target::PaneDirection::Right,
+            AgentPaneDirection::Bottom => vmux_api::open_target::PaneDirection::Bottom,
+            AgentPaneDirection::Left => vmux_api::open_target::PaneDirection::Left,
+        }
+    }
+}
+
+#[vmux_api::agent]
+pub struct AgentOpenBeside {
+    pub anchor: vmux_api::protocol::ProcessId,
+    pub direction: Option<AgentPaneDirection>,
+    pub url: String,
+    pub focus: bool,
+}
+
+#[derive(Message, Clone, Debug)]
 pub struct CefPageAttachRequest {
     pub stack: Entity,
     pub url: String,

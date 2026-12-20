@@ -20,6 +20,9 @@ pub struct Agent {
     pub sid: String,
 }
 
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct TeamProjection(pub vmux_api::team::TeamUiState);
+
 impl Profile {
     pub fn user() -> Self {
         Self {

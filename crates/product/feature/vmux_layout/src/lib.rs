@@ -15,8 +15,6 @@ pub use modal::{
 };
 #[cfg(feature = "store")]
 pub use pane_store::{Schema as PaneStore, StorePlugin};
-#[cfg(all(host, feature = "settings"))]
-pub use settings::LayoutStartupSet;
 pub use side_panel::{
     ResizeSidePanel, SetSidePanelMode, SetSidePanelOpen, SidePanel, SidePanelChanged,
     SidePanelEdge, SidePanelMode, SidePanelOpen, SidePanelPlugin, SidePanelSet, SidePanelSize,
@@ -26,6 +24,8 @@ pub use topology::{
     LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest,
     SelectionChanged, SpawnSeq,
 };
+#[cfg(all(host, feature = "host"))]
+pub use vmux_ecs::LayoutStartupSet;
 pub use workspace::{
     SelectWorkspaceStack, SelectWorkspaceTab, TogglePaneZoom, WorkspacePlugin, WorkspaceSet,
     WorkspaceStack, WorkspaceStackId, WorkspaceStackSelected, WorkspaceTab, WorkspaceTabId,
@@ -34,18 +34,16 @@ pub use workspace::{
 
 #[cfg(all(host, feature = "host"))]
 pub use host::{
-    AgentOpenBeside, AgentPaneDirection, Browser, BrowserGoBackRequest, BrowserGoForwardRequest,
-    BrowserNavigateRequest, CloseRequiresConfirmation, CloseStackReason, CloseStackRequest,
-    ContributedCommandChosen, ErrorPage, Header, LauncherDismissRequest, LayoutCef,
-    LayoutCefPlugin, LayoutCefStateSet, LayoutContractPlugin, LayoutRestoreCommitted,
-    LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStoreSet, LayoutUiStateUpdates, Loading,
-    NavigationState, NewTabRequest, Open, OpenBesideRequest, OpenInNewStackRequest,
-    PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest,
-    TerminalLayoutSpawnRequest, UpdateStage, UpdateState, UpdateStateOps, active, active_pane,
-    apply, archive, bookmark, cef, contract, hosted_page, overlay, page_context, page_slot, pane,
-    placement, plugin, presentation, profile, projection, side_sheet, snapshot, space, stack,
-    state_source, tab, target, toggle, tool, warm_page, window, workspace_snapshot,
-    workspace_snapshot_publish, worktree, zen_peek,
+    Browser, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, ContributedCommandChosen,
+    ErrorPage, Header, LauncherDismissRequest, LayoutCef, LayoutCefPlugin, LayoutCefStateSet,
+    LayoutContractPlugin, LayoutRestoreCommitted, LayoutRestoreRequest, LayoutRuntimePlugin,
+    LayoutStoreSet, LayoutUiStateUpdates, Loading, NavigationState, Open, OpenBesideRequest,
+    OpenInNewStackRequest, PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent,
+    TabLayoutSpawnRequest, TerminalLayoutSpawnRequest, active, active_pane, apply, archive, cef,
+    contract, hosted_page, overlay, page_context, page_slot, pane, placement, plugin, presentation,
+    profile, projection, side_sheet, snapshot, space, stack, state_source, tab, target, toggle,
+    tool, warm_page, window, workspace_snapshot, workspace_snapshot_publish, worktree, zen_peek,
 };
 
 pub const PANE_GAP_PX: f32 = 4.0;

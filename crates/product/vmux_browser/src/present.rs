@@ -9,14 +9,13 @@ use frame::{FrameSyncMemory, HiddenWebviewSizing};
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
 use vmux_command::CommandBarPanelActive;
+use vmux_ecs::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::{
-    Browser, LayoutCef, PendingWebviewReveal,
-    bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive},
-    presentation::Layer as PresentationLayer,
+    Browser, LayoutCef, PendingWebviewReveal, presentation::Layer as PresentationLayer,
 };
 
 mod command_bar;

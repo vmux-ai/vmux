@@ -13,7 +13,7 @@ use vmux_tool::{
 
 use super::{AgentRun, AgentRunWithPlacementOverride, AgentTerminalSend, PlacementMode};
 use crate::driver::BlockingRun;
-use vmux_layout::AgentPaneDirection;
+use vmux_ecs::AgentPaneDirection;
 
 pub struct TerminalToolPlugin;
 

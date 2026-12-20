@@ -34,7 +34,7 @@ impl ArchiveEditorFixture {
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_setting::ColorSchemeChanged>()
             .init_resource::<vmux_setting::AppearanceSettings>()
-            .init_resource::<vmux_layout::settings::MonospaceFont>()
+            .init_resource::<vmux_setting::MonospaceFont>()
             .insert_resource(settings)
             .insert_non_send(Browsers::default())
             .insert_resource(vmux_job::BlockingRuntime::new(

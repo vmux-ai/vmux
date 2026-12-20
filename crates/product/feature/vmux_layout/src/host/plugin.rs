@@ -1,16 +1,15 @@
-use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_ecs::store::StoreAppExt;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
+use super::bookmark_bridge::BookmarkBridgePlugin;
 use super::command::LayoutRequestPlugin;
 use super::projection::LayoutUiProjectionPlugin;
 use super::state_source::LayoutStateSourcePlugin;
 use super::store::LayoutStorePlugin;
 use crate::active_pane::ActivePanePlugin;
 use crate::archive::ArchivePlugin;
-use crate::bookmark::BookmarkPlugin;
 use crate::contract::LayoutContractPlugin;
 use crate::host::webview_reveal::WebviewRevealPlugin;
 use crate::hosted_page::HostedPagePlugin;
@@ -43,8 +42,7 @@ impl Plugin for LayoutRuntimePlugin {
                 crate::ui::ErrorPage::plugin(),
             ));
         }
-        app.add_systems(Startup, spawn_update_state)
-            .add_systems(PreUpdate, sync_annotation_space)
+        app.add_systems(PreUpdate, sync_annotation_space)
             .add_systems(
                 PostUpdate,
                 sync_header_visibility.before(LayoutSystems::Layout),
@@ -58,10 +56,6 @@ impl Plugin for LayoutRuntimePlugin {
             ))
             .register_stored::<Open>()
             .register_stored::<crate::profile::Profile>()
-            .init_resource::<settings::ConfirmCloseSettings>()
-            .init_resource::<settings::DefaultShell>()
-            .init_resource::<settings::MonospaceFont>()
-            .init_resource::<settings::ResolvedLocale>()
             .add_message::<TerminalLayoutSpawnRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()
             .configure_sets(
@@ -100,16 +94,12 @@ impl Plugin for LayoutRuntimePlugin {
                 ArchivePlugin,
                 PrewarmPagesPlugin,
                 HostedPagePlugin,
-                BookmarkPlugin,
+                BookmarkBridgePlugin,
                 vmux_ecs::UiStatePlugin::<crate::state::LayoutUiState>::with_post_update_flush(),
                 crate::workspace_snapshot_publish::SnapshotPlugin,
                 PresentationPlugin,
             ));
     }
-}
-
-fn spawn_update_state(mut commands: Commands) {
-    commands.spawn((Name::new("Update state"), crate::UpdateState::default()));
 }
 
 fn sync_annotation_space(

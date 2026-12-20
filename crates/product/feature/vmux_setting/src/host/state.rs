@@ -2,13 +2,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
 use vmux_command::{CommandDispatch, CommandRuntimePlugin};
+use vmux_ecs::page::HostedUiPlugin;
+use vmux_ecs::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::{
-    hosted_page::HostedUiPlugin,
-    stack::{OpenPolicy, OpenRequest},
-};
 
 use crate::event::{
     CheckForUpdatesEvent, CheckForUpdatesRequest, SettingsEditRequest, SettingsFilterRequest,
@@ -349,205 +347,103 @@ fn check_for_updates(
 #[cfg(test)]
 mod page_open_tests {
     use super::*;
-    use vmux_ecs::{
-        Active, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest,
-        PageOpenTarget, PageOpenTask, StackCommandSet,
-    };
-    use vmux_layout::hosted_page::{HostedPagePlugin, HostedUiPlugin};
-    use vmux_layout::pane::Pane;
-    use vmux_layout::space::{CurrentSpace, Space};
-    use vmux_layout::stack::{Stack, StackPlugin};
-    use vmux_layout::tab::{CloseTabRequest, Tab};
+    use serde::{Deserialize, Serialize};
+    use vmux_ecs::PageMetadata;
+    use vmux_ecs::page::HostsPage;
+    use vmux_feature::settings::SettingsSection;
 
-    struct CommandFixture {
-        app: App,
-        existing: Option<Entity>,
+    #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+    struct TestPaneSettings {
+        gap: f32,
     }
 
-    impl CommandFixture {
-        fn new(existing_url: Option<&str>) -> Self {
-            let mut app = App::new();
-            app.add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                StatePlugin,
-                StackPlugin,
-            ))
-            .add_message::<vmux_ecs::LauncherDismissRequest>()
-            .add_message::<CloseTabRequest>()
-            .add_message::<SettingsSaveRequest>()
-            .init_resource::<SettingsRegistry>()
-            .init_resource::<SettingsDocument>()
-            .init_resource::<AppearanceSettings>()
-            .init_resource::<vmux_layout::settings::LayoutSettings>()
-            .configure_sets(
-                Update,
-                StackCommandSet.in_set(vmux_command::ReadCommandRequests),
-            );
-            let space = app.world_mut().spawn((Space, CurrentSpace, Active)).id();
-            let tab = app
-                .world_mut()
-                .spawn((Tab::default(), vmux_ecs::LastActivatedAt(2), ChildOf(space)))
-                .id();
-            let pane = app
-                .world_mut()
-                .spawn((Pane, vmux_ecs::LastActivatedAt(2), ChildOf(tab)))
-                .id();
-            app.world_mut().spawn((
-                Stack::default(),
-                vmux_ecs::LastActivatedAt(2),
+    impl Default for TestPaneSettings {
+        fn default() -> Self {
+            Self { gap: 8.0 }
+        }
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
+    struct TestLayoutSettings {
+        #[serde(default)]
+        pane: TestPaneSettings,
+    }
+
+    impl SettingsSection for TestLayoutSettings {
+        const KEY: Option<&'static str> = Some("layout");
+    }
+
+    #[test]
+    fn open_settings_command_requests_reusable_settings_page() {
+        let mut app = App::new();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            StatePlugin,
+        ))
+        .add_message::<SettingsSaveRequest>()
+        .init_resource::<SettingsRegistry>()
+        .init_resource::<SettingsDocument>()
+        .init_resource::<AppearanceSettings>();
+
+        let caller = app.world_mut().spawn_empty().id();
+        for _ in 0..3 {
+            app.world_mut()
+                .write_message(vmux_command::CommandInvocation::new(
+                    caller,
+                    "open_settings",
+                ));
+        }
+        app.update();
+
+        let opens: Vec<OpenRequest> = app
+            .world_mut()
+            .resource_mut::<Messages<OpenRequest>>()
+            .drain()
+            .collect();
+        assert_eq!(opens.len(), 3);
+        for request in opens {
+            assert_eq!(request.url.as_deref(), Some(crate::SettingsPlugin::url()));
+            assert_eq!(request.policy, OpenPolicy::FocusReusable);
+        }
+    }
+
+    #[test]
+    fn hosted_ui_marks_and_unmarks_settings_pages_by_url() {
+        let mut app = App::new();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            HostedUiPlugin::<Settings>::new(super::super::SettingsPlugin::manifest()),
+        ));
+        let matching = app
+            .world_mut()
+            .spawn((
+                HostsPage,
                 PageMetadata {
-                    url: "https://example.com/".to_string(),
+                    url: crate::SettingsPlugin::url().to_string(),
                     ..Default::default()
                 },
-                ChildOf(pane),
-            ));
-            let mut existing = None;
-            if let Some(url) = existing_url {
-                existing = Some(
-                    app.world_mut()
-                        .spawn((
-                            Stack::default(),
-                            vmux_ecs::LastActivatedAt(1),
-                            PageMetadata {
-                                url: url.to_string(),
-                                ..Default::default()
-                            },
-                            ChildOf(pane),
-                        ))
-                        .id(),
-                );
-            }
-            app.update();
-            Self { app, existing }
-        }
-
-        fn open(&mut self, count: usize) -> Vec<PageOpenRequest> {
-            let caller = self.app.world_mut().spawn_empty().id();
-            for _ in 0..count {
-                self.app
-                    .world_mut()
-                    .write_message(vmux_command::CommandInvocation::new(
-                        caller,
-                        "open_settings",
-                    ));
-            }
-            self.app.update();
-            self.app
-                .world_mut()
-                .resource_mut::<Messages<PageOpenRequest>>()
-                .drain()
-                .collect()
-        }
-
-        fn settings(&mut self) -> Vec<(Entity, String)> {
-            let mut pages = Vec::new();
-            let mut query = self
-                .app
-                .world_mut()
-                .query_filtered::<(Entity, &PageMetadata), With<Stack>>();
-            for (entity, metadata) in query.iter(self.app.world()) {
-                if metadata.url.split('#').next() == Some(crate::SettingsPlugin::url()) {
-                    pages.push((entity, metadata.url.clone()));
-                }
-            }
-            pages
-        }
-    }
-
-    #[test]
-    fn repeated_settings_commands_reuse_the_page_and_preserve_its_section() {
-        for existing_url in [
-            None,
-            Some("vmux://settings/"),
-            Some("vmux://settings/#appearance"),
-        ] {
-            let mut fixture = CommandFixture::new(existing_url);
-            let opens = fixture.open(3);
-            let pages = fixture.settings();
-            assert_eq!(pages.len(), 1);
-            let (settings, url) = &pages[0];
-            if let Some(existing) = fixture.existing {
-                assert!(opens.is_empty());
-                assert_eq!(*settings, existing);
-                assert_eq!(url, existing_url.unwrap());
-            } else {
-                assert!(!opens.is_empty());
-                for request in opens {
-                    assert!(
-                        matches!(request.target, PageOpenTarget::Stack(target) if target == *settings)
-                    );
-                }
-            }
-            assert!(
-                fixture
-                    .app
-                    .world()
-                    .get::<vmux_ecs::LastActivatedAt>(*settings)
-                    .unwrap()
-                    .0
-                    > 2
-            );
-            assert!(fixture.open(1).is_empty());
-            assert_eq!(fixture.settings(), pages);
-        }
-    }
-
-    #[test]
-    fn settings_page_open_spawns_marker_and_handles() {
-        let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(HostedPagePlugin)
-            .add_plugins(HostedUiPlugin::<Settings>::new(
-                super::super::SettingsPlugin::manifest(),
-            ));
-        let navigation = PageOpenId::new();
-        let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
-        let claimed = app
-            .world_mut()
-            .spawn(PageOpenTask {
-                id: navigation,
-                stack,
-                url: crate::SettingsPlugin::url().to_string(),
-                request_id: None,
-            })
+            ))
             .id();
         let decoy = app
             .world_mut()
-            .spawn(PageOpenTask {
-                id: PageOpenId::new(),
-                stack,
-                url: "vmux://history/".to_string(),
-                request_id: None,
-            })
+            .spawn((
+                HostsPage,
+                PageMetadata {
+                    url: "vmux://history/".to_string(),
+                    ..Default::default()
+                },
+            ))
             .id();
         app.update();
-        assert!(app.world().get::<PageOpenHandled>(claimed).is_some());
-        assert!(app.world().get::<PageOpenHandled>(decoy).is_none());
-        let mut q = app.world_mut().query_filtered::<(), With<Settings>>();
-        assert_eq!(q.iter(app.world()).count(), 1);
-    }
+        assert!(app.world().get::<Settings>(matching).is_some());
+        assert!(app.world().get::<Settings>(decoy).is_none());
 
-    #[test]
-    fn settings_page_open_dedupes_per_stack() {
-        let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(HostedPagePlugin)
-            .add_plugins(HostedUiPlugin::<Settings>::new(
-                super::super::SettingsPlugin::manifest(),
-            ));
-        let navigation = PageOpenId::new();
-        let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
-        for _ in 0..2 {
-            app.world_mut().spawn(PageOpenTask {
-                id: navigation,
-                stack,
-                url: crate::SettingsPlugin::url().to_string(),
-                request_id: None,
-            });
-        }
+        app.world_mut().entity_mut(matching).insert(PageMetadata {
+            url: "vmux://history/".to_string(),
+            ..Default::default()
+        });
         app.update();
-        let mut q = app.world_mut().query_filtered::<(), With<Settings>>();
-        assert_eq!(q.iter(app.world()).count(), 1);
+        assert!(app.world().get::<Settings>(matching).is_none());
     }
 
     #[test]
@@ -556,7 +452,7 @@ mod page_open_tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             crate::SettingsRuntimePlugin,
-            crate::SettingsSectionPlugin::<vmux_layout::settings::LayoutSettings>::default(),
+            crate::SettingsSectionPlugin::<TestLayoutSettings>::default(),
             StatePlugin,
             super::super::projection::ProjectionPlugin,
         ));
@@ -606,16 +502,10 @@ mod page_open_tests {
                 .drafts
                 .contains_key("layout.pane.gap")
         );
-        assert_eq!(
-            app.world()
-                .resource::<vmux_layout::settings::LayoutSettings>()
-                .pane
-                .gap,
-            18.0
-        );
+        assert_eq!(app.world().resource::<TestLayoutSettings>().pane.gap, 18.0);
 
         app.world_mut()
-            .resource_mut::<vmux_layout::settings::LayoutSettings>()
+            .resource_mut::<TestLayoutSettings>()
             .pane
             .gap = 24.0;
         app.update();
@@ -638,11 +528,8 @@ mod page_open_tests {
         assert!(!view.drafts.contains_key("layout.pane.gap"));
         assert!(!view.errors.contains_key("layout.pane.gap"));
         assert_eq!(
-            app.world()
-                .resource::<vmux_layout::settings::LayoutSettings>()
-                .pane
-                .gap,
-            vmux_layout::settings::LayoutSettings::default().pane.gap
+            app.world().resource::<TestLayoutSettings>().pane.gap,
+            TestLayoutSettings::default().pane.gap
         );
     }
 }

@@ -4,14 +4,10 @@ use vmux_api::bookmark::{
     BookmarkMenuRootRequest,
 };
 use vmux_ecs::PageMetadata;
-
-#[vmux_command::command("bookmark_toggle_active")]
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct BookmarkToggleActiveRequest;
-
-#[vmux_command::command("bookmark_pin_active")]
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct BookmarkPinActiveRequest;
+pub use vmux_ecs::bookmark::{
+    BookmarkContextMenuActive, BookmarkTextInputActive, BookmarkToggleActiveRequest, PinUrlRequest,
+    ToggleForUrlRequest,
+};
 
 #[vmux_command::command("bookmark_new_folder")]
 #[vmux_api::agent(Eq, Message)]
@@ -36,11 +32,6 @@ impl CreateFolderRequest {
             parent: Some(parent.into()),
         }
     }
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct ToggleForUrlRequest {
-    pub metadata: PageMetadata,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -92,11 +83,6 @@ pub struct ToggleFolderRequest {
 #[vmux_api::agent(Eq, Message)]
 pub struct PinRequest {
     pub uuid: String,
-}
-
-#[vmux_api::agent(Eq, Message)]
-pub struct PinUrlRequest {
-    pub metadata: PageMetadata,
 }
 
 #[vmux_api::agent(Eq, Message)]
@@ -164,9 +150,3 @@ impl From<BookmarkMenuFolderRequest> for BookmarkMenuTarget {
         }
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BookmarkTextInputActive;
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BookmarkContextMenuActive;

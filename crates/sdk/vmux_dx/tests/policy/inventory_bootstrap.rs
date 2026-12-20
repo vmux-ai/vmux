@@ -771,8 +771,7 @@ impl Inventory {
         }
         if call.args.len() == 1
             && method == "new"
-            && owner.key
-                == "crates/feature/vmux_layout/src/host/hosted_page.rs||struct:HostedUiPlugin"
+            && owner.key == "crates/sdk/vmux_ecs/src/page/hosted_ui.rs||struct:HostedUiPlugin"
             && self.is_manifest_call(implementation, &call.args[0])
         {
             return true;

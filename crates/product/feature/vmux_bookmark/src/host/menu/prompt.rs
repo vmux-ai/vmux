@@ -1,7 +1,6 @@
 use bevy::prelude::*;
-use vmux_api::bookmark::{BookmarkFolderCreateEffect, BookmarkMenuEffect, BookmarkRenameEffect};
-use vmux_ecs::UiStateWrite;
-use vmux_layout::state::LayoutUiState;
+use vmux_api::bookmark::{BookmarkFolderEditOpenRequest, BookmarkRenameEditOpenRequest};
+use vmux_ecs::{Folder, PageMetadata, UiEvent, Uuid};
 
 pub(super) struct BookmarkMenuInputPlugin;
 
@@ -9,16 +8,9 @@ impl Plugin for BookmarkMenuInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<NewFolderInputRequest>()
             .add_message::<RenameInputRequest>()
-            .add_systems(Startup, spawn_input_revision)
-            .add_systems(
-                Update,
-                begin_input.after(vmux_layout::bookmark::BookmarkRequestSet),
-            );
+            .add_systems(Update, begin_input.after(super::super::BookmarkRequestSet));
     }
 }
-
-#[derive(Component, Default)]
-struct BookmarkMenuInputRevision(u64);
 
 #[derive(Message, Clone)]
 pub(super) struct NewFolderInputRequest {
@@ -32,40 +24,50 @@ pub(super) struct RenameInputRequest {
     pub(super) uuid: String,
 }
 
-fn spawn_input_revision(mut commands: Commands) {
-    commands.spawn(BookmarkMenuInputRevision::default());
-}
-
 fn begin_input(
     mut new_folders: MessageReader<NewFolderInputRequest>,
     mut renames: MessageReader<RenameInputRequest>,
-    mut revision: Single<&mut BookmarkMenuInputRevision>,
+    entries: Query<(&Uuid, Option<&Name>, Option<&PageMetadata>, Has<Folder>)>,
     mut commands: Commands,
 ) {
     for request in new_folders.read() {
-        revision.0 = revision.0.wrapping_add(1);
-        commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-            request.webview,
-            &BookmarkMenuEffect {
-                create_folder: BookmarkFolderCreateEffect {
-                    revision: revision.0,
-                    parent: request.parent.clone(),
-                },
-                ..Default::default()
+        commands.trigger(UiEvent {
+            page: request.webview,
+            payload: BookmarkFolderEditOpenRequest {
+                parent: request.parent.clone(),
+                draft: vmux_ui::i18n::translate("layout-new-folder"),
             },
-        ));
+        });
     }
     for request in renames.read() {
-        revision.0 = revision.0.wrapping_add(1);
-        commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-            request.webview,
-            &BookmarkMenuEffect {
-                rename: BookmarkRenameEffect {
-                    revision: revision.0,
+        let Some((_, name, metadata, folder)) = entries
+            .iter()
+            .find(|(uuid, _, _, _)| uuid.0 == request.uuid)
+        else {
+            continue;
+        };
+        let draft = if folder {
+            name.map(ToString::to_string)
+        } else {
+            metadata
+                .map(|meta| {
+                    if meta.title.is_empty() {
+                        meta.url.clone()
+                    } else {
+                        meta.title.clone()
+                    }
+                })
+                .or_else(|| name.map(ToString::to_string))
+        };
+        if let Some(draft) = draft {
+            commands.trigger(UiEvent {
+                page: request.webview,
+                payload: BookmarkRenameEditOpenRequest {
                     uuid: request.uuid.clone(),
+                    folder,
+                    draft,
                 },
-                ..Default::default()
-            },
-        ));
+            });
+        }
     }
 }

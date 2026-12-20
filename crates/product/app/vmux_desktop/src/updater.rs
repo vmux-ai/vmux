@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use bevy::prelude::*;
+use vmux_ecs::{UpdateStage, UpdateState};
 use vmux_git::GitCheckForUpdatesRequest;
-use vmux_layout::UpdateState;
 use vmux_setting::{
     GeneralSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
@@ -61,11 +61,18 @@ impl Default for UpdatePlugin {
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(vmux_window::update::UpdatePlugin::new(self.config.clone()))
+            .add_systems(Startup, spawn_update_state)
             .add_systems(
                 Update,
                 (sync_policy, forward_requests).before(UpdateSet::Schedule),
             )
             .add_systems(Update, project_status.after(UpdateSet::Schedule));
+    }
+}
+
+fn spawn_update_state(existing: Query<(), With<UpdateState>>, mut commands: Commands) {
+    if existing.is_empty() {
+        commands.spawn((Name::new("Update state"), UpdateState::default()));
     }
 }
 
@@ -137,9 +144,7 @@ fn project_status(
             } else {
                 UpdateCheckStatus::Failed
             };
-            if !vmux_layout::UpdateStateOps(&state).is_idle()
-                && !vmux_layout::UpdateStateOps(&state).is_ready()
-            {
+            if state.stage != UpdateStage::Idle && state.stage != UpdateStage::Ready {
                 **state = UpdateState::idle();
             }
         }
@@ -218,7 +223,6 @@ mod tests {
                 .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
                 .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
         });
-        app.world_mut().spawn(UpdateState::idle());
         app.world_mut().spawn(CurrentUpdateCheckStatus::default());
 
         app.update();
@@ -246,7 +250,7 @@ mod tests {
         *app.world_mut().resource_mut::<UpdateStatus>() = UpdateStatus::failed("boom".into());
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
-        assert!(vmux_layout::UpdateStateOps(states.single(app.world()).unwrap()).is_idle());
+        assert_eq!(states.single(app.world()).unwrap().stage, UpdateStage::Idle);
         let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
         assert_eq!(
             statuses.single(app.world()).unwrap().0,

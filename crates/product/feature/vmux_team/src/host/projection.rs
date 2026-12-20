@@ -13,11 +13,11 @@ use vmux_ecs::agent::{
 use vmux_ecs::event::team::{ProfileRow, TeamMemberRow, TeamUiState};
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::profile::{ActiveProfile, ProfileId, ProfileLabel};
+use vmux_ecs::team::TeamProjection as LayoutTeamProjection;
 use vmux_ecs::team::{Agent, Profile, User};
 use vmux_ecs::{Active, EntityTarget, PageMetadata, UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::cef::LayoutCef;
 use vmux_layout::profile::Profile as SpaceProfile;
-use vmux_layout::projection::TeamProjection as LayoutTeamProjection;
 use vmux_layout::space::{CurrentSpace, Space, SpaceHierarchy};
 use vmux_layout::window::WindowHierarchy;
 use vmux_session::{RunState, Session};

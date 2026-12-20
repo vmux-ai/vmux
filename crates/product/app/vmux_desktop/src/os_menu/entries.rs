@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_command::ResolvedLocale;
 use vmux_command::{BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps};
-use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
 use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};

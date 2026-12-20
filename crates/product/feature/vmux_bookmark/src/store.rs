@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use tracing::{error, warn};
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
+use vmux_ecs::LayoutStartupSet;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
@@ -18,7 +19,6 @@ use vmux_ecs::{
     Bookmark, BookmarkOrder, Collapsed, Failure, Folder, Loading, PageMetadata, Pin, Ready,
     StatusPlugin, Uuid,
 };
-use vmux_layout::LayoutStartupSet;
 
 mod bootstrap;
 mod ranking;

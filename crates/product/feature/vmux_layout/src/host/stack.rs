@@ -18,6 +18,7 @@ use super::command::LayoutRequestSet;
 use close::ClosePlugin;
 use focus::FocusPlugin;
 pub use focus::{ActiveTabParam, LayoutFocus};
+use request::OpenCommandRequest;
 pub use request::{
     CloseRequest, CloseStackReason, CloseStackRequest, FocusRequest, MoveRequest, OpenPolicy,
     OpenRequest,
@@ -42,6 +43,7 @@ impl Plugin for StackPlugin {
             app.add_plugins(vmux_command::CommandRuntimePlugin);
         }
         app.add_message::<OpenRequest>()
+            .add_message::<OpenCommandRequest>()
             .add_message::<PageOpenRequest>()
             .register_stored::<Stack>()
             .configure_sets(
@@ -64,7 +66,10 @@ impl Plugin for StackPlugin {
                     .in_set(crate::LayoutStartupSet::Post)
                     .in_set(OpenStartupPageSet),
             )
-            .add_systems(Update, open.in_set(OpenPhase))
+            .add_systems(
+                Update,
+                (forward_open_command, open).chain().in_set(OpenPhase),
+            )
             .add_systems(
                 Update,
                 bevy::ecs::schedule::ApplyDeferred
@@ -133,6 +138,18 @@ impl Stack {
                 ..default()
             },
         )
+    }
+}
+
+fn forward_open_command(
+    mut commands: MessageReader<OpenCommandRequest>,
+    mut opens: MessageWriter<OpenRequest>,
+) {
+    for request in commands.read() {
+        opens.write(OpenRequest {
+            url: request.url.clone(),
+            policy: OpenPolicy::ReplaceStartup,
+        });
     }
 }
 

@@ -12,7 +12,9 @@ use crate::presentation::Retiring;
 use crate::tab::{CloseTabRequest, Tab};
 
 use super::super::focus::FocusPlugin;
-use super::super::{ActiveTabParam, ComputeFocusSet, LayoutFocus, OpenRequest, Stack, StackPlugin};
+use super::super::{
+    ActiveTabParam, ComputeFocusSet, LayoutFocus, OpenCommandRequest, Stack, StackPlugin,
+};
 use super::{focused, test_settings};
 
 struct StackNavigationFixture {
@@ -119,7 +121,7 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
         .filter_map(|definition| vmux_command::CommandDefinitionOps(definition).agent_tool())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
-            OpenRequest::try_from(&invocation).is_ok()
+            OpenCommandRequest::try_from(&invocation).is_ok()
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -131,7 +133,7 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
     );
     for tool in tools {
         let invocation = CommandInvocation::new(Entity::PLACEHOLDER, tool.name);
-        assert!(OpenRequest::try_from(&invocation).is_ok());
+        assert!(OpenCommandRequest::try_from(&invocation).is_ok());
     }
 }
 

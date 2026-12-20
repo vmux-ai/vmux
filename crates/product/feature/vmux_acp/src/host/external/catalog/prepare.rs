@@ -4,12 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::ServiceConnected;
-use vmux_layout::settings::DefaultShell;
 use vmux_session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Source as CatalogSource,
 };
 use vmux_session::{AgentFamily, AgentId};
+use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
 

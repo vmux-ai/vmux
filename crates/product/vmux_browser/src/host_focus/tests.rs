@@ -1,7 +1,7 @@
 use super::*;
 use vmux_command::CommandBarPanelActive;
+use vmux_ecs::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
 use vmux_layout::cef::LayoutCef;
 
 struct FocusFixture;

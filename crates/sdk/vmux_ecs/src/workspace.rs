@@ -14,6 +14,15 @@ pub enum WorkspaceKind {
 
 #[cfg(feature = "product")]
 #[crate::system_set]
+pub enum LayoutStartupSet {
+    Window,
+    Store,
+    DefaultTab,
+    Post,
+}
+
+#[cfg(feature = "product")]
+#[crate::system_set]
 pub struct TabCommandSet;
 
 #[cfg(feature = "product")]

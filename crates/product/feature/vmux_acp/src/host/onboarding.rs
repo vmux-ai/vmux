@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_layout::settings::DefaultShell;
 use vmux_session::host::ProvidersChanged;
 use vmux_session::onboarding::AgentOption;
+use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
 

@@ -4,8 +4,8 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, Has, MessageReader, Name, Query, Res, With, Without,
 };
 use vmux_ecs::EntityTarget;
-use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
+use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
 

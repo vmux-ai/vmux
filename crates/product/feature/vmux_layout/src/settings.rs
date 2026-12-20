@@ -1,15 +1,6 @@
-use bevy_ecs::prelude::{Resource, SystemSet};
+use bevy_ecs::prelude::Resource;
 use serde::{Deserialize, Serialize};
-pub use vmux_command::ResolvedLocale;
 use vmux_feature::settings::SettingsSection;
-
-#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LayoutStartupSet {
-    Window,
-    Store,
-    DefaultTab,
-    Post,
-}
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
 pub struct LayoutSettings {
@@ -48,33 +39,6 @@ impl RadiusDefault {
     fn value() -> f32 {
         8.0
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Resource)]
-pub struct ConfirmCloseSettings {
-    pub enabled: bool,
-}
-
-impl Default for ConfirmCloseSettings {
-    fn default() -> Self {
-        Self { enabled: true }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Resource)]
-pub struct DefaultShell(pub String);
-
-impl Default for DefaultShell {
-    fn default() -> Self {
-        Self(std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string()))
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Resource)]
-pub struct MonospaceFont {
-    pub font_family: String,
-    pub font_size: f32,
-    pub line_height: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

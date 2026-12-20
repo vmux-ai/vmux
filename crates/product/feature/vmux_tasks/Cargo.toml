@@ -13,11 +13,11 @@ categories = ["development-tools", "gui"]
 default = ["host"]
 host = [
     "vmux_ecs/host",
+    "vmux_ecs/product",
     "vmux_feature/page-binding",
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:bevy_time",
-    "dep:vmux_layout",
     "dep:vmux_page",
     "dep:vmux_session",
 ]
@@ -38,7 +38,6 @@ libc = "0.2"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
-vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]

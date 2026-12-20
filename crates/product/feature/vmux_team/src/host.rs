@@ -8,9 +8,9 @@ use uuid::Uuid;
 use vmux_ecs::Active;
 use vmux_ecs::agent::AgentRequestAppExt;
 use vmux_ecs::event::team::TeamProfileForm;
+use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::profile::{ProfileId, SessionEnvironment};
 use vmux_ecs::team::{Profile, Tester, User};
-use vmux_layout::hosted_page::HostedUiPlugin;
 
 mod intent;
 mod projection;

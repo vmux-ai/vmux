@@ -6,6 +6,7 @@ use vmux_command::CommandInvocation;
 use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
+use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::store::WorkspaceRestore;
@@ -14,7 +15,6 @@ use vmux_ecs::{
     UiStatePlugin,
 };
 use vmux_history::LastActivatedAt;
-use vmux_layout::hosted_page::HostedUiPlugin;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{
     CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId, SpaceOfflineMode,

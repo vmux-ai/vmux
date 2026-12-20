@@ -4,23 +4,44 @@ use vmux_api::bookmark::{
     BookmarkDropSource, BookmarkDropTarget, BookmarkOpenRequest,
     BookmarkRemoveRequest as BookmarkRemoveUiRequest, BookmarkTextInputRequest,
 };
-use vmux_ecs::{Bookmark, PageMetadata, UiEvent, Uuid};
+use vmux_ecs::{Bookmark, NewTabRequest, OpenPolicy, OpenRequest, PageMetadata, UiEvent, Uuid};
 use vmux_feature::manifest::FeaturePlugin;
 
-use crate::host::stack::{OpenPolicy, OpenRequest};
-
 use super::super::input::InputPlugin;
-use super::super::request::BookmarkToggleActiveRequest;
 use super::super::{
-    AddRequest, BookmarkContextMenuActive, BookmarkPlugin, BookmarkTextInputActive,
-    MoveFolderRequest, MovePinRequest, MoveRequest, ReorderPinRequest,
+    AddRequest, BookmarkContextMenuActive, BookmarkTextInputActive, CreateFolderRequest,
+    MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest, PinUrlRequest, RemoveFolderRequest,
+    RemoveRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest, ShowBookmarkMenuRequest,
+    ToggleFolderRequest, UnpinRequest,
 };
-use super::metadata;
+use super::{metadata, test_app};
+
+fn input_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, InputPlugin))
+        .add_message::<AddRequest>()
+        .add_message::<RemoveRequest>()
+        .add_message::<CreateFolderRequest>()
+        .add_message::<MoveFolderRequest>()
+        .add_message::<MovePinRequest>()
+        .add_message::<MoveRequest>()
+        .add_message::<PinRequest>()
+        .add_message::<PinUrlRequest>()
+        .add_message::<RemoveFolderRequest>()
+        .add_message::<RenameFolderRequest>()
+        .add_message::<RenameRequest>()
+        .add_message::<ReorderPinRequest>()
+        .add_message::<ShowBookmarkMenuRequest>()
+        .add_message::<ToggleFolderRequest>()
+        .add_message::<UnpinRequest>()
+        .add_message::<NewTabRequest>()
+        .add_message::<OpenRequest>();
+    app
+}
 
 #[test]
 fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, BookmarkPlugin));
+    let mut app = test_app();
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut().write_message(BookmarkAddUiRequest {
         metadata: PageMetadata {
@@ -68,27 +89,27 @@ fn ui_addition_and_legacy_agent_removal_share_the_canonical_messages() {
 }
 
 #[test]
-fn command_id_dispatches_the_typed_bookmark_request() {
+fn command_id_dispatches_the_typed_bookmark_folder_request() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
         FeaturePlugin::<crate::Feature>::default(),
         vmux_command::CommandRuntimePlugin,
     ))
-    .add_message::<BookmarkToggleActiveRequest>();
+    .add_message::<CreateFolderRequest>();
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
         .resource_mut::<Messages<vmux_command::CommandInvocation>>()
         .write(vmux_command::CommandInvocation::new(
             caller,
-            "bookmark_toggle_active",
+            "bookmark_new_folder",
         ));
 
     app.update();
 
     let request_count = app
         .world_mut()
-        .resource_mut::<Messages<BookmarkToggleActiveRequest>>()
+        .resource_mut::<Messages<CreateFolderRequest>>()
         .drain()
         .count();
     assert_eq!(request_count, 1);
@@ -96,9 +117,7 @@ fn command_id_dispatches_the_typed_bookmark_request() {
 
 #[test]
 fn open_event_focuses_an_existing_page_or_opens_a_stack() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
-        .add_message::<OpenRequest>();
+    let mut app = input_app();
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
         page: webview,
@@ -124,9 +143,7 @@ fn open_event_focuses_an_existing_page_or_opens_a_stack() {
 
 #[test]
 fn modified_open_event_always_requests_a_new_stack() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
-        .add_message::<OpenRequest>();
+    let mut app = input_app();
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut().trigger(UiEvent::<BookmarkOpenRequest> {
         page: webview,
@@ -152,9 +169,7 @@ fn modified_open_event_always_requests_a_new_stack() {
 
 #[test]
 fn modified_bookmark_open_requests_a_tab_instead_of_reusing_a_stack() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin))
-        .add_message::<OpenRequest>();
+    let mut app = input_app();
     let owner = app.world_mut().spawn_empty().id();
     app.world_mut().trigger(UiEvent {
         page: owner,
@@ -166,7 +181,7 @@ fn modified_bookmark_open_requests_a_tab_instead_of_reusing_a_stack() {
     });
     let tabs = app
         .world_mut()
-        .resource_mut::<Messages<crate::NewTabRequest>>()
+        .resource_mut::<Messages<NewTabRequest>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(tabs.len(), 1);
@@ -176,8 +191,7 @@ fn modified_bookmark_open_requests_a_tab_instead_of_reusing_a_stack() {
 
 #[test]
 fn drop_event_routes_domain_requests() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin));
+    let mut app = input_app();
     let webview = app.world_mut().spawn_empty().id();
     for payload in [
         BookmarkDropRequest {
@@ -274,8 +288,7 @@ fn drop_event_routes_domain_requests() {
 
 #[test]
 fn text_input_event_toggles_layout_keyboard_marker() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin));
+    let mut app = input_app();
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut()
         .trigger(UiEvent::<BookmarkTextInputRequest> {
@@ -303,8 +316,7 @@ fn text_input_event_toggles_layout_keyboard_marker() {
 
 #[test]
 fn context_menu_event_toggles_layout_pointer_marker() {
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, InputPlugin));
+    let mut app = input_app();
     let webview = app.world_mut().spawn_empty().id();
     app.world_mut()
         .trigger(UiEvent::<BookmarkContextMenuRequest> {

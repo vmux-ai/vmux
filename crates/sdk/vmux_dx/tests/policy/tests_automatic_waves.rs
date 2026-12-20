@@ -38,7 +38,11 @@ fn hosted_page_builders_store_schemas_and_app_extensions_prove_stateless_plugins
     );
     inventory.source(
         "crates/sdk/vmux_ecs/src/page.rs",
-        "pub struct HostedPage; impl HostedPage { pub fn page(_url: &str, _title: &str) -> Self { Self } pub fn subtree(_url: &str, _title: &str) -> Self { Self } }",
+        "pub mod hosted_ui; pub use hosted_ui::HostedUiPlugin; pub struct HostedPage; impl HostedPage { pub fn page(_url: &str, _title: &str) -> Self { Self } pub fn subtree(_url: &str, _title: &str) -> Self { Self } }",
+    );
+    inventory.source(
+        "crates/sdk/vmux_ecs/src/page/hosted_ui.rs",
+        "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct HostedUiPlugin<M>(PhantomData<fn() -> M>); impl<M> HostedUiPlugin<M> { pub fn new<T>(_manifest: T) -> Self { Self(PhantomData) } } impl<M> Plugin for HostedUiPlugin<M> { fn build(&self, _app: &mut App) {} }",
     );
     inventory.source(
         "crates/sdk/vmux_ecs/src/lib.rs",
@@ -57,18 +61,9 @@ fn hosted_page_builders_store_schemas_and_app_extensions_prove_stateless_plugins
         "crates/sdk/vmux_feature/src/manifest.rs",
         "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct FeaturePlugin<M>(PhantomData<fn() -> M>); impl<M> Default for FeaturePlugin<M> { fn default() -> Self { Self(PhantomData) } } impl<M> Plugin for FeaturePlugin<M> { fn build(&self, _app: &mut App) {} }",
     );
-    inventory.source("crates/feature/vmux_layout/src/lib.rs", "pub mod host;");
-    inventory.source(
-        "crates/feature/vmux_layout/src/host.rs",
-        "pub mod hosted_page;",
-    );
-    inventory.source(
-        "crates/feature/vmux_layout/src/host/hosted_page.rs",
-        "use std::marker::PhantomData; use bevy_app::{App, Plugin}; pub struct HostedUiPlugin<M>(PhantomData<fn() -> M>); impl<M> HostedUiPlugin<M> { pub fn new<T>(_manifest: T) -> Self { Self(PhantomData) } } impl<M> Plugin for HostedUiPlugin<M> { fn build(&self, _app: &mut App) {} }",
-    );
     inventory.source(
         "crates/feature/sample/src/lib.rs",
-        "use bevy_app::{App, Plugin, Update}; use bevy_ecs::prelude::*; use vmux_ecs::page::HostedPage; use vmux_ecs::store::{SchemaPlugin, Types}; use vmux_ecs::ui_state::UiStatePlugin; use vmux_feature::manifest::FeaturePlugin; use vmux_layout::host::hosted_page::HostedUiPlugin; #[derive(Component, Default)] struct State; #[vmux_api::ui_state] struct View { id: u64 } #[vmux_page::page] struct HostedMarker; #[vmux_ecs::store(State)] struct SampleStore; type SampleStoreTypes = Types<SampleStore>; struct Plain; type BadStoreTypes = Types<Plain>; fn tick(_: Query<&State>) {} #[vmux_page::page] struct PagePlugin; impl Plugin for PagePlugin { fn build(&self, app: &mut App) { app.add_plugins((FeaturePlugin::<State>::default(), HostedUiPlugin::<State>::new(Self::manifest()), Self::manifest().plugin().hosted(HostedPage::page(Self::url(), \"Sample\")), HostedMarker::manifest().plugin().hosted(HostedPage::subtree(HostedMarker::url(), \"Sub\")), SchemaPlugin::<SampleStore>::default(), UiStatePlugin::<View>::default())).register_stored::<State>().add_agent_message::<State>().add_agent_request::<State>().add_systems(Update, tick); } } #[vmux_page::page] struct CompositePlugin; impl Plugin for CompositePlugin { fn build(&self, app: &mut App) { app.add_plugins((FeaturePlugin::<State>::default(), HostedUiPlugin::<State>::new(Self::manifest()), PagePlugin)); } } struct SpoofPlugin; impl Plugin for SpoofPlugin { fn build(&self, app: &mut App) { app.add_plugins(Self::manifest().plugin().hosted(HostedPage::page(Self::url(), \"Bad\"))).add_systems(Update, tick); } }",
+        "use bevy_app::{App, Plugin, Update}; use bevy_ecs::prelude::*; use vmux_ecs::page::{HostedPage, HostedUiPlugin}; use vmux_ecs::store::{SchemaPlugin, Types}; use vmux_ecs::ui_state::UiStatePlugin; use vmux_feature::manifest::FeaturePlugin; #[derive(Component, Default)] struct State; #[vmux_api::ui_state] struct View { id: u64 } #[vmux_page::page] struct HostedMarker; #[vmux_ecs::store(State)] struct SampleStore; type SampleStoreTypes = Types<SampleStore>; struct Plain; type BadStoreTypes = Types<Plain>; fn tick(_: Query<&State>) {} #[vmux_page::page] struct PagePlugin; impl Plugin for PagePlugin { fn build(&self, app: &mut App) { app.add_plugins((FeaturePlugin::<State>::default(), HostedUiPlugin::<State>::new(Self::manifest()), Self::manifest().plugin().hosted(HostedPage::page(Self::url(), \"Sample\")), HostedMarker::manifest().plugin().hosted(HostedPage::subtree(HostedMarker::url(), \"Sub\")), SchemaPlugin::<SampleStore>::default(), UiStatePlugin::<View>::default())).register_stored::<State>().add_agent_message::<State>().add_agent_request::<State>().add_systems(Update, tick); } } #[vmux_page::page] struct CompositePlugin; impl Plugin for CompositePlugin { fn build(&self, app: &mut App) { app.add_plugins((FeaturePlugin::<State>::default(), HostedUiPlugin::<State>::new(Self::manifest()), PagePlugin)); } } struct SpoofPlugin; impl Plugin for SpoofPlugin { fn build(&self, app: &mut App) { app.add_plugins(Self::manifest().plugin().hosted(HostedPage::page(Self::url(), \"Bad\"))).add_systems(Update, tick); } }",
     );
     inventory.resolve_usage();
     for key in [

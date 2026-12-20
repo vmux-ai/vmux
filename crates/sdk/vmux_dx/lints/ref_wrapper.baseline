@@ -349,7 +349,6 @@ ref_wrapper|vmux_inspect::world::WorldPageReader
 ref_wrapper|vmux_job::JobOwnerOps
 ref_wrapper|vmux_job::blocking::BlockingRuntimeOps
 ref_wrapper|vmux_layout::geometry::PaneSplitOps
-ref_wrapper|vmux_layout::host::UpdateStateOps
 ref_wrapper|vmux_layout::host::active_pane::ProfileIdOps
 ref_wrapper|vmux_layout::host::apply::intent::ReconcileOps
 ref_wrapper|vmux_layout::host::archive::topology::ArchivedPositionValidator

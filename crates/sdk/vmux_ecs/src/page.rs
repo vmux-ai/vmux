@@ -18,6 +18,7 @@ pub use history::{
     HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistoryOps,
     HostHistorySet, HostHistoryStep, HostHistoryTraversed,
 };
+pub use hosted_ui::HostedUiPlugin;
 pub use manifest::{
     BindsEditingChords, HostedPage, HostedPageOps, HostsPage, PageManifest, PageManifestOps,
     PageManifestPlugin, PageMetadataCatalog, PagePlacement, PagePlacementCatalog, PageReuse,
@@ -29,6 +30,7 @@ use crate::KeyboardOwner;
 use crate::driver::page::PageAssets;
 
 mod history;
+mod hosted_ui;
 mod manifest;
 mod route;
 #[cfg(test)]

@@ -2,6 +2,7 @@ use super::*;
 use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::UiStateProjection;
+use vmux_ecs::UpdateState;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiStateWrite};
 use vmux_flex::prelude::*;
@@ -15,7 +16,7 @@ use vmux_layout::state::LayoutUiState;
 use vmux_layout::state::UpdateStatus;
 use vmux_layout::state_source::{StateRevision, UpdateNoticeReceipt};
 use vmux_layout::tab::Tab;
-use vmux_layout::{Browser, Header, LayoutCef, Loading, Open, UpdateState};
+use vmux_layout::{Browser, Header, LayoutCef, Loading, Open};
 
 #[derive(Resource, Default)]
 struct ProjectionWrites(Vec<(Entity, vmux_layout::state::LayoutUiStatePatch)>);
