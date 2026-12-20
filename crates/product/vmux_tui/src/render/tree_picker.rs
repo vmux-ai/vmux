@@ -88,12 +88,12 @@ impl ModalBoxFrame {
     }
 }
 
-pub(super) struct OverlayChromeCanvas<'a> {
+pub(super) struct OverlayFrameCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
 }
 
-impl OverlayChromeCanvas<'_> {
+impl OverlayFrameCanvas<'_> {
     pub(super) fn draw_display_panes(&mut self, pane_ids: &[Entity], panes: &[PaneView]) {
         let p = self.theme.palette();
         for (index, &pane_entity) in pane_ids.iter().enumerate() {
@@ -490,7 +490,7 @@ mod tests {
         assert!(find_out.contains("build"));
 
         let mut rename_out = String::new();
-        OverlayChromeCanvas {
+        OverlayFrameCanvas {
             out: &mut rename_out,
             theme,
         }
