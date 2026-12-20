@@ -56,6 +56,119 @@ pub(crate) enum LiveStepState {
 
 pub(crate) type LiveStepRow = (String, LiveStepState, Option<Duration>, Option<String>);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveProgressSummary<'a> {
+    pub(crate) completed: usize,
+    pub(crate) effective_total: usize,
+    pub(crate) compiled_crates: u32,
+    pub(crate) progress_permille: Option<u16>,
+    pub(crate) active_label: Option<&'a str>,
+    pub(crate) active_detail: Option<&'a str>,
+    pub(crate) active_elapsed: Option<Duration>,
+    pub(crate) effective_steps: Vec<LiveStepRow>,
+}
+
+impl<'a> LiveProgressSummary<'a> {
+    pub(crate) fn new(
+        completed: usize,
+        total: usize,
+        compiled_crates: u32,
+        active_banner: Option<(&'a str, Option<&'a str>, Duration)>,
+        steps: &'a [LiveStepRow],
+    ) -> Self {
+        let effective_steps = if !steps.is_empty() {
+            steps.to_vec()
+        } else if let Some((b, d, dur)) = active_banner {
+            vec![(
+                b.to_owned(),
+                LiveStepState::Running,
+                Some(dur),
+                d.map(str::to_owned),
+            )]
+        } else {
+            Vec::new()
+        };
+        let effective_total = total.max(effective_steps.len());
+        let progress_permille = (effective_total > 0).then(|| {
+            let done = completed.min(effective_total);
+            let base = (done * 1000) / effective_total;
+            let in_step = if done < effective_total && compiled_crates > 0 {
+                let c = usize::try_from(compiled_crates).unwrap_or(usize::MAX);
+                ((1000 / effective_total) * ((c * 900) / (c + 4)).min(900)) / 1000
+            } else {
+                0
+            };
+            u16::try_from((base + in_step).min(1000)).unwrap_or(1000)
+        });
+        let (active_label, active_detail, active_elapsed) = match active_banner {
+            Some((b, d, dur)) => (Some(b), d.filter(|s| !s.is_empty()), Some(dur)),
+            None => steps
+                .iter()
+                .find(|(_, st, _, _)| *st == LiveStepState::Running)
+                .map_or((None, None, None), |(n, _, _, d)| {
+                    (
+                        Some(n.as_str()),
+                        d.as_deref().filter(|s| !s.is_empty()),
+                        None,
+                    )
+                }),
+        };
+        Self {
+            completed,
+            effective_total,
+            compiled_crates,
+            progress_permille,
+            active_label,
+            active_detail,
+            active_elapsed,
+            effective_steps,
+        }
+    }
+
+    pub(crate) fn percent(&self) -> Option<usize> {
+        self.progress_permille.map(|p| usize::from(p) / 10)
+    }
+
+    pub(crate) fn render_bar(&self, mode: TerminalMode, width: usize, frame: usize) -> String {
+        match self.progress_permille {
+            Some(permille) => BarRenderer(mode).gradient_bar_permille(permille, width),
+            None => {
+                BarRenderer(mode).gradient_bar(self.completed, self.effective_total, width, frame)
+            }
+        }
+    }
+
+    pub(crate) fn fallback_status(&self) -> &'static str {
+        if self.effective_total == 0 {
+            "Preparing..."
+        } else {
+            "Working..."
+        }
+    }
+
+    pub(crate) fn active_status_styled(&self, theme: Theme, include_elapsed: bool) -> String {
+        let Some(label) = self.active_label else {
+            return theme.muted(self.fallback_status());
+        };
+        let mut out = theme.gold(label);
+        if let Some(detail) = self.active_detail {
+            let banner = self.active_elapsed.is_some();
+            let sep = if include_elapsed && banner { " " } else { "  " };
+            let text = if banner {
+                theme.text(detail)
+            } else {
+                theme.muted(detail)
+            };
+            out.push_str(&format!("{sep}{text}"));
+        }
+        if include_elapsed && let Some(dur) = self.active_elapsed {
+            let elapsed = DurationFormat(dur).elapsed();
+            out.push_str(&format!("  {}", theme.muted(&elapsed)));
+        }
+        out
+    }
+}
+
 pub(crate) struct LiveBoxRenderer<'a> {
     pub(crate) mode: TerminalMode,
     pub(crate) frame: usize,
@@ -75,8 +188,15 @@ pub(crate) struct LiveBoxRenderer<'a> {
 impl LiveBoxRenderer<'_> {
     pub(crate) fn render(&self) -> String {
         let theme = TerminalModeOps(self.mode).theme();
-        let width = usize::from(self.mode.width).clamp(52, 92);
+        let width = usize::from(self.mode.width).clamp(52, 108);
         let inner = width.saturating_sub(4);
+        let progress = LiveProgressSummary::new(
+            self.completed,
+            self.total,
+            self.compiled_crates,
+            self.active_banner,
+            self.steps,
+        );
 
         let title_styled = theme.bold(&format!(" vmux {} ", self.command));
         let right_styled = theme.muted(&format!(
@@ -99,11 +219,7 @@ impl LiveBoxRenderer<'_> {
             branch: self.branch,
             profile: self.profile,
             free_bytes: self.free_bytes,
-            completed: self.completed,
-            total: self.total,
-            compiled_crates: self.compiled_crates,
-            active_banner: self.active_banner,
-            steps: self.steps,
+            progress: &progress,
         }
         .push_rows(&mut rows, inner);
 
@@ -134,20 +250,26 @@ struct LiveHeaderRenderer<'a> {
     branch: Option<&'a str>,
     profile: Option<&'a str>,
     free_bytes: Option<u64>,
-    completed: usize,
-    total: usize,
-    compiled_crates: u32,
-    active_banner: Option<(&'a str, Option<&'a str>, Duration)>,
-    steps: &'a [LiveStepRow],
+    progress: &'a LiveProgressSummary<'a>,
 }
 
 impl LiveHeaderRenderer<'_> {
     fn push_rows(&self, rows: &mut Vec<String>, inner: usize) {
         let theme = TerminalModeOps(self.mode).theme();
-        let bar = BarRenderer(self.mode).gradient_bar(self.completed, self.total, 20, self.frame);
-        let pct_meta = match (self.completed * 100).checked_div(self.total) {
-            Some(pct) => format!(" {pct:>3}% {}/{}", self.completed, self.total),
-            None => String::new(),
+        let bar_width = if inner >= 74 { 18 } else { 14 };
+        let bar = self.progress.render_bar(self.mode, bar_width, self.frame);
+        let pct_meta = match self.progress.percent() {
+            Some(pct) if self.progress.compiled_crates > 0 => format!(
+                " {pct:>3}% {}/{} · {} crates",
+                self.progress.completed,
+                self.progress.effective_total,
+                self.progress.compiled_crates
+            ),
+            Some(pct) => format!(
+                " {pct:>3}% {}/{}",
+                self.progress.completed, self.progress.effective_total
+            ),
+            None => format!(" {}", self.progress.fallback_status()),
         };
         let spin = theme.primary(FrameSpinner(self.frame).glyph());
         let left_r1 = format!(
@@ -155,39 +277,10 @@ impl LiveHeaderRenderer<'_> {
             theme.muted("Build:  "),
             theme.muted(&pct_meta)
         );
-
-        let status_text = if let Some((banner, detail, _)) = self.active_banner {
-            match detail.filter(|d| !d.is_empty()) {
-                Some(d) => format!("{}  {}", theme.gold(banner), theme.text(d)),
-                None => theme.gold(banner),
-            }
-        } else {
-            let active = self
-                .steps
-                .iter()
-                .find(|(_, st, _, _)| *st == LiveStepState::Running);
-            let name = active.map_or("Working", |(n, _, _, _)| n.as_str());
-            let detail = active.and_then(|(_, _, _, d)| d.as_deref());
-            if self.compiled_crates > 0 {
-                format!(
-                    "{} {}",
-                    theme.gold(name),
-                    theme.muted(&format!(
-                        "· {} crates{}",
-                        self.compiled_crates,
-                        detail.map(|d| format!(" · {d}")).unwrap_or_default()
-                    ))
-                )
-            } else if let Some(d) = detail {
-                format!("{} {}", theme.gold(name), theme.muted(d))
-            } else {
-                theme.gold(name)
-            }
-        };
+        let status_text = self.progress.active_status_styled(theme, false);
         let left_r2 = format!("{} {status_text}", theme.muted("Status: "));
 
         if inner >= 74 {
-            let col1_w = 50usize.min(inner.saturating_sub(24));
             let right_r1 = format!(
                 "{} {}",
                 theme.muted("Branch: "),
@@ -198,10 +291,14 @@ impl LiveHeaderRenderer<'_> {
                 prof.push_str(&format!(" · {:.0} GiB", ByteSize(free).gib()));
             }
             let right_r2 = format!("{} {}", theme.muted("Profile:"), theme.muted(&prof));
+            let max_right = Theme::display_width(&right_r1).max(Theme::display_width(&right_r2));
+            let right_w = max_right.min(inner.saturating_sub(54).max(20));
+            let col1_w = inner.saturating_sub(right_w + 2);
             for (left, right) in [(left_r1, right_r1), (left_r2, right_r2)] {
-                let fitted = Theme::truncate_ellipsis(&left, col1_w);
-                let pad = col1_w.saturating_sub(Theme::display_width(&fitted));
-                rows.push(format!("{fitted}{}  {right}", " ".repeat(pad)));
+                let fitted_left = Theme::truncate_ellipsis(&left, col1_w);
+                let fitted_right = Theme::truncate_ellipsis(&right, right_w);
+                let pad = col1_w.saturating_sub(Theme::display_width(&fitted_left));
+                rows.push(format!("{fitted_left}{}  {fitted_right}", " ".repeat(pad)));
             }
         } else {
             rows.push(left_r1);

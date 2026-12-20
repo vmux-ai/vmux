@@ -330,7 +330,7 @@ fn inline_live_box_renders_compact_progress_bar_and_expand_hint() {
     assert!(rendered.contains("vmx-363"));
     assert!(rendered.contains('█'));
     assert!(rendered.contains('░'));
-    assert!(rendered.contains("33% 1/3"));
+    assert!(rendered.contains("60% 1/3 · 42 crates"));
     assert!(rendered.contains("Build desktop app"));
     assert!(rendered.contains("Compiled vmux_desktop"));
 }
@@ -519,4 +519,401 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     assert!(bootstrap_wide.contains("6 crates"));
     assert!(bootstrap_wide.contains('%'));
     assert!(!bootstrap_wide.contains("Preparing..."));
+}
+
+fn bar_glyphs(line: &str) -> String {
+    line.chars().filter(|ch| matches!(*ch, '█' | '░')).collect()
+}
+
+#[test]
+fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 108,
+        theme: ThemePreset::TokyoNight,
+    };
+    let banner = Some((
+        "Updating development CLI",
+        Some("Compiling vmux_dx v0.0.35"),
+        Duration::from_secs(29),
+    ));
+    let logs = vec!["Compiling vmux_dx v0.0.35".to_string()];
+
+    let inline_f0 = progress::LiveBoxRenderer {
+        mode,
+        frame: 0,
+        command: "run",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: Some(190 * GIB),
+        session_elapsed: Duration::from_secs(29),
+        completed: 0,
+        total: 0,
+        compiled_crates: 1,
+        active_banner: banner,
+        steps: &[],
+        recent_logs: &logs,
+    }
+    .render();
+    let inline_f7 = progress::LiveBoxRenderer {
+        mode,
+        frame: 7,
+        command: "run",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: Some(190 * GIB),
+        session_elapsed: Duration::from_secs(29),
+        completed: 0,
+        total: 0,
+        compiled_crates: 1,
+        active_banner: banner,
+        steps: &[],
+        recent_logs: &logs,
+    }
+    .render();
+
+    let expanded_f0 = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 0,
+        command: "run",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: Some(190 * GIB),
+        session_elapsed: Duration::from_secs(29),
+        completed: 0,
+        total: 0,
+        compiled_crates: 1,
+        active_banner: banner,
+        steps: &[],
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    let expanded_f7 = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 7,
+        command: "run",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: Some(190 * GIB),
+        session_elapsed: Duration::from_secs(29),
+        completed: 0,
+        total: 0,
+        compiled_crates: 1,
+        active_banner: banner,
+        steps: &[],
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    let expanded_page = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 72,
+        rows: 20,
+        frame: 0,
+        command: "run",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: Some(190 * GIB),
+        session_elapsed: Duration::from_secs(29),
+        completed: 0,
+        total: 0,
+        compiled_crates: 1,
+        active_banner: banner,
+        steps: &[],
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (false, false, true, 0, true),
+    }
+    .render();
+
+    assert!(inline_f0.contains("18% 0/1 · 1 crates"));
+    assert!(inline_f0.contains("Updating development CLI"));
+    assert!(inline_f0.contains("Compiling vmux_dx v0.0.35"));
+    assert!(expanded_f0.contains("18% · 0/1 · 1 crates · 29s"));
+    assert!(expanded_f0.contains("Updating development CLI"));
+    assert!(expanded_f0.contains("Compiling vmux_dx v0.0.35"));
+    assert!(
+        expanded_f0
+            .lines()
+            .last()
+            .unwrap()
+            .contains("18% 0/1 · 29s")
+    );
+    assert!(
+        expanded_page
+            .lines()
+            .next()
+            .unwrap()
+            .contains("18% 0/1 · 1 crates")
+    );
+
+    let inline_bar_0 = bar_glyphs(inline_f0.lines().nth(1).unwrap());
+    let inline_bar_7 = bar_glyphs(inline_f7.lines().nth(1).unwrap());
+    assert!(inline_bar_0.contains('█') && inline_bar_0.contains('░'));
+    assert_eq!(inline_bar_0, inline_bar_7);
+
+    let sidebar_bar_0 = bar_glyphs(
+        expanded_f0
+            .lines()
+            .find(|line| line.contains('█') && line.contains('░'))
+            .unwrap(),
+    );
+    let sidebar_bar_7 = bar_glyphs(
+        expanded_f7
+            .lines()
+            .find(|line| line.contains('█') && line.contains('░'))
+            .unwrap(),
+    );
+    assert_eq!(sidebar_bar_0, sidebar_bar_7);
+}
+
+#[test]
+fn inline_and_expanded_live_views_match_for_multistep_pipeline() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 104,
+        theme: ThemePreset::TokyoNight,
+    };
+    let steps = vec![
+        (
+            "Check build storage".to_string(),
+            progress::LiveStepState::Done,
+            Some(Duration::from_millis(200)),
+            None,
+        ),
+        (
+            "Build desktop app".to_string(),
+            progress::LiveStepState::Running,
+            Some(Duration::from_secs(12)),
+            Some("Compiling vmux_desktop v0.0.35".to_string()),
+        ),
+        (
+            "Sign desktop app".to_string(),
+            progress::LiveStepState::Pending,
+            None,
+            None,
+        ),
+        (
+            "Launch desktop app".to_string(),
+            progress::LiveStepState::Pending,
+            None,
+            None,
+        ),
+    ];
+    let logs = vec!["Compiling vmux_desktop v0.0.35".to_string()];
+
+    let inline = progress::LiveBoxRenderer {
+        mode,
+        frame: 1,
+        command: "desktop",
+        branch: Some("feat/parity"),
+        profile: Some("dev"),
+        free_bytes: Some(210 * GIB),
+        session_elapsed: Duration::from_secs(15),
+        completed: 1,
+        total: 4,
+        compiled_crates: 4,
+        active_banner: None,
+        steps: &steps,
+        recent_logs: &logs,
+    }
+    .render();
+    let expanded = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 1,
+        command: "desktop",
+        branch: Some("feat/parity"),
+        profile: Some("dev"),
+        free_bytes: Some(210 * GIB),
+        session_elapsed: Duration::from_secs(15),
+        completed: 1,
+        total: 4,
+        compiled_crates: 4,
+        active_banner: None,
+        steps: &steps,
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    let expanded_page = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 72,
+        rows: 20,
+        frame: 1,
+        command: "desktop",
+        branch: Some("feat/parity"),
+        profile: Some("dev"),
+        free_bytes: Some(210 * GIB),
+        session_elapsed: Duration::from_secs(15),
+        completed: 1,
+        total: 4,
+        compiled_crates: 4,
+        active_banner: None,
+        steps: &steps,
+        logs: &logs,
+        log_state: (0, true),
+        layout_state: (false, false, true, 0, true),
+    }
+    .render();
+
+    assert!(inline.contains("36% 1/4 · 4 crates"));
+    assert!(inline.contains("Build desktop app"));
+    assert!(inline.contains("Compiling vmux_desktop v0.0.35"));
+    assert!(expanded.contains("36% · 1/4 · 4 crates · 15s"));
+    assert!(expanded.lines().last().unwrap().contains("36% 1/4 · 15s"));
+    assert!(
+        expanded_page
+            .lines()
+            .next()
+            .unwrap()
+            .contains("36% 1/4 · 4 crates")
+    );
+}
+
+#[test]
+fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
+    let mode = TerminalMode {
+        interactive: true,
+        color: false,
+        width: 96,
+        theme: ThemePreset::TokyoNight,
+    };
+    let inline_f0 = progress::LiveBoxRenderer {
+        mode,
+        frame: 0,
+        command: "build",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(3),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &[],
+        recent_logs: &[],
+    }
+    .render();
+    let inline_f7 = progress::LiveBoxRenderer {
+        mode,
+        frame: 7,
+        command: "build",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(3),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &[],
+        recent_logs: &[],
+    }
+    .render();
+    let expanded_f0 = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 0,
+        command: "build",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(3),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &[],
+        logs: &[],
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    let expanded_f7 = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 120,
+        rows: 24,
+        frame: 7,
+        command: "build",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(3),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &[],
+        logs: &[],
+        log_state: (0, true),
+        layout_state: (true, false, true, 0, false),
+    }
+    .render();
+    let expanded_page = live_expanded::ExpandedLiveView {
+        mode,
+        cols: 72,
+        rows: 20,
+        frame: 0,
+        command: "build",
+        branch: Some("main"),
+        profile: Some("dev"),
+        free_bytes: None,
+        session_elapsed: Duration::from_secs(3),
+        completed: 0,
+        total: 0,
+        compiled_crates: 0,
+        active_banner: None,
+        steps: &[],
+        logs: &[],
+        log_state: (0, true),
+        layout_state: (false, false, true, 0, true),
+    }
+    .render();
+
+    assert!(inline_f0.contains("Preparing..."));
+    assert!(!inline_f0.contains('%'));
+    assert!(!inline_f0.contains("0/0"));
+    assert!(expanded_f0.contains("Preparing... · 3s"));
+    assert!(!expanded_f0.contains('%'));
+    assert!(!expanded_f0.contains("0/0"));
+    assert!(!expanded_f0.lines().last().unwrap().contains('%'));
+    assert!(
+        expanded_page
+            .lines()
+            .next()
+            .unwrap()
+            .contains("Preparing...")
+    );
+    assert!(!expanded_page.lines().next().unwrap().contains('%'));
+
+    let inline_bar_0 = bar_glyphs(inline_f0.lines().nth(1).unwrap());
+    let inline_bar_7 = bar_glyphs(inline_f7.lines().nth(1).unwrap());
+    assert_ne!(inline_bar_0, inline_bar_7);
+
+    let sidebar_bar_0 = bar_glyphs(
+        expanded_f0
+            .lines()
+            .find(|line| line.contains('█') && line.contains('░'))
+            .unwrap(),
+    );
+    let sidebar_bar_7 = bar_glyphs(
+        expanded_f7
+            .lines()
+            .find(|line| line.contains('█') && line.contains('░'))
+            .unwrap(),
+    );
+    assert_ne!(sidebar_bar_0, sidebar_bar_7);
 }
