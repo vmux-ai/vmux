@@ -4,11 +4,15 @@ use crate::grid::CellGrid;
 use crate::style::{CellModifiers, CellStyle, Color, ColorProfile};
 
 #[derive(Clone, Copy)]
-pub struct FrameDiffEncoder(pub ColorProfile);
+pub struct FrameDiffEncoder<'a> {
+    pub profile: ColorProfile,
+    pub grid: &'a CellGrid,
+}
 
-impl FrameDiffEncoder {
-    pub fn encode(self, grid: &CellGrid) -> Vec<u8> {
-        let profile = self.0;
+impl From<FrameDiffEncoder<'_>> for Vec<u8> {
+    fn from(request: FrameDiffEncoder<'_>) -> Self {
+        let profile = request.profile;
+        let grid = request.grid;
         let mut changes = Vec::new();
         for row in 0..grid.rows {
             for col in 0..grid.cols {
@@ -22,7 +26,7 @@ impl FrameDiffEncoder {
         let cursor = grid.cursor;
         let cursor_changed = grid.full_redraw || cursor != grid.committed_cursor;
         if changes.is_empty() && !cursor_changed {
-            return Vec::new();
+            return Self::new();
         }
         let mut out = String::with_capacity(changes.len() * 12 + 64);
         out.push_str("\x1b[?2026h\x1b[?25l");
@@ -38,7 +42,7 @@ impl FrameDiffEncoder {
                 modifiers: cell.style.modifiers,
             };
             if last_style != Some(style) {
-                Self::write_sgr(&mut out, style);
+                FrameDiffEncoder::write_sgr(&mut out, style);
                 last_style = Some(style);
             }
             out.push_str(&cell.symbol);
@@ -53,7 +57,9 @@ impl FrameDiffEncoder {
         out.push_str("\x1b[?2026l");
         out.into_bytes()
     }
+}
 
+impl FrameDiffEncoder<'_> {
     fn write_sgr(out: &mut String, style: CellStyle) {
         out.push_str("\x1b[0");
         Self::write_modifiers(out, style.modifiers);
@@ -115,22 +121,34 @@ mod tests {
     fn encoder_hides_cursor_on_blur_without_cell_changes_and_skips_idle_focused_frames() {
         let mut grid = CellGrid::new(10, 4);
         grid.cursor = Some((3, 1));
-        let first = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+        let first = Vec::<u8>::from(FrameDiffEncoder {
+            profile: ColorProfile::TrueColor,
+            grid: &grid,
+        });
         let first_str = String::from_utf8(first).unwrap();
         assert!(first_str.contains("\x1b[2;4H\x1b[?25h"));
         crate::grid::CellGridMut(&mut grid).commit();
 
-        let idle_focused = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+        let idle_focused = Vec::<u8>::from(FrameDiffEncoder {
+            profile: ColorProfile::TrueColor,
+            grid: &grid,
+        });
         assert!(idle_focused.is_empty());
 
         grid.cursor = None;
-        let blurred = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+        let blurred = Vec::<u8>::from(FrameDiffEncoder {
+            profile: ColorProfile::TrueColor,
+            grid: &grid,
+        });
         let blurred_str = String::from_utf8(blurred).unwrap();
         assert!(blurred_str.contains("\x1b[?25l"));
         assert!(!blurred_str.contains("\x1b[?25h"));
         crate::grid::CellGridMut(&mut grid).commit();
 
-        let idle_blurred = FrameDiffEncoder(ColorProfile::TrueColor).encode(&grid);
+        let idle_blurred = Vec::<u8>::from(FrameDiffEncoder {
+            profile: ColorProfile::TrueColor,
+            grid: &grid,
+        });
         assert!(idle_blurred.is_empty());
     }
 }

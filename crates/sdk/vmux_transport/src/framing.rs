@@ -89,33 +89,47 @@ impl<W: AsyncWriteExt + Unpin> RetryIo<'_, W> {
     }
 }
 
-impl FrameLimit {
-    fn encode(self, length: usize) -> std::io::Result<[u8; 4]> {
-        if length > self.0 {
+struct FramePrefix([u8; 4]);
+
+impl TryFrom<(FrameLimit, usize)> for FramePrefix {
+    type Error = std::io::Error;
+
+    fn try_from((limit, length): (FrameLimit, usize)) -> std::io::Result<Self> {
+        if length > limit.0 {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                format!("frame of {length} bytes over the {} byte limit", self.0),
+                format!("frame of {length} bytes over the {} byte limit", limit.0),
             ));
         }
-        u32::try_from(length).map(u32::to_le_bytes).map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("frame of {length} bytes exceeds u32 length prefix"),
-            )
-        })
+        u32::try_from(length)
+            .map(|value| Self(value.to_le_bytes()))
+            .map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!("frame of {length} bytes exceeds u32 length prefix"),
+                )
+            })
     }
+}
 
-    fn decode(self, prefix: [u8; 4]) -> std::io::Result<usize> {
+struct FrameLength(usize);
+
+impl TryFrom<(FrameLimit, [u8; 4])> for FrameLength {
+    type Error = std::io::Error;
+
+    fn try_from((limit, prefix): (FrameLimit, [u8; 4])) -> std::io::Result<Self> {
         let length = u32::from_le_bytes(prefix) as usize;
-        if length > self.0 {
+        if length > limit.0 {
             return Err(std::io::Error::other(format!(
                 "frame of {length} bytes over the {} byte limit",
-                self.0
+                limit.0
             )));
         }
-        Ok(length)
+        Ok(Self(length))
     }
+}
 
+impl FrameLimit {
     fn is_peer_gone(error: &std::io::Error) -> bool {
         matches!(
             error.kind(),
@@ -173,7 +187,7 @@ impl LengthPrefixed {
         writer: &mut W,
         body: &[u8],
     ) -> std::io::Result<()> {
-        let prefix = FrameLimit(self.max_frame_bytes).encode(body.len())?;
+        let prefix = FramePrefix::try_from((FrameLimit(self.max_frame_bytes), body.len()))?.0;
         let mut writer = RetryIo(writer);
         writer.write_all(&prefix).await?;
         writer.write_all(body).await?;
@@ -188,7 +202,7 @@ impl LengthPrefixed {
         if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(None);
         }
-        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
         RetryIo(reader).read_exact_into(&mut body, expected).await?;
         Ok(Some(body))
@@ -203,7 +217,7 @@ impl LengthPrefixed {
         if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(false);
         }
-        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         body.clear();
         body.reserve(expected.min(Self::INITIAL_CAPACITY_CAP));
         RetryIo(reader).read_exact_into(body, expected).await?;
@@ -215,7 +229,7 @@ impl LengthPrefixed {
         writer: &mut W,
         body: &[u8],
     ) -> std::io::Result<()> {
-        let prefix = FrameLimit(self.max_frame_bytes).encode(body.len())?;
+        let prefix = FramePrefix::try_from((FrameLimit(self.max_frame_bytes), body.len()))?.0;
         writer.write_all(&prefix)?;
         writer.write_all(body)?;
         writer.flush()
@@ -229,7 +243,7 @@ impl LengthPrefixed {
         if !FrameLimit::fill_or_end_blocking(reader, &mut length)? {
             return Ok(None);
         }
-        let expected = FrameLimit(self.max_frame_bytes).decode(length)?;
+        let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
         std::io::Read::read_to_end(&mut std::io::Read::take(reader, expected as u64), &mut body)?;
         if body.len() != expected {
@@ -372,7 +386,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
-        FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
+        FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
         RetryIo(writer).write_all(&[FRAME_VERSION]).await?;
         self.send(writer, frame).await
     }
@@ -381,7 +395,7 @@ impl FrameStream {
     where
         W: AsyncWriteExt + Unpin,
     {
-        FrameLimit(self.codec.max_frame_bytes).encode(frame.body.len())?;
+        FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
         RetryIo(writer)
             .write_all(&frame.message_type.0.to_le_bytes())
             .await?;
@@ -715,9 +729,10 @@ mod tests {
 
         #[cfg(target_pointer_width = "64")]
         {
-            let overflow_err = FrameLimit(usize::MAX)
-                .encode((u32::MAX as usize) + 1)
-                .expect_err("length exceeding u32::MAX must fail");
+            let overflow_err =
+                FramePrefix::try_from((FrameLimit(usize::MAX), (u32::MAX as usize) + 1))
+                    .err()
+                    .expect("length exceeding u32::MAX must fail");
             assert_eq!(overflow_err.kind(), ErrorKind::InvalidInput);
         }
     }

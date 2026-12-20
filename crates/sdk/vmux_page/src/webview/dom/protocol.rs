@@ -243,7 +243,7 @@ impl FrameResponse {
                 .header(FRAME_EPOCH, epoch.to_string())
                 .header(FRAME_CAPABILITY, capability.to_string());
         }
-        match builder.body(frame.into_body()) {
+        match builder.body(Vec::<u8>::from(frame)) {
             Ok(response) => self.0.respond(response),
             Err(error) => {
                 error!("vmux_page: a frame would not build a response: {error}");

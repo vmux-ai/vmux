@@ -484,11 +484,8 @@ impl Dom {
     fn stamp_frame(&self, frame: &PageFrame, sequence: u64, failures: u8) -> (u64, u64, u64, u64) {
         let revision = self.navigation_revision.get();
         let epoch = self.ipc_epoch.get();
-        self.delivered_frame
-            .borrow_mut()
-            .replace(DeliveredFrame::from_frame(
-                frame, sequence, revision, failures,
-            ));
+        let delivered = DeliveredFrame::from_frame(frame, sequence, revision, failures);
+        *self.delivered_frame.borrow_mut() = Some(delivered);
         self.delivered_revision.set(revision);
         self.lifecycle
             .update(LifecycleUpdate::FrameDelivered(revision));
@@ -496,7 +493,7 @@ impl Dom {
     }
 
     fn handle_event(&self, event: EventRequest, selection: EventSelection) -> EventOutcome {
-        let event = event.into_event();
+        let event = event.into();
         let _reactor = self.reactor.enter();
         let _host = HostScope::enter(self.host.clone());
         let Ok(mut page) = self.page.try_borrow_mut() else {

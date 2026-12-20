@@ -104,35 +104,25 @@ impl MapStop {
         }
         format!(
             "https://www.openstreetmap.org/search?query={}",
-            QueryEncoder(&self.name).encode()
+            QueryEncoder(&self.name)
         )
     }
 }
 
 struct QueryEncoder<'a>(&'a str);
 
-impl QueryEncoder<'_> {
-    fn encode(self) -> String {
-        let mut out = String::with_capacity(self.0.len() * 2);
+impl std::fmt::Display for QueryEncoder<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for byte in self.0.bytes() {
             if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                out.push(char::from(byte));
+                std::fmt::Write::write_char(formatter, char::from(byte))?;
             } else if byte == b' ' {
-                out.push('+');
+                std::fmt::Write::write_char(formatter, '+')?;
             } else {
-                out.push('%');
-                out.push(Self::hex(byte >> 4));
-                out.push(Self::hex(byte & 0x0f));
+                write!(formatter, "%{byte:02X}")?;
             }
         }
-        out
-    }
-
-    fn hex(nibble: u8) -> char {
-        match nibble {
-            0..=9 => char::from(b'0' + nibble),
-            _ => char::from(b'A' + (nibble - 10)),
-        }
+        Ok(())
     }
 }
 

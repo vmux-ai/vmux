@@ -42,31 +42,46 @@ pub struct PairingLink {
     pub device: String,
 }
 
-impl PairingLink {
-    pub fn to_web_url(&self) -> Result<String, PairingLinkError> {
-        let mut url = Self::parse_base(&self.base_url)?;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PairingWebUrl(pub String);
+
+impl TryFrom<&PairingLink> for PairingWebUrl {
+    type Error = PairingLinkError;
+
+    fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
+        let mut url = PairingLink::parse_base(&link.base_url)?;
         let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-        for (key, value) in self.query_fields() {
+        for (key, value) in link.query_fields() {
             serializer.append_pair(key, value);
         }
         let fragment = serializer.finish();
         url.set_fragment(Some(&fragment));
-        Ok(url.to_string())
+        Ok(Self(url.to_string()))
     }
+}
 
-    pub fn to_deep_link(&self) -> Result<String, PairingLinkError> {
-        let normalized_base = Self::normalize_base(Self::parse_base(&self.base_url)?)?;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PairingDeepLink(pub String);
+
+impl TryFrom<&PairingLink> for PairingDeepLink {
+    type Error = PairingLinkError;
+
+    fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
+        let normalized_base =
+            PairingLink::normalize_base(PairingLink::parse_base(&link.base_url)?)?;
         let mut deep_link = Url::parse("vmux://pair").map_err(|_| PairingLinkError::InvalidUrl)?;
         {
             let mut pairs = deep_link.query_pairs_mut();
             pairs.append_pair("base", &normalized_base);
-            for (key, value) in self.query_fields() {
+            for (key, value) in link.query_fields() {
                 pairs.append_pair(key, value);
             }
         }
-        Ok(deep_link.to_string())
+        Ok(Self(deep_link.to_string()))
     }
+}
 
+impl PairingLink {
     pub fn parse(input: &str) -> Result<Self, PairingLinkError> {
         input.parse()
     }
@@ -221,8 +236,8 @@ mod tests {
         ];
 
         for link in cases {
-            let web = link.to_web_url().unwrap();
-            let deep = link.to_deep_link().unwrap();
+            let web = PairingWebUrl::try_from(&link).unwrap().0;
+            let deep = PairingDeepLink::try_from(&link).unwrap().0;
             if link.fingerprint.is_empty() {
                 assert!(!web.contains("fp="), "unexpected empty fp in {web}");
                 assert!(!deep.contains("fp="), "unexpected empty fp in {deep}");

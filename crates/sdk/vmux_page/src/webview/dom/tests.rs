@@ -266,7 +266,7 @@ fn remount_replaces_the_document_without_replacing_the_surface() {
         second_frame.requests()[0].request(),
         DomRequest::Remount
     ));
-    let second_render = second_frame.into_body();
+    let second_render = Vec::<u8>::from(second_frame);
     assert!(String::from_utf8_lossy(&second_render).contains("second page"));
     assert!(!String::from_utf8_lossy(&second_render).contains("first page"));
 }
@@ -685,7 +685,7 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
             .iter()
             .all(|queued| !matches!(queued.request(), DomRequest::Remount))
     );
-    assert!(String::from_utf8_lossy(&frame.into_body()).contains("second"));
+    assert!(String::from_utf8_lossy(&Vec::<u8>::from(frame)).contains("second"));
     assert_eq!(layout.mounts.get(), 1);
     assert!(layout.observed.get());
 }
@@ -726,7 +726,7 @@ fn a_pending_document_rebuild_keeps_its_remount_after_navigation_and_input_ident
     dom.update_instance(Instance::default());
     dom.ipc_epoch.set(3);
     dom.interaction_epoch_changed(2);
-    let body = dom.next_frame().unwrap().into_body();
+    let body = Vec::<u8>::from(dom.next_frame().unwrap());
     let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
     let requests: Vec<serde_json::Value> = serde_json::from_slice(&body[4..4 + length]).unwrap();
     let remounts = requests

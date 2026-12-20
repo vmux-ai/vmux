@@ -27,7 +27,7 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
     ));
     assert_eq!(
         fixture.message(0, "textDocument/didOpen", 1)["params"]["textDocument"]["uri"],
-        vmux_lsp::DocumentUri(&alias).into_uri().unwrap()
+        Option::<String>::from(vmux_lsp::DocumentUri(&alias)).unwrap()
     );
     let server = fixture.app.world().get::<ServerBinding>(owner).unwrap().0;
     let transport = fixture

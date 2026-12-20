@@ -286,21 +286,25 @@ impl Default for TuiStyle {
 }
 
 #[derive(Clone, Copy)]
-pub struct TuiStyleLayout<'a>(pub &'a TuiStyle);
+pub struct TuiStyleLayout<'a> {
+    pub style: &'a TuiStyle,
+    pub intrinsic_width: Option<u16>,
+    pub intrinsic_height: Option<u16>,
+}
 
-impl TuiStyleLayout<'_> {
-    pub fn to_flex_node(self, intrinsic_width: Option<u16>, intrinsic_height: Option<u16>) -> Node {
-        let style = self.0;
+impl From<TuiStyleLayout<'_>> for Node {
+    fn from(layout: TuiStyleLayout<'_>) -> Self {
+        let style = layout.style;
         let inset = style.border.inset();
-        let width = match (style.width, intrinsic_width) {
+        let width = match (style.width, layout.intrinsic_width) {
             (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
             (value, _) => value,
         };
-        let height = match (style.height, intrinsic_height) {
+        let height = match (style.height, layout.intrinsic_height) {
             (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
             (value, _) => value,
         };
-        Node {
+        Self {
             display: style.display,
             position_type: style.position,
             left: style.left,

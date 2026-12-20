@@ -125,7 +125,7 @@ fn cleanup(documents: Unowned, transports: Query<&Transport>, mut commands: Comm
         }
         if let Ok(transport) = transports.get(parent.parent())
             && connection.0 == Some(transport.identity)
-            && let Some(uri) = DocumentUri(&path.0).into_uri()
+            && let Some(uri) = Option::<String>::from(DocumentUri(&path.0))
         {
             TransportClient(transport).did_close(&uri);
         }
@@ -312,7 +312,7 @@ fn open(
         }
         let Some(transport) = transport else { continue };
         let path = DocumentPath(request.path.clone());
-        let Some(uri) = DocumentUri(&path.0).into_uri() else {
+        let Some(uri) = Option::<String>::from(DocumentUri(&path.0)) else {
             opener.fail(owner, "document path must identify an absolute file URI");
             continue;
         };
@@ -402,7 +402,7 @@ fn change(
         if connection.0 != Some(transport.identity) {
             continue;
         }
-        let Some(uri) = DocumentUri(&path.0).into_uri() else {
+        let Some(uri) = Option::<String>::from(DocumentUri(&path.0)) else {
             continue;
         };
         let Some(version) = document.version.checked_add(1) else {

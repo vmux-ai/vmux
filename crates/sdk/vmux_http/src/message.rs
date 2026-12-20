@@ -104,11 +104,13 @@ impl HttpResponse {
     pub fn body(&self) -> &[u8] {
         &self.body
     }
+}
 
-    pub(crate) fn into_hyper(self) -> hyper::Response<Full<Bytes>> {
-        let mut response = hyper::Response::new(Full::new(self.body));
-        *response.status_mut() = self.status;
-        *response.headers_mut() = self.headers;
+impl From<HttpResponse> for hyper::Response<Full<Bytes>> {
+    fn from(value: HttpResponse) -> Self {
+        let mut response = Self::new(Full::new(value.body));
+        *response.status_mut() = value.status;
+        *response.headers_mut() = value.headers;
         response
     }
 }

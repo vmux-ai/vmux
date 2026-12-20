@@ -231,7 +231,7 @@ impl AcceptConfig {
                         StatusCode::REQUEST_TIMEOUT,
                         "request body timed out",
                     )
-                    .into_hyper();
+                    .into();
                 }
             },
             None => read_body.await,
@@ -244,10 +244,10 @@ impl AcceptConfig {
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "request body too large",
                     )
-                    .into_hyper();
+                    .into();
                 }
                 return HttpResponse::text(StatusCode::BAD_REQUEST, "failed to read request body")
-                    .into_hyper();
+                    .into();
             }
         };
         let http_request = HttpRequest {
@@ -263,21 +263,21 @@ impl AcceptConfig {
             .is_err()
         {
             return HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")
-                .into_hyper();
+                .into();
         }
         let response = match deadline {
             Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
                 Ok(result) => result,
                 Err(_) => {
                     return HttpResponse::text(StatusCode::GATEWAY_TIMEOUT, "request timed out")
-                        .into_hyper();
+                        .into();
                 }
             },
             None => rx.await,
         };
         match response {
-            Ok(response) => response.into_hyper(),
-            Err(_) => HttpResponse::internal_error("request dropped without response").into_hyper(),
+            Ok(response) => response.into(),
+            Err(_) => HttpResponse::internal_error("request dropped without response").into(),
         }
     }
 }

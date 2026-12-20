@@ -93,15 +93,16 @@ impl Credentials {
         let Some(ClientCredential::Pairing(pairing_token)) = &self.credential else {
             return String::new();
         };
-        PairingLink {
+        let link = PairingLink {
             base_url: self.base_url.clone(),
             relay_token: self.relay_token.clone(),
             pairing_token: pairing_token.clone(),
             fingerprint: self.fingerprint.clone(),
             device: self.device.clone(),
-        }
-        .to_web_url()
-        .unwrap_or_default()
+        };
+        vmux_transport::PairingWebUrl::try_from(&link)
+            .map(|url| url.0)
+            .unwrap_or_default()
     }
 
     fn translate_error(error: PairingLinkError) -> String {

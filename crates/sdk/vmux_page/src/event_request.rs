@@ -17,10 +17,6 @@ impl EventRequest {
         Ok(Self(event))
     }
 
-    pub fn into_event(self) -> HtmlEvent {
-        self.0
-    }
-
     #[cfg(native_webview)]
     pub(crate) fn deferred_while_blocked(&self) -> bool {
         matches!(
@@ -34,6 +30,12 @@ impl EventRequest {
     #[cfg(native_webview)]
     pub(crate) fn coalesces_with(&self, other: &Self) -> bool {
         self.0.element == other.0.element && self.0.name == other.0.name
+    }
+}
+
+impl From<EventRequest> for HtmlEvent {
+    fn from(value: EventRequest) -> Self {
+        value.0
     }
 }
 
@@ -118,7 +120,7 @@ mod tests {
 
         let received = EventRequest::from_header(&header).expect("the page encodes exactly this");
 
-        let received = received.into_event();
+        let received: HtmlEvent = received.into();
 
         assert_eq!(received.element, ElementId(7));
         assert_eq!(received.name, "click");
