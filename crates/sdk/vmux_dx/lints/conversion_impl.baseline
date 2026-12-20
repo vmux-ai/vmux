@@ -38,10 +38,6 @@ conversion_impl|vmux_dx::ci::plan::resolve::UrlSegment::encode
 conversion_impl|vmux_dx::ci::sources::NullSeparatedPaths::into_vec
 conversion_impl|vmux_dx::ci::sources::hydrate::Receipt::decode
 conversion_impl|vmux_dx::ci::sources::plan::ArtifactOrder::into_lines
-conversion_impl|vmux_dx::demo::quality::PngDecoder::decode
-conversion_impl|vmux_dx::demo::quality::PngSurface::decode
-conversion_impl|vmux_dx::demo::quality::PngUnfilter::decode
-conversion_impl|vmux_dx::demo::stage::WallpaperSpec::encode_png
 conversion_impl|vmux_dx::ts_codegen_types::RustTypeMapper::to_schema
 conversion_impl|vmux_dx::ts_codegen_types::RustTypeMapper::to_snake_case
 conversion_impl|vmux_ecs::agent::AgentRequestInputOps::decode

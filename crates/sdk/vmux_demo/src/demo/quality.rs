@@ -273,7 +273,7 @@ impl PacingPlan {
 pub(crate) struct PngDecoder<'a>(pub &'a [u8]);
 
 impl PngDecoder<'_> {
-    pub(crate) fn decode(&self) -> Result<PngSurface> {
+    pub(crate) fn parse_chunks(&self) -> Result<PngSurface> {
         let bytes = self.0;
         if bytes.len() < 33 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
             return Err("invalid PNG header".into());
@@ -335,7 +335,7 @@ impl PngDecoder<'_> {
         if raw.len() > expected_raw {
             return Err("oversized PNG IDAT payload".into());
         }
-        let pixels = PngUnfilter(&raw).decode(height, stride, channels, expected_pixels)?;
+        let pixels = PngUnfilter(&raw).reconstruct(height, stride, channels, expected_pixels)?;
         Ok(PngSurface {
             width,
             height,
@@ -348,7 +348,7 @@ impl PngDecoder<'_> {
 struct PngUnfilter<'a>(&'a [u8]);
 
 impl PngUnfilter<'_> {
-    fn decode(
+    fn reconstruct(
         &self,
         height: usize,
         stride: usize,
@@ -410,11 +410,15 @@ pub(crate) struct PngSurface {
     pub pixels: Vec<u8>,
 }
 
-impl PngSurface {
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
-        PngDecoder(bytes).decode()
-    }
+impl TryFrom<&[u8]> for PngSurface {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
+    fn try_from(bytes: &[u8]) -> Result<Self> {
+        PngDecoder(bytes).parse_chunks()
+    }
+}
+
+impl PngSurface {
     pub(crate) fn blank_ratio(&self, region: (f32, f32, f32, f32)) -> f32 {
         let x0 = (region.0.clamp(0.0, 1.0) * self.width as f32) as usize;
         let y0 = (region.1.clamp(0.0, 1.0) * self.height as f32) as usize;
@@ -516,7 +520,7 @@ mod tests {
                 [248, 248, 248]
             }
         });
-        let surface = PngSurface::decode(&blank_png).unwrap();
+        let surface = PngSurface::try_from(blank_png.as_slice()).unwrap();
         assert!(surface.is_blank_pane((0.5, 0.1, 0.98, 0.95)));
 
         let rich_png = encode_rgb_png(120, 80, |x, y| {
@@ -525,7 +529,7 @@ mod tests {
             let b = ((x * 13 + y * 2) % 255) as u8;
             [r, g, b]
         });
-        let rich = PngSurface::decode(&rich_png).unwrap();
+        let rich = PngSurface::try_from(rich_png.as_slice()).unwrap();
         assert!(!rich.is_blank_pane((0.5, 0.1, 0.98, 0.95)));
     }
 

@@ -40,10 +40,8 @@ fn sample_catalog_dir() -> tempfile::TempDir {
 fn resolves_catalog_presets_standalone_output_and_overrides() {
     let dir = sample_catalog_dir();
 
-    let default_step = StudioScreenshotStep::from_invocation(&invocation(&[])).unwrap();
-    let default_shots = StudioScreenshotStepOps(&default_step)
-        .expand_shots(dir.path())
-        .unwrap();
+    let default_step = StudioScreenshotPlan::try_from(&invocation(&[])).unwrap();
+    let default_shots = default_step.expand_shots(dir.path()).unwrap();
     assert_eq!(default_shots.len(), 1);
     assert_eq!(default_shots[0].output, dir.path().join("out/hero.jpg"));
     assert_eq!(default_shots[0].format, ImageFormat::Jpeg);
@@ -53,11 +51,8 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     assert_eq!(default_shots[0].settle_ms, DEFAULT_SETTLE_MS);
     assert!(default_shots[0].stage_pages.is_empty());
 
-    let split_step =
-        StudioScreenshotStep::from_invocation(&invocation(&[("preset", "split")])).unwrap();
-    let split_shots = StudioScreenshotStepOps(&split_step)
-        .expand_shots(dir.path())
-        .unwrap();
+    let split_step = StudioScreenshotPlan::try_from(&invocation(&[("preset", "split")])).unwrap();
+    let split_shots = split_step.expand_shots(dir.path()).unwrap();
     assert_eq!(split_shots[0].output, dir.path().join("out/split.png"));
     assert_eq!(split_shots[0].settle_ms, DEFAULT_STAGED_SETTLE_MS);
     assert_eq!(
@@ -68,28 +63,22 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
         ]
     );
 
-    let unstaged_step = StudioScreenshotStep::from_invocation(&invocation(&[
-        ("preset", "split"),
-        ("no-stage", "true"),
-    ]))
-    .unwrap();
-    let unstaged = StudioScreenshotStepOps(&unstaged_step)
-        .expand_shots(dir.path())
-        .unwrap();
+    let unstaged_step =
+        StudioScreenshotPlan::try_from(&invocation(&[("preset", "split"), ("no-stage", "true")]))
+            .unwrap();
+    let unstaged = unstaged_step.expand_shots(dir.path()).unwrap();
     assert!(unstaged[0].stage_pages.is_empty());
     assert_eq!(unstaged[0].settle_ms, DEFAULT_SETTLE_MS);
 
     let empty_dir = tempfile::tempdir().unwrap();
-    let standalone_step = StudioScreenshotStep::from_invocation(&invocation(&[
+    let standalone_step = StudioScreenshotPlan::try_from(&invocation(&[
         ("out", "custom/shot.JPEG"),
         ("wallpaper", "assets/bg.png"),
         ("padding", "999"),
         ("page", "https://example.com/, terminal=vmux://terminal/"),
     ]))
     .unwrap();
-    let standalone = StudioScreenshotStepOps(&standalone_step)
-        .expand_shots(empty_dir.path())
-        .unwrap();
+    let standalone = standalone_step.expand_shots(empty_dir.path()).unwrap();
     assert_eq!(standalone[0].backdrop, BackdropKind::Custom);
     assert_eq!(
         standalone[0].wallpaper,
@@ -107,10 +96,8 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
         ]
     );
 
-    let all_step = StudioScreenshotStep::from_invocation(&invocation(&[("all", "true")])).unwrap();
-    let all_shots = StudioScreenshotStepOps(&all_step)
-        .expand_shots(dir.path())
-        .unwrap();
+    let all_step = StudioScreenshotPlan::try_from(&invocation(&[("all", "true")])).unwrap();
+    let all_shots = all_step.expand_shots(dir.path()).unwrap();
     assert_eq!(all_shots.len(), 2);
     assert_eq!(all_shots[0].output, dir.path().join("out/split.png"));
     assert_eq!(
@@ -119,39 +106,27 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     );
     assert_eq!(all_shots[1].theme, BackdropTheme::Light);
 
-    let fast_all_step = StudioScreenshotStep::from_invocation(&invocation(&[
-        ("all", "true"),
-        ("settle-ms", "300"),
-    ]))
-    .unwrap();
-    let fast_all = StudioScreenshotStepOps(&fast_all_step)
-        .expand_shots(dir.path())
-        .unwrap();
+    let fast_all_step =
+        StudioScreenshotPlan::try_from(&invocation(&[("all", "true"), ("settle-ms", "300")]))
+            .unwrap();
+    let fast_all = fast_all_step.expand_shots(dir.path()).unwrap();
     assert!(fast_all.iter().all(|shot| shot.settle_ms == 300));
 
     assert!(
-        StudioScreenshotStep::from_invocation(&invocation(&[
-            ("all", "true"),
-            ("out", "single.png"),
-        ]))
-        .is_err()
-    );
-    assert!(StudioScreenshotStep::from_invocation(&invocation(&[("out", "shot.bmp")])).is_err());
-    let missing_step =
-        StudioScreenshotStep::from_invocation(&invocation(&[("preset", "nope")])).unwrap();
-    assert!(
-        StudioScreenshotStepOps(&missing_step)
-            .expand_shots(dir.path())
+        StudioScreenshotPlan::try_from(&invocation(&[("all", "true"), ("out", "single.png"),]))
             .is_err()
     );
+    assert!(StudioScreenshotPlan::try_from(&invocation(&[("out", "shot.bmp")])).is_err());
+    let missing_step = StudioScreenshotPlan::try_from(&invocation(&[("preset", "nope")])).unwrap();
+    assert!(missing_step.expand_shots(dir.path()).is_err());
     assert_eq!(
-        ScreenshotOptions::from_invocation(&invocation(&[("pid", "4242")]))
+        ScreenshotOptions::try_from(&invocation(&[("pid", "4242")]))
             .unwrap()
             .pid,
         Some(4242)
     );
-    assert!(ScreenshotOptions::from_invocation(&invocation(&[("pid", "0")])).is_err());
-    assert!(ScreenshotOptions::from_invocation(&invocation(&[("pid", "2147483648")])).is_err());
+    assert!(ScreenshotOptions::try_from(&invocation(&[("pid", "0")])).is_err());
+    assert!(ScreenshotOptions::try_from(&invocation(&[("pid", "2147483648")])).is_err());
 }
 
 #[test]
@@ -437,27 +412,25 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         }
     }
 
-    let step = StudioScreenshotStep::from_invocation(&invocation(&[
+    let step = StudioScreenshotPlan::try_from(&invocation(&[
         ("preset", "hero"),
         ("agent", "claude"),
         ("seed", "99"),
     ]))
     .unwrap();
-    let shots = StudioScreenshotStepOps(&step).expand_shots(&root).unwrap();
+    let shots = step.expand_shots(&root).unwrap();
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].agent.as_deref(), Some("claude"));
     assert_eq!(shots[0].seed, Some(99));
     assert_eq!(shots[0].profile, None);
 
-    let custom_profile = StudioScreenshotStep::from_invocation(&invocation(&[
+    let custom_profile = StudioScreenshotPlan::try_from(&invocation(&[
         ("preset", "hero"),
         ("profile", "gregor"),
         ("no-stage", "true"),
     ]))
     .unwrap();
-    let custom_shots = StudioScreenshotStepOps(&custom_profile)
-        .expand_shots(&root)
-        .unwrap();
+    let custom_shots = custom_profile.expand_shots(&root).unwrap();
     assert_eq!(custom_shots[0].profile.as_deref(), Some("gregor"));
     assert!(custom_shots[0].conversation.is_none());
 }

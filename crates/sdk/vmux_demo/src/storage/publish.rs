@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -7,11 +6,11 @@ use crate::Result;
 use crate::demo::publish::{DemoCdnManifest, R2Credentials, SigV4Signer};
 use crate::demo::sync::RecordedDemo;
 
-use super::media::MediaDriver;
+use super::media::MediaStore;
 
-pub(crate) struct PublishDriver;
+pub(crate) struct PublishStore;
 
-impl PublishDriver {
+impl PublishStore {
     pub(crate) fn credentials_from_env(
         default_bucket: &str,
         default_media_base: &str,
@@ -49,7 +48,7 @@ impl PublishDriver {
         creds: &R2Credentials,
         fingerprints: &BTreeMap<String, String>,
     ) -> Result<()> {
-        let raw = fs::read_to_string(manifest_path)?;
+        let raw = vmux_path::BoundedFile::read_regular_to_string(manifest_path, 4 * 1024 * 1024)?;
         let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
         if entries.is_empty() {
             return Err("manifest contains zero recorded demos".into());
@@ -73,7 +72,7 @@ impl PublishDriver {
             } else {
                 PathBuf::from(&entry.poster_path)
             };
-            let mp4_bytes = fs::read(&mp4)?;
+            let mp4_bytes = vmux_path::BoundedFile::read_regular(&mp4, 256 * 1024 * 1024)?;
             let mp4_sha = SigV4Signer::sha256_hex(&mp4_bytes);
             if !entry.mp4_sha256.is_empty() && mp4_sha != entry.mp4_sha256 {
                 return Err(format!(
@@ -83,7 +82,7 @@ impl PublishDriver {
                 .into());
             }
             Self::upload_object(creds, &mp4, &entry.r2_key, "video/mp4", &mp4_sha)?;
-            let jpg_bytes = fs::read(&jpg)?;
+            let jpg_bytes = vmux_path::BoundedFile::read_regular(&jpg, 32 * 1024 * 1024)?;
             let jpg_sha = SigV4Signer::sha256_hex(&jpg_bytes);
             Self::upload_object(creds, &jpg, &entry.poster_r2_key, "image/jpeg", &jpg_sha)?;
             Self::verify_object(&creds.media_base_url, &entry.r2_key, "video/mp4")?;
@@ -93,7 +92,7 @@ impl PublishDriver {
                 entry.slug, entry.r2_key, entry.poster_r2_key
             );
         }
-        MediaDriver::sync_demos_ron(demos_ron_path, &entries)?;
+        MediaStore::sync_demos_ron(demos_ron_path, &entries)?;
         println!(
             "Published {} demo(s) to R2 and synced {}",
             entries.len(),
@@ -103,7 +102,7 @@ impl PublishDriver {
     }
 
     pub(crate) fn verify_cdn(demos_ron_path: &Path) -> Result<()> {
-        let raw = fs::read_to_string(demos_ron_path)?;
+        let raw = vmux_path::BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?;
         let manifest = DemoCdnManifest::parse_demos_ron(&raw)?;
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {

@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::Result;
-use crate::driver::demo::mcp::DemoMcp;
+use crate::storage::mcp::DemoMcp;
 
 use super::session::DemoSession;
 use super::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
@@ -185,18 +185,17 @@ impl<'a> ScreenshotValidator<'a> {
     }
 }
 
-pub(crate) struct DemoSessionConnector<'a>(pub &'a ScenarioCatalog);
+pub(crate) struct DemoSessionConnector<'a> {
+    pub catalog: &'a ScenarioCatalog,
+    pub cli_bin: &'a Path,
+    pub env_map: &'a BTreeMap<String, String>,
+}
 
 impl DemoSessionConnector<'_> {
-    pub(crate) fn connect_until_ready(
-        self,
-        cli_bin: &Path,
-        env_map: &BTreeMap<String, String>,
-        max_attempts: u32,
-    ) -> Result<DemoSession> {
+    pub(crate) fn connect_until_ready(self, max_attempts: u32) -> Result<DemoSession> {
         let mut last_error = String::from("desktop MCP did not respond before timeout");
         for _ in 0..max_attempts.max(1) {
-            match DemoMcp::connect(cli_bin, &self.0.defaults.profile, env_map) {
+            match DemoMcp::connect(self.cli_bin, &self.catalog.defaults.profile, self.env_map) {
                 Ok(wire) => {
                     let mut session = DemoSession::new(wire);
                     if let Some(snap) = session.wait_settled(4.0)
@@ -220,17 +219,14 @@ impl DemoSessionConnector<'_> {
     }
 }
 
-pub(super) struct SplitLayoutStager<'a>(pub &'a mut DemoSession);
+pub(crate) struct SplitLayoutStager<'a> {
+    pub session: &'a mut DemoSession,
+    pub url: &'a str,
+}
 
 impl SplitLayoutStager<'_> {
-    pub(super) fn split_beside(
-        mut self,
-        url: &str,
-        kind: &str,
-        direction: Option<&str>,
-        weights: &[f64],
-    ) {
-        let Ok((false, txt)) = self.0.call("read_layout", json!({})) else {
+    pub(crate) fn split_beside(mut self, kind: &str, direction: Option<&str>, weights: &[f64]) {
+        let Ok((false, txt)) = self.session.call("read_layout", json!({})) else {
             return;
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
@@ -254,8 +250,7 @@ impl SplitLayoutStager<'_> {
             return;
         };
         anchor["is_zoomed"] = json!(false);
-        let rhs =
-            json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
+        let rhs = json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": self.url, "kind": kind }] });
         let split_dir = if direction == Some("column") {
             "column"
         } else {
@@ -267,7 +262,7 @@ impl SplitLayoutStager<'_> {
             vec![1.0, 1.0]
         };
         tabs[idx]["root"] = json!({ "kind": "split", "direction": split_dir, "flex_weights": flex_weights, "children": [anchor, rhs] });
-        let _ = self.0.call(
+        let _ = self.session.call(
             "update_layout",
             json!({ "tabs": tabs, "focused": snap["focused"] }),
         );
@@ -278,14 +273,14 @@ impl SplitLayoutStager<'_> {
 
     fn nudge_editor(&mut self, idx: usize) {
         thread::sleep(Duration::from_millis(800));
-        if let Ok((false, next_txt)) = self.0.call("read_layout", json!({}))
+        if let Ok((false, next_txt)) = self.session.call("read_layout", json!({}))
             && let Ok(mut next_snap) = serde_json::from_str::<Value>(&next_txt)
             && let Some(next_tabs) = next_snap.get_mut("tabs").and_then(Value::as_array_mut)
             && let Some(tab) = next_tabs.get_mut(idx)
             && let Some(root) = tab.get_mut("root")
         {
             root["flex_weights"] = json!([0.96, 1.04]);
-            let _ = self.0.call(
+            let _ = self.session.call(
                 "update_layout",
                 json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
             );
@@ -293,16 +288,20 @@ impl SplitLayoutStager<'_> {
     }
 }
 
-pub(crate) struct ScreenshotBookmarkSeeder<'a>(pub &'a mut DemoSession);
+pub(crate) struct ScreenshotBookmarkSeeder<'a> {
+    pub session: &'a mut DemoSession,
+    pub folders: &'a [String],
+}
 
 impl ScreenshotBookmarkSeeder<'_> {
-    pub(crate) fn seed(self, folders: &[String], items: &[BookmarkSeed]) {
+    pub(crate) fn seed(self, items: &[BookmarkSeed]) {
+        let folders = self.folders;
         let mut folder_ids = BTreeMap::<String, String>::new();
         let mut ordered_ids = Vec::new();
         for spec in folders {
             if !spec.contains('/') {
                 let _ = self
-                    .0
+                    .session
                     .call("bookmark_folder_create", json!({ "name": spec }));
             }
         }
@@ -311,7 +310,7 @@ impl ScreenshotBookmarkSeeder<'_> {
                 thread::sleep(Duration::from_millis(350));
                 folder_ids.clear();
                 ordered_ids.clear();
-                if let Ok((false, txt)) = self.0.call("bookmark_list", json!({}))
+                if let Ok((false, txt)) = self.session.call("bookmark_list", json!({}))
                     && let Ok(val) = serde_json::from_str::<Value>(&txt)
                     && let Some(roots) = val.get("roots").and_then(Value::as_array)
                 {
@@ -347,7 +346,7 @@ impl ScreenshotBookmarkSeeder<'_> {
                         if let Some((parent_path, child_name)) = spec.rsplit_once('/')
                             && let Some(parent_uuid) = folder_ids.get(parent_path).cloned()
                         {
-                            let _ = self.0.call(
+                            let _ = self.session.call(
                                 "bookmark_folder_create",
                                 json!({ "name": child_name, "parent": parent_uuid }),
                             );
@@ -364,7 +363,7 @@ impl ScreenshotBookmarkSeeder<'_> {
         for bm in items {
             if bm.pinned {
                 let _ = self
-                    .0
+                    .session
                     .call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
             } else {
                 let mut args = json!({ "url": bm.url, "title": bm.title });
@@ -384,7 +383,7 @@ impl ScreenshotBookmarkSeeder<'_> {
                 if let Some(fid) = target_folder {
                     args["folder"] = json!(fid);
                 }
-                let _ = self.0.call("bookmark_add", args);
+                let _ = self.session.call("bookmark_add", args);
             }
         }
     }

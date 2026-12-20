@@ -5,14 +5,33 @@ use std::path::PathBuf;
 use vmux_job::Job;
 use vmux_job::blocking::Lane;
 
+use crate::demo::DemoOptions;
 use crate::demo::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::stage::DemoPaths;
 use crate::demo::stale::{DemoScenarioHash, StaleAuditor};
 use crate::demo::sync::{ManifestSummary, RecordedDemo};
 
-use super::DemoDriver;
-use super::media::MediaDriver;
-use super::screenshots::ScreenshotDriver;
+use super::media::MediaStore;
+use super::runner::DemoRunner;
+use super::screenshots::ScreenshotRunner;
+
+#[derive(Clone, Debug)]
+pub(crate) struct DemoUtilityJob {
+    pub root: PathBuf,
+    pub options: DemoOptions,
+}
+
+impl Job for DemoUtilityJob {
+    type Output = std::result::Result<(), String>;
+
+    fn lane(&self) -> Lane {
+        Lane::Process
+    }
+
+    fn run(self) -> Self::Output {
+        DemoRunner::execute_utility(&self.root, &self.options).map_err(|e| e.to_string())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct DemoLoadedCatalog {
@@ -42,7 +61,7 @@ impl Job for DemoLoadJob {
         let paths = DemoPaths(&self.root);
         let spec_path = paths.resolve(&self.spec);
         let demos_ron_path = paths.resolve(&self.demos_ron);
-        let catalog = DemoDriver::load_and_validate(&spec_path, &demos_ron_path)
+        let catalog = DemoRunner::load_and_validate(&spec_path, &demos_ron_path)
             .map_err(|e| e.to_string())?;
         println!(
             "Validated {} demos & {} screenshots from {}.",
@@ -64,7 +83,7 @@ impl Job for DemoLoadJob {
             .wallpaper
             .as_deref()
             .map(|path| paths.resolve(std::path::Path::new(path)));
-        let wallpaper = MediaDriver::resolve_demo_wallpaper(
+        let wallpaper = MediaStore::resolve_demo_wallpaper(
             explicit_wallpaper.as_deref(),
             default_wallpaper.as_deref(),
             &out_dir,
@@ -86,7 +105,7 @@ impl Job for DemoLoadJob {
             }
         }
         let mut hashes =
-            DemoDriver::hash_watch_groups(&self.root, &groups).map_err(|e| e.to_string())?;
+            DemoRunner::hash_watch_groups(&self.root, &groups).map_err(|e| e.to_string())?;
         let ui_hash = hashes.remove("").unwrap_or_default();
         let stale_slugs = StaleAuditor(&catalog)
             .audit(&ui_hash, &hashes, &manifest)
@@ -124,14 +143,14 @@ impl Job for DemoCaptureShotJob {
             self.batch_id,
             std::process::id()
         ));
-        DemoDriver::stage_app_bundle(
+        DemoRunner::stage_app_bundle(
             &self.root,
             self.app_bundle.as_deref(),
             self.web_dist.as_deref(),
             &demo_app,
         )
         .map_err(|e| e.to_string())?;
-        let result = ScreenshotDriver::capture_batch(
+        let result = ScreenshotRunner::capture_batch(
             &self.batch_id,
             &self.shots,
             &self.catalog,
@@ -171,7 +190,7 @@ impl Job for DemoRecordVideoJob {
             self.demo.slug,
             std::process::id()
         ));
-        DemoDriver::stage_app_bundle(
+        DemoRunner::stage_app_bundle(
             &self.root,
             self.app_bundle.as_deref(),
             self.web_dist.as_deref(),
@@ -184,7 +203,7 @@ impl Job for DemoRecordVideoJob {
                 self.demo.slug,
                 self.demo.agent.as_deref().unwrap_or("none")
             );
-            let job = DemoDriver::capture_raw_demo(
+            let job = DemoRunner::capture_raw_demo(
                 &self.demo,
                 &self.catalog,
                 &demo_app,
@@ -192,13 +211,13 @@ impl Job for DemoRecordVideoJob {
                 &self.wallpaper,
                 &raw_dir,
             )?;
-            let mut meta = MediaDriver::encode_and_audit(&job, &self.out_dir)?;
+            let mut meta = MediaStore::encode_and_audit(&job, &self.out_dir)?;
             let mut groups: Vec<(&str, &[String])> =
                 vec![("", self.catalog.defaults.watch_paths.as_slice())];
             if !self.demo.watch_paths.is_empty() {
                 groups.push((self.demo.slug.as_str(), self.demo.watch_paths.as_slice()));
             }
-            let hashes = DemoDriver::hash_watch_groups(&self.root, &groups)?;
+            let hashes = DemoRunner::hash_watch_groups(&self.root, &groups)?;
             let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
             let demo_ui_hash = hashes.get(&self.demo.slug).map(String::as_str);
             meta.ui_fingerprint = Some(DemoScenarioHash(&self.demo).compute(ui_hash, demo_ui_hash));

@@ -22,9 +22,9 @@ pub(crate) struct EncodeJob {
     pub telemetry: Option<DemoTelemetry>,
 }
 
-pub(crate) struct MediaDriver;
+pub(crate) struct MediaStore;
 
-impl MediaDriver {
+impl MediaStore {
     pub(crate) fn resolve_demo_wallpaper(
         explicit: Option<&Path>,
         default_wallpaper: Option<&Path>,
@@ -258,9 +258,10 @@ impl MediaDriver {
     }
 
     pub(crate) fn sync_demos_ron(demos_ron_path: &Path, manifest: &[RecordedDemo]) -> Result<()> {
-        let source = fs::read_to_string(demos_ron_path)?;
+        let source =
+            vmux_path::BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?;
         let updated = RecordedDemo::sync_demos_ron_text(&source, manifest);
-        fs::write(demos_ron_path, updated)?;
+        vmux_path::AtomicFile::write_with_mode(demos_ron_path, updated.as_bytes(), 0o644)?;
         Ok(())
     }
 
@@ -306,8 +307,8 @@ impl MediaDriver {
         }
         let mut blank_chapters = Vec::new();
         for (idx, fp) in frames.iter().take(marks.len().max(1)).enumerate() {
-            if let Ok(bytes) = fs::read(fp)
-                && let Ok(surface) = PngSurface::decode(&bytes)
+            if let Ok(bytes) = vmux_path::BoundedFile::read_regular(fp, 32 * 1024 * 1024)
+                && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 surface.verify_aspect_ratio(slug)?;
                 if surface.is_blank_pane((0.48, 0.14, 0.98, 0.88)) {
@@ -390,7 +391,7 @@ impl MediaDriver {
     }
 
     fn sha256_hex(path: &Path) -> Result<String> {
-        let bytes = fs::read(path)?;
+        let bytes = vmux_path::BoundedFile::read_regular(path, 256 * 1024 * 1024)?;
         let digest = Sha256::digest(bytes);
         let mut hex = String::with_capacity(64);
         for byte in digest {

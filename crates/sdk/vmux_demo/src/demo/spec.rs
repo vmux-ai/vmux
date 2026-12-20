@@ -411,7 +411,11 @@ impl DemoSpec {
                 ));
             }
         }
-        super::browser_actions::DemoScenarioRules(self).validate(&urls, &actions, errors);
+        super::browser_actions::DemoScenarioRules {
+            demo: self,
+            urls: &urls,
+        }
+        .validate(&actions, errors);
     }
 }
 
@@ -487,7 +491,8 @@ impl StepSpec {
         if self.preserve_terminal && !*terminal_had_command {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
-        super::browser_actions::BrowserStepValidator(self).validate(slug, step_num, errors);
+        super::browser_actions::BrowserStepValidator { step: self, slug }
+            .validate(step_num, errors);
         super::knowledge_actions::KnowledgeStepValidator(self).validate(slug, step_num, errors);
         for pane in &self.panes {
             urls.push(pane.url.as_str());

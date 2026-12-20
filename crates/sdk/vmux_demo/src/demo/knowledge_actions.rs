@@ -11,30 +11,33 @@ use super::spec::StepSpec;
 
 pub(crate) struct DemoKnowledgeActions<'a> {
     pub session: &'a mut DemoSession,
+    pub step: &'a StepSpec,
 }
 
 impl DemoKnowledgeActions<'_> {
-    pub(crate) fn run(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        match step.action.as_str() {
-            "write_knowledge" => self.run_write(step, hold),
-            "patch_knowledge" => self.run_patch(step, hold),
+    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
+        match self.step.action.as_str() {
+            "write_knowledge" => self.run_write(hold),
+            "patch_knowledge" => self.run_patch(hold),
             other => Err(format!("unknown knowledge step action '{other}'").into()),
         }
     }
 
-    fn run_write(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let title = step
+    fn run_write(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let title = self
+            .step
             .title
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("write_knowledge step requires title")?;
-        let content = step
+        let content = self
+            .step
             .value
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("write_knowledge step requires value")?;
         let mut args = json!({ "title": title, "content": content });
-        if let Some(path) = step.path.as_deref().filter(|v| !v.trim().is_empty()) {
+        if let Some(path) = self.step.path.as_deref().filter(|v| !v.trim().is_empty()) {
             args["path"] = json!(path);
         }
         let (err, txt) = self.session.call("write_knowledge", args)?;
@@ -46,22 +49,29 @@ impl DemoKnowledgeActions<'_> {
         Ok(SegmentKind::Action)
     }
 
-    fn run_patch(&mut self, step: &StepSpec, hold: Duration) -> Result<SegmentKind> {
-        let path = step
+    fn run_patch(&mut self, hold: Duration) -> Result<SegmentKind> {
+        let path = self
+            .step
             .path
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("patch_knowledge step requires path")?;
-        let content = step
+        let content = self
+            .step
             .value
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("patch_knowledge step requires value")?;
         let mut args = json!({ "path": path, "content": content });
-        if let Some(section) = step.section.as_deref().filter(|v| !v.trim().is_empty()) {
+        if let Some(section) = self
+            .step
+            .section
+            .as_deref()
+            .filter(|v| !v.trim().is_empty())
+        {
             args["section"] = json!(section);
         }
-        if let Some(mode) = step.mode.as_deref().filter(|v| !v.trim().is_empty()) {
+        if let Some(mode) = self.step.mode.as_deref().filter(|v| !v.trim().is_empty()) {
             args["mode"] = json!(mode);
         }
         let (err, txt) = self.session.call("patch_knowledge", args)?;
