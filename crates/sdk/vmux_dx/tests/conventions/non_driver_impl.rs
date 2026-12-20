@@ -19,6 +19,8 @@ use super::file_size::collect_token_lines;
 
 #[path = "non_driver_impl/borrowed_wrapper.rs"]
 mod borrowed_wrapper;
+#[path = "non_driver_impl/conversion.rs"]
+mod conversion;
 #[path = "non_driver_impl/cross_file.rs"]
 mod cross_file;
 
@@ -54,10 +56,12 @@ struct ParsedFileImpls {
     defined_types: BTreeSet<String>,
     unit_structs: BTreeSet<String>,
     ecs_data_types: BTreeSet<String>,
+    exempt_conversion_types: BTreeSet<String>,
     borrowed_wrappers: BTreeMap<String, BorrowedWrapperDef>,
     explicit_remote: BTreeSet<String>,
     impls: BTreeMap<String, InherentImplStats>,
     behavior_impls: BTreeMap<String, InherentImplStats>,
+    conversion_methods: BTreeMap<String, BTreeMap<String, InherentImplStats>>,
 }
 
 #[test]
@@ -564,15 +568,28 @@ fn parse_file_impls(file: &File, is_driver: bool) -> ParsedFileImpls {
         .into_iter()
         .map(|(type_name, acc)| (type_name, acc.into_stats()))
         .collect();
+    let conversion_methods = collector
+        .conversion_methods
+        .into_iter()
+        .map(|(type_name, methods)| {
+            let stats = methods
+                .into_iter()
+                .map(|(method_name, acc)| (method_name, acc.into_stats()))
+                .collect();
+            (type_name, stats)
+        })
+        .collect();
     ParsedFileImpls {
         is_driver,
         defined_types: collector.defined_types,
         unit_structs: collector.unit_structs,
         ecs_data_types: collector.ecs_data_types,
+        exempt_conversion_types: collector.exempt_conversion_types,
         borrowed_wrappers: collector.borrowed_wrappers,
         explicit_remote: collector.explicit_remote,
         impls,
         behavior_impls,
+        conversion_methods,
     }
 }
 
@@ -609,10 +626,12 @@ struct InherentImplCollector {
     defined_types: BTreeSet<String>,
     unit_structs: BTreeSet<String>,
     ecs_data_types: BTreeSet<String>,
+    exempt_conversion_types: BTreeSet<String>,
     borrowed_wrappers: BTreeMap<String, BorrowedWrapperDef>,
     explicit_remote: BTreeSet<String>,
     impls: BTreeMap<String, ImplAccumulator>,
     behavior_impls: BTreeMap<String, ImplAccumulator>,
+    conversion_methods: BTreeMap<String, BTreeMap<String, ImplAccumulator>>,
 }
 
 impl InherentImplCollector {
@@ -632,6 +651,9 @@ impl InherentImplCollector {
                     if is_ecs_data_derives(attrs) {
                         self.ecs_data_types.insert(name.clone());
                     }
+                    if is_exempt_conversion_derives(attrs) {
+                        self.exempt_conversion_types.insert(name.clone());
+                    }
                     self.defined_types.insert(name);
                 }
                 Item::Union(ItemUnion { attrs, ident, .. })
@@ -639,6 +661,16 @@ impl InherentImplCollector {
                     if !is_test_cfg(attrs) =>
                 {
                     self.defined_types.insert(ident.to_string());
+                }
+                Item::Impl(item_impl)
+                    if !is_test_cfg(&item_impl.attrs) && item_impl.trait_.is_some() =>
+                {
+                    if let Some((_, trait_path, _)) = &item_impl.trait_
+                        && is_exempt_conversion_trait(trait_path)
+                        && let Some((type_name, _)) = impl_type_target(&item_impl.self_ty)
+                    {
+                        self.exempt_conversion_types.insert(type_name);
+                    }
                 }
                 Item::Impl(item_impl)
                     if self.collect_impls
@@ -661,6 +693,15 @@ impl InherentImplCollector {
                             if !is_pure_constructor(method, &type_name) {
                                 behavior_entry.record_method(method);
                             }
+                            let method_name = method.sig.ident.to_string();
+                            if is_conversion_or_codec_name(&method_name) {
+                                self.conversion_methods
+                                    .entry(type_name.clone())
+                                    .or_default()
+                                    .entry(method_name)
+                                    .or_default()
+                                    .record_method(method);
+                            }
                         }
                     }
                 }
@@ -674,9 +715,15 @@ impl InherentImplCollector {
         if derives_any(&item_struct.attrs, &["QueryData"]) {
             self.defined_types.insert(format!("{name}Item"));
             self.defined_types.insert(format!("{name}ReadOnlyItem"));
+            self.exempt_conversion_types.insert(format!("{name}Item"));
+            self.exempt_conversion_types
+                .insert(format!("{name}ReadOnlyItem"));
         }
         if is_ecs_data_derives(&item_struct.attrs) {
             self.ecs_data_types.insert(name.clone());
+        }
+        if is_exempt_conversion_derives(&item_struct.attrs) {
+            self.exempt_conversion_types.insert(name.clone());
         }
         if matches!(item_struct.fields, Fields::Unit) {
             self.unit_structs.insert(name.clone());
@@ -799,6 +846,45 @@ fn impl_type_target(ty: &Type) -> Option<(String, bool)> {
         Type::Paren(paren) => impl_type_target(&paren.elem),
         _ => None,
     }
+}
+
+fn is_conversion_or_codec_name(name: &str) -> bool {
+    name == "encode"
+        || name.starts_with("encode_")
+        || name == "decode"
+        || name.starts_with("decode_")
+        || name.starts_with("into_")
+        || name.starts_with("to_")
+}
+
+fn is_exempt_conversion_derives(attrs: &[Attribute]) -> bool {
+    derives_any(
+        attrs,
+        &[
+            "SystemParam",
+            "QueryData",
+            "Plugin",
+            "PluginGroup",
+            "Error",
+            "Parser",
+        ],
+    )
+}
+
+fn is_exempt_conversion_trait(path: &SynPath) -> bool {
+    path.segments.last().is_some_and(|segment| {
+        matches!(
+            segment.ident.to_string().as_str(),
+            "SystemParam"
+                | "QueryData"
+                | "Plugin"
+                | "PluginGroup"
+                | "Job"
+                | "Command"
+                | "Error"
+                | "Parser"
+        )
+    })
 }
 
 fn is_ecs_data_derives(attrs: &[Attribute]) -> bool {

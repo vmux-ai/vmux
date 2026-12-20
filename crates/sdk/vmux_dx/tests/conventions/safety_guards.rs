@@ -4,8 +4,8 @@ use std::process::Command;
 
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Expr, ExprCall, ExprMethodCall, Item, ItemFn, ItemMod, ItemUse, Path as SynPath,
-    UseTree,
+    Attribute, Expr, ExprCall, ExprMethodCall, Item, ItemFn, ItemImpl, ItemMod, ItemUse,
+    Path as SynPath, UseTree,
 };
 
 use super::Workspace;
@@ -337,6 +337,12 @@ impl<'ast> Visit<'ast> for BareFsVisitor {
         }
     }
 
+    fn visit_item_impl(&mut self, node: &'ast ItemImpl) {
+        if !is_cfg_test(&node.attrs) {
+            visit::visit_item_impl(self, node);
+        }
+    }
+
     fn visit_expr_call(&mut self, node: &'ast ExprCall) {
         if let Expr::Path(expr_path) = &*node.func {
             let segs = path_segments(&expr_path.path);
@@ -641,6 +647,12 @@ fn safety_guard_detectors_flag_unsafe_patterns_and_accept_safe_alternatives() {
         r#"
         fn load(path: &std::path::Path) {
             let _ = vmux_path::BoundedFile::read_regular_to_string(path, 1024);
+        }
+        #[cfg(test)]
+        impl Fixture {
+            fn write(path: &std::path::Path) {
+                let _ = std::fs::write(path, "");
+            }
         }
         "#,
     )
