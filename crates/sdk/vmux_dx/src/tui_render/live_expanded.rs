@@ -4,7 +4,7 @@ use vmux_tui_dom::Theme;
 
 use super::TerminalMode;
 use super::live_panes::{LiveStatusBars, LogsPaneRenderer, PipelineStepsRenderer};
-use super::progress::{LiveStepRow, LiveStepState};
+use super::progress::{LiveProgressSummary, LiveStepRow};
 
 pub(crate) struct ExpandedLiveView<'a> {
     pub(crate) mode: TerminalMode,
@@ -32,8 +32,13 @@ impl ExpandedLiveView<'_> {
         let height = usize::from(self.rows).max(14);
         let (log_scroll, follow_logs) = self.log_state;
         let (sidebar_open, zoomed, focus_logs, step_scroll, embedded_page) = self.layout_state;
-        let effective_steps = self.effective_step_rows();
-        let effective_total = self.total.max(effective_steps.len());
+        let progress = LiveProgressSummary::new(
+            self.completed,
+            self.total,
+            self.compiled_crates,
+            self.active_banner,
+            self.steps,
+        );
         let (side_w, _) = Theme::desktop_split_widths(
             width,
             sidebar_open && !zoomed && !embedded_page,
@@ -41,29 +46,23 @@ impl ExpandedLiveView<'_> {
             28,
             42,
         );
-        let summary = (
-            self.command,
-            self.branch,
-            self.session_elapsed,
-            self.completed,
-            effective_total,
-        );
+        let session = (self.command, self.branch, self.session_elapsed);
         let main_pane = ExpandedMainPane {
             mode: self.mode,
-            steps: &effective_steps,
+            progress: &progress,
             logs: self.logs,
         };
         let composed = if zoomed && !focus_logs {
             main_pane.build_zoomed_pipeline(
                 (width, height, self.frame),
-                summary,
+                session,
                 (step_scroll, follow_logs, embedded_page),
             )
         } else if side_w > 0 {
             let main_w = width.saturating_sub(side_w);
             let side = ExpandedSidebar {
                 mode: self.mode,
-                steps: &effective_steps,
+                progress: &progress,
             }
             .build(
                 (side_w, height, self.frame),
@@ -74,33 +73,29 @@ impl ExpandedLiveView<'_> {
                     self.free_bytes,
                     self.session_elapsed,
                 ),
-                (self.completed, effective_total, self.compiled_crates),
                 (!focus_logs, step_scroll),
             );
             let main = main_pane.build_main(
                 (main_w, height),
-                summary,
-                self.active_banner,
+                session,
                 (log_scroll, follow_logs, focus_logs, false, false),
             );
             Theme::join_columns(&[side, main], "")
         } else if zoomed || (!embedded_page && !sidebar_open) {
             main_pane.build_main(
                 (width, height),
-                summary,
-                self.active_banner,
+                session,
                 (log_scroll, follow_logs, true, zoomed, embedded_page),
             )
         } else {
             ExpandedPageView {
                 mode: self.mode,
-                steps: &effective_steps,
+                progress: &progress,
                 logs: self.logs,
             }
             .build(
                 (width, height, self.frame),
-                summary,
-                self.active_banner,
+                session,
                 (log_scroll, follow_logs, focus_logs, step_scroll),
             )
         };
@@ -110,27 +105,11 @@ impl ExpandedLiveView<'_> {
             .collect::<Vec<_>>()
             .join("\n")
     }
-
-    fn effective_step_rows(&self) -> Vec<LiveStepRow> {
-        if !self.steps.is_empty() {
-            return self.steps.to_vec();
-        }
-        self.active_banner
-            .map(|(banner, detail, dur)| {
-                vec![(
-                    banner.to_owned(),
-                    LiveStepState::Running,
-                    Some(dur),
-                    detail.map(str::to_owned),
-                )]
-            })
-            .unwrap_or_default()
-    }
 }
 
 struct ExpandedSidebar<'a> {
     mode: TerminalMode,
-    steps: &'a [LiveStepRow],
+    progress: &'a LiveProgressSummary<'a>,
 }
 
 impl ExpandedSidebar<'_> {
@@ -138,12 +117,10 @@ impl ExpandedSidebar<'_> {
         &self,
         dims: (usize, usize, usize),
         meta_info: (&str, Option<&str>, Option<&str>, Option<u64>, Duration),
-        counts: (usize, usize, u32),
         focus_state: (bool, usize),
     ) -> Vec<String> {
         let (width, height, frame) = dims;
         let (command, branch, profile, free_bytes, session_elapsed) = meta_info;
-        let (completed, total, compiled_crates) = counts;
         let (focused, step_scroll) = focus_state;
         let theme = super::TerminalModeOps(self.mode).theme();
         let inner = width.saturating_sub(1);
@@ -156,25 +133,21 @@ impl ExpandedSidebar<'_> {
         rows.push(String::new());
         rows.push(format!(" {}", theme.muted("PROGRESS")));
         let bar_width = inner.saturating_sub(4).clamp(12, 24);
-        let progress_permille = Self::progress_permille(completed, total, compiled_crates);
-        let bar = match progress_permille {
-            Some(permille) => {
-                super::BarRenderer(self.mode).gradient_bar_permille(permille, bar_width)
-            }
-            None => super::BarRenderer(self.mode).gradient_bar(completed, total, bar_width, frame),
-        };
+        let bar = self.progress.render_bar(self.mode, bar_width, frame);
         rows.push(format!(" {bar}"));
         let elapsed = super::bars::DurationFormat(session_elapsed).elapsed();
-        let stats = match progress_permille {
-            Some(permille) if compiled_crates > 0 => {
-                let pct = usize::from(permille) / 10;
-                format!(" {pct:>3}% · {completed}/{total} · {compiled_crates} crates · {elapsed}")
-            }
-            Some(permille) => {
-                let pct = usize::from(permille) / 10;
-                format!(" {pct:>3}% · {completed}/{total} · {elapsed}")
-            }
-            None => format!(" Preparing... · {elapsed}"),
+        let stats = match self.progress.percent() {
+            Some(pct) if self.progress.compiled_crates > 0 => format!(
+                " {pct:>3}% · {}/{} · {} crates · {elapsed}",
+                self.progress.completed,
+                self.progress.effective_total,
+                self.progress.compiled_crates
+            ),
+            Some(pct) => format!(
+                " {pct:>3}% · {}/{} · {elapsed}",
+                self.progress.completed, self.progress.effective_total
+            ),
+            None => format!(" {} · {elapsed}", self.progress.fallback_status()),
         };
         rows.push(theme.muted(&stats));
         rows.push(String::new());
@@ -183,8 +156,11 @@ impl ExpandedSidebar<'_> {
         } else {
             theme.primary("PIPELINE")
         };
-        let badge = if total > 0 {
-            theme.muted(&format!(" {completed}/{total}"))
+        let badge = if self.progress.effective_total > 0 {
+            theme.muted(&format!(
+                " {}/{}",
+                self.progress.completed, self.progress.effective_total
+            ))
         } else {
             String::new()
         };
@@ -193,33 +169,16 @@ impl ExpandedSidebar<'_> {
         PipelineStepsRenderer {
             theme,
             frame,
-            steps: self.steps,
+            steps: &self.progress.effective_steps,
         }
         .push_rows(&mut rows, inner, max_steps, focused.then_some(step_scroll));
         theme.sidebar_column(&rows, width, height, focused)
-    }
-
-    fn progress_permille(completed: usize, total: usize, compiled_crates: u32) -> Option<u16> {
-        if total == 0 {
-            return None;
-        }
-        let clamped_done = completed.min(total);
-        let base = (clamped_done * 1000) / total;
-        let in_step = if clamped_done < total && compiled_crates > 0 {
-            let crates = usize::try_from(compiled_crates).unwrap_or(usize::MAX);
-            let slot = 1000 / total;
-            let active_fraction = ((crates * 900) / (crates + 4)).min(900);
-            (slot * active_fraction) / 1000
-        } else {
-            0
-        };
-        Some(u16::try_from((base + in_step).min(1000)).unwrap_or(1000))
     }
 }
 
 struct ExpandedMainPane<'a> {
     mode: TerminalMode,
-    steps: &'a [LiveStepRow],
+    progress: &'a LiveProgressSummary<'a>,
     logs: &'a [String],
 }
 
@@ -227,11 +186,11 @@ impl ExpandedMainPane<'_> {
     fn build_zoomed_pipeline(
         &self,
         dims: (usize, usize, usize),
-        summary: (&str, Option<&str>, Duration, usize, usize),
+        session: (&str, Option<&str>, Duration),
         view: (usize, bool, bool),
     ) -> Vec<String> {
         let (width, height, frame) = dims;
-        let (command, branch, session_elapsed, completed, total) = summary;
+        let (command, branch, session_elapsed) = session;
         let (step_scroll, follow_logs, embedded_page) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
         let pane_h = height.saturating_sub(1).max(4);
@@ -239,7 +198,7 @@ impl ExpandedMainPane<'_> {
         PipelineStepsRenderer {
             theme,
             frame,
-            steps: self.steps,
+            steps: &self.progress.effective_steps,
         }
         .push_rows(
             &mut rows,
@@ -253,8 +212,7 @@ impl ExpandedMainPane<'_> {
             command,
             branch,
             session_elapsed,
-            completed,
-            total,
+            self.progress,
             follow_logs,
             true,
             embedded_page,
@@ -265,17 +223,15 @@ impl ExpandedMainPane<'_> {
     fn build_main(
         &self,
         dims: (usize, usize),
-        summary: (&str, Option<&str>, Duration, usize, usize),
-        active_banner: Option<(&str, Option<&str>, Duration)>,
+        session: (&str, Option<&str>, Duration),
         view: (usize, bool, bool, bool, bool),
     ) -> Vec<String> {
         let (width, height) = dims;
-        let (command, branch, session_elapsed, completed, total) = summary;
+        let (command, branch, session_elapsed) = session;
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
         let bars = LiveStatusBars { theme };
-        let status_line =
-            theme.canvas_row(&bars.active_status_line(active_banner, self.steps), width);
+        let status_line = theme.canvas_row(&bars.active_status_line(self.progress), width);
         let pane_h = height.saturating_sub(2).max(4);
         let log_box = LogsPaneRenderer {
             mode: self.mode,
@@ -287,8 +243,7 @@ impl ExpandedMainPane<'_> {
             command,
             branch,
             session_elapsed,
-            completed,
-            total,
+            self.progress,
             follow_logs,
             zoomed,
             embedded_page,
@@ -303,7 +258,7 @@ impl ExpandedMainPane<'_> {
 
 struct ExpandedPageView<'a> {
     mode: TerminalMode,
-    steps: &'a [LiveStepRow],
+    progress: &'a LiveProgressSummary<'a>,
     logs: &'a [String],
 }
 
@@ -311,25 +266,27 @@ impl ExpandedPageView<'_> {
     fn build(
         &self,
         dims: (usize, usize, usize),
-        summary: (&str, Option<&str>, Duration, usize, usize),
-        active_banner: Option<(&str, Option<&str>, Duration)>,
+        session: (&str, Option<&str>, Duration),
         view: (usize, bool, bool, usize),
     ) -> Vec<String> {
         let (width, height, frame) = dims;
-        let (command, branch, session_elapsed, completed, total) = summary;
+        let (command, branch, session_elapsed) = session;
         let (log_scroll, follow_logs, focus_logs, step_scroll) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
         let bars = LiveStatusBars { theme };
-        let bar = super::BarRenderer(self.mode).gradient_bar(completed, total, 16, frame);
-        let summary_text = match (completed * 100).checked_div(total) {
-            Some(pct) => format!("{pct}% {completed}/{total}"),
-            None => match active_banner {
-                Some((_, Some(detail), _)) if detail.starts_with("Compiling ") => {
-                    "Compiling...".to_owned()
-                }
-                Some((label, _, _)) => label.to_owned(),
-                None => "Preparing...".to_owned(),
-            },
+        let bar = self.progress.render_bar(self.mode, 16, frame);
+        let summary_text = match self.progress.percent() {
+            Some(pct) if self.progress.compiled_crates > 0 => format!(
+                "{pct}% {}/{} · {} crates",
+                self.progress.completed,
+                self.progress.effective_total,
+                self.progress.compiled_crates
+            ),
+            Some(pct) => format!(
+                "{pct}% {}/{}",
+                self.progress.completed, self.progress.effective_total
+            ),
+            None => self.progress.fallback_status().to_owned(),
         };
         let head = theme.canvas_row(
             &format!(
@@ -340,12 +297,12 @@ impl ExpandedPageView<'_> {
             ),
             width,
         );
-        let status = theme.canvas_row(&bars.active_status_line(active_banner, self.steps), width);
+        let status = theme.canvas_row(&bars.active_status_line(self.progress), width);
         let rem = height.saturating_sub(3);
         let steps_renderer = PipelineStepsRenderer {
             theme,
             frame,
-            steps: self.steps,
+            steps: &self.progress.effective_steps,
         };
         let logs_renderer = LogsPaneRenderer {
             mode: self.mode,
@@ -386,8 +343,7 @@ impl ExpandedPageView<'_> {
             command,
             branch,
             session_elapsed,
-            completed,
-            total,
+            self.progress,
             follow_logs,
             false,
             true,

@@ -3,7 +3,7 @@ use std::time::Duration;
 use vmux_tui_dom::Theme;
 
 use super::TerminalMode;
-use super::progress::{LiveStepRow, LiveStepState};
+use super::progress::{LiveProgressSummary, LiveStepRow, LiveStepState};
 
 pub(super) struct PipelineStepsRenderer<'a> {
     pub(super) theme: Theme,
@@ -110,8 +110,7 @@ impl LiveStatusBars {
         command: &str,
         branch: Option<&str>,
         session_elapsed: Duration,
-        completed: usize,
-        total: usize,
+        progress: &LiveProgressSummary<'_>,
         follow_logs: bool,
         zoomed: bool,
         embedded_page: bool,
@@ -135,41 +134,19 @@ impl LiveStatusBars {
         let p = self.theme.palette();
         let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
         let mid = format!(" {url}{zoom_tag} · ^O close · s/z/Tab · ↑↓ · f {follow_label} ");
-        let badge = match (completed * 100).checked_div(total) {
-            Some(pct) => format!(" {pct}% {completed}/{total} · {elapsed} "),
+        let badge = match progress.percent() {
+            Some(pct) => format!(
+                " {pct}% {}/{} · {elapsed} ",
+                progress.completed, progress.effective_total
+            ),
             None => format!(" {elapsed} "),
         };
         self.theme
             .status_bar_row(p.primary, &format!(" ● {command} "), &mid, &badge, width)
     }
 
-    pub(super) fn active_status_line(
-        &self,
-        active_banner: Option<(&str, Option<&str>, Duration)>,
-        steps: &[LiveStepRow],
-    ) -> String {
-        if let Some((banner, detail, dur)) = active_banner {
-            let t = super::bars::DurationFormat(dur).elapsed();
-            return match detail.filter(|d| !d.is_empty()) {
-                Some(d) => format!(
-                    " {} {}  {}",
-                    self.theme.gold(banner),
-                    self.theme.text(d),
-                    self.theme.muted(&t)
-                ),
-                None => format!(" {}  {}", self.theme.gold(banner), self.theme.muted(&t)),
-            };
-        }
-        match steps
-            .iter()
-            .find(|(_, st, _, _)| *st == LiveStepState::Running)
-        {
-            Some((name, _, _, Some(detail))) if !detail.is_empty() => {
-                format!(" {}  {}", self.theme.gold(name), self.theme.muted(detail))
-            }
-            Some((name, _, _, _)) => format!(" {}", self.theme.gold(name)),
-            None => format!(" {}", self.theme.muted("Working...")),
-        }
+    pub(super) fn active_status_line(&self, progress: &LiveProgressSummary<'_>) -> String {
+        format!(" {}", progress.active_status_styled(self.theme, true))
     }
 }
 
