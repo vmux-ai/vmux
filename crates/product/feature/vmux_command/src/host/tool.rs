@@ -38,11 +38,8 @@ impl Plugin for CommandToolPlugin {
                 Update,
                 answer.in_set(ToolQueryRouteSet).after(ServiceMessageSet),
             )
-            .add_systems(
-                Update,
-                (list_ui_commands, invoke_ui_command).in_set(CliToolSet::Route),
-            )
-            .add_systems(Update, format_ui_commands.in_set(CliToolSet::Format));
+            .add_systems(Update, (list_ui, invoke_ui).in_set(CliToolSet::Route))
+            .add_systems(Update, format_ui.in_set(CliToolSet::Format));
     }
 }
 
@@ -136,7 +133,7 @@ fn notify(mut commands: Commands, requests: Query<(Entity, &NotifyTool), AddedTo
     }
 }
 
-fn list_ui_commands(
+fn list_ui(
     invocations: Query<(Entity, &CliInvocation), Added<AgentUiList>>,
     mut responder: CliResponder,
 ) {
@@ -160,7 +157,7 @@ fn list_ui_commands(
     }
 }
 
-fn invoke_ui_command(
+fn invoke_ui(
     invocations: Query<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
     mut responder: CliResponder,
 ) {
@@ -207,7 +204,7 @@ fn invoke_ui_command(
     }
 }
 
-fn format_ui_commands(
+fn format_ui(
     requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
     mut commands: Commands,
 ) {
