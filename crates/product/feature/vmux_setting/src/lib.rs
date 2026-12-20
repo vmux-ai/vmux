@@ -11,9 +11,10 @@ pub use host::{
 };
 #[cfg(host)]
 pub use runtime::{
-    AppearanceSettings, ColorScheme, GeneralSettings, LastSelfWriteHash, SettingsDefaults,
-    SettingsDocument, SettingsLoadSet, SettingsPatch, SettingsReloaded, SettingsRuntimePlugin,
-    SettingsSaveRequest, SettingsSparseEncoder, SettingsSyncSet, UpdateChannel,
+    AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, LastSelfWriteHash,
+    MonospaceFont, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsPatch,
+    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSparseEncoder,
+    SettingsSyncSet, UpdateChannel,
 };
 #[cfg(host)]
 pub use vmux_feature::settings::{

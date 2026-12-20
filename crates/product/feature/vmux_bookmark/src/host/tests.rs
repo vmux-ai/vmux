@@ -1,14 +1,14 @@
 use bevy::prelude::*;
 use vmux_ecs::{Bookmark, Folder, PageMetadata, Uuid};
 
-use super::BookmarkPlugin;
+use super::runtime::BookmarkRuntimePlugin;
 
 mod entries;
 mod input;
 
 fn test_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, crate::LayoutContractPlugin, BookmarkPlugin));
+    app.add_plugins((MinimalPlugins, BookmarkRuntimePlugin));
     app
 }
 

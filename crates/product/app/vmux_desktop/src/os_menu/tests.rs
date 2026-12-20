@@ -11,7 +11,7 @@ use bevy::window::Window;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
 use vmux_command::CommandPlugin;
-use vmux_layout::settings::ResolvedLocale;
+use vmux_command::ResolvedLocale;
 use vmux_menu::{EventSender, Submenu};
 
 #[cfg(target_os = "macos")]

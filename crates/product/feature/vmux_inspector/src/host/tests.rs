@@ -14,6 +14,7 @@ use vmux_api::inspect::{
     EntityDetail, InspectRemoteRequest, InspectRemoteResponse, WorldPage, WorldSummary,
 };
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage};
+use vmux_ecs::NewTabRequest;
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
     PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
@@ -23,7 +24,6 @@ use vmux_inspect::{
     InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
 };
 use vmux_job::JobsPlugin;
-use vmux_layout::NewTabRequest;
 use vmux_tool::ToolQueryRequest;
 
 use crate::{

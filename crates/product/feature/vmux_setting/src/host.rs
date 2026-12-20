@@ -31,7 +31,6 @@ impl Plugin for SettingsPlugin {
             state::StatePlugin,
             projection::ProjectionPlugin,
             appearance::AppearancePlugin,
-            vmux_layout::LayoutContractPlugin,
         ))
         .add_message::<vmux_ecs::page::SettingsPageSpawnRequest>()
         .add_systems(Update, respond_settings_spawn.in_set(ReadCommandRequests));

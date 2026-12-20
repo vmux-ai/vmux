@@ -5,75 +5,48 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use vmux_api::PageIcon;
-pub use vmux_api::bookmark::{
-    BookmarkAddRequest as AddRequest, BookmarkRemoveRequest as RemoveRequest,
-};
 use vmux_command::CommandRuntimePlugin;
+use vmux_ecs::bookmark::BookmarkRequestSet;
 use vmux_ecs::page::PageManifest;
-use vmux_ecs::{Bookmark, BookmarkOrder, PageMetadata, Pin, Uuid};
-#[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_ecs::{Bookmark, BookmarkOrder, NewTabRequest, OpenRequest, PageMetadata, Pin, Uuid};
 
-use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
-
-use super::command::LayoutRequestSet;
-use editor::EditorPlugin;
-use entry::EntryPlugin;
-use folder::FolderPlugin;
-use input::InputPlugin;
-pub use request::{
-    BookmarkContextMenuActive, BookmarkMenuKind, BookmarkMenuTarget, BookmarkTextInputActive,
+use super::editor::EditorPlugin;
+use super::entry::EntryPlugin;
+use super::folder::FolderPlugin;
+use super::input::InputPlugin;
+use super::request::{
     CreateFolderRequest, MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest, PinUrlRequest,
     RemoveFolderRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest,
     ShowBookmarkMenuRequest, ToggleFolderRequest, ToggleForUrlRequest, UnpinRequest,
 };
-use request::{BookmarkPinActiveRequest, BookmarkToggleActiveRequest};
+use super::{AddRequest, EntryPhase, FolderPhase, PinPhase, RemoveRequest, SyncPhase};
 
-mod editor;
-mod entry;
-mod folder;
-mod input;
-mod request;
-#[cfg(test)]
-mod tests;
+pub(super) struct BookmarkRuntimePlugin;
 
-pub struct BookmarkPlugin;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct BookmarkRequestSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct CommandPhase;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct EntryPhase;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct FolderPhase;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct PinPhase;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct SyncPhase;
-
-impl Plugin for BookmarkPlugin {
+impl Plugin for BookmarkRuntimePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         if !app.is_plugin_added::<CommandRuntimePlugin>() {
             app.add_plugins(CommandRuntimePlugin);
         }
-        app.add_message::<crate::NewTabRequest>()
-            .add_message::<BookmarkToggleActiveRequest>()
-            .add_message::<BookmarkPinActiveRequest>()
+        app.add_message::<AddRequest>()
+            .add_message::<RemoveRequest>()
             .add_message::<CreateFolderRequest>()
+            .add_message::<MoveFolderRequest>()
+            .add_message::<MovePinRequest>()
+            .add_message::<MoveRequest>()
+            .add_message::<PinRequest>()
+            .add_message::<PinUrlRequest>()
+            .add_message::<RemoveFolderRequest>()
+            .add_message::<RenameFolderRequest>()
+            .add_message::<RenameRequest>()
+            .add_message::<ReorderPinRequest>()
             .add_message::<ShowBookmarkMenuRequest>()
-            .configure_sets(
-                Update,
-                (CommandPhase, BookmarkRequestSet, SyncPhase).chain(),
-            )
-            .configure_sets(Update, CommandPhase.in_set(LayoutRequestSet::Handle))
+            .add_message::<ToggleFolderRequest>()
+            .add_message::<ToggleForUrlRequest>()
+            .add_message::<UnpinRequest>()
+            .add_message::<NewTabRequest>()
+            .add_message::<OpenRequest>()
+            .configure_sets(Update, (BookmarkRequestSet, SyncPhase).chain())
             .configure_sets(
                 Update,
                 (EntryPhase, FolderPhase, PinPhase)
@@ -81,7 +54,6 @@ impl Plugin for BookmarkPlugin {
                     .in_set(BookmarkRequestSet),
             )
             .add_plugins((EditorPlugin, InputPlugin, EntryPlugin, FolderPlugin))
-            .add_systems(Update, commands.in_set(CommandPhase))
             .add_systems(Update, sync_metadata.in_set(SyncPhase));
     }
 }
@@ -142,20 +114,9 @@ impl BookmarkEntities<'_, '_> {
 }
 
 fn sync_metadata(
-    pages: Query<
-        &PageMetadata,
-        (
-            With<Stack>,
-            Changed<PageMetadata>,
-            Without<Bookmark>,
-            Without<Pin>,
-        ),
-    >,
+    pages: Query<&PageMetadata, (Changed<PageMetadata>, Without<Bookmark>, Without<Pin>)>,
     manifests: Query<Ref<PageManifest>>,
-    bookmarks: Query<
-        (Entity, Ref<PageMetadata>),
-        (Or<(With<Bookmark>, With<Pin>)>, Without<Stack>),
-    >,
+    bookmarks: Query<(Entity, Ref<PageMetadata>), Or<(With<Bookmark>, With<Pin>)>>,
     mut commands: Commands,
 ) {
     let manifests_changed = manifests
@@ -211,40 +172,5 @@ fn sync_metadata(
         if metadata != *bookmark {
             commands.entity(entity).insert(metadata);
         }
-    }
-}
-
-fn commands(
-    mut toggles: MessageReader<BookmarkToggleActiveRequest>,
-    mut pins: MessageReader<BookmarkPinActiveRequest>,
-    active_tab_param: ActiveTabParam,
-    focus: LayoutFocus,
-    stack_meta: Query<&PageMetadata, With<Stack>>,
-    mut toggle_requests: MessageWriter<ToggleForUrlRequest>,
-    mut pin_requests: MessageWriter<PinUrlRequest>,
-) {
-    let toggle_count = toggles.read().count();
-    let pin_count = pins.read().count();
-    if toggle_count == 0 && pin_count == 0 {
-        return;
-    }
-    let (_, _, Some(stack)) = focus.resolve(active_tab_param.get()) else {
-        return;
-    };
-    let Ok(meta) = stack_meta.get(stack) else {
-        return;
-    };
-    if meta.url.is_empty() {
-        return;
-    }
-    for _ in 0..toggle_count {
-        toggle_requests.write(ToggleForUrlRequest {
-            metadata: meta.clone(),
-        });
-    }
-    for _ in 0..pin_count {
-        pin_requests.write(PinUrlRequest {
-            metadata: meta.clone(),
-        });
     }
 }

@@ -56,7 +56,7 @@ impl Plugin for ProjectPagePlugin {
             ProjectStorePlugin,
             ProjectFormPlugin,
         ))
-        .add_message::<vmux_layout::NewTabRequest>()
+        .add_message::<vmux_ecs::NewTabRequest>()
         .add_message::<vmux_layout::stack::OpenRequest>()
         .add_plugins(UiIpcEventPlugin::<(
             ProjectCreateRequest,

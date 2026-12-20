@@ -16,7 +16,6 @@ host = [
     "vmux_ecs/product",
     "dep:bevy_app",
     "dep:vmux_window",
-    "dep:vmux_layout",
     "dep:vmux_page",
     "dep:vmux_tool",
     "dep:vmux_ui",
@@ -47,7 +46,6 @@ ron = { workspace = true }
 toml = { workspace = true }
 tracing = "0.1"
 url = { workspace = true }
-vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }

@@ -462,7 +462,7 @@ impl Inventory {
                 let is_framework = resolved.is_some_and(|owner| {
                     self.framework_default_plugin(owner)
                         || owner.key
-                            == "crates/feature/vmux_layout/src/host/hosted_page.rs||struct:HostedUiPlugin"
+                            == "crates/sdk/vmux_ecs/src/page/hosted_ui.rs||struct:HostedUiPlugin"
                 });
                 let root = resolved
                     .map(|declaration| declaration.namespace.clone())
@@ -476,7 +476,15 @@ impl Inventory {
                 let is_bevy_framework = root.is_some_and(|root| {
                     matches!(
                         root.split("::").next(),
-                        Some("bevy" | "bevy_app" | "bevy_ecs" | "bevy_cef" | "bevy_cef_core" | "vmux_cef" | "vmux_cef_core")
+                        Some(
+                            "bevy"
+                                | "bevy_app"
+                                | "bevy_ecs"
+                                | "bevy_cef"
+                                | "bevy_cef_core"
+                                | "vmux_cef"
+                                | "vmux_cef_core"
+                        )
                     )
                 });
                 !is_framework && !is_bevy_framework
@@ -657,7 +665,7 @@ impl Inventory {
                 }
                 if method == "new"
                     && owner.key
-                        == "crates/feature/vmux_layout/src/host/hosted_page.rs||struct:HostedUiPlugin"
+                        == "crates/sdk/vmux_ecs/src/page/hosted_ui.rs||struct:HostedUiPlugin"
                 {
                     return true;
                 }

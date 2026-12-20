@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin};
 use vmux_ecs::UiIpcEventPlugin;
+use vmux_ecs::page::HostedUiPlugin;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::hosted_page::HostedUiPlugin;
 
 use crate::{
     TasksCreateRequest, TasksDeleteRequest, TasksFilterCycleRequest, TasksFormCloseRequest,

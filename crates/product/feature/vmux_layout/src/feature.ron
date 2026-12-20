@@ -399,12 +399,6 @@
             ),
             (id: "bookmark_pin_active", label: "Pin Active", group: "Bookmark"),
             (
-                id: "bookmark_new_folder",
-                label: "New Folder",
-                group: "Bookmark",
-                hidden: true,
-            ),
-            (
                 id: "open_in_pane_top",
                 label: "Open in Pane Top",
                 group: "Browser > Open",

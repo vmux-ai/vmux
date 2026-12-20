@@ -13,7 +13,7 @@ default = []
 contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_ecs/product"]
 geometry = ["dep:vmux_flex", "dep:bevy_transform"]
 store = ["vmux_ecs/store", "dep:moonshine-save"]
-settings = ["contracts", "dep:vmux_command"]
+settings = ["contracts"]
 host = ["vmux_feature/page",
     "contracts", "geometry", "store", "settings", "vmux_ecs/host", "vmux_command/host", "vmux_annotation/host", "dep:vmux_job",
     "dep:vmux_page", "dep:vmux_path", "dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",

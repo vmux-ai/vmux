@@ -6,11 +6,11 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
+use vmux_command::ResolvedLocale;
 use vmux_command::{
     CommandDefinition, CommandInvocation, CommandRuntimePlugin, ReadCommandRequests,
 };
 use vmux_ecs::team::User;
-use vmux_layout::settings::ResolvedLocale;
 use vmux_menu::MenuSet;
 use vmux_ui::i18n::Locale;
 #[cfg(feature = "recording")]

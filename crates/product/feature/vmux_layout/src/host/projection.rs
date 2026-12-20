@@ -8,7 +8,7 @@ use vmux_api::bookmark::{
 };
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::PageMetadata;
-use vmux_ecs::event::team::TeamUiState;
+use vmux_ecs::bookmark::BookmarkEditProjection;
 
 use crate::cef::LayoutCef;
 use crate::event::{
@@ -89,7 +89,8 @@ impl Plugin for LayoutUiProjectionPlugin {
         )
         .add_systems(
             PostUpdate,
-            (publish_bookmark_ui, publish_remote).in_set(LayoutUiProjectionSet::Publish),
+            (publish_bookmark_ui, publish_bookmark_edit, publish_remote)
+                .in_set(LayoutUiProjectionSet::Publish),
         );
     }
 }
@@ -99,9 +100,6 @@ pub struct PaneTreeProjection(pub PaneTreeState);
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct ProjectProjection(pub TabBoundaryState);
-
-#[derive(Component, Clone, Debug, Default, PartialEq)]
-pub struct TeamProjection(pub TeamUiState);
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct StackProjection(pub StackNavigationState);
@@ -136,6 +134,20 @@ fn project_remote(
 
 fn publish_remote(
     values: Query<(Entity, &RemoteProjection), Changed<RemoteProjection>>,
+    mut commands: Commands,
+) {
+    for (entity, value) in &values {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+}
+
+fn publish_bookmark_edit(
+    values: Query<
+        (Entity, &BookmarkEditProjection),
+        (Changed<BookmarkEditProjection>, With<LayoutCef>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, value) in &values {

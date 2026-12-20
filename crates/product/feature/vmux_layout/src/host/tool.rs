@@ -5,18 +5,16 @@ use vmux_api::BinEvent;
 use vmux_api::protocol::{
     AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, layout,
 };
-use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliInvocation;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliResponder, CliToolSet, ToolCommand, ToolCommandFallback, ToolDispatchSet,
     ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
-use super::agent::{
-    AgentOpenBeside, AgentPaneDirection, AgentReadLayout, AgentSelectTab, AgentUpdateLayout,
-};
+use super::agent::{AgentReadLayout, AgentSelectTab, AgentUpdateLayout};
 use crate::apply::{LayoutApplyResponse, LayoutSnapshotRequest, LayoutSnapshotResponse};
 use crate::cli_commands::AgentLayoutOpenPage;
 

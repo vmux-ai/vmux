@@ -44,7 +44,7 @@ impl Plugin for TabPlugin {
             .register_stored::<TabWorktree>()
             .register_stored::<TabDirDecided>()
             .add_message::<CloseTabRequest>()
-            .add_message::<crate::NewTabRequest>()
+            .add_message::<vmux_ecs::NewTabRequest>()
             .add_message::<LauncherDismissRequest>()
             .configure_sets(
                 Update,
@@ -470,7 +470,7 @@ fn rename(
 }
 
 fn new(
-    mut requests: MessageReader<crate::NewTabRequest>,
+    mut requests: MessageReader<vmux_ecs::NewTabRequest>,
     tabs: Query<Entity, With<Tab>>,
     focused_window: crate::window::FocusedWindow,
     focused_space: crate::space::FocusedSpace,

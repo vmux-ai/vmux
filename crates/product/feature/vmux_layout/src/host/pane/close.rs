@@ -11,7 +11,6 @@ use vmux_window::dialog::{
 
 use crate::{
     CloseRequiresConfirmation,
-    settings::ConfirmCloseSettings,
     stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack},
 };
 
@@ -178,7 +177,6 @@ fn request(
     guard: PaneCloseGuard,
     pending: Query<(), With<PendingPaneClose>>,
     dialogs: Query<&CloseDialogOperation>,
-    settings: Res<ConfirmCloseSettings>,
     mut requests: MessageWriter<PaneCloseRequest>,
     mut commands: Commands,
 ) {
@@ -190,7 +188,7 @@ fn request(
         if !requested.insert(active) {
             continue;
         }
-        let needs_confirmation = settings.enabled && guard.requires_confirmation(active);
+        let needs_confirmation = guard.requires_confirmation(active);
         if needs_confirmation {
             let dialog_open = dialogs.iter().any(|dialog| dialog.target == active);
             if !pending.contains(active) && !dialog_open {

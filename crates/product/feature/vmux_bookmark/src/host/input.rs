@@ -15,9 +15,8 @@ use vmux_api::bookmark::{
     BookmarkRenameRequest as BookmarkRenameUiRequest, BookmarkTextInputRequest,
     BookmarkToggleRequest, BookmarkUnpinRequest as BookmarkUnpinUiRequest,
 };
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{NewTabRequest, OpenPolicy, OpenRequest, UiEvent, UiIpcEventPlugin};
 
-use super::super::stack::{OpenPolicy, OpenRequest};
 use super::request::{
     BookmarkContextMenuActive, BookmarkMenuTarget, BookmarkTextInputActive,
     BookmarkToggleActiveRequest, CreateFolderRequest, MoveFolderRequest, MovePinRequest,
@@ -113,7 +112,7 @@ fn request_toggle(
 fn request_open(
     trigger: On<UiEvent<BookmarkOpenRequest>>,
     mut requests: MessageWriter<OpenRequest>,
-    mut tabs: MessageWriter<crate::NewTabRequest>,
+    mut tabs: MessageWriter<NewTabRequest>,
     mut commands: Commands,
 ) {
     let url = vmux_path::NavigationText::new(&trigger.event().payload.url)
@@ -132,7 +131,7 @@ fn request_open(
         return;
     }
     if trigger.event().payload.open == Some(vmux_api::open_target::OpenTarget::InNewTab) {
-        tabs.write(crate::NewTabRequest {
+        tabs.write(NewTabRequest {
             url,
             pending_prompt: None,
         });

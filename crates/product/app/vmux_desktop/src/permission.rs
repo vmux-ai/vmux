@@ -4,7 +4,7 @@ use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use vmux_layout::settings::ResolvedLocale;
+use vmux_command::ResolvedLocale;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 #[cfg(target_os = "macos")]

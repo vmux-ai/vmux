@@ -1,6 +1,5 @@
 use bevy::prelude::*;
 
-pub use agent::{AgentOpenBeside, AgentPaneDirection};
 pub use cef::{
     Browser, LayoutCef, LayoutCefPlugin, LayoutCefStateSet, Loading, NavigationState,
     ReloadRevision,
@@ -19,7 +18,7 @@ pub mod active_pane;
 mod agent;
 pub mod apply;
 pub mod archive;
-pub mod bookmark;
+mod bookmark_bridge;
 pub mod cef;
 mod checkout;
 mod command;
@@ -70,68 +69,6 @@ pub struct Header;
 #[derive(Component)]
 pub struct CloseRequiresConfirmation;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UpdateStage {
-    #[default]
-    Idle,
-    Downloading,
-    Installing,
-    Ready,
-}
-
-#[derive(Component, Default, Clone, PartialEq, Eq, Debug)]
-pub struct UpdateState {
-    pub stage: UpdateStage,
-    pub version: String,
-    pub downloaded: u64,
-    pub total: u64,
-}
-
-impl UpdateState {
-    pub fn idle() -> Self {
-        Self::default()
-    }
-
-    pub fn downloading(version: String, downloaded: u64, total: u64) -> Self {
-        Self {
-            stage: UpdateStage::Downloading,
-            version,
-            downloaded,
-            total,
-        }
-    }
-
-    pub fn installing(version: String) -> Self {
-        Self {
-            stage: UpdateStage::Installing,
-            version,
-            downloaded: 0,
-            total: 0,
-        }
-    }
-
-    pub fn ready(version: String) -> Self {
-        Self {
-            stage: UpdateStage::Ready,
-            version,
-            downloaded: 0,
-            total: 0,
-        }
-    }
-}
-
-pub struct UpdateStateOps<'a>(pub &'a UpdateState);
-
-impl UpdateStateOps<'_> {
-    pub fn is_idle(&self) -> bool {
-        self.0.stage == UpdateStage::Idle
-    }
-
-    pub fn is_ready(&self) -> bool {
-        self.0.stage == UpdateStage::Ready
-    }
-}
-
 #[derive(Message, Clone, Debug)]
 pub struct TerminalLayoutSpawnRequest {
     pub stack: Entity,
@@ -166,12 +103,6 @@ pub struct TabLayoutSpawnRequest {
     pub clear_pending_stack: bool,
     pub focus: bool,
     pub retire_tab: Option<Entity>,
-}
-
-#[derive(Message, Clone, Debug)]
-pub struct NewTabRequest {
-    pub url: String,
-    pub pending_prompt: Option<String>,
 }
 
 #[derive(Message, Clone)]

@@ -5,8 +5,8 @@ use vmux_command::{
 };
 use vmux_ui::i18n::Locale;
 
-use crate::settings::ResolvedLocale;
 use crate::workspace_snapshot::TabGather;
+use vmux_command::ResolvedLocale;
 
 pub(crate) struct SnapshotPlugin;
 

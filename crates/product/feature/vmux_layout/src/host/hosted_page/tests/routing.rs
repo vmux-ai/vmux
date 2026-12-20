@@ -2,8 +2,8 @@ use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_ecs::page::{
-    HostHistory, HostHistoryDelta, HostHistoryStep, HostedPage, HostsPage, PageManifest,
-    PagePlacement, PagePlugin, PageReady, PageReuse,
+    HostHistory, HostHistoryDelta, HostHistoryStep, HostedPage, PageManifest, PagePlacement,
+    PagePlugin, PageReady, PageReuse,
 };
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest,
@@ -14,92 +14,7 @@ use crate::PendingWebviewReveal;
 use crate::cef::Browser;
 use crate::stack::Stack;
 
-use super::super::{
-    HostedPagePlugin, HostedUiManifest, HostedUiPlugin, SurfaceHandoff, SurfacePaintReady,
-    SurfacePresentationReady, sync_hosted_view,
-};
-
-#[derive(Component, Default)]
-struct HostedView;
-
-#[test]
-fn hosted_ui_registration_preserves_exact_and_subtree_route_scopes() {
-    for subtree in [false, true] {
-        let page = PageManifest {
-            route: "vmux://debug/",
-            url: "vmux://debug/",
-            asset_host: "debug",
-            owns_subtree: subtree,
-            title: "Debug",
-            title_message_id: None,
-            replaces_command: None,
-            keywords: &[],
-            icon: None,
-            command_bar: true,
-            startup: false,
-            reports_title: false,
-            placement: PagePlacement::DEFAULT,
-        };
-        let mut app = App::new();
-        app.add_plugins(HostedUiPlugin::<HostedView>::new(page));
-        let mut hosts = app.world_mut().query::<&HostedPage>();
-        assert!(
-            hosts
-                .iter(app.world())
-                .any(|host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debug/"))
-        );
-        assert_eq!(
-            hosts
-                .iter(app.world())
-                .any(|host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debug/panel")),
-            subtree,
-        );
-        assert!(
-            !hosts.iter(app.world()).any(
-                |host| vmux_ecs::page::HostedPageOps(host).answers_for("vmux://debugger/panel")
-            )
-        );
-    }
-}
-
-#[test]
-fn hosted_marker_tracks_the_page_that_the_view_currently_hosts() {
-    let page = PageManifest {
-        route: "vmux://services/",
-        url: "vmux://services/",
-        asset_host: "services",
-        owns_subtree: false,
-        title: "Services",
-        title_message_id: None,
-        replaces_command: None,
-        keywords: &[],
-        icon: None,
-        command_bar: true,
-        startup: false,
-        reports_title: false,
-        placement: PagePlacement::DEFAULT,
-    };
-    let mut app = App::new();
-    app.insert_resource(HostedUiManifest::<HostedView>::new(page))
-        .add_systems(Update, sync_hosted_view::<HostedView>);
-    let view = app
-        .world_mut()
-        .spawn((
-            HostsPage,
-            PageMetadata {
-                url: "vmux://services/".into(),
-                ..Default::default()
-            },
-        ))
-        .id();
-
-    app.update();
-    assert!(app.world().get::<HostedView>(view).is_some());
-
-    app.world_mut().get_mut::<PageMetadata>(view).unwrap().url = "git://".into();
-    app.update();
-    assert!(app.world().get::<HostedView>(view).is_none());
-}
+use super::super::{HostedPagePlugin, SurfaceHandoff, SurfacePaintReady, SurfacePresentationReady};
 
 #[test]
 fn a_trailing_slash_does_not_decide_which_page_was_asked_for() {

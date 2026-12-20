@@ -2,12 +2,12 @@ use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
 use vmux_input::{PointerSet, PointerUpdated};
 
-use crate::bookmark::BookmarkContextMenuActive;
 use crate::cef::LayoutCef;
 use crate::event::{HEADER_HEIGHT_PX, SideSheetResizeEvent};
 use crate::overlay::LayoutOverlayActive;
 use crate::settings::LayoutSettings;
 use crate::toggle::{LayoutHidden, LayoutTransition};
+use vmux_ecs::bookmark::BookmarkContextMenuActive;
 
 pub struct ZenPeekPlugin;
 

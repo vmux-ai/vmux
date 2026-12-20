@@ -4,8 +4,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
-use vmux_layout::settings::{ConfirmCloseSettings, DefaultShell, MonospaceFont};
-use vmux_setting::SettingsLoadSet;
+use vmux_setting::{DefaultShell, MonospaceFont, SettingsLoadSet};
 use vmux_space::GlobalStartupDir;
 
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
@@ -18,7 +17,7 @@ impl Plugin for TerminalSettingsPlugin {
             .init_resource::<TerminalColorSchemes>()
             .add_systems(Startup, load_color_schemes)
             .add_systems(Startup, sync_contracts.after(SettingsLoadSet))
-            .add_systems(Update, sync_contracts);
+            .add_systems(Update, (sync_contracts, sync_close_confirmation));
     }
 }
 
@@ -53,7 +52,6 @@ fn load_color_schemes(
 
 fn sync_contracts(
     settings: Option<Res<TerminalSettings>>,
-    mut confirm_close: Option<ResMut<ConfirmCloseSettings>>,
     mut default_shell: Option<ResMut<DefaultShell>>,
     mut font: Option<ResMut<MonospaceFont>>,
     mut startup_dir: Option<ResMut<GlobalStartupDir>>,
@@ -63,11 +61,6 @@ fn sync_contracts(
     };
     if !settings.is_changed() && !settings.is_added() {
         return;
-    }
-    if let Some(confirm_close) = confirm_close.as_mut()
-        && confirm_close.enabled != settings.confirm_close
-    {
-        confirm_close.enabled = settings.confirm_close;
     }
     let theme = TerminalTheme::resolve_from(&settings, &settings.default_theme);
     if let Some(default_shell) = default_shell.as_mut()
@@ -89,6 +82,48 @@ fn sync_contracts(
         && startup_dir.0 != settings.startup_dir
     {
         startup_dir.0.clone_from(&settings.startup_dir);
+    }
+}
+
+fn sync_close_confirmation(
+    settings: Option<Res<TerminalSettings>>,
+    added_terminals: Query<Entity, (Added<crate::Terminal>, Without<crate::ProcessExited>)>,
+    unconfirmed: Query<
+        Entity,
+        (
+            With<crate::Terminal>,
+            Without<crate::ProcessExited>,
+            Without<vmux_layout::CloseRequiresConfirmation>,
+        ),
+    >,
+    confirmed: Query<
+        Entity,
+        (
+            With<crate::Terminal>,
+            With<vmux_layout::CloseRequiresConfirmation>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    let Some(settings) = settings else {
+        return;
+    };
+    let settings_changed = settings.is_changed() || settings.is_added();
+    if !settings_changed && added_terminals.is_empty() {
+        return;
+    }
+    if settings.confirm_close {
+        for entity in &unconfirmed {
+            commands
+                .entity(entity)
+                .insert(vmux_layout::CloseRequiresConfirmation);
+        }
+    } else {
+        for entity in &confirmed {
+            commands
+                .entity(entity)
+                .remove::<vmux_layout::CloseRequiresConfirmation>();
+        }
     }
 }
 

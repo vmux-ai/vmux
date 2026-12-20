@@ -1,12 +1,22 @@
 use super::*;
+use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
+struct TestLayoutSettings {
+    radius: f32,
+}
+
+impl SettingsSection for TestLayoutSettings {
+    const KEY: Option<&'static str> = Some("layout");
+}
 
 fn test_registry() -> SettingsRegistry {
     let mut app = App::new();
     app.add_plugins((
         SettingsSectionPlugin::<GeneralSettings>::default(),
         SettingsSectionPlugin::<AppearanceSettings>::default(),
-        SettingsSectionPlugin::<vmux_layout::settings::LayoutSettings>::default(),
+        SettingsSectionPlugin::<TestLayoutSettings>::default(),
     ));
     app.world().resource::<SettingsRegistry>().clone()
 }

@@ -213,7 +213,7 @@ fn drain(
         &Generation<VaultNamespace>,
     )>,
     mut subscribers: OperationSubscribers,
-    mut stack_requests: MessageWriter<vmux_layout::stack::OpenRequest>,
+    mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -238,9 +238,9 @@ fn drain(
                     .as_ref()
                     .is_some_and(|o| o.operation_id == context.operation_id)
             {
-                stack_requests.write(vmux_layout::stack::OpenRequest {
+                stack_requests.write(vmux_ecs::OpenRequest {
                     url: Some(progress.url.clone()),
-                    policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
+                    policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                 });
                 super::SubscriberState(&mut subscriber).authorize(context.operation_id, progress);
             }
@@ -509,7 +509,7 @@ mod tests {
         };
         let mut app = App::new();
         app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
-            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_message::<vmux_ecs::OpenRequest>()
             .add_plugins((
                 crate::host::key::KeyAuthorityPlugin,
                 crate::host::sync::SyncPlugin,
@@ -568,7 +568,7 @@ mod tests {
         let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
         let mut app = App::new();
         app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
-            .add_message::<vmux_layout::stack::OpenRequest>()
+            .add_message::<vmux_ecs::OpenRequest>()
             .add_systems(Update, drain);
         let namespace = app
             .world_mut()

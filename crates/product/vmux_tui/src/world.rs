@@ -21,7 +21,7 @@ use vmux_ecs::{
 use vmux_history::LastActivatedAt;
 use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
 use vmux_layout::presentation::Retiring;
-use vmux_layout::settings::{ConfirmCloseSettings, LayoutSettings};
+use vmux_layout::settings::LayoutSettings;
 use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId};
 use vmux_layout::stack::{
     ActiveTabParam, CloseRequest as StackCloseRequest, CloseStackReason, CloseStackRequest,
@@ -204,9 +204,9 @@ fn bind_projects_root(
     }
 }
 
-fn keep_confirm_disabled(mut confirm: ResMut<ConfirmCloseSettings>) {
-    if confirm.enabled {
-        confirm.enabled = false;
+fn keep_confirm_disabled(mut terminal: ResMut<TerminalSettings>) {
+    if terminal.confirm_close {
+        terminal.confirm_close = false;
     }
 }
 
@@ -346,7 +346,6 @@ fn apply_config(
     mut terminal_settings: ResMut<TerminalSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
     mut startup_url: ResMut<GlobalStartupUrl>,
-    mut confirm: ResMut<ConfirmCloseSettings>,
     mut appearance: Query<&mut SystemAppearance>,
     restores: Query<&WorkspaceRestore>,
     mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
@@ -391,7 +390,7 @@ fn apply_config(
             }
         }
     }
-    confirm.enabled = false;
+    terminal_settings.confirm_close = false;
     let detected = if TuiFs::is_macos_dark_mode() {
         ResolvedScheme::Dark
     } else {

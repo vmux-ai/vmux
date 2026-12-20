@@ -4,8 +4,8 @@ use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
+use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};
-use vmux_layout::AgentPaneDirection;
 use vmux_layout::placement::{PlacementCommitSet, PlacementPlugin};
 
 use crate::launch::TerminalLaunch;

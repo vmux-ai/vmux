@@ -1,4 +1,12 @@
 (
+    commands: [
+        (
+            id: "bookmark_new_folder",
+            label: "New Folder",
+            group: "Bookmark",
+            hidden: true,
+        ),
+    ],
     tools: [
             (
                 name: "bookmark_list",

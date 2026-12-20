@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentRequest, AgentRequestId, ProcessId};
+use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
-use vmux_layout::AgentPaneDirection;
 use vmux_layout::pane::{Pane, SpawnSeq};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;

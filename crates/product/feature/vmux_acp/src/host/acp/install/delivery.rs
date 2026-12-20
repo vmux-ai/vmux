@@ -6,8 +6,8 @@ use bevy_ecs::prelude::{
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{Cwd, ProcessAnchor};
-use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
+use vmux_setting::DefaultShell;
 
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;

@@ -4,8 +4,6 @@ use vmux_api::PageIcon;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{Bookmark, BookmarkOrder, Collapsed, Folder, PageMetadata, Pin, Uuid};
 
-use crate::stack::Stack;
-
 use super::super::{
     AddRequest, CreateFolderRequest, MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest,
     PinUrlRequest, RemoveFolderRequest, RemoveRequest, RenameRequest, ReorderPinRequest,
@@ -143,15 +141,12 @@ fn live_page_icon_replaces_the_bookmark_icon_without_renaming_it() {
             },
         ))
         .id();
-    app.world_mut().spawn((
-        Stack::default(),
-        PageMetadata {
-            title: "Live title".into(),
-            url: "https://a.test".into(),
-            icon: PageIcon::Favicon("https://a.test/favicon.ico".into()),
-            bg_color: None,
-        },
-    ));
+    app.world_mut().spawn(PageMetadata {
+        title: "Live title".into(),
+        url: "https://a.test".into(),
+        icon: PageIcon::Favicon("https://a.test/favicon.ico".into()),
+        bg_color: None,
+    });
 
     app.update();
 
@@ -178,15 +173,12 @@ fn live_page_title_replaces_a_seeded_url_title() {
             },
         ))
         .id();
-    app.world_mut().spawn((
-        Stack::default(),
-        PageMetadata {
-            title: "History".into(),
-            url: "vmux://history/".into(),
-            icon: PageIcon::Favicon("vmux://history/assets/favicons/history.svg".into()),
-            bg_color: None,
-        },
-    ));
+    app.world_mut().spawn(PageMetadata {
+        title: "History".into(),
+        url: "vmux://history/".into(),
+        icon: PageIcon::Favicon("vmux://history/assets/favicons/history.svg".into()),
+        bg_color: None,
+    });
 
     app.update();
 
@@ -254,15 +246,12 @@ fn live_page_without_an_icon_keeps_the_bookmark_stable_while_loading() {
             },
         ))
         .id();
-    app.world_mut().spawn((
-        Stack::default(),
-        PageMetadata {
-            title: "A".into(),
-            url: "https://a.test".into(),
-            icon: PageIcon::None,
-            bg_color: None,
-        },
-    ));
+    app.world_mut().spawn(PageMetadata {
+        title: "A".into(),
+        url: "https://a.test".into(),
+        icon: PageIcon::None,
+        bg_color: None,
+    });
 
     app.update();
 

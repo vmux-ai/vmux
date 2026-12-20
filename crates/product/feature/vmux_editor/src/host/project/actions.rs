@@ -42,7 +42,7 @@ fn open_context(
     workspace: vmux_layout::page_context::Context,
     space: vmux_layout::space::FocusedSpace,
     mut opens: MessageWriter<vmux_layout::stack::OpenRequest>,
-    mut tabs_open: MessageWriter<vmux_layout::NewTabRequest>,
+    mut tabs_open: MessageWriter<vmux_ecs::NewTabRequest>,
 ) {
     let mut directory = space.startup_dir().map(PathBuf::from);
     let mut project = None;
@@ -68,7 +68,7 @@ fn open_context(
         url = current;
     }
     if request.open == Some(vmux_api::open_target::OpenTarget::InNewTab) {
-        tabs_open.write(vmux_layout::NewTabRequest {
+        tabs_open.write(vmux_ecs::NewTabRequest {
             url,
             pending_prompt: None,
         });

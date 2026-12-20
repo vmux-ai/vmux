@@ -8,7 +8,7 @@ pub use vmux_ecs::event::FileViewModeRequest;
 use vmux_ecs::event::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_layout::settings::MonospaceFont;
+use vmux_setting::MonospaceFont;
 use vmux_setting::SettingsSaveRequest;
 
 use crate::EditorSettings;

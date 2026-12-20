@@ -14,7 +14,8 @@ use crate::hosted_page::StackSurface;
 use crate::side_sheet::{SideSheetSections, SideSheetSectionsExpanded};
 use crate::state::LayoutUiState;
 
-use super::{LayoutUiProjectionSet, PaneTreeProjection, ProjectProjection, TeamProjection};
+use super::{LayoutUiProjectionSet, PaneTreeProjection, ProjectProjection};
+use vmux_ecs::team::TeamProjection;
 
 pub(super) struct ActiveSessionPlugin;
 

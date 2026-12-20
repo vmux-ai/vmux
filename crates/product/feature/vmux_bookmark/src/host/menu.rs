@@ -1,3 +1,7 @@
+use super::{
+    AddRequest, BookmarkMenuKind, MoveFolderRequest, MoveRequest, PinRequest, RemoveFolderRequest,
+    RemoveRequest, ShowBookmarkMenuRequest, ToggleFolderRequest, UnpinRequest,
+};
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{NonSendMarker, SystemParam};
 use bevy::prelude::*;
@@ -6,12 +10,9 @@ use dispatch::{BookmarkMenuDispatchPlugin, BookmarkMenuMessage};
 use prompt::{BookmarkMenuInputPlugin, NewFolderInputRequest, RenameInputRequest};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::collections::HashSet;
-use vmux_ecs::{Bookmark, Collapsed, Folder, PageMetadata, Pin, Uuid};
-use vmux_layout::bookmark::{
-    AddRequest, BookmarkMenuKind, MoveFolderRequest, MoveRequest, PinRequest, RemoveFolderRequest,
-    RemoveRequest, ShowBookmarkMenuRequest, ToggleFolderRequest, UnpinRequest,
+use vmux_ecs::{
+    Active, Bookmark, Collapsed, Folder, OpenPolicy, OpenRequest, PageMetadata, Pin, Uuid,
 };
-use vmux_layout::stack::OpenRequest;
 use vmux_menu::{ContextMenu, Entry, Separator};
 use vmux_ui::i18n::{Locale, TranslationValue};
 
@@ -22,12 +23,8 @@ pub(super) struct BookmarkMenuPlugin;
 
 impl Plugin for BookmarkMenuPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            vmux_layout::LayoutContractPlugin,
-            BookmarkMenuInputPlugin,
-            BookmarkMenuDispatchPlugin,
-        ))
-        .add_systems(Update, show);
+        app.add_plugins((BookmarkMenuInputPlugin, BookmarkMenuDispatchPlugin))
+            .add_systems(Update, show);
     }
 }
 
@@ -57,7 +54,6 @@ type BookmarkMenuEntries<'w, 's> = Query<
 
 #[derive(SystemParam)]
 struct BookmarkMenuBuilder<'w, 's> {
-    focused: vmux_layout::window::FocusedWindow<'w, 's>,
     entries: BookmarkMenuEntries<'w, 's>,
     settings: Res<'w, vmux_setting::AppearanceSettings>,
     context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
@@ -83,7 +79,7 @@ impl BookmarkMenuBuilder<'_, '_> {
             ChildOf(menu),
             BookmarkMenuMessage(OpenRequest {
                 url: Some(metadata.url.clone()),
-                policy: vmux_layout::stack::OpenPolicy::FocusExact,
+                policy: OpenPolicy::FocusExact,
             }),
         ));
         self.commands.spawn((
@@ -122,7 +118,7 @@ impl BookmarkMenuBuilder<'_, '_> {
                 }),
             ));
         }
-        for folder in BookmarkMenuBuilder::folder_choices(folders) {
+        for folder in FolderMenuRow::choices(folders) {
             if parent.is_some_and(|parent| parent.parent() == folder.entity) {
                 continue;
             }
@@ -244,9 +240,9 @@ impl BookmarkMenuBuilder<'_, '_> {
                 }),
             ));
         }
-        for folder in BookmarkMenuBuilder::folder_choices(folders) {
+        for folder in FolderMenuRow::choices(folders) {
             if folder.entity == entity
-                || BookmarkMenuBuilder::is_descendant(folder.entity, entity, folders)
+                || FolderMenuRow::is_descendant(folder.entity, entity, folders)
             {
                 continue;
             }
@@ -293,15 +289,17 @@ impl BookmarkMenuBuilder<'_, '_> {
         }
         folders
     }
+}
 
-    fn folder_choices(folders: &[FolderMenuRow]) -> Vec<FolderChoice> {
+impl FolderMenuRow {
+    fn choices(folders: &[Self]) -> Vec<FolderChoice> {
         let mut choices = Vec::new();
-        Self::append_folder_choices(folders, None, "", &mut HashSet::new(), &mut choices);
+        Self::append_choices(folders, None, "", &mut HashSet::new(), &mut choices);
         choices
     }
 
-    fn append_folder_choices(
-        folders: &[FolderMenuRow],
+    fn append_choices(
+        folders: &[Self],
         parent: Option<Entity>,
         prefix: &str,
         visited: &mut HashSet<Entity>,
@@ -321,11 +319,11 @@ impl BookmarkMenuBuilder<'_, '_> {
                 uuid: folder.uuid.clone(),
                 label: label.clone(),
             });
-            Self::append_folder_choices(folders, Some(folder.entity), &label, visited, choices);
+            Self::append_choices(folders, Some(folder.entity), &label, visited, choices);
         }
     }
 
-    fn is_descendant(candidate: Entity, ancestor: Entity, folders: &[FolderMenuRow]) -> bool {
+    fn is_descendant(candidate: Entity, ancestor: Entity, folders: &[Self]) -> bool {
         let mut current = Some(candidate);
         let mut visited = HashSet::new();
         while let Some(entity) = current {
@@ -376,7 +374,7 @@ impl SimpleBookmarkMenu<'_, '_> {
             ChildOf(menu),
             BookmarkMenuMessage(OpenRequest {
                 url: Some(metadata.url.clone()),
-                policy: vmux_layout::stack::OpenPolicy::FocusExact,
+                policy: OpenPolicy::FocusExact,
             }),
         ));
         self.commands.spawn((
@@ -402,6 +400,7 @@ impl SimpleBookmarkMenu<'_, '_> {
 fn show(
     _non_send: NonSendMarker,
     mut reader: MessageReader<ShowBookmarkMenuRequest>,
+    windows: Query<(Entity, &Window, Has<Active>), Without<vmux_ecs::TuiWindow>>,
     mut builder: BookmarkMenuBuilder,
     mut simple: SimpleBookmarkMenu,
 ) {
@@ -409,7 +408,21 @@ fn show(
         return;
     };
 
-    let Some(window_entity) = builder.focused.entity() else {
+    let Some(window_entity) = windows
+        .iter()
+        .find_map(|(entity, window, _)| (window.visible && window.focused).then_some(entity))
+        .or_else(|| {
+            windows
+                .iter()
+                .find_map(|(entity, window, active)| (active && window.visible).then_some(entity))
+        })
+        .or_else(|| {
+            windows
+                .iter()
+                .find_map(|(entity, window, _)| window.visible.then_some(entity))
+        })
+        .or_else(|| windows.iter().next().map(|(entity, _, _)| entity))
+    else {
         return;
     };
     let view_ptr = WINIT_WINDOWS.with_borrow(|windows| {

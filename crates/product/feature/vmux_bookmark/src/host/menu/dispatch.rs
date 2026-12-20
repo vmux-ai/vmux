@@ -1,10 +1,10 @@
-use super::prompt::{NewFolderInputRequest, RenameInputRequest};
-use bevy::prelude::*;
-use vmux_layout::bookmark::{
+use super::super::{
     AddRequest, MoveFolderRequest, MoveRequest, PinRequest, RemoveFolderRequest, RemoveRequest,
     ToggleFolderRequest, UnpinRequest,
 };
-use vmux_layout::stack::OpenRequest;
+use super::prompt::{NewFolderInputRequest, RenameInputRequest};
+use bevy::prelude::*;
+use vmux_ecs::OpenRequest;
 use vmux_menu::{MenuSet, Selection};
 
 pub(super) struct BookmarkMenuDispatchPlugin;

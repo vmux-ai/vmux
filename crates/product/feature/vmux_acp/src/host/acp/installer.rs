@@ -5,8 +5,8 @@ use vmux_artifact::archive::ArchiveKind;
 use vmux_artifact::package_path::PackagePath;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
-use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, SessionId};
+use vmux_setting::DefaultShell;
 
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpInstallRequest, AcpInstallWaiter, AcpLaunch, InstallState};

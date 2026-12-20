@@ -3,11 +3,11 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId, ProcessId};
 use vmux_api::terminal::CursorStyle;
+use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
 };
 use vmux_ecs::profile::ProjectsDirectory;
-use vmux_layout::AgentPaneDirection;
 use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter};
 use vmux_layout::placement::PlaceStackRequest;
 use vmux_space::WorkspaceCwd;

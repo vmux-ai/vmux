@@ -13,7 +13,8 @@ use crate::event::{HeaderState, StackNavigationState};
 use crate::hosted_page::StackSurface;
 use crate::state::LayoutUiState;
 
-use super::{BookmarkProjection, LayoutUiProjectionSet, StackProjection, TeamProjection};
+use super::{BookmarkProjection, LayoutUiProjectionSet, StackProjection};
+use vmux_ecs::team::TeamProjection;
 
 pub(super) struct HeaderPlugin;
 

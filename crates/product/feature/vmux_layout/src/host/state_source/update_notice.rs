@@ -1,11 +1,10 @@
 use bevy::prelude::*;
-use vmux_ecs::UiStateWrite;
+use vmux_ecs::{UiStateWrite, UpdateStage, UpdateState};
 
 use crate::cef::LayoutCef;
 use crate::event::{UpdateCleared, UpdateProgress, UpdateReady};
 use crate::projection::LayoutUiProjectionSet;
 use crate::state::LayoutUiState;
-use crate::{UpdateStage, UpdateState};
 
 use super::{FocusedLayout, LayoutDelivery};
 
@@ -73,7 +72,7 @@ fn push(
     let unchanged = receipts
         .get(cef_e)
         .is_ok_and(|previous| UpdateNoticeReceiptOps(previous).matches(&state));
-    if unchanged && (!page_ready_changed || crate::UpdateStateOps(&state).is_idle()) {
+    if unchanged && (!page_ready_changed || state.stage == UpdateStage::Idle) {
         return;
     }
     match state.stage {
