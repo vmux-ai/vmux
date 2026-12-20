@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
+use vmux_i18n::translate;
 use vmux_session::host::{SessionManagerView, SessionView, SetupView};
-use vmux_ui::i18n::translate;
 
 use super::PageOpener;
 

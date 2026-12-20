@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use vmux_command::ResolvedLocale;
-use vmux_ui::i18n::{Locale, TranslationValue};
+use vmux_i18n::{Locale, TranslationValue};
 
 #[cfg(target_os = "macos")]
 use objc2::MainThreadMarker;

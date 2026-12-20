@@ -1,0 +1,28 @@
+[package]
+name = "vmux_i18n"
+description = "Fluent localization and locale catalog runtime for Vmux Framework"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["i18n", "fluent", "l10n", "localization", "vmux"]
+categories = ["internationalization"]
+
+[features]
+default = []
+product = ["dep:vmux_api", "vmux_api/product"]
+
+[dependencies]
+fluent-bundle = { workspace = true }
+sys-locale = { workspace = true }
+tracing = "0.1"
+unic-langid = { workspace = true }
+vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true
