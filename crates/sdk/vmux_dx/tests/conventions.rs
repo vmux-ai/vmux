@@ -26,6 +26,8 @@ mod dx_isolation;
 mod file_size;
 #[path = "conventions/free_fn_debt.rs"]
 mod free_fn_debt;
+#[path = "conventions/inventory_registries.rs"]
+mod inventory_registries;
 #[path = "conventions/layout_boundaries.rs"]
 mod layout_boundaries;
 #[path = "conventions/non_driver_impl.rs"]
