@@ -4,7 +4,7 @@
 use vmux_ecs::page::PageManifestOps;
 
 #[cfg(feature = "host")]
-use bevy::{ecs::relationship::Relationship, ecs::system::Commands, prelude::*};
+use bevy::prelude::*;
 #[cfg(feature = "host")]
 use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
 #[cfg(feature = "host")]
@@ -36,20 +36,15 @@ pub use popup::{
     PopupBounds, PopupHideRequest, PopupPresented, PopupScriptRequest, PopupWebviewsPlugin,
 };
 #[cfg(feature = "host")]
+pub use schedule::BrowserSchedulePlugin;
+#[cfg(feature = "host")]
 pub use settings::{
     AutoRejectCookiesSetting, BrowserSettings, BrowserSettingsPlugin, SearchEngineSetting,
 };
 #[cfg(feature = "tool")]
 pub use tool::BrowserToolPlugin;
 #[cfg(feature = "host")]
-use vmux_command::{PendingCommandBarReveal, ReadCommandRequests};
-#[cfg(feature = "host")]
-use vmux_ecs::{
-    PageOpenSet, UiIpcEventPlugin, UiIpcSet,
-    page::{PageManifest, PageReady},
-};
-#[cfg(feature = "host")]
-use vmux_layout::PendingWebviewReveal;
+use vmux_ecs::{UiIpcEventPlugin, page::PageManifest};
 #[cfg(feature = "host")]
 use vmux_layout::event::{
     HeaderAddressFocusRequest, HeaderBackRequest, HeaderForwardRequest,
@@ -131,6 +126,8 @@ mod platform_fallback;
 mod popup;
 #[cfg(feature = "host")]
 mod present;
+#[cfg(feature = "host")]
+mod schedule;
 #[cfg(feature = "host")]
 mod scroll;
 #[cfg(feature = "host")]
@@ -244,37 +241,17 @@ impl BrowserPlugin {
         }
         routes
     }
-
-    pub fn configure_schedule(app: &mut App) -> &mut App {
-        app.configure_sets(
-            Update,
-            BrowserSystemSet::SyncCefBackend.before(CefSystems::CreateAndResize),
-        )
-        .add_systems(
-            Update,
-            sync_cef_backend
-                .in_set(BrowserSystemSet::SyncCefBackend)
-                .after(PageOpenSet::Fallback)
-                .after(BrowserSystemSet::SpawnPopupStacks),
-        )
-        .configure_sets(
-            Update,
-            bevy_cef::prelude::UiEventSystems::Flush
-                .before(ReadCommandRequests)
-                .before(PageOpenSet::ResolveTarget),
-        )
-        .configure_sets(
-            Update,
-            CefSystems::CreateAndResize.after(ReadCommandRequests),
-        )
-    }
 }
 
 #[cfg(feature = "host")]
 impl bevy::prelude::Plugin for BrowserPlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
-        let startup_appearance = vmux_setting::AppearanceSettings::from_disk();
-        let startup_locale = appearance::BrowserLocale::requested(&startup_appearance.locale);
+        let startup_locale_raw = app
+            .world()
+            .get_resource::<vmux_setting::AppearanceSettings>()
+            .map(|appearance| appearance.locale.as_str())
+            .unwrap_or("system");
+        let startup_locale = appearance::BrowserLocale::requested(startup_locale_raw);
         let startup_accept_language_list = startup_locale.accept_language_list();
         app.add_plugins((
             BrowserSettingsPlugin,
@@ -302,13 +279,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .iter(app.world())
             .map(|origin| origin.0.to_string())
             .collect();
-        Self::configure_schedule(app)
-            .configure_sets(
-                Update,
-                UiIpcSet::Dispatch
-                    .before(ReadCommandRequests)
-                    .before(PageOpenSet::ResolveTarget),
-            )
+        app.add_plugins(BrowserSchedulePlugin)
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
             .add_message::<WebviewLoadCompleted>()
@@ -400,70 +371,6 @@ fn sync_embedded_page_config(
         *current = next.clone();
     }
     bevy_cef::core::prelude::try_set_cef_embedded_page_config(next);
-}
-
-#[cfg(feature = "host")]
-fn sync_cef_backend(
-    browser_entities: Query<Entity, With<Browser>>,
-    webviews: Query<
-        (Entity, Has<WebviewNativeOverlay>, Has<WebviewWindowed>),
-        (With<Browser>, With<WebviewSource>),
-    >,
-    child_of: Query<&ChildOf>,
-    host_windows: Query<&HostWindow>,
-    mut browsers: NonSendMut<Browsers>,
-    mut commands: Commands,
-) {
-    let mut moved = Vec::new();
-    for entity in &browser_entities {
-        let mut current = entity;
-        let mut inherited = None;
-        while let Ok(parent) = child_of.get(current).map(Relationship::get) {
-            if let Ok(host) = host_windows.get(parent) {
-                inherited = Some(*host);
-                break;
-            }
-            current = parent;
-        }
-        let Some(inherited) = inherited else {
-            continue;
-        };
-        if host_windows.get(entity).ok() != Some(&inherited) {
-            commands.entity(entity).insert(inherited);
-            moved.push(entity);
-        }
-    }
-
-    let mut recreate = Vec::new();
-    for (entity, native_overlay, _) in &webviews {
-        let stale_backend = browsers
-            .is_windowed(&entity)
-            .is_some_and(|windowed| !windowed);
-        let stale_overlay = browsers.has_browser(entity) && native_overlay;
-        if stale_backend || stale_overlay || moved.contains(&entity) {
-            recreate.push(entity);
-        }
-    }
-    for entity in &recreate {
-        browsers.close(entity);
-    }
-    for (entity, native_overlay, windowed) in &webviews {
-        let needs_recreate = recreate.contains(&entity);
-        let settled = windowed && !native_overlay && !needs_recreate;
-        if settled {
-            continue;
-        }
-        let mut entity = commands.entity(entity);
-        entity
-            .insert(WebviewWindowed)
-            .remove::<WebviewNativeOverlay>();
-        if needs_recreate {
-            entity
-                .remove::<PageReady>()
-                .remove::<PendingWebviewReveal>()
-                .remove::<PendingCommandBarReveal>();
-        }
-    }
 }
 
 #[cfg(all(test, feature = "host"))]

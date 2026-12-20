@@ -71,14 +71,6 @@ impl SettingsSection for AppearanceSettings {
     const KEY: Option<&'static str> = Some("appearance");
 }
 
-impl AppearanceSettings {
-    pub fn from_disk() -> Self {
-        let path = vmux_ecs::profile::ProfilePaths::current().settings();
-        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 4 * 1024 * 1024)
-            .map_or_else(|_| Self::default(), |source| Self::from_ron(&source))
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, bevy_ecs::prelude::Resource)]
 pub struct DefaultShell(pub String);
 

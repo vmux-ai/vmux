@@ -151,14 +151,14 @@ mod tests {
                         .build(),
                 )
                 .add_message::<HideAllWindowsRequest>()
-                .add_plugins(WindowPlugin);
-            vmux_browser::BrowserPlugin::configure_schedule(&mut app).add_systems(
-                Update,
-                (
-                    ui_event_flush_probe.in_set(bevy_cef::prelude::UiEventSystems::Flush),
-                    cef_create_probe.in_set(bevy_cef::prelude::CefSystems::CreateAndResize),
-                ),
-            );
+                .add_plugins((WindowPlugin, vmux_browser::BrowserSchedulePlugin))
+                .add_systems(
+                    Update,
+                    (
+                        ui_event_flush_probe.in_set(bevy_cef::prelude::UiEventSystems::Flush),
+                        cef_create_probe.in_set(bevy_cef::prelude::CefSystems::CreateAndResize),
+                    ),
+                );
             for label in [
                 ScheduleLabel::intern(&First),
                 ScheduleLabel::intern(&PreUpdate),

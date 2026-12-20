@@ -119,7 +119,6 @@ crates/product/vmux_browser/src/host/agent/queries.rs -> vmux_tool::ToolQueryRou
 crates/product/vmux_browser/src/host/authentication.rs -> vmux_input::KeyboardContextSet
 crates/product/vmux_browser/src/host_focus.rs -> vmux_input::KeyboardContextSet
 crates/product/vmux_browser/src/input.rs -> vmux_input::PointerSet
-crates/product/vmux_browser/src/lib.rs -> vmux_command::ReadCommandRequests
 crates/product/vmux_browser/src/native_bridge/history.rs -> vmux_input::WheelInputSet
 crates/product/vmux_browser/src/native_bridge/history.rs -> vmux_layout::NativePresentationSet
 crates/product/vmux_browser/src/navigation.rs -> vmux_command::ReadCommandRequests

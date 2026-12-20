@@ -185,7 +185,6 @@ crates/product/vmux_browser/src/page_read.rs|PageReadPlugin|TimePlugin
 crates/product/vmux_browser/src/page_wait.rs|PageWaitPlugin|TimePlugin
 crates/product/vmux_browser/src/snapshot/pending_nav.rs|PendingNavPlugin|TimePlugin
 crates/product/vmux_browser/src/state.rs|StatePlugin|LayoutStateSourcePlugin
-crates/product/vmux_browser/src/state.rs|StatePlugin|SpaceProjectProjectionPlugin
 crates/product/vmux_mcp/src/protocol.rs|McpPlugin|ToolRegistryPlugin
 crates/sdk/vmux_dx/src/storage_runtime.rs|StorageRuntimePlugin|OperationPlugin
 crates/sdk/vmux_ecs/src/agent/routing.rs|AgentRequestRoutePlugin<T>|AgentRequestDispatchPlugin
