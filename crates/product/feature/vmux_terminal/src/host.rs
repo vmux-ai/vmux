@@ -1,10 +1,12 @@
 pub use agent::{AgentNewTerminalTab, AgentRunShell, AgentShellMode, AgentTerminalSend};
 pub use agent_run::{AgentRun, AgentRunWithPlacementOverride, PlacementMode};
+pub use command::PipePaneRequest;
 pub use component::{
     AgentRunTerminal, ProcessExited, PtyExited, RetainOnProcessExit, Terminal,
     TerminalUiStateUpdates,
 };
 pub use contract::TerminalContractPlugin;
+pub use pipe_pane::PipePaneState;
 pub use plugin::{
     AwaitingProcessCreated, CommandLifecycleEvent, DetachOnRemove, OscTitleChanged,
     PendingServiceCreate, ProcessExitedEvent, ReattachedTerminalBundle, RestartPty,
@@ -28,6 +30,7 @@ pub(crate) mod launch;
 mod loading;
 mod mouse;
 pub(crate) mod pid;
+mod pipe_pane;
 pub(crate) mod plugin;
 mod process_control;
 pub(crate) mod process_monitor;

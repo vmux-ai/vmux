@@ -3,10 +3,13 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 pub use command::{
-    CloseRequest, CreateRequest, FocusRequest, MoveRequest, OpenRequest, TabCommandPlugin, TabFocus,
+    ChooseTreeRequest, CloseRequest, CreateRequest, FindWindowRequest, FocusRequest, MoveRequest,
+    OpenRequest, RenameTabRequest, TabCommandPlugin, TabFocus,
 };
 use input::TabInputPlugin;
 use moonshine_save::prelude::*;
+use picker::TabPickerPlugin;
+pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
 use vmux_ecs::Order;
 use vmux_ecs::launcher::LauncherDismissRequest;
 use vmux_ecs::store::StoreAppExt;
@@ -18,6 +21,7 @@ use super::{command::LayoutRequestSet, target::SiblingDirection};
 
 mod command;
 mod input;
+mod picker;
 #[cfg(test)]
 mod tests;
 
@@ -32,8 +36,9 @@ pub struct TabPlugin;
 
 impl Plugin for TabPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((TabCommandPlugin, TabInputPlugin))
+        app.add_plugins((TabCommandPlugin, TabInputPlugin, TabPickerPlugin))
             .register_stored::<Tab>()
+            .register_stored::<TabCustomName>()
             .register_type::<Option<String>>()
             .register_stored::<TabWorkspace>()
             .register_stored::<TabWorktree>()
@@ -56,7 +61,7 @@ impl Plugin for TabPlugin {
             .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
             .add_systems(
                 Update,
-                (close, focus, shift, new)
+                (close, focus, shift, rename, new)
                     .chain()
                     .in_set(TabHandleSet::Manage),
             )
@@ -163,6 +168,12 @@ pub struct TabWorktreeUnavailable {
 #[type_path = "vmux_desktop::layout::tab"]
 #[require(Save)]
 pub struct TabDirDecided;
+
+#[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::layout::tab"]
+#[require(Save)]
+pub struct TabCustomName;
 
 #[derive(SystemParam)]
 pub struct TabHierarchy<'w, 's> {
@@ -417,6 +428,43 @@ fn shift(
         };
         if let Some((left, right)) = pair {
             order.swap(parent, children, &positions, left, right);
+        }
+    }
+}
+
+fn rename(
+    mut requests: MessageReader<RenameTabRequest>,
+    active_tab: crate::stack::ActiveTabParam,
+    mut tabs: Query<&mut Tab, Without<crate::presentation::Retiring>>,
+    mut prompts: MessageWriter<RenameTabPromptRequest>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        let target = request
+            .tab
+            .as_deref()
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .and_then(Entity::try_from_bits)
+            .filter(|entity| tabs.contains(*entity))
+            .or_else(|| active_tab.get());
+        let Some(entity) = target else {
+            continue;
+        };
+        let Ok(mut tab) = tabs.get_mut(entity) else {
+            continue;
+        };
+        match request.name.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => {
+                tab.name = name.to_string();
+                commands.entity(entity).insert(TabCustomName);
+            }
+            None => {
+                prompts.write(RenameTabPromptRequest {
+                    tab: entity,
+                    current_name: tab.name.clone(),
+                });
+            }
+            _ => {}
         }
     }
 }

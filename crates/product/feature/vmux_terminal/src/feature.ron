@@ -409,6 +409,7 @@
                     "cursor_blink",
                     "startup_dir",
                     "confirm_close",
+                    "remain_on_exit",
                 ],
             ),
             (path: "terminal.shell", label: Some("schema-shell")),
@@ -443,6 +444,11 @@
                 path: "terminal.confirm_close",
                 label: Some("schema-confirm-close"),
                 hint: Some("schema-confirm-close-detail"),
+            ),
+            (
+                path: "terminal.remain_on_exit",
+                label: Some("schema-remain-on-exit"),
+                hint: Some("schema-remain-on-exit-detail"),
             ),
             (path: "terminal.default_theme", omit: true),
             (path: "terminal.themes", omit: true),
@@ -618,6 +624,17 @@
                 label: "Send Prefix Key",
                 group: "Terminal",
                 shortcuts: [(shortcut: Chord("Ctrl+b, Ctrl+b"), when: None)],
+            ),
+            (
+                id: "respawn_pane",
+                label: "Respawn Pane",
+                group: "Terminal",
+                mcp: Some((description: "Respawn Pane", allow_agent: true)),
+            ),
+            (
+                id: "pipe_pane",
+                label: "Pipe Pane Output",
+                group: "Terminal",
             ),
             (
                 id: "service_open",

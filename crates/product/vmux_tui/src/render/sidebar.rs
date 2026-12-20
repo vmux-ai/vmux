@@ -173,6 +173,7 @@ mod sanitize_tests {
             &ui,
             std::slice::from_ref(&pane),
             false,
+            false,
             theme,
         );
         FrameRenderer::draw_boxed_pane(&mut out, &pane, theme);
@@ -272,6 +273,7 @@ mod sanitize_tests {
             &ui,
             std::slice::from_ref(&pane),
             false,
+            false,
             theme,
         );
         assert!(bar_out.contains("Claude Code"), "{bar_out}");
@@ -296,6 +298,7 @@ mod sanitize_tests {
             },
             &ui,
             std::slice::from_ref(&temp_pane),
+            false,
             false,
             theme,
         );

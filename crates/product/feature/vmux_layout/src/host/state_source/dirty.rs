@@ -14,7 +14,7 @@ use vmux_history::LastActivatedAt;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::page_slot::Current;
-use crate::pane::{Pane, PaneSplit, SideSheetCardCollapsed, Zoomed};
+use crate::pane::{Pane, PaneSplit, SideSheetCardCollapsed, SynchronizePanes, Zoomed};
 use crate::presentation::Retiring;
 use crate::settings::LayoutSettings;
 use crate::side_sheet::{SideSheet, SideSheetPosition, SideSheetSectionsExpanded};
@@ -127,6 +127,7 @@ type LayoutMarkerChanged = Or<(
         Changed<UrlBarHidden>,
         Changed<ZenPeek>,
         Changed<Retiring>,
+        Changed<SynchronizePanes>,
     )>,
 )>;
 
@@ -200,6 +201,7 @@ struct PageStateRemovals<'w, 's> {
     pane: RemovedComponents<'w, 's, Pane>,
     pane_split: RemovedComponents<'w, 's, PaneSplit>,
     zoomed: RemovedComponents<'w, 's, Zoomed>,
+    sync_panes: RemovedComponents<'w, 's, SynchronizePanes>,
     space: RemovedComponents<'w, 's, Space>,
     space_id: RemovedComponents<'w, 's, SpaceId>,
     current_space: RemovedComponents<'w, 's, CurrentSpace>,
@@ -264,6 +266,7 @@ impl PageStateRemovals<'_, '_> {
         state |= self.pane.read().count() > 0;
         state |= self.pane_split.read().count() > 0;
         state |= self.zoomed.read().count() > 0;
+        state |= self.sync_panes.read().count() > 0;
         state |= self.space.read().count() > 0;
         state |= self.space_id.read().count() > 0;
         state |= self.current_space.read().count() > 0;

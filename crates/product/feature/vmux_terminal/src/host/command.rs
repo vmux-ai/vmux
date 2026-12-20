@@ -22,6 +22,16 @@ pub(super) struct CopyModeRequest;
 #[derive(bevy::prelude::Message)]
 pub(super) struct SendPrefixRequest;
 
+#[vmux_command::command("respawn_pane")]
+#[derive(bevy::prelude::Message)]
+pub(super) struct RespawnPaneRequest;
+
+#[vmux_command::command("pipe_pane")]
+#[derive(bevy::prelude::Message, Clone, Debug, PartialEq, Eq)]
+pub struct PipePaneRequest {
+    pub path: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,6 +57,7 @@ mod tests {
                     || TerminalPrevRequest::try_from(&invocation).is_ok()
                     || TerminalClearRequest::try_from(&invocation).is_ok()
                     || CopyModeRequest::try_from(&invocation).is_ok()
+                    || RespawnPaneRequest::try_from(&invocation).is_ok()
             })
             .collect::<Vec<_>>();
 
@@ -61,6 +72,7 @@ mod tests {
                 "terminal_prev",
                 "terminal_clear",
                 "terminal_copy_mode",
+                "respawn_pane",
             ],
         );
         for tool in tools {
@@ -70,7 +82,8 @@ mod tests {
                 || TerminalNextRequest::try_from(&invocation).is_ok()
                 || TerminalPrevRequest::try_from(&invocation).is_ok()
                 || TerminalClearRequest::try_from(&invocation).is_ok()
-                || CopyModeRequest::try_from(&invocation).is_ok();
+                || CopyModeRequest::try_from(&invocation).is_ok()
+                || RespawnPaneRequest::try_from(&invocation).is_ok();
             assert!(dispatches);
         }
     }

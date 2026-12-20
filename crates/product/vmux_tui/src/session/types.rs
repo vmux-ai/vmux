@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -166,6 +166,24 @@ pub(crate) struct CommandPromptModal {
     pub error: Option<String>,
 }
 
+#[derive(Component, Clone, Debug, Default)]
+pub(crate) struct TreePickerModal {
+    pub selected: usize,
+    pub collapsed: HashSet<Entity>,
+}
+
+#[derive(Component, Clone, Debug, Default)]
+pub(crate) struct FindWindowModal {
+    pub query: String,
+    pub selected: usize,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct RenameTabModal {
+    pub tab: Entity,
+    pub draft: String,
+}
+
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
     pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
@@ -276,6 +294,59 @@ impl TuiModals<'_, '_> {
             self.commands.entity(entity).try_despawn();
         }
         self.commands.spawn(CommandPromptModal::default());
+        display.full_clear = true;
+    }
+}
+
+type AnyModalFilter = Or<(
+    With<SpacePickerModal>,
+    With<SettingsModal>,
+    With<FileNavigator>,
+    With<CommandPromptModal>,
+    With<TreePickerModal>,
+    With<FindWindowModal>,
+    With<RenameTabModal>,
+)>;
+
+#[derive(SystemParam)]
+pub(crate) struct PowerModalSpawner<'w, 's> {
+    modals: Query<'w, 's, Entity, AnyModalFilter>,
+    commands: Commands<'w, 's>,
+}
+
+impl PowerModalSpawner<'_, '_> {
+    pub(crate) fn close_all(&mut self) {
+        for entity in &self.modals {
+            self.commands.entity(entity).try_despawn();
+        }
+    }
+
+    pub(crate) fn open_tree_picker(&mut self, display: &mut TuiDisplay) {
+        self.close_all();
+        self.commands.spawn(TreePickerModal::default());
+        display.full_clear = true;
+    }
+
+    pub(crate) fn open_find_window(&mut self, query: Option<String>, display: &mut TuiDisplay) {
+        self.close_all();
+        self.commands.spawn(FindWindowModal {
+            query: query.unwrap_or_default(),
+            selected: 0,
+        });
+        display.full_clear = true;
+    }
+
+    pub(crate) fn open_rename_tab(
+        &mut self,
+        tab: Entity,
+        current_name: String,
+        display: &mut TuiDisplay,
+    ) {
+        self.close_all();
+        self.commands.spawn(RenameTabModal {
+            tab,
+            draft: current_name,
+        });
         display.full_clear = true;
     }
 }

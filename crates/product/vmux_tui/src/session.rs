@@ -18,8 +18,9 @@ use crate::world::{LayoutProjection, Rect, SplitAxis};
 use input::TuiSessionInputPlugin;
 use types::TuiPendingKey;
 pub(crate) use types::{
-    CommandPromptModal, PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag,
-    SpacePickerModal, SpacePickerMode, TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
+    CommandPromptModal, FindWindowModal, PaneDragTarget, PaneResizeDrag, PaneWeightResize,
+    RenameTabModal, SidebarResizeDrag, SpacePickerModal, SpacePickerMode, TreePickerModal,
+    TuiDisplay, TuiDisplayLayout, TuiInputQueue, TuiModals,
 };
 
 mod input;

@@ -379,9 +379,14 @@ fn apply_process_exits(
         With<Terminal>,
     >,
     process_index: Single<&TerminalProcessIndex>,
+    settings: Option<Res<AppSettings>>,
     mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
+    let remain_setting = settings
+        .as_deref()
+        .and_then(|s| s.terminal.as_ref())
+        .is_some_and(|t| t.remain_on_exit);
     for exited in exited.read() {
         let Some(entity) = ProcessIndexLookup(&process_index).get(&exited.process_id) else {
             continue;
@@ -397,11 +402,16 @@ fn apply_process_exits(
         let Ok((_, _, child_of, retain_on_exit)) = terminals.get(entity) else {
             continue;
         };
-        commands
-            .entity(entity)
+        let keep_open = retain_on_exit || remain_setting;
+        let mut entity_commands = commands.entity(entity);
+        entity_commands
             .insert(ProcessExited)
             .remove::<CloseRequiresConfirmation>();
-        if !retain_on_exit {
+        if keep_open {
+            if !retain_on_exit {
+                entity_commands.insert(RetainOnProcessExit);
+            }
+        } else {
             stack_close_requests.write(CloseStackRequest::by_user(child_of.get()));
         }
     }
@@ -655,6 +665,35 @@ mod tests {
         app.world_mut()
             .write_message(ProcessExitedEvent { process_id: pid });
         app.update();
+        assert!(
+            app.world_mut()
+                .resource_mut::<Messages<CloseStackRequest>>()
+                .drain()
+                .next()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn remain_on_exit_setting_retains_terminal_without_closing_stack() {
+        let mut app = App::new();
+        let mut settings = test_settings();
+        settings.terminal.get_or_insert_default().remain_on_exit = true;
+        app.add_plugins((MinimalPlugins, InputQueuePlugin))
+            .insert_resource(settings)
+            .add_message::<ProcessExitedEvent>()
+            .add_message::<CloseStackRequest>()
+            .add_systems(Update, apply_process_exits);
+        let stack = app.world_mut().spawn_empty().id();
+        let pid = ProcessId::new();
+        let entity = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
+        app.update();
+        app.world_mut()
+            .write_message(ProcessExitedEvent { process_id: pid });
+        app.update();
+
+        assert!(app.world().get::<ProcessExited>(entity).is_some());
+        assert!(app.world().get::<RetainOnProcessExit>(entity).is_some());
         assert!(
             app.world_mut()
                 .resource_mut::<Messages<CloseStackRequest>>()

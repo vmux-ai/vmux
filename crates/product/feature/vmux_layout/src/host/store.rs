@@ -311,7 +311,7 @@ fn restore_views(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::PaneSplitDirection;
+    use crate::pane::{PaneSplitDirection, Zoomed};
 
     #[test]
     fn restored_tabs_are_ordered_before_legacy_tabs() {
@@ -382,5 +382,50 @@ mod tests {
         assert_eq!(split_node.align_items, AlignItems::Stretch);
         let leaf_node = app.world().get::<Node>(leaf).expect("leaf node restored");
         assert_eq!(leaf_node.flex_grow, 2.25);
+    }
+
+    #[test]
+    fn persisted_zoomed_component_restores_hidden_panes_on_startup() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            LayoutStorePlugin,
+            crate::host::zoom::PaneZoomPlugin,
+        ));
+        app.world_mut().spawn(Main);
+        app.world_mut().spawn(PrimaryWindow);
+        let tab = app
+            .world_mut()
+            .spawn((Tab::default(), Node::default()))
+            .id();
+        let split = app
+            .world_mut()
+            .spawn((
+                Pane,
+                PaneSplit {
+                    direction: PaneSplitDirection::Row,
+                },
+                ChildOf(tab),
+            ))
+            .id();
+        let leaf_a = app.world_mut().spawn((Pane, ChildOf(split))).id();
+        let leaf_b = app.world_mut().spawn((Pane, ChildOf(split))).id();
+        app.world_mut().entity_mut(tab).insert(Zoomed {
+            leaf: leaf_a,
+            hidden: vec![leaf_b],
+        });
+
+        app.world_mut().write_message(LayoutRestoreRequest);
+        app.update();
+        app.update();
+
+        assert!(app.world().get::<Zoomed>(tab).is_some());
+        let hidden_node = app.world().get::<Node>(leaf_b).expect("leaf_b node");
+        assert_eq!(hidden_node.display, Display::None);
+        assert_eq!(hidden_node.flex_grow, 0.0);
+        let visible_node = app.world().get::<Node>(leaf_a).expect("leaf_a node");
+        assert_eq!(visible_node.display, Display::Flex);
+        let split_node = app.world().get::<Node>(split).expect("split node");
+        assert_eq!(split_node.column_gap, Val::Px(0.0));
     }
 }

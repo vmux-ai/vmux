@@ -14,6 +14,7 @@ impl FrameRenderer<'_> {
         ui: &LayoutUiState,
         panes: &[PaneView],
         leader: bool,
+        synchronized: bool,
         theme: Theme,
     ) {
         let p = theme.palette();
@@ -33,7 +34,7 @@ impl FrameRenderer<'_> {
             (p.primary, format!(" ● {active_space} "))
         };
         let mid_text = if leader {
-            " , settings · e files · %/\" split · s space · z zoom · b zen · u bar · g gap · t theme · q quit "
+            " , settings · %/\" split · ! break · Space layout · q panes · w tree · f find · s space · z zoom · d detach "
                 .to_owned()
         } else {
             let focused = panes.iter().find(|pane| pane.focused);
@@ -66,7 +67,8 @@ impl FrameRenderer<'_> {
             .position(|pane| pane.focused)
             .map(|i| i + 1)
             .unwrap_or(1);
-        let badge = format!(" {pane_idx}/{pane_count} ");
+        let badge =
+            super::tree_picker::TabBarBadges::status_badge(pane_idx, pane_count, synchronized);
         let line = theme.status_bar_row(mode_bg, &mode_label, &mid_text, &badge, width);
         let _ = write!(out, "\x1b[{};{}H{line}", rect.y, rect.x);
     }

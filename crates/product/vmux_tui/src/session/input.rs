@@ -13,16 +13,16 @@ use vmux_shortcut::PendingPrefix;
 use vmux_space::SpaceConfig;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
-use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent};
+use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent, PowerModalInput};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
 use crate::theme::ThemeStore;
-use crate::world::{BootConfig, CommandTracker, LayoutProjection};
+use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlayState};
 
 use super::SessionSet;
 use super::types::{
-    PaneResizeDrag, PaneWeightResize, PendingKey, SidebarResizeDrag, TuiDisplay, TuiInputQueue,
-    TuiModals, TuiPendingKey,
+    PaneResizeDrag, PaneWeightResize, PendingKey, PowerModalSpawner, SidebarResizeDrag, TuiDisplay,
+    TuiInputQueue, TuiModals, TuiPendingKey,
 };
 
 pub(super) struct TuiSessionInputPlugin;
@@ -41,16 +41,17 @@ impl Plugin for TuiSessionInputPlugin {
 }
 
 #[derive(SystemParam)]
-struct TuiInputWriters<'w> {
+struct TuiInputWriters<'w, 's> {
     keyboard: ResMut<'w, Messages<KeyboardInput>>,
     service_requests: MessageWriter<'w, ServiceRequest>,
     select_requests: MessageWriter<'w, SelectRequest>,
     pane_resizes: MessageWriter<'w, PaneWeightResize>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
     settings_saves: MessageWriter<'w, SettingsSaveRequest>,
+    power: PowerOverlayState<'w, 's>,
 }
 
-impl TuiInputWriters<'_> {
+impl TuiInputWriters<'_, '_> {
     fn flush_pty(
         &mut self,
         batch: &mut Vec<u8>,
@@ -61,6 +62,20 @@ impl TuiInputWriters<'_> {
             return;
         }
         let data = std::mem::take(batch);
+        if self.power.is_synchronized() {
+            let targets = self.power.live_terminals();
+            if !targets.is_empty() {
+                for (terminal, pid) in targets {
+                    modals.clear_terminal_scroll(terminal, projection);
+                    self.service_requests
+                        .write(ServiceRequest(ClientMessage::ProcessInput {
+                            process_id: pid,
+                            data: data.clone(),
+                        }));
+                }
+                return;
+            }
+        }
         if let Some((terminal, pid)) = projection.focused_terminal() {
             modals.clear_terminal_scroll(terminal, projection);
             self.service_requests
@@ -152,6 +167,7 @@ fn process_queued(
     prefixes: Query<&PendingPrefix>,
     mut writers: TuiInputWriters,
     mut modals: TuiModals,
+    mut power_modals: PowerModalInput,
 ) {
     let Ok((window, mut display, mut queue, mut pending, hits, mut sidebar_drag, mut pane_drag)) =
         windows.single_mut()
@@ -199,6 +215,10 @@ fn process_queued(
                     &mut writers.pane_resizes,
                 );
                 idx += mouse.consumed;
+                continue;
+            }
+            if let Some(consumed) = power_modals.handle(rest, &mut display) {
+                idx += consumed;
                 continue;
             }
             if let Some(consumed) = modals.handle_modal_key(
@@ -261,6 +281,7 @@ fn evaluate_pending_key(
     boot: Res<BootConfig>,
     mut layout_settings: ResMut<LayoutSettings>,
     projection: LayoutProjection,
+    power: PowerOverlayState,
     mut modals: TuiModals,
     mut command_invocations: MessageWriter<CommandInvocation>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -293,7 +314,7 @@ fn evaluate_pending_key(
         && !state.decoded.super_key
     {
         match state.decoded.pty_bytes(&state.slice).as_slice() {
-            [b'd'] | [b'q'] => display.exit = Some(Ok(())),
+            [b'd'] => display.exit = Some(Ok(())),
             [b','] => modals.open_settings(&mut display),
             [b'e'] => {
                 let dir = projection.active_project_dir(&boot.cwd);
@@ -337,14 +358,19 @@ fn evaluate_pending_key(
         }
     } else if !projection.focused_terminal_copy_mode() {
         let pty = state.decoded.pty_bytes(&state.slice);
-        if !pty.is_empty()
-            && let Some((terminal, pid)) = projection.focused_terminal()
-        {
-            modals.clear_terminal_scroll(terminal, &projection);
-            service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
-                process_id: pid,
-                data: pty,
-            }));
+        if !pty.is_empty() {
+            let targets = if power.is_synchronized() {
+                power.live_terminals()
+            } else {
+                projection.focused_terminal().into_iter().collect()
+            };
+            for (terminal, pid) in targets {
+                modals.clear_terminal_scroll(terminal, &projection);
+                service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: pid,
+                    data: pty.clone(),
+                }));
+            }
         }
     }
 }
@@ -359,6 +385,7 @@ fn sync_events(
     appearance: Res<AppearanceSettings>,
     schemes: Query<Ref<ResolvedColorScheme>>,
     mut modals: TuiModals,
+    mut power_spawner: PowerModalSpawner,
 ) {
     let Ok(mut display) = windows.single_mut() else {
         return;
@@ -378,6 +405,18 @@ fn sync_events(
     if let Some(reason) = unavailable.iter().next() {
         display.exit = Some(Err(reason.0.clone()));
         return;
+    }
+    if tracker.choose_tree_requested {
+        tracker.choose_tree_requested = false;
+        power_spawner.open_tree_picker(&mut display);
+    }
+    if tracker.find_window_requested {
+        tracker.find_window_requested = false;
+        let query = tracker.find_window_query.take();
+        power_spawner.open_find_window(query, &mut display);
+    }
+    if let Some((tab, current_name)) = tracker.rename_tab_requested.take() {
+        power_spawner.open_rename_tab(tab, current_name, &mut display);
     }
     if tracker.space_picker_requested {
         tracker.space_picker_requested = false;

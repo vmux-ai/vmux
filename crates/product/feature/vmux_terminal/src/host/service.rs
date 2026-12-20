@@ -21,6 +21,12 @@ pub(crate) struct TerminalProcessCreateFailed {
     pub reason: String,
 }
 
+#[vmux_api::service_message(ProcessOutput)]
+pub(crate) struct TerminalProcessOutput {
+    pub process_id: ProcessId,
+    pub data: Vec<u8>,
+}
+
 #[derive(Message)]
 pub(crate) struct TerminalViewportUpdate {
     pub process_id: ProcessId,
@@ -105,6 +111,7 @@ impl Plugin for ServiceIngressPlugin {
     fn build(&self, app: &mut App) {
         app.add_service_message::<TerminalProcessCreated>()
             .add_service_message::<TerminalProcessCreateFailed>()
+            .add_service_message::<TerminalProcessOutput>()
             .add_service_message::<ProcessViewportPatch>()
             .add_service_message::<ProcessSnapshot>()
             .add_service_message::<ProcessExitedInput>()

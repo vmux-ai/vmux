@@ -18,7 +18,10 @@ impl Plugin for TabCommandPlugin {
             .add_message::<CreateRequest>()
             .add_message::<CloseRequest>()
             .add_message::<FocusRequest>()
-            .add_message::<MoveRequest>();
+            .add_message::<MoveRequest>()
+            .add_message::<RenameTabRequest>()
+            .add_message::<ChooseTreeRequest>()
+            .add_message::<FindWindowRequest>();
     }
 }
 
@@ -90,6 +93,23 @@ impl FocusRequest {
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveRequest(pub SiblingDirection);
+
+#[vmux_command::command("rename_tab")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct RenameTabRequest {
+    pub tab: Option<String>,
+    pub name: Option<String>,
+}
+
+#[vmux_command::command("choose_tree")]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChooseTreeRequest;
+
+#[vmux_command::command("find_window")]
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct FindWindowRequest {
+    pub query: Option<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabFocus {

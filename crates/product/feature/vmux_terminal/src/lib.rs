@@ -8,9 +8,10 @@
 pub use host::{
     AgentNewTerminalTab, AgentRun, AgentRunShell, AgentRunTerminal, AgentRunWithPlacementOverride,
     AgentShellMode, AgentTerminalSend, AwaitingProcessCreated, CommandLifecycleEvent,
-    DetachOnRemove, OscTitleChanged, PendingServiceCreate, PlacementMode, ProcessExited,
-    ProcessExitedEvent, PtyExited, ReattachedTerminalBundle, RestartPty, RetainOnProcessExit,
-    RunShellRequest, SavedTerminalProcess, ShellMode, Terminal, TerminalBundle,
+    DetachOnRemove, OscTitleChanged, PendingServiceCreate, PipePaneRequest, PipePaneState,
+    PlacementMode, ProcessExited, ProcessExitedEvent, PtyExited, ReattachedTerminalBundle,
+    RestartPty, RetainOnProcessExit, RunShellRequest, SavedTerminalProcess, ShellMode, Terminal,
+    TerminalBundle,
     TerminalContractPlugin, TerminalFontSizeChange, TerminalFontSizeCommand, TerminalGridSize,
     TerminalPlugin, TerminalReinputRequest, TerminalRequestPlugin, TerminalRestartRequest,
     TerminalSendRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet, TerminalThemePlugin,
