@@ -110,7 +110,6 @@ conversion_impl|vmux_inspect::reflect::ReflectEncoder::encode_tuple_struct
 conversion_impl|vmux_inspect::snapshot::SnapshotEntityCapture::encode_value
 conversion_impl|vmux_knowledge::markdown::links::LinkText::decode_percent
 conversion_impl|vmux_layout::host::agent::AgentPaneDirection::into_pane_direction
-conversion_impl|vmux_mcp::disclosure::ExternalCatalog::to_definitions
 conversion_impl|vmux_path::PathIdentity::into_path_buf
 conversion_impl|vmux_path::ScopedPath::into_path_buf
 conversion_impl|vmux_process::browser_command::BrowserCommand::into_string

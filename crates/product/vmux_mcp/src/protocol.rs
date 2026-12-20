@@ -369,7 +369,7 @@ fn start_list_tools(
                             tokio::task::spawn_blocking(move || gateway.list_tools(None))
                                 .await
                                 .unwrap_or_default();
-                        definitions.extend(ExternalCatalog(&external).to_definitions());
+                        definitions.extend(Vec::from(ExternalCatalog(&external)));
                     }
                     Ok(json!({ "tools": definitions }))
                 }),

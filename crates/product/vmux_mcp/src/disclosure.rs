@@ -324,12 +324,13 @@ impl DescribeToolsRenderer {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct ExternalCatalog<'a>(pub(crate) &'a ExternalListOutcome);
 
-impl ExternalCatalog<'_> {
-    pub(crate) fn to_definitions(&self) -> Vec<ToolDefinition> {
-        let mut definitions = Vec::with_capacity(self.0.tools.len());
-        for tool in &self.0.tools {
+impl From<ExternalCatalog<'_>> for Vec<ToolDefinition> {
+    fn from(catalog: ExternalCatalog<'_>) -> Self {
+        let mut definitions = Vec::with_capacity(catalog.0.tools.len());
+        for tool in &catalog.0.tools {
             let schema = JsonSchema::try_from(tool.input_schema.clone())
                 .unwrap_or_else(|_| JsonSchema::object());
             definitions.push(ToolDefinition {
@@ -342,7 +343,9 @@ impl ExternalCatalog<'_> {
         }
         definitions
     }
+}
 
+impl ExternalCatalog<'_> {
     fn merge_list_payload(&self, mut response: Value) -> Value {
         if self.0.configured_servers.is_empty() && self.0.server_errors.is_empty() {
             return response;
@@ -425,7 +428,7 @@ fn start_discovery_list(
                     ExternalListOutcome::default()
                 };
                 let catalog = ExternalCatalog(&external);
-                definitions.extend(catalog.to_definitions());
+                definitions.extend(Vec::<ToolDefinition>::from(catalog));
                 let rendered = ListToolsRenderer {
                     query: &query,
                     definitions: &definitions,

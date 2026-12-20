@@ -3,8 +3,7 @@ use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
     RecordingStatus,
 };
-use vmux_command::ReadCommandRequests;
-use vmux_layout::settings::ResolvedLocale;
+use vmux_command::{ReadCommandRequests, ResolvedLocale};
 use vmux_ui::i18n::Locale;
 use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, TraySet};
 
