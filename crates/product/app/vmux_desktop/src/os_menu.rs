@@ -74,6 +74,9 @@ impl Plugin for OsMenuPlugin {
                 )
                     .in_set(MenuSet::Dispatch),
             );
+        #[cfg(feature = "tray")]
+        app.add_message::<crate::runtime::QuitRequest>()
+            .add_systems(Update, quit_app_from_selection.in_set(MenuSet::Dispatch));
         #[cfg(target_os = "macos")]
         app.init_non_send::<EditMenuHandles>()
             .init_resource::<EditMenuEnabled>()
@@ -151,6 +154,10 @@ impl OsMenuState {
 
 #[derive(Component)]
 struct HideWindowsMenuEntry;
+
+#[cfg(feature = "tray")]
+#[derive(Component)]
+struct QuitAppMenuEntry;
 
 #[derive(Component)]
 struct CommandMenuEntry(Entity);
@@ -279,6 +286,19 @@ fn hide_windows_from_selection(
     for selection in selections.read() {
         if menu_items.contains(selection.0) {
             hide_windows.write(crate::runtime::HideAllWindowsRequest);
+        }
+    }
+}
+
+#[cfg(feature = "tray")]
+fn quit_app_from_selection(
+    mut selections: MessageReader<Selection>,
+    menu_items: Query<(), With<QuitAppMenuEntry>>,
+    mut quit_requests: MessageWriter<crate::runtime::QuitRequest>,
+) {
+    for selection in selections.read() {
+        if menu_items.contains(selection.0) {
+            quit_requests.write(crate::runtime::QuitRequest);
         }
     }
 }

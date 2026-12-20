@@ -196,6 +196,25 @@ fn close_menu_selection_emits_hide_windows_request() {
     assert_eq!(requests, 1);
 }
 
+#[cfg(feature = "tray")]
+#[test]
+fn quit_menu_selection_emits_quit_request() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, CommandPlugin, OsMenuPlugin));
+    app.world_mut().run_schedule(PreStartup);
+    let quit = app.world_mut().spawn(QuitAppMenuEntry).id();
+
+    app.world_mut().write_message(Selection::new(quit));
+    app.world_mut().run_schedule(Update);
+
+    let requests = app
+        .world_mut()
+        .resource_mut::<Messages<crate::runtime::QuitRequest>>()
+        .drain()
+        .count();
+    assert_eq!(requests, 1);
+}
+
 #[test]
 fn unsuppressed_window_close_hides_window() {
     let mut app = App::new();

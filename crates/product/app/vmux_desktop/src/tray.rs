@@ -141,11 +141,6 @@ impl DesktopTrayAssets<'_> {
 fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     let locale = locale.0.clone();
     let non_release = env!("VMUX_BUILD_PROFILE") != "release";
-    let branch_or_hash = if env!("VMUX_GIT_BRANCH").is_empty() {
-        env!("VMUX_GIT_HASH")
-    } else {
-        env!("VMUX_GIT_BRANCH")
-    };
     let profile_id = vmux_profile::Profile::current().id().to_owned();
     let build_label = if profile_id == "personal" {
         env!("VMUX_BUILD_TITLE").to_string()
@@ -157,10 +152,7 @@ fn configure(locale: Res<ResolvedLocale>, mut commands: Commands) {
     } else {
         vmux_profile::Product::name().to_string()
     };
-    let mut config = TrayConfig::new(tooltip).with_icon(DesktopTrayAssets::product_icon(), true);
-    if non_release {
-        config = config.with_title(branch_or_hash);
-    }
+    let config = TrayConfig::new(tooltip).with_icon(DesktopTrayAssets::product_icon(), true);
     commands.insert_resource(config);
     if non_release {
         commands.spawn((
@@ -409,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn configure_sets_branch_title_and_build_info_for_non_release_builds() {
+    fn configure_keeps_compact_tray_icon_and_build_info_for_non_release_builds() {
         let mut app = App::new();
         app.insert_resource(ResolvedLocale(Locale::from("en-US")))
             .add_systems(Startup, configure);
@@ -421,17 +413,12 @@ mod tests {
         let build_info = items.iter().find(|item| item.id == ITEM_BUILD_INFO);
         let toggle = items.iter().find(|item| item.id == ITEM_TOGGLE).unwrap();
 
+        assert_eq!(config.title, None);
         if env!("VMUX_BUILD_PROFILE") == "release" {
-            assert_eq!(config.title, None);
             assert!(build_info.is_none());
             assert!(!toggle.separator_before);
         } else {
-            let expected_title = if env!("VMUX_GIT_BRANCH").is_empty() {
-                env!("VMUX_GIT_HASH")
-            } else {
-                env!("VMUX_GIT_BRANCH")
-            };
-            assert_eq!(config.title.as_deref(), Some(expected_title));
+            assert!(config.tooltip.contains(env!("VMUX_BUILD_TITLE")));
             let info = build_info.expect("non-release tray must include build info header");
             assert!(!info.enabled);
             assert!(info.label.contains(env!("VMUX_BUILD_TITLE")));

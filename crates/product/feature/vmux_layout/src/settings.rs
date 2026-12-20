@@ -11,7 +11,7 @@ pub enum LayoutStartupSet {
     Post,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Resource)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
 pub struct LayoutSettings {
     #[serde(default = "RadiusDefault::value")]
     pub radius: f32,
@@ -23,6 +23,18 @@ pub struct LayoutSettings {
     pub side_sheet: SideSheetSettings,
     #[serde(default)]
     pub focus_ring: FocusRingSettings,
+}
+
+impl Default for LayoutSettings {
+    fn default() -> Self {
+        Self {
+            radius: RadiusDefault::value(),
+            window: WindowSettings::default(),
+            pane: PaneSettings::default(),
+            side_sheet: SideSheetSettings::default(),
+            focus_ring: FocusRingSettings::default(),
+        }
+    }
 }
 
 impl SettingsSection for LayoutSettings {
@@ -189,5 +201,18 @@ impl Default for PaneSettings {
             gap: Self::default_gap(),
             focus_follows_mouse: Self::default_focus_follows_mouse(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LayoutSettings;
+
+    #[test]
+    fn layout_settings_default_matches_deserialized_radius() {
+        let default = LayoutSettings::default();
+        let deserialized: LayoutSettings = serde_json::from_str("{}").expect("empty object parses");
+        assert_eq!(default.radius, 8.0);
+        assert_eq!(default, deserialized);
     }
 }
