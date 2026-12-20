@@ -8,7 +8,7 @@
 pub use host::{
     AgentChooseWorkspace, AgentChooseWorkspaceAtPath, AgentCreateWorktree,
     AgentCreateWorktreeOnBranch, AgentListSpaces, AgentPrepareWorktree, AgentSpaceCreate,
-    AgentSpaceDelete, AgentSpaceRename, ExpandedProjectDirs, PendingProject,
+    AgentSpaceDelete, AgentSpaceRename, ExpandedProjectDirs, LastActiveSpace, PendingProject,
     RepositoryNeedsWorktree, SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest,
     SpaceOfflineModeRequest, SpaceOpenPageRequest, SpacePlugin, SpaceProjectProjectionPlugin,
     SpaceProjects, SpaceRenameRequest, SpaceToolPlugin, Spaces, WorkspaceCwd,

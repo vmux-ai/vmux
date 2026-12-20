@@ -7,9 +7,11 @@ use crate::core::definition::CommandDefinition;
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
 pub struct Keymap {
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    bindings: Vec<(Source, Binding)>,
+    pub bindings: Vec<(Source, Binding)>,
     registered: std::collections::BTreeSet<String>,
+    pub leader: Option<KeyCombo>,
     pub chord_timeout_ms: u64,
+    pub repeat_timeout_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,6 +19,52 @@ pub struct Binding {
     pub shortcut: Shortcut,
     pub command: String,
     pub when: Option<When>,
+    pub repeatable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChordMatch {
+    pub command: String,
+    pub repeatable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChordLookup(pub Option<ChordMatch>);
+
+impl From<(&Keymap, KeyCombo, KeyCombo)> for ChordLookup {
+    fn from((keymap, prefix, pressed): (&Keymap, KeyCombo, KeyCombo)) -> Self {
+        let lookup = |second: &KeyCombo| {
+            keymap
+                .bindings
+                .iter()
+                .map(|(_, binding)| binding)
+                .filter(|binding| match &binding.when {
+                    Some(when) => when.matches(KeyContext::NONE),
+                    None => true,
+                })
+                .find_map(|binding| match &binding.shortcut {
+                    Shortcut::Chord(bound_prefix, bound_second)
+                        if *bound_prefix == prefix
+                            && bound_second == second
+                            && keymap.registered.contains(&binding.command) =>
+                    {
+                        Some(ChordMatch {
+                            command: binding.command.clone(),
+                            repeatable: binding.repeatable,
+                        })
+                    }
+                    _ => None,
+                })
+        };
+        if let Some(matched) = lookup(&pressed) {
+            return Self(Some(matched));
+        }
+        let inherited = pressed.chord_second_after(&prefix);
+        if inherited == pressed {
+            return Self(None);
+        }
+        Self(lookup(&inherited))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,12 +75,15 @@ pub enum Source {
 
 impl Keymap {
     const DEFAULT_CHORD_TIMEOUT_MS: u64 = 1000;
+    const DEFAULT_REPEAT_TIMEOUT_MS: u64 = 500;
 
     pub fn defaults() -> Self {
         Self {
             bindings: Vec::new(),
             registered: std::collections::BTreeSet::new(),
+            leader: None,
             chord_timeout_ms: Self::DEFAULT_CHORD_TIMEOUT_MS,
+            repeat_timeout_ms: Self::DEFAULT_REPEAT_TIMEOUT_MS,
         }
     }
 
@@ -94,6 +145,7 @@ impl KeymapMut<'_> {
     }
 
     pub fn set_leader(&mut self, leader: &KeyCombo) {
+        self.0.leader = Some(*leader);
         for (_, binding) in &mut self.0.bindings {
             if let Shortcut::Chord(prefix, _) = &mut binding.shortcut {
                 *prefix = *leader;

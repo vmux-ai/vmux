@@ -48,11 +48,13 @@ impl RemoteOperationStore for EmbeddedOperations {
 }
 
 pub(crate) struct ServiceDriver {
+    is_daemon: bool,
     cmd_tx: Mutex<Option<tokio_mpsc::UnboundedSender<ClientMessage>>>,
     msg_rx: Mutex<tokio_mpsc::UnboundedReceiver<ServiceMessage>>,
     waker: Arc<Mutex<Option<Waker>>>,
     stop: Arc<AtomicBool>,
     disconnected: Arc<AtomicBool>,
+    reader: Mutex<Option<JoinHandle<()>>>,
     driver: Mutex<Option<JoinHandle<()>>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     _runtime: TokioRuntime,
@@ -68,11 +70,22 @@ impl Drop for ServiceDriver {
         {
             if tokio::runtime::Handle::try_current().is_ok() {
                 driver.abort();
+            } else if self.is_daemon {
+                let _ = vmux_ecs::TokioRuntimeOps(&self._runtime)
+                    .handle()
+                    .block_on(async {
+                        let _ = tokio::time::timeout(Duration::from_millis(500), driver).await;
+                    });
             } else {
                 let _ = vmux_ecs::TokioRuntimeOps(&self._runtime)
                     .handle()
                     .block_on(driver);
             }
+        }
+        if let Ok(mut handle) = self.reader.lock()
+            && let Some(reader) = handle.take()
+        {
+            reader.abort();
         }
         self.stop.store(true, Ordering::Release);
         if let Ok(mut handle) = self.worker.lock()
@@ -151,6 +164,10 @@ impl ServiceDriver {
         Self::start_embedded(runtime)
     }
 
+    pub(crate) fn is_daemon(&self) -> bool {
+        self.is_daemon
+    }
+
     pub(crate) fn set_waker(&self, waker: Waker) {
         if let Ok(mut slot) = self.waker.lock() {
             *slot = Some(waker);
@@ -226,7 +243,7 @@ impl ServiceDriver {
         let read_conn = Arc::clone(&connection);
         let read_disconnected = Arc::clone(&disconnected);
         let read_waker = Arc::clone(&waker);
-        vmux_ecs::TokioRuntimeOps(&runtime)
+        let reader = vmux_ecs::TokioRuntimeOps(&runtime)
             .handle()
             .spawn(async move {
                 while let Ok(Some(message)) = read_conn.recv().await {
@@ -241,7 +258,7 @@ impl ServiceDriver {
         let write_conn = Arc::clone(&connection);
         let write_disconnected = Arc::clone(&disconnected);
         let write_waker = Arc::clone(&waker);
-        vmux_ecs::TokioRuntimeOps(&runtime)
+        let writer = vmux_ecs::TokioRuntimeOps(&runtime)
             .handle()
             .spawn(async move {
                 while let Some(message) = cmd_rx.recv().await {
@@ -253,12 +270,14 @@ impl ServiceDriver {
                 }
             });
         Some(Self {
+            is_daemon: true,
             cmd_tx: Mutex::new(Some(cmd_tx)),
             msg_rx: Mutex::new(msg_rx),
             waker,
             stop: Arc::new(AtomicBool::new(false)),
             disconnected,
-            driver: Mutex::new(None),
+            reader: Mutex::new(Some(reader)),
+            driver: Mutex::new(Some(writer)),
             worker: Mutex::new(None),
             _runtime: runtime,
         })
@@ -300,11 +319,13 @@ impl ServiceDriver {
             raw_tx,
         );
         Ok(Self {
+            is_daemon: false,
             cmd_tx: Mutex::new(Some(cmd_tx)),
             msg_rx: Mutex::new(msg_rx),
             waker,
             stop,
             disconnected: Arc::new(AtomicBool::new(false)),
+            reader: Mutex::new(None),
             driver: Mutex::new(Some(driver)),
             worker: Mutex::new(Some(worker)),
             _runtime: runtime,

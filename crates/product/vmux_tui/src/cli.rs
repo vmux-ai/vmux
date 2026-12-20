@@ -271,6 +271,9 @@ impl TuiSessionLaunch {
                     app.world_mut().write_message(WorkspaceSaveRequest { path });
                     app.update();
                 }
+                app.world_mut()
+                    .write_message(crate::world::TuiDetachRequest);
+                app.update();
                 drop(app);
                 return outcome;
             }

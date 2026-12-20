@@ -12,7 +12,7 @@ pub use command::{
     ResizeRequest, ToggleZoomRequest,
 };
 use focus::FocusPlugin;
-pub use focus::{PaneHoverCooldown, PendingCursorWarp};
+pub use focus::{LastFocusedPane, PaneHoverCooldown, PendingCursorWarp};
 use identity::IdentityPlugin;
 pub use identity::{PaneId, SpawnCounter, SpawnSeq};
 use moonshine_save::prelude::*;

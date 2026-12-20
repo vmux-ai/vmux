@@ -13,10 +13,10 @@ use vmux_layout::placement::PlacementPlugin;
 pub(crate) use bundles::ShellOutputSeen;
 pub(super) use bundles::SpawnPlacedTerminal;
 pub use bundles::{
-    AwaitingProcessCreated, CommandLifecycleEvent, OscTitleChanged, PendingServiceCreate,
-    ProcessExitedEvent, ReattachedTerminalBundle, RestartPty, TerminalBundle,
-    TerminalReinputRequest, TerminalRestartRequest, TerminalStackSpawnRequest,
-    TerminalStackSpawnSet,
+    AwaitingProcessCreated, CommandLifecycleEvent, DetachOnRemove, OscTitleChanged,
+    PendingServiceCreate, ProcessExitedEvent, ReattachedTerminalBundle, RestartPty,
+    SavedTerminalProcess, TerminalBundle, TerminalReinputRequest, TerminalRestartRequest,
+    TerminalStackSpawnRequest, TerminalStackSpawnSet,
 };
 pub(crate) use update::ServiceSyncSet;
 
@@ -66,6 +66,7 @@ impl Plugin for TerminalPlugin {
         .add_message::<super::command::TerminalPrevRequest>()
         .add_message::<super::command::TerminalClearRequest>()
         .add_message::<super::command::CopyModeRequest>()
+        .add_message::<super::command::SendPrefixRequest>()
         .add_plugins((
             vmux_ecs::UiStatePlugin::<TerminalUiState>::default(),
             super::agent::AgentTerminalPlugin,
@@ -74,6 +75,7 @@ impl Plugin for TerminalPlugin {
         .add_plugins(crate::contract::TerminalContractPlugin)
         .add_plugins(TerminalCommandBarPlugin)
         .register_stored::<TerminalLaunch>()
+        .register_stored::<SavedTerminalProcess>()
         .add_plugins(PresentationPlugin)
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalSpawnRequest>()

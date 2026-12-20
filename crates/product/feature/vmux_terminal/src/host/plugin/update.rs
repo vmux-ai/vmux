@@ -6,7 +6,9 @@ use vmux_command::WriteCommandRequests;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::event::TerminalUiState;
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest, ServiceUnavailable};
+use vmux_ecs::service::{
+    ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
+};
 use vmux_layout::CloseRequiresConfirmation;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::CloseStackRequest;
@@ -196,6 +198,7 @@ fn send_service_requests(
     pending_attach: Query<(Entity, &ProcessId), (With<Terminal>, With<PendingServiceAttach>)>,
     awaiting_create: Query<(), (With<Terminal>, With<AwaitingProcessCreated>)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
+    persistent_service: Query<(), With<ServicePersistent>>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
     settings: Res<TerminalSettings>,
@@ -204,6 +207,7 @@ fn send_service_requests(
         return;
     }
 
+    let persistent = !persistent_service.is_empty();
     let create_budget =
         PendingServiceCreate::MAX_CONCURRENT.saturating_sub(awaiting_create.iter().count());
     for (entity, process_id, launch, agent_run) in pending_create.iter().take(create_budget) {
@@ -223,6 +227,7 @@ fn send_service_requests(
             env,
             cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
             rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
+            persistent,
         }));
         commands
             .entity(entity)
@@ -408,10 +413,12 @@ fn apply_service_errors(
     terminals: Query<Has<crate::AgentRunTerminal>, ServiceTerminalFilter>,
     process_index: Single<&TerminalProcessIndex>,
     launches: Query<&TerminalLaunch>,
+    persistent_service: Query<(), With<ServicePersistent>>,
     settings: Res<TerminalSettings>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
+    let persistent = !persistent_service.is_empty();
     let mut restarted_missing_processes = Vec::new();
     for error in errors.read() {
         if let Some(stale_pid) = ServiceErrorParser(error).missing_process_id()
@@ -448,6 +455,7 @@ fn apply_service_errors(
                 env: launch.env,
                 cols: grids.get(entity).map(|grid| grid.cols).unwrap_or(80),
                 rows: grids.get(entity).map(|grid| grid.rows).unwrap_or(24),
+                persistent,
             }));
             commands.entity(entity).insert(new_id);
             commands.trigger(TerminalRestartRequest { terminal: entity });

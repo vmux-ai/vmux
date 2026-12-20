@@ -68,6 +68,8 @@ pub struct CommandShortcut {
     pub chord: bool,
     pub key: String,
     pub when: Option<String>,
+    #[serde(default)]
+    pub repeatable: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -14,6 +14,7 @@ use super::TerminalPlugin;
 use crate::Terminal;
 use crate::host::process_control::TerminalGridSize;
 use crate::launch::TerminalLaunch;
+pub use vmux_ecs::terminal::SavedTerminalProcess;
 
 #[derive(EntityEvent, Clone)]
 pub(in crate::host) struct SpawnPlacedTerminal {
@@ -186,6 +187,9 @@ pub struct PendingServiceCreate;
 impl PendingServiceCreate {
     pub(super) const MAX_CONCURRENT: usize = 8;
 }
+
+#[derive(Component)]
+pub struct DetachOnRemove;
 
 #[derive(Component)]
 pub(super) struct PendingServiceAttach;

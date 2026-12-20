@@ -31,6 +31,7 @@ impl KeymapFixture {
             shortcut: Shortcut::Direct(Self::combo(KeyCode::KeyX)),
             command: command.to_string(),
             when: when.and_then(When::parse),
+            repeatable: false,
         }
     }
 
@@ -193,6 +194,7 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
                 ),
                 command: "resize_pane_left".to_string(),
                 when: None,
+                repeatable: true,
             },
             Binding {
                 shortcut: Shortcut::Chord(
@@ -201,6 +203,7 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
                 ),
                 command: "select_pane_left".to_string(),
                 when: None,
+                repeatable: false,
             },
         ],
     );
@@ -333,11 +336,13 @@ fn the_claimed_set_follows_the_context() {
                 )),
                 command: KeymapFixture::STACK_CLOSE.to_string(),
                 when: None,
+                repeatable: false,
             },
             Binding {
                 shortcut: Shortcut::Direct(KeymapFixture::combo(KeyCode::Escape)),
                 command: KeymapFixture::PANE_CLOSE.to_string(),
                 when: When::parse("chat.selector"),
+                repeatable: false,
             },
             Binding {
                 shortcut: Shortcut::Chord(
@@ -346,6 +351,7 @@ fn the_claimed_set_follows_the_context() {
                 ),
                 command: KeymapFixture::PANE_CLOSE.to_string(),
                 when: None,
+                repeatable: false,
             },
         ],
     );
@@ -378,6 +384,7 @@ fn a_binding_on_an_unknown_command_claims_nothing() {
             shortcut: Shortcut::Direct(KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL)),
             command: "no_such_command".to_string(),
             when: None,
+            repeatable: false,
         }],
     );
 
@@ -509,4 +516,43 @@ mod display_tests {
 
         assert_eq!(shortcut.display(), "⌃B, ⌥←");
     }
+}
+
+#[test]
+fn chord_lookup_returns_repeatable_metadata_and_recognizes_leader_double() {
+    let mut keymap = Keymap::defaults();
+    KeymapMut(&mut keymap).register(["close_pane", "send_prefix"]);
+    let leader = KeymapFixture::modified(KeyCode::KeyB, KeymapFixture::CTRL);
+    let key_k = KeymapFixture::combo(KeyCode::KeyK);
+    KeymapMut(&mut keymap).extend(
+        Source::Default,
+        [
+            Binding {
+                shortcut: Shortcut::Chord(leader, key_k),
+                command: "close_pane".to_string(),
+                when: None,
+                repeatable: true,
+            },
+            Binding {
+                shortcut: Shortcut::Chord(leader, leader),
+                command: "send_prefix".to_string(),
+                when: None,
+                repeatable: false,
+            },
+        ],
+    );
+    assert_eq!(
+        ChordLookup::from((&keymap, leader, key_k)).0,
+        Some(ChordMatch {
+            command: "close_pane".to_string(),
+            repeatable: true,
+        })
+    );
+    assert_eq!(
+        ChordLookup::from((&keymap, leader, leader)).0,
+        Some(ChordMatch {
+            command: "send_prefix".to_string(),
+            repeatable: false,
+        })
+    );
 }

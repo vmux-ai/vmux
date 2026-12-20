@@ -11,8 +11,8 @@ use crate::registry::{Backend, RegistrationError};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
 use vmux_ecs::service::{
-    Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServiceRequest,
-    ServiceUnavailable, ShutdownSet,
+    Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent,
+    ServiceRequest, ServiceUnavailable, ShutdownSet,
 };
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -437,7 +437,7 @@ fn finish_connection(
                 commands
                     .entity(entity)
                     .remove::<(ServiceConnectTask, ServiceConnectRetry, ServiceUnavailable)>()
-                    .insert((ServiceClient(handle), ServiceConnected));
+                    .insert((ServiceClient(handle), ServiceConnected, ServicePersistent));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {

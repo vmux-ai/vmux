@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use vmux_api::protocol::ProcessId;
+use vmux_ecs::service::ServicePersistent;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
@@ -16,7 +18,7 @@ use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use crate::settings::TerminalSettings;
 
 use super::TerminalPlugin;
-use super::bundles::TerminalBundle;
+use super::bundles::{ReattachedTerminalBundle, SavedTerminalProcess, TerminalBundle};
 use crate::launch::TerminalLaunch;
 use crate::pid;
 
@@ -71,6 +73,8 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 #[derive(bevy::ecs::system::SystemParam)]
 struct PageOpenDirectory<'w, 's> {
     saved_launches: Query<'w, 's, &'static TerminalLaunch, With<Stack>>,
+    saved_processes: Query<'w, 's, &'static SavedTerminalProcess, With<Stack>>,
+    persistent_service: Query<'w, 's, (), With<ServicePersistent>>,
     tabs: TabHierarchy<'w, 's>,
     settings: Res<'w, TerminalSettings>,
     spaces: SpaceConfigRead<'w>,
@@ -79,6 +83,15 @@ struct PageOpenDirectory<'w, 's> {
 }
 
 impl PageOpenDirectory<'_, '_> {
+    fn saved_process(&self, stack: Entity, restoring: bool) -> Option<ProcessId> {
+        if !restoring || self.persistent_service.is_empty() {
+            return None;
+        }
+        self.saved_processes
+            .get(stack)
+            .ok()
+            .and_then(|saved| saved.process_id.parse().ok())
+    }
     fn select(
         &self,
         task: &PageOpenTask,
@@ -192,21 +205,52 @@ fn handle_page_open(
                 .entity(*surface)
                 .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
         }
-        let bundle = (
-            TerminalBundle::with_cwd(&directories.settings, cwd.as_deref()),
-            vmux_layout::hosted_page::SurfaceHandoff::new(previous, task.id, 0, time.elapsed()),
-            ChildOf(task.stack),
-        );
-        let terminal = match renderers.take(TerminalPlugin::url(), entity) {
-            Some(terminal) => {
-                commands.entity(terminal).insert(bundle);
-                terminal
+        let reattach_pid = directories.saved_process(task.stack, restoring);
+        let handoff =
+            vmux_layout::hosted_page::SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
+        let terminal = if let Some(saved_pid) = reattach_pid {
+            let bundle = (
+                ReattachedTerminalBundle::new(saved_pid),
+                handoff,
+                ChildOf(task.stack),
+            );
+            let entity = match renderers.take(TerminalPlugin::url(), entity) {
+                Some(terminal) => {
+                    commands.entity(terminal).insert(bundle);
+                    terminal
+                }
+                None => commands.spawn(bundle).id(),
+            };
+            let launch = saved_launch.unwrap_or_else(|| TerminalLaunch {
+                command: TerminalBundle::default_shell(&directories.settings),
+                args: Vec::new(),
+                cwd: cwd
+                    .as_deref()
+                    .filter(|dir| !dir.to_string_lossy().contains("://"))
+                    .map(|dir| dir.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                env: Vec::new(),
+            });
+            commands.entity(entity).insert(launch);
+            entity
+        } else {
+            let bundle = (
+                TerminalBundle::with_cwd(&directories.settings, cwd.as_deref()),
+                handoff,
+                ChildOf(task.stack),
+            );
+            let entity = match renderers.take(TerminalPlugin::url(), entity) {
+                Some(terminal) => {
+                    commands.entity(terminal).insert(bundle);
+                    terminal
+                }
+                None => commands.spawn(bundle).id(),
+            };
+            if let Some(launch) = saved_launch {
+                commands.entity(entity).insert(launch);
             }
-            None => commands.spawn(bundle).id(),
+            entity
         };
-        if let Some(launch) = saved_launch {
-            commands.entity(terminal).insert(launch);
-        }
         commands.entity(terminal).insert((
             KeyboardOwner,
             Visibility::Hidden,

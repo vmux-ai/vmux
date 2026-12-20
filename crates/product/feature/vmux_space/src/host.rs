@@ -4,7 +4,7 @@ pub use agent::{
     AgentSpaceDelete, AgentSpaceRename,
 };
 pub use cwd::WorkspaceCwd;
-pub use plugin::SpacePlugin;
+pub use plugin::{LastActiveSpace, SpacePlugin};
 pub use project::{ExpandedProjectDirs, SpaceProjects};
 pub use project_projection::SpaceProjectProjectionPlugin;
 pub use spaces::Spaces;

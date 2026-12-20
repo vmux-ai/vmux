@@ -67,6 +67,7 @@ impl ShortcutFixture {
                 super_key: false,
             }),
             when: None,
+            repeatable: false,
         });
         settings.bindings.push(ShortcutBindingConfig {
             command: "split_h".into(),
@@ -78,6 +79,7 @@ impl ShortcutFixture {
                 super_key: false,
             }),
             when: None,
+            repeatable: false,
         });
         settings
     }
@@ -94,6 +96,7 @@ impl ShortcutFixture {
                 super_key: false,
             }),
             when: None,
+            repeatable: false,
         });
         settings.bindings.push(ShortcutBindingConfig {
             command: "close_pane".into(),
@@ -105,6 +108,7 @@ impl ShortcutFixture {
                 super_key: false,
             }),
             when: None,
+            repeatable: false,
         });
         settings
     }
@@ -126,6 +130,7 @@ impl ShortcutFixture {
                     super_key: false,
                 }),
                 when: None,
+                repeatable: false,
             });
         }
         settings
@@ -509,4 +514,143 @@ fn large_chord_timeout_ms_does_not_panic_on_prefix() {
     app.update();
 
     assert_eq!(ShortcutFixture::invocations(&mut app), ["space_open"]);
+}
+
+#[test]
+fn repeatable_chord_stays_armed_for_repeated_keys_and_os_key_repeat() {
+    let mut app = ShortcutFixture::app(Some(ShortcutFixture::settings_with_leader("b")));
+    app.add_message::<KeyboardInput>();
+
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::ArrowLeft);
+    app.update();
+    assert_eq!(ShortcutFixture::invocations(&mut app), ["select_pane_left"]);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::ArrowRight);
+    app.update();
+    assert_eq!(
+        ShortcutFixture::invocations(&mut app),
+        ["select_pane_right"]
+    );
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    app.world_mut()
+        .resource_mut::<Messages<KeyboardInput>>()
+        .write(KeyboardInput {
+            key_code: KeyCode::ArrowRight,
+            logical_key: bevy_input::keyboard::Key::ArrowRight,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: true,
+            window: Entity::PLACEHOLDER,
+        });
+    app.update();
+    assert_eq!(
+        ShortcutFixture::invocations(&mut app),
+        ["select_pane_right"]
+    );
+}
+
+#[test]
+fn repeat_window_cancels_on_escape_non_repeatable_key_blur_and_timeout() {
+    let mut settings = ShortcutFixture::settings_with_leader("b");
+    settings.repeat_timeout_ms = 200;
+    let mut app = ShortcutFixture::app(Some(settings));
+    let start = Instant::now();
+    app.insert_resource(Clock::fake_at(start, 0));
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), vmux_ecs::Active))
+        .id();
+
+    let arm_repeat = |app: &mut App| {
+        ShortcutFixture::press(app, KeyCode::ControlLeft);
+        ShortcutFixture::press(app, KeyCode::KeyB);
+        app.update();
+        ShortcutFixture::clear_input_frame(app);
+        ShortcutFixture::release(app, KeyCode::KeyB);
+        ShortcutFixture::release(app, KeyCode::ControlLeft);
+        app.update();
+        ShortcutFixture::clear_input_frame(app);
+        ShortcutFixture::press(app, KeyCode::KeyH);
+        app.update();
+        assert_eq!(ShortcutFixture::invocations(app), ["select_pane_left"]);
+        ShortcutFixture::release(app, KeyCode::KeyH);
+        ShortcutFixture::clear_input_frame(app);
+    };
+
+    arm_repeat(&mut app);
+    ShortcutFixture::press(&mut app, KeyCode::Escape);
+    app.update();
+    ShortcutFixture::release(&mut app, KeyCode::Escape);
+    ShortcutFixture::clear_input_frame(&mut app);
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
+    ShortcutFixture::release(&mut app, KeyCode::KeyH);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    arm_repeat(&mut app);
+    ShortcutFixture::press(&mut app, KeyCode::KeyX);
+    app.update();
+    assert!(
+        ShortcutFixture::invocations(&mut app).is_empty(),
+        "non-repeatable chord key must cancel repeat instead of closing pane"
+    );
+    ShortcutFixture::release(&mut app, KeyCode::KeyX);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    arm_repeat(&mut app);
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+    app.update();
+    app.world_mut().get_mut::<Window>(window).unwrap().focused = true;
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
+    ShortcutFixture::release(&mut app, KeyCode::KeyH);
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    arm_repeat(&mut app);
+    app.insert_resource(Clock::fake_at(start + Duration::from_millis(250), 250));
+    app.update();
+    ShortcutFixture::press(&mut app, KeyCode::KeyH);
+    app.update();
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
+}
+
+#[test]
+fn unbind_tombstone_disables_default_shortcut_binding() {
+    let mut settings = ShortcutFixture::settings_with_leader("b");
+    settings.bindings.push(ShortcutBindingConfig {
+        command: "close_pane".into(),
+        binding: ShortcutDef::Unbind,
+        when: None,
+        repeatable: false,
+    });
+    let mut app = ShortcutFixture::app(Some(settings));
+
+    ShortcutFixture::press(&mut app, KeyCode::ControlLeft);
+    ShortcutFixture::press(&mut app, KeyCode::KeyB);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::release(&mut app, KeyCode::KeyB);
+    ShortcutFixture::release(&mut app, KeyCode::ControlLeft);
+    app.update();
+    ShortcutFixture::clear_input_frame(&mut app);
+
+    ShortcutFixture::press(&mut app, KeyCode::KeyX);
+    app.update();
+
+    assert!(ShortcutFixture::invocations(&mut app).is_empty());
 }

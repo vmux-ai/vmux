@@ -130,6 +130,24 @@
                 shortcuts: [(shortcut: Chord("Ctrl+b, s"), when: None)],
             ),
             (
+                id: "space_last",
+                label: "Last Space",
+                group: "Layout > Space",
+                shortcuts: [(shortcut: Chord("Ctrl+b, L"), when: None)],
+            ),
+            (
+                id: "space_cycle_prev",
+                label: "Previous Space (Cycle)",
+                group: "Layout > Space",
+                shortcuts: [(shortcut: Chord("Ctrl+b, ("), when: None)],
+            ),
+            (
+                id: "space_cycle_next",
+                label: "Next Space (Cycle)",
+                group: "Layout > Space",
+                shortcuts: [(shortcut: Chord("Ctrl+b, )"), when: None)],
+            ),
+            (
                 id: "space_toggle_offline",
                 label: "Toggle Offline Privacy Mode",
                 group: "Layout > Space",

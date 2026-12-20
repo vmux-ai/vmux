@@ -58,6 +58,7 @@ pub enum ClientMessage {
         env: Vec<(String, String)>,
         cols: u16,
         rows: u16,
+        persistent: bool,
     },
     AttachProcess {
         process_id: ProcessId,

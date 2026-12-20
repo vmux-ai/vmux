@@ -8,8 +8,8 @@ pub use definition::{
 };
 pub use settings::ResolvedLocale;
 pub use shortcut::{
-    Binding, KeyCombo, KeyContext, Keymap, KeymapMut, KeymapOps, Modifiers, ResolvedKey, Shortcut,
-    Source, When,
+    Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapMut, KeymapOps,
+    Modifiers, ResolvedKey, Shortcut, Source, When,
 };
 
 pub use descriptor::{CommandArguments, CommandDefinitionOps, CommandShortcutsOps};

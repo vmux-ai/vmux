@@ -796,3 +796,44 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         "vmux"
     );
 }
+
+#[test]
+fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_process_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let store_root = dir.path().to_path_buf();
+    let mut app = boot_test_app(
+        100,
+        30,
+        store_root.clone(),
+        DesktopConfig::for_test(dir.path()),
+    );
+    let (_, pid) = projection_focused_terminal(&mut app).expect("focused terminal must exist");
+    let saved_on_stack = app
+        .world_mut()
+        .query::<&vmux_terminal::SavedTerminalProcess>()
+        .iter(app.world())
+        .any(|saved| saved.process_id == pid.to_string());
+    assert!(
+        saved_on_stack,
+        "live terminal ProcessId must be synced onto its Stack for workspace store persistence"
+    );
+
+    app.world_mut().write_message(TuiDetachRequest);
+    app.update();
+    assert!(
+        app.world()
+            .get_resource::<vmux_ecs::service::ServiceDetaching>()
+            .is_none(),
+        "embedded mode must not enter ServiceDetaching"
+    );
+
+    app.world_mut().spawn(vmux_ecs::service::ServicePersistent);
+    app.world_mut().write_message(TuiDetachRequest);
+    app.update();
+    assert!(
+        app.world()
+            .get_resource::<vmux_ecs::service::ServiceDetaching>()
+            .is_some(),
+        "persistent daemon mode must mark ServiceDetaching on detach"
+    );
+}

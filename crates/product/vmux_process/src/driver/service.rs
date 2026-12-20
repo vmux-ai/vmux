@@ -99,18 +99,22 @@ impl ProcessConnectionMut<'_> {
                 env,
                 cols,
                 rows,
+                persistent,
             } => {
                 ProcessConnectionMut(self.0)
-                    .create_process(ProcessLaunch {
-                        id: process_id,
-                        command,
-                        args,
-                        cwd,
-                        env,
-                        cols: cols.clamp(1, 1000),
-                        rows: rows.clamp(1, 500),
-                        keep_after_exit: false,
-                    })
+                    .create_process(
+                        ProcessLaunch {
+                            id: process_id,
+                            command,
+                            args,
+                            cwd,
+                            env,
+                            cols: cols.clamp(1, 1000),
+                            rows: rows.clamp(1, 500),
+                            keep_after_exit: false,
+                        },
+                        persistent,
+                    )
                     .await;
             }
             ClientMessage::AttachProcess { process_id } => {
@@ -190,6 +194,7 @@ impl ProcessConnectionMut<'_> {
                 });
             }
             ClientMessage::KillProcess { process_id } => {
+                self.0.created.retain(|id| *id != process_id);
                 let _ = self.0.processes.remove(process_id).await;
                 ProcessConnectionMut(self.0).detach(process_id);
             }
@@ -256,11 +261,13 @@ impl ProcessConnectionMut<'_> {
         Ok(())
     }
 
-    async fn create_process(self, launch: ProcessLaunch) {
+    async fn create_process(self, launch: ProcessLaunch, persistent: bool) {
         let process_id = launch.id;
         let response = match self.0.processes.create(launch).await {
             Ok(created) => {
-                self.0.created.push(created.id);
+                if !persistent {
+                    self.0.created.push(created.id);
+                }
                 ServiceMessage::ProcessCreated {
                     process_id: created.id,
                     pid: created.pid,

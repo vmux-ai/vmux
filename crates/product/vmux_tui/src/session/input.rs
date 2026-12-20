@@ -90,6 +90,7 @@ impl TuiInputWriters<'_> {
         decoded: DecodedKey,
         slice: &[u8],
         was_pending: bool,
+        was_repeating: bool,
         pty_batch: &mut Vec<u8>,
         projection: &LayoutProjection,
         modals: &mut TuiModals,
@@ -104,6 +105,7 @@ impl TuiInputWriters<'_> {
             decoded,
             slice: slice.to_vec(),
             was_pending,
+            was_repeating,
             released: false,
         });
     }
@@ -161,6 +163,9 @@ fn process_queued(
     }
     if let Some((bytes, flush)) = queue.chunks.pop_front() {
         let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+        let was_repeating = prefixes
+            .iter()
+            .any(|prefix| prefix.accepted.is_some() && prefix.repeating);
         let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
         let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
         while idx < bytes.len() {
@@ -222,6 +227,7 @@ fn process_queued(
                         decoded,
                         slice,
                         was_pending,
+                        was_repeating,
                         &mut pty_batch,
                         &projection,
                         &mut modals,
@@ -272,9 +278,16 @@ fn evaluate_pending_key(
     }
     let state = pending.0.take().unwrap();
     let now_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
-    if tracker.dispatched || now_pending {
+    let cancelled_with_escape = state.was_pending
+        && !now_pending
+        && state.decoded.key == KeyCode::Escape
+        && !state.decoded.ctrl
+        && !state.decoded.alt
+        && !state.decoded.super_key;
+    if tracker.dispatched || now_pending || cancelled_with_escape {
         display.full_clear = true;
     } else if state.was_pending
+        && !state.was_repeating
         && !state.decoded.ctrl
         && !state.decoded.alt
         && !state.decoded.super_key

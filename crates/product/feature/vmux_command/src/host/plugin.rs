@@ -275,6 +275,7 @@ mod tests {
                         }),
                         command: "command_bar_next".to_string(),
                         when: When::parse("command-bar"),
+                        repeatable: false,
                     },
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
@@ -283,6 +284,7 @@ mod tests {
                         }),
                         command: "stack_close".to_string(),
                         when: None,
+                        repeatable: false,
                     },
                 ],
             );

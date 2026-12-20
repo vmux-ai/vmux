@@ -655,3 +655,71 @@ fn directional_focus_reaches_middle_pane_in_three_pane_row_regardless_of_mru() {
         .collect::<Vec<_>>();
     assert_eq!(selected, vec![middle]);
 }
+
+#[test]
+fn select_pane_last_toggles_between_current_and_previous_pane() {
+    let mut fixture = FocusFixture::selection();
+    let tab = fixture
+        .app
+        .world_mut()
+        .spawn((Tab::default(), LastActivatedAt::now()))
+        .id();
+    let row = fixture
+        .app
+        .world_mut()
+        .spawn((
+            Pane,
+            PaneSplit {
+                direction: PaneSplitDirection::Row,
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    let left = fixture.pane(row, Vec2::new(200.0, 450.0), Vec2::new(392.0, 892.0));
+    let right = fixture.pane(row, Vec2::new(600.0, 450.0), Vec2::new(392.0, 892.0));
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(left)
+        .insert(LastActivatedAt(10));
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(right)
+        .insert(LastActivatedAt(5));
+    fixture.app.update();
+
+    fixture
+        .app
+        .world_mut()
+        .entity_mut(right)
+        .insert(LastActivatedAt(20));
+    fixture.app.update();
+
+    let history = *fixture
+        .app
+        .world()
+        .get::<super::LastFocusedPane>(tab)
+        .expect("tab tracks last focused pane");
+    assert_eq!(history.current, Some(right));
+    assert_eq!(history.previous, Some(left));
+
+    fixture
+        .app
+        .world_mut()
+        .resource_mut::<Messages<FocusRequest>>()
+        .write(FocusRequest {
+            direction: None,
+            last: true,
+        });
+    fixture.app.update();
+
+    let selected = fixture
+        .app
+        .world_mut()
+        .resource_mut::<Messages<crate::SelectRequest>>()
+        .drain()
+        .map(|req| req.pane)
+        .collect::<Vec<_>>();
+    assert_eq!(selected, vec![left]);
+}

@@ -3,7 +3,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::ReadCommandRequests;
+use vmux_command::{KeyCombo, Keymap, Modifiers, ReadCommandRequests};
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{KeyboardOwner, PageIdentity, UiStateWrite};
@@ -13,8 +13,8 @@ use super::bundles::{OscTitleChanged, ProcessExitedEvent};
 use super::update::ServiceSyncSet;
 use crate::event::TermTitleEvent;
 use crate::host::command::{
-    CopyModeRequest, TerminalClearRequest, TerminalCloseRequest, TerminalNextRequest,
-    TerminalPrevRequest,
+    CopyModeRequest, SendPrefixRequest, TerminalClearRequest, TerminalCloseRequest,
+    TerminalNextRequest, TerminalPrevRequest,
 };
 use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::state::{CopyModeState, TerminalCopyMode};
@@ -28,7 +28,7 @@ impl Plugin for TerminalControlsPlugin {
             .add_systems(Update, clear_osc_title_on_exit.after(ServiceMessageSet))
             .add_systems(
                 Update,
-                (navigate_terminals, clear, enter_copy_mode)
+                (navigate_terminals, clear, enter_copy_mode, send_prefix)
                     .chain()
                     .in_set(ReadCommandRequests)
                     .after(ServiceSyncSet),
@@ -187,6 +187,94 @@ fn clear(
         terminal_inputs.write(QueueTerminalInput {
             terminal,
             data: vec![0x0c],
+        });
+    }
+}
+
+fn send_prefix(
+    mut requests: MessageReader<SendPrefixRequest>,
+    targets: TerminalInputTargets,
+    focus: FocusedStack,
+    process_index: Single<&TerminalProcessIndex>,
+    keymap: Option<Single<&Keymap>>,
+    mut terminal_inputs: MessageWriter<QueueTerminalInput>,
+) {
+    let target_processes = targets.resolve(focus.stack);
+    let active_terminal = target_processes
+        .first()
+        .and_then(|pid| ProcessIndexLookup(&process_index).get(pid));
+    let leader = keymap
+        .as_deref()
+        .and_then(|keymap| keymap.leader)
+        .unwrap_or(KeyCombo {
+            key: KeyCode::KeyB,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+        });
+    let base = if leader.modifiers.ctrl {
+        let ctrl_keys = [
+            (KeyCode::KeyA, 0x01),
+            (KeyCode::KeyB, 0x02),
+            (KeyCode::KeyC, 0x03),
+            (KeyCode::KeyD, 0x04),
+            (KeyCode::KeyE, 0x05),
+            (KeyCode::KeyF, 0x06),
+            (KeyCode::KeyG, 0x07),
+            (KeyCode::KeyH, 0x08),
+            (KeyCode::KeyI, 0x09),
+            (KeyCode::KeyJ, 0x0a),
+            (KeyCode::KeyK, 0x0b),
+            (KeyCode::KeyL, 0x0c),
+            (KeyCode::KeyM, 0x0d),
+            (KeyCode::KeyN, 0x0e),
+            (KeyCode::KeyO, 0x0f),
+            (KeyCode::KeyP, 0x10),
+            (KeyCode::KeyQ, 0x11),
+            (KeyCode::KeyR, 0x12),
+            (KeyCode::KeyS, 0x13),
+            (KeyCode::KeyT, 0x14),
+            (KeyCode::KeyU, 0x15),
+            (KeyCode::KeyV, 0x16),
+            (KeyCode::KeyW, 0x17),
+            (KeyCode::KeyX, 0x18),
+            (KeyCode::KeyY, 0x19),
+            (KeyCode::KeyZ, 0x1a),
+            (KeyCode::Space, 0x00),
+            (KeyCode::Digit2, 0x00),
+            (KeyCode::BracketLeft, 0x1b),
+            (KeyCode::Backslash, 0x1c),
+            (KeyCode::BracketRight, 0x1d),
+            (KeyCode::Digit6, 0x1e),
+            (KeyCode::Minus, 0x1f),
+        ];
+        ctrl_keys
+            .into_iter()
+            .find_map(|(code, byte)| (code == leader.key).then_some(byte))
+    } else if leader.key == KeyCode::Backquote {
+        Some(if leader.modifiers.shift { b'~' } else { b'`' })
+    } else if leader.key == KeyCode::Space {
+        Some(b' ')
+    } else {
+        None
+    };
+    let data = match base {
+        Some(byte) if leader.modifiers.alt => vec![0x1b, byte],
+        Some(byte) => vec![byte],
+        None => Vec::new(),
+    };
+    if data.is_empty() {
+        requests.clear();
+        return;
+    }
+    for _ in requests.read() {
+        let Some(terminal) = active_terminal else {
+            continue;
+        };
+        terminal_inputs.write(QueueTerminalInput {
+            terminal,
+            data: data.clone(),
         });
     }
 }
@@ -386,5 +474,45 @@ mod tests {
             .write(ProcessExitedEvent { process_id: pid });
         app.update();
         assert!(app.world().get::<PageIdentity>(e).is_none());
+    }
+
+    #[test]
+    fn send_prefix_queues_literal_leader_byte_to_focused_terminal() {
+        for (leader_spec, expected) in [
+            ("Ctrl+b", vec![0x02]),
+            ("Ctrl+a", vec![0x01]),
+            ("Ctrl+Space", vec![0x00]),
+        ] {
+            let mut keymap = Keymap::defaults();
+            keymap.leader = KeyCombo::parse(leader_spec);
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, InputQueuePlugin))
+                .add_message::<SendPrefixRequest>()
+                .add_systems(Update, send_prefix);
+            app.world_mut().spawn(keymap);
+            let stack = app.world_mut().spawn_empty().id();
+            let pid = ProcessId::new();
+            let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
+            app.world_mut().spawn(
+                vmux_layout::active_pane::ActiveStack {
+                    tab: None,
+                    pane: None,
+                    stack: Some(stack),
+                }
+                .local_bundle(),
+            );
+            app.update();
+
+            app.world_mut().write_message(SendPrefixRequest);
+            app.update();
+
+            assert_eq!(
+                crate::host::input_queue::PendingInputProbe::pending_input(
+                    app.world_mut(),
+                    terminal
+                ),
+                [expected]
+            );
+        }
     }
 }

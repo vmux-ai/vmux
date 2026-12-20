@@ -134,6 +134,7 @@ pub(super) struct PendingKey {
     pub(super) decoded: DecodedKey,
     pub(super) slice: Vec<u8>,
     pub(super) was_pending: bool,
+    pub(super) was_repeating: bool,
     pub(super) released: bool,
 }
 

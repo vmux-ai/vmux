@@ -446,12 +446,18 @@
                 shortcuts: [(shortcut: Chord("Ctrl+b, o"), when: None)],
             ),
             (
+                id: "select_pane_last",
+                label: "Select Last Pane",
+                group: "Layout > Pane",
+                shortcuts: [(shortcut: Chord("Ctrl+b, ;"), when: None)],
+            ),
+            (
                 id: "select_pane_left",
                 label: "Select Left Pane",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, h"), when: None),
-                    (shortcut: Chord("Ctrl+b, ArrowLeft"), when: None),
+                    (shortcut: Chord("Ctrl+b, h"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, ArrowLeft"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -459,8 +465,8 @@
                 label: "Select Right Pane",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, l"), when: None),
-                    (shortcut: Chord("Ctrl+b, ArrowRight"), when: None),
+                    (shortcut: Chord("Ctrl+b, l"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, ArrowRight"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -468,8 +474,8 @@
                 label: "Select Up Pane",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, k"), when: None),
-                    (shortcut: Chord("Ctrl+b, ArrowUp"), when: None),
+                    (shortcut: Chord("Ctrl+b, k"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, ArrowUp"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -477,8 +483,8 @@
                 label: "Select Down Pane",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, j"), when: None),
-                    (shortcut: Chord("Ctrl+b, ArrowDown"), when: None),
+                    (shortcut: Chord("Ctrl+b, j"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, ArrowDown"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -545,8 +551,8 @@
                 label: "Resize Pane Left",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowLeft"), when: None),
-                    (shortcut: Chord("Ctrl+b, Alt+ArrowLeft"), when: None),
+                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowLeft"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, Alt+ArrowLeft"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -554,8 +560,8 @@
                 label: "Resize Pane Right",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowRight"), when: None),
-                    (shortcut: Chord("Ctrl+b, Alt+ArrowRight"), when: None),
+                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowRight"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, Alt+ArrowRight"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -563,8 +569,8 @@
                 label: "Resize Pane Up",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowUp"), when: None),
-                    (shortcut: Chord("Ctrl+b, Alt+ArrowUp"), when: None),
+                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowUp"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, Alt+ArrowUp"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -572,8 +578,8 @@
                 label: "Resize Pane Down",
                 group: "Layout > Pane",
                 shortcuts: [
-                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowDown"), when: None),
-                    (shortcut: Chord("Ctrl+b, Alt+ArrowDown"), when: None),
+                    (shortcut: Chord("Ctrl+b, Ctrl+ArrowDown"), when: None, repeatable: true),
+                    (shortcut: Chord("Ctrl+b, Alt+ArrowDown"), when: None, repeatable: true),
                 ],
             ),
             (
@@ -685,15 +691,76 @@
                     (shortcut: Chord("Ctrl+b, p"), when: None),
                 ],
             ),
-            (id: "tab_select_1", label: "Select Tab 1", group: "Layout > Tab", accelerator: Some("super+1")),
-            (id: "tab_select_2", label: "Select Tab 2", group: "Layout > Tab", accelerator: Some("super+2")),
-            (id: "tab_select_3", label: "Select Tab 3", group: "Layout > Tab", accelerator: Some("super+3")),
-            (id: "tab_select_4", label: "Select Tab 4", group: "Layout > Tab", accelerator: Some("super+4")),
-            (id: "tab_select_5", label: "Select Tab 5", group: "Layout > Tab", accelerator: Some("super+5")),
-            (id: "tab_select_6", label: "Select Tab 6", group: "Layout > Tab", accelerator: Some("super+6")),
-            (id: "tab_select_7", label: "Select Tab 7", group: "Layout > Tab", accelerator: Some("super+7")),
-            (id: "tab_select_8", label: "Select Tab 8", group: "Layout > Tab", accelerator: Some("super+8")),
+            (
+                id: "tab_select_1",
+                label: "Select Tab 1",
+                group: "Layout > Tab",
+                accelerator: Some("super+1"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 1"), when: None)],
+            ),
+            (
+                id: "tab_select_2",
+                label: "Select Tab 2",
+                group: "Layout > Tab",
+                accelerator: Some("super+2"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 2"), when: None)],
+            ),
+            (
+                id: "tab_select_3",
+                label: "Select Tab 3",
+                group: "Layout > Tab",
+                accelerator: Some("super+3"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 3"), when: None)],
+            ),
+            (
+                id: "tab_select_4",
+                label: "Select Tab 4",
+                group: "Layout > Tab",
+                accelerator: Some("super+4"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 4"), when: None)],
+            ),
+            (
+                id: "tab_select_5",
+                label: "Select Tab 5",
+                group: "Layout > Tab",
+                accelerator: Some("super+5"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 5"), when: None)],
+            ),
+            (
+                id: "tab_select_6",
+                label: "Select Tab 6",
+                group: "Layout > Tab",
+                accelerator: Some("super+6"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 6"), when: None)],
+            ),
+            (
+                id: "tab_select_7",
+                label: "Select Tab 7",
+                group: "Layout > Tab",
+                accelerator: Some("super+7"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 7"), when: None)],
+            ),
+            (
+                id: "tab_select_8",
+                label: "Select Tab 8",
+                group: "Layout > Tab",
+                accelerator: Some("super+8"),
+                shortcuts: [(shortcut: Chord("Ctrl+b, 8"), when: None)],
+            ),
+            (
+                id: "tab_select_9",
+                label: "Select Tab 9",
+                group: "Layout > Tab",
+                shortcuts: [(shortcut: Chord("Ctrl+b, 9"), when: None)],
+            ),
+            (
+                id: "tab_select_10",
+                label: "Select Tab 10",
+                group: "Layout > Tab",
+                shortcuts: [(shortcut: Chord("Ctrl+b, 0"), when: None)],
+            ),
             (id: "tab_select_last", label: "Select Last Tab", group: "Layout > Tab", accelerator: Some("super+9")),
+            (id: "tab_select_mru", label: "Select Last Active Tab", group: "Layout > Tab"),
             (id: "swap_tab_prev", label: "Move Tab Left", group: "Layout > Tab", hidden: true),
             (id: "swap_tab_next", label: "Move Tab Right", group: "Layout > Tab", hidden: true),
             (

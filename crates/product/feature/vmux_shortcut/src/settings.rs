@@ -7,6 +7,7 @@ use vmux_feature::settings::SettingsSection;
 pub struct ShortcutSettings {
     pub leader: KeyComboDef,
     pub chord_timeout_ms: u64,
+    pub repeat_timeout_ms: u64,
     pub bindings: Vec<ShortcutBindingConfig>,
 }
 
@@ -21,6 +22,7 @@ impl Default for ShortcutSettings {
                 super_key: false,
             },
             chord_timeout_ms: 1000,
+            repeat_timeout_ms: 500,
             bindings: Vec::new(),
         }
     }
@@ -35,6 +37,9 @@ impl SettingsSection for ShortcutSettings {
             .to_key_combo()
             .ok_or_else(|| format!("unsupported shortcut key '{}'", self.leader.key))?;
         for entry in &self.bindings {
+            if matches!(entry.binding, ShortcutDef::Unbind) {
+                continue;
+            }
             if entry.binding.to_shortcut_with_leader(&leader).is_none() {
                 return Err(format!(
                     "unsupported shortcut binding for '{}'",
@@ -52,6 +57,8 @@ pub struct ShortcutBindingConfig {
     pub binding: ShortcutDef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    #[serde(default)]
+    pub repeatable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -59,6 +66,7 @@ pub enum ShortcutDef {
     Direct(KeyComboDef),
     Chord(KeyComboDef, KeyComboDef),
     Leader(KeyComboDef),
+    Unbind,
 }
 
 impl ShortcutDef {
@@ -71,7 +79,7 @@ impl ShortcutDef {
                 prefix.to_key_combo()?,
                 second.to_key_combo()?,
             )),
-            ShortcutDef::Leader(_second) => None,
+            ShortcutDef::Leader(_) | ShortcutDef::Unbind => None,
         }
     }
 
@@ -91,6 +99,7 @@ impl ShortcutDef {
                 *leader,
                 second.to_key_combo()?,
             )),
+            ShortcutDef::Unbind => None,
         }
     }
 }

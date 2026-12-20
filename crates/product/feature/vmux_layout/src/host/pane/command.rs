@@ -56,25 +56,31 @@ pub struct OpenRequest {
 pub struct CloseRequest;
 
 #[vmux_command::command(
-    "toggle_pane" => Self::next(),
-    "select_pane_left" => Self::direction(PaneDirection::Left),
-    "select_pane_right" => Self::direction(PaneDirection::Right),
-    "select_pane_up" => Self::direction(PaneDirection::Top),
-    "select_pane_down" => Self::direction(PaneDirection::Bottom),
+    "toggle_pane" => Self { direction: None, last: false },
+    "select_pane_left" => Self { direction: Some(PaneDirection::Left), last: false },
+    "select_pane_right" => Self { direction: Some(PaneDirection::Right), last: false },
+    "select_pane_up" => Self { direction: Some(PaneDirection::Top), last: false },
+    "select_pane_down" => Self { direction: Some(PaneDirection::Bottom), last: false },
+    "select_pane_last" => Self { direction: None, last: true },
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusRequest {
     pub direction: Option<PaneDirection>,
+    pub last: bool,
 }
 
 impl FocusRequest {
     pub fn next() -> Self {
-        Self { direction: None }
+        Self {
+            direction: None,
+            last: false,
+        }
     }
 
     pub fn direction(direction: PaneDirection) -> Self {
         Self {
             direction: Some(direction),
+            last: false,
         }
     }
 }

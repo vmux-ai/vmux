@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
 use vmux_command::{
-    CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
+    ChordLookup, CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
 };
 use vmux_ecs::Active;
 use vmux_ecs::team::User;
@@ -44,52 +44,7 @@ pub(super) struct NativeChord {
 struct NativePrefix {
     key: NativeKey,
     accepted_at: Instant,
-}
-
-struct NativeChordMatcher<'a>(&'a mut NativeChord);
-
-impl NativeChordMatcher<'_> {
-    fn command(
-        &mut self,
-        map: &Keymap,
-        combo: KeyCombo,
-        now: Instant,
-        text_entry: bool,
-    ) -> (bool, Option<String>) {
-        if self.0.prefix.as_ref().is_some_and(|prefix| {
-            now.saturating_duration_since(prefix.accepted_at)
-                > Duration::from_millis(map.chord_timeout_ms)
-        }) {
-            self.0.prefix = None;
-        }
-        if let Some(prefix) = self.0.prefix.take()
-            && let Some(command) = KeymapOps(map).chord(&KeyCombo::from(prefix.key), &combo)
-        {
-            return (true, Some(command));
-        }
-        if let Some(command) = KeymapOps(map).direct(&combo) {
-            if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
-                return (true, Some(command));
-            }
-            return (false, None);
-        }
-        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
-            self.0.prefix = Some(NativePrefix {
-                key: NativeKey {
-                    key: combo.key,
-                    modifiers: KeyModifiers {
-                        ctrl: combo.modifiers.ctrl,
-                        alt: combo.modifiers.alt,
-                        shift: combo.modifiers.shift,
-                        super_key: combo.modifiers.super_key,
-                    },
-                },
-                accepted_at: now,
-            });
-            return (true, None);
-        }
-        (false, None)
-    }
+    repeating: bool,
 }
 
 type NativeStreams<'w, 's> =
@@ -110,6 +65,86 @@ type NativeClaims<'w, 's> = Query<
 struct Sequences<'w, 's> {
     streams: NativeStreams<'w, 's>,
     maps: Query<'w, 's, Ref<'static, Keymap>>,
+}
+
+impl Sequences<'_, '_> {
+    fn match_command(
+        chord: &mut NativeChord,
+        map: &Keymap,
+        combo: KeyCombo,
+        now: Instant,
+        text_entry: bool,
+    ) -> (bool, Option<String>) {
+        if chord.prefix.as_ref().is_some_and(|prefix| {
+            let timeout = if prefix.repeating {
+                map.repeat_timeout_ms
+            } else {
+                map.chord_timeout_ms
+            };
+            now.saturating_duration_since(prefix.accepted_at) > Duration::from_millis(timeout)
+        }) {
+            chord.prefix = None;
+        }
+        if let Some(prefix) = chord.prefix.take() {
+            if combo.is_bare_escape() {
+                return (true, None);
+            }
+            let prefix_combo = KeyCombo::from(prefix.key);
+            if prefix.repeating {
+                if combo == prefix_combo {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: false,
+                    });
+                    return (true, None);
+                }
+                if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0
+                    && matched.repeatable
+                    && map.repeat_timeout_ms > 0
+                {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: true,
+                    });
+                    return (true, Some(matched.command));
+                }
+            } else if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0 {
+                if matched.repeatable && map.repeat_timeout_ms > 0 {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: true,
+                    });
+                }
+                return (true, Some(matched.command));
+            }
+        }
+        if let Some(command) = KeymapOps(map).direct(&combo) {
+            if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
+                return (true, Some(command));
+            }
+            return (false, None);
+        }
+        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
+            chord.prefix = Some(NativePrefix {
+                key: NativeKey {
+                    key: combo.key,
+                    modifiers: KeyModifiers {
+                        ctrl: combo.modifiers.ctrl,
+                        alt: combo.modifiers.alt,
+                        shift: combo.modifiers.shift,
+                        super_key: combo.modifiers.super_key,
+                    },
+                },
+                accepted_at: now,
+                repeating: false,
+            });
+            return (true, None);
+        }
+        (false, None)
+    }
 }
 
 #[derive(SystemParam)]
@@ -241,7 +276,8 @@ fn route(
                         key,
                         modifiers: packet.input.modifiers,
                     });
-                    let (consumed, command) = NativeChordMatcher(&mut chord).command(
+                    let (consumed, command) = Sequences::match_command(
+                        &mut chord,
                         &map,
                         combo,
                         packet.observed_at,

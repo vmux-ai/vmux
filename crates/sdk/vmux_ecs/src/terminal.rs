@@ -23,6 +23,13 @@ pub struct TerminalLaunch {
     pub env: Vec<(String, String)>,
 }
 
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_ecs::terminal"]
+pub struct SavedTerminalProcess {
+    pub process_id: String,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum TerminalSpawnTarget {
     Stack(Entity),

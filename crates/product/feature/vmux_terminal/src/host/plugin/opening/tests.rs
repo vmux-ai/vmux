@@ -297,3 +297,43 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
         0
     );
 }
+
+#[test]
+fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(test_settings())
+        .add_systems(Update, handle_page_open);
+    PageOpenFixture::active_space(&mut app);
+    app.world_mut().spawn(vmux_ecs::service::ServicePersistent);
+
+    let saved_pid = vmux_api::protocol::ProcessId::new();
+    let stack = app
+        .world_mut()
+        .spawn((
+            Stack::bundle(),
+            vmux_ecs::store::PageRestore,
+            crate::SavedTerminalProcess {
+                process_id: saved_pid.to_string(),
+            },
+        ))
+        .id();
+    let task = PageOpenFixture::spawn(&mut app, stack, "vmux://terminal/");
+
+    app.update();
+
+    assert!(app.world().get::<PageOpenHandled>(task).is_some());
+    let mut terminals = app.world_mut().query_filtered::<(
+        Entity,
+        &vmux_api::protocol::ProcessId,
+        Has<crate::PendingServiceCreate>,
+        Has<super::super::bundles::PendingServiceAttach>,
+    ), With<Terminal>>();
+    let (_, pid, pending_create, pending_attach) = terminals
+        .iter(app.world())
+        .next()
+        .expect("reattached terminal spawned");
+    assert_eq!(*pid, saved_pid);
+    assert!(!pending_create);
+    assert!(pending_attach);
+}

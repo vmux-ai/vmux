@@ -37,11 +37,13 @@ impl Keyboard {
                     ),
                     command: "left".into(),
                     when: None,
+                    repeatable: false,
                 },
                 Binding {
                     shortcut: Shortcut::Direct(Self::combo(KeyCode::KeyK, false, true)),
                     command: "bar".into(),
                     when: None,
+                    repeatable: false,
                 },
             ],
         );
