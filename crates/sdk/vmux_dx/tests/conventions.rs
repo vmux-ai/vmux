@@ -30,6 +30,8 @@ mod free_fn_debt;
 mod layout_boundaries;
 #[path = "conventions/non_driver_impl.rs"]
 mod non_driver_impl;
+#[path = "conventions/plugin_bootstrap.rs"]
+mod plugin_bootstrap;
 #[path = "conventions/pure_data_debt.rs"]
 mod pure_data_debt;
 #[path = "conventions/resource_hygiene.rs"]
