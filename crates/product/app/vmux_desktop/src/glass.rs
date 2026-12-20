@@ -35,7 +35,8 @@ impl Plugin for GlassPlugin {
                     activate_revealed_window,
                 )
                     .chain()
-                    .in_set(crate::boot_status::WindowRevealSet),
+                    .in_set(crate::boot_status::WindowRevealSet)
+                    .run_if(not(on_message::<AppExit>)),
             );
     }
 }

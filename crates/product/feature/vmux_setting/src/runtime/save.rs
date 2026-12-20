@@ -85,8 +85,8 @@ fn flush(
 
 fn flush_on_exit(world: &mut World) {
     let exiting = world
-        .get_resource_mut::<Messages<AppExit>>()
-        .is_some_and(|mut exits| exits.drain().next().is_some());
+        .get_resource::<Messages<AppExit>>()
+        .is_some_and(|exits| !exits.is_empty());
     if !exiting {
         return;
     }

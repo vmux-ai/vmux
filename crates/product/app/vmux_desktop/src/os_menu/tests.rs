@@ -422,3 +422,64 @@ fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
     assert_eq!(hide_count, 0);
     assert_eq!(closed, vec![second]);
 }
+
+#[cfg(feature = "tray")]
+#[test]
+fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() {
+    let mut app = App::new();
+    app.insert_resource(bevy::winit::WinitSettings::default())
+        .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
+        .insert_resource(vmux_input::PointerInbox::default())
+        .insert_resource(vmux_input::WheelInbox::default())
+        .add_message::<vmux_input::PointerUpdated>()
+        .add_plugins((
+            MinimalPlugins,
+            vmux_setting::SettingsRuntimePlugin,
+            CommandPlugin,
+            OsMenuPlugin,
+            crate::runtime::RuntimePlugin,
+        ));
+    app.world_mut()
+        .spawn(vmux_setting::SystemAppearance::default());
+    app.update();
+
+    let quit = app.world_mut().spawn(QuitAppMenuEntry).id();
+    app.world_mut().write_message(Selection::new(quit));
+    app.update();
+
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+}
+
+#[test]
+fn exit_guards_stop_power_mode_updates_on_app_exit() {
+    let custom = bevy::winit::WinitSettings {
+        focused_mode: bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
+            99,
+        )),
+        unfocused_mode: bevy::winit::UpdateMode::reactive_low_power(
+            std::time::Duration::from_secs(99),
+        ),
+    };
+    let mut app = App::new();
+    app.insert_resource(custom.clone())
+        .insert_resource(bevy_cef::core::prelude::MessageLoopWakePolicy::default())
+        .insert_resource(vmux_input::PointerInbox::default())
+        .insert_resource(vmux_input::WheelInbox::default())
+        .add_message::<vmux_input::PointerUpdated>()
+        .add_plugins((MinimalPlugins, crate::runtime::RuntimePlugin));
+    #[cfg(target_os = "macos")]
+    app.world_mut()
+        .spawn(vmux_setting::SystemAppearance::default());
+    app.world_mut().spawn(Window {
+        visible: true,
+        focused: true,
+        ..default()
+    });
+    app.world_mut().write_message(AppExit::Success);
+    app.update();
+
+    assert_eq!(app.should_exit(), Some(AppExit::Success));
+    let settings = app.world().resource::<bevy::winit::WinitSettings>();
+    assert_eq!(settings.focused_mode, custom.focused_mode);
+    assert_eq!(settings.unfocused_mode, custom.unfocused_mode);
+}

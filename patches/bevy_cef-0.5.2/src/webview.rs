@@ -136,6 +136,9 @@ pub enum CefSystems {
     /// Order your spawn systems *before* this set so newly created browser entities
     /// are picked up in the same frame.
     CreateAndResize,
+    /// Runs [`close_all_browsers_then_cef_shutdown`] in `Last` when [`AppExit`] is emitted.
+    /// Order persistence flushes *before* this set so webviews are still present during save.
+    Shutdown,
 }
 
 pub struct WebviewPlugin;

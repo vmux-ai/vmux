@@ -334,6 +334,12 @@ fn exit(
     let Ok((runtime, ports, pending)) = runtime.single() else {
         return;
     };
+    let has_active_attempt = attempts
+        .iter()
+        .any(|(_, _, phase, _)| !matches!(*phase, Phase::Complete | Phase::Failed));
+    if pending.is_none() && !has_active_attempt {
+        return;
+    }
     let mut requested = pending.map(|pending| pending.0.clone());
     for exit in exits.drain() {
         if requested.as_ref().is_none_or(|current| !current.is_error()) {
