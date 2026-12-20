@@ -156,21 +156,10 @@ impl BookmarkFile<'_> {
 type BookmarkStoreTypes = Types<BookmarkStore>;
 
 fn spawn(profile: vmux_ecs::profile::CurrentProfile, mut commands: Commands) {
-    let path = match profile.paths() {
-        Some(paths) => paths.profile().join("bookmarks.ron"),
-        None => {
-            #[cfg(test)]
-            {
-                vmux_ecs::profile::ProfilePaths::current()
-                    .profile()
-                    .join("bookmarks.ron")
-            }
-            #[cfg(not(test))]
-            {
-                return;
-            }
-        }
+    let Some(paths) = profile.paths() else {
+        return;
     };
+    let path = paths.profile().join("bookmarks.ron");
     let mut store = commands.spawn((
         Name::new("Bookmark store"),
         AutoSave::<BookmarkStore>::default(),
