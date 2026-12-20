@@ -631,10 +631,8 @@ fn match_cross_feature_path<'a>(
     let first = segments[0].as_str();
     let target_crate = if system_sets_by_crate.contains_key(first) {
         first
-    } else if let Some(mapped) = aliases.get(first) {
-        mapped.as_str()
     } else {
-        return None;
+        aliases.get(first)?.as_str()
     };
     if target_crate == source_crate {
         return None;
