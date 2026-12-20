@@ -84,7 +84,7 @@
                     (id: "profile", long: Some("profile"), value_name: Some("PROFILE"), global: true, help: Some("Vmux profile name (defaults to VMUX_PROFILE)")),
                 ],
                 commands: [
-                    (id: "agent.bookmark.list", name: "list", about: Some("List pins and bookmarks")),
+                    (id: "agent.bookmark.list", name: "list", about: Some("List pins and bookmarks"), tool: Some("bookmark_list")),
                     (
                         id: "agent.bookmark.add",
                         name: "add",

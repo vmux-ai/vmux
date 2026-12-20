@@ -3,6 +3,10 @@
 use bevy_app::{App, Plugin};
 #[cfg(host)]
 pub use cli::ToolCliPlugin;
+pub use cli_bridge::{
+    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
+    CompletedCliTool,
+};
 #[cfg(not(target_os = "ios"))]
 pub use connection::{ConnectionSet, ConnectorConnectionCompleted, McpConnectionPlugin};
 #[cfg(all(host, not(target_os = "ios")))]
@@ -72,6 +76,7 @@ mod apply;
 mod catalog;
 #[cfg(host)]
 mod cli;
+mod cli_bridge;
 #[cfg(all(host, not(target_os = "ios")))]
 mod command_bar;
 #[cfg(not(target_os = "ios"))]

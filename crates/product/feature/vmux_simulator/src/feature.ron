@@ -197,8 +197,9 @@
                         id: "agent.simulator.screenshot",
                         name: "screenshot",
                         about: Some("Capture the iOS Simulator screen"),
+                        tool: Some("simulator_screenshot"),
                         arguments: [
-                            (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH")),
+                            (id: "out", long: Some("out"), short: Some('o'), value_name: Some("PATH"), transform: OutFilePath),
                         ],
                     ),
                     (

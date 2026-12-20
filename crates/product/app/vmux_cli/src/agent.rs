@@ -1,16 +1,12 @@
-use std::path::PathBuf;
-
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use vmux_api::protocol::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliResult, CliWake, CliWakeOps};
-use vmux_ecs::{JsonArguments, ProcessAnchor};
+use vmux_ecs::ProcessAnchor;
+use vmux_ecs::cli::{CliResult, CliWake, CliWakeOps};
 use vmux_mcp::protocol::McpExecution;
 use vmux_tool::{
+    CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CliToolSet,
     ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
     ToolRegistryPlugin, ToolResolveSet,
 };
@@ -30,25 +26,34 @@ impl Plugin for AgentCliPlugin {
         app.configure_sets(
             Update,
             (
-                AgentCliSet::Decode.before(AgentCliSet::DecodeFlush),
-                AgentCliSet::DecodeFlush.before(AgentCliSet::Route),
-                AgentCliSet::Route.before(ToolResolveSet),
-                AgentCliSet::RouteFlush
-                    .after(AgentCliSet::Route)
-                    .before(ToolResolveSet),
-                AgentCliSet::Start.after(ToolDispatchFlush),
-                AgentCliSet::Poll.after(AgentCliSet::Start),
-                AgentCliSet::PollFlush.after(AgentCliSet::Poll),
-                AgentCliSet::Format.after(AgentCliSet::PollFlush),
-                AgentCliSet::FormatFlush.after(AgentCliSet::Format),
-                AgentCliSet::Finish.after(AgentCliSet::FormatFlush),
-            ),
+                CliToolSet::Decode,
+                CliToolSet::DecodeFlush,
+                CliToolSet::Route,
+                CliToolSet::RouteFlush,
+                ToolResolveSet,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                ToolDispatchFlush,
+                CliToolSet::Start,
+                CliToolSet::Poll,
+                CliToolSet::PollFlush,
+                CliToolSet::Format,
+                CliToolSet::FormatFlush,
+                CliToolSet::FormatFallback,
+                CliToolSet::FormatFallbackFlush,
+                CliToolSet::Finish,
+            )
+                .chain(),
         )
         .add_plugins((route::RoutePlugin, format::FormatPlugin))
         .add_systems(PreStartup, spawn_runtime)
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::RouteFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::RouteFlush),
         )
         .add_systems(
             Update,
@@ -58,149 +63,33 @@ impl Plugin for AgentCliPlugin {
                 start_queries,
                 start_executions,
             )
-                .in_set(AgentCliSet::Start),
+                .in_set(CliToolSet::Start),
         )
-        .add_systems(Update, poll_tasks.in_set(AgentCliSet::Poll))
+        .add_systems(Update, poll_tasks.in_set(CliToolSet::Poll))
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::PollFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::PollFlush),
         )
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(AgentCliSet::FormatFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::FormatFlush),
         )
-        .add_systems(Update, emit_output.in_set(AgentCliSet::Finish));
+        .add_systems(
+            Update,
+            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::FormatFallbackFlush),
+        )
+        .add_systems(Update, emit_output.in_set(CliToolSet::Finish));
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-pub(super) enum AgentCliSet {
-    Decode,
-    DecodeFlush,
-    Route,
-    RouteFlush,
-    Start,
-    Poll,
-    PollFlush,
-    Format,
-    FormatFlush,
-    Finish,
 }
 
 #[derive(Component, Clone)]
 struct CliToolRuntime(tokio::runtime::Handle);
 
 #[derive(Component)]
-pub(super) struct CliToolRequest {
-    pub(super) invocation: Entity,
-    pub(super) json: bool,
-    pub(super) profile: Option<String>,
-    pub(super) out_path: Option<PathBuf>,
-}
-
-#[derive(Component)]
 struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
 
-#[derive(Component)]
-pub(super) struct CliToolCompleted(pub(super) CliOutcome);
-
-#[derive(Component)]
-pub(super) struct CliRenderedOutput(pub(super) Result<String, String>);
-
-#[derive(Component)]
-pub(super) struct SpaceListFormat;
-
-#[derive(Component)]
-pub(super) struct BookmarkListFormat;
-
-#[derive(Component)]
-pub(super) struct UiListFormat;
-
-#[derive(Component)]
-pub(super) struct RunFormat;
-
-#[derive(Component)]
-pub(super) struct SettingsFormat(pub(super) Option<String>);
-
-#[derive(SystemParam)]
-pub(super) struct CliResponder<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
-}
-
-impl CliResponder<'_, '_> {
-    pub(super) fn fail(&mut self, invocation: Entity, json: bool, error: String) {
-        if json {
-            println!("{}", json!({ "ok": false, "error": error }));
-            self.commands.entity(invocation).insert(CliResult(Ok(1)));
-        } else {
-            self.commands
-                .entity(invocation)
-                .insert(CliResult(Err(error)));
-        }
-    }
-
-    pub(super) fn prepare(
-        &mut self,
-        invocation_entity: Entity,
-        invocation: &CliInvocation,
-    ) -> Option<(bool, Option<ProcessId>, Option<String>)> {
-        let json = vmux_ecs::cli::CliInvocationOps(invocation).flag("json");
-        let profile = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("profile")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let raw_anchor = vmux_ecs::cli::CliInvocationOps(invocation)
-            .value("anchor")
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .or_else(|| CliIo::env_var("VMUX_ANCHOR"));
-        let anchor = match raw_anchor {
-            Some(value) => match value.parse::<ProcessId>() {
-                Ok(parsed) => Some(parsed),
-                Err(_) => {
-                    self.fail(
-                        invocation_entity,
-                        json,
-                        format!("invalid anchor process ID: {value}"),
-                    );
-                    return None;
-                }
-            },
-            None => None,
-        };
-        Some((json, anchor, profile))
-    }
-
-    pub(super) fn spawn_tool(
-        &mut self,
-        invocation: Entity,
-        json: bool,
-        anchor: Option<ProcessId>,
-        profile: Option<String>,
-        tool: &str,
-        arguments: Value,
-    ) -> Entity {
-        let mut request = self.commands.spawn((
-            CliToolRequest {
-                invocation,
-                json,
-                profile,
-                out_path: None,
-            },
-            Name::new(tool.to_string()),
-            JsonArguments(arguments),
-            ToolInvocation,
-        ));
-        if let Some(anchor) = anchor {
-            request.insert(ProcessAnchor(anchor));
-        }
-        request.id()
-    }
-}
-
 fn spawn_runtime(world: &mut World) {
+    world.insert_resource(CliEnvAnchor(CliIo::env_var("VMUX_ANCHOR")));
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
@@ -349,10 +238,11 @@ fn poll_tasks(
         responder.commands.entity(entity).remove::<CliToolTask>();
         match outcome {
             Ok(outcome) => {
-                responder
-                    .commands
-                    .entity(entity)
-                    .insert(CliToolCompleted(outcome));
+                responder.commands.entity(entity).insert(CliToolCompleted {
+                    text: outcome.text,
+                    image: outcome.image,
+                    command_ok: outcome.command_ok,
+                });
             }
             Err(error) => {
                 responder.fail(request.invocation, request.json, error);

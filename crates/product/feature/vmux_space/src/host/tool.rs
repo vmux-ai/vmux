@@ -13,8 +13,8 @@ use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
+    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
+    ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
 };
 
 use super::{
@@ -46,7 +46,8 @@ impl Plugin for SpaceToolPlugin {
                 answer_queries
                     .in_set(ToolQueryRouteSet)
                     .after(ServiceMessageSet),
-            );
+            )
+            .add_systems(Update, format_list.in_set(CliToolSet::Format));
     }
 }
 
@@ -274,6 +275,35 @@ fn create_worktree(
     }
 }
 
+fn format_list(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    mut commands: Commands,
+) {
+    for (entity, request, completed) in &requests {
+        if request.command != "agent.space.list"
+            || request.json
+            || completed.image.is_some()
+            || completed.command_ok
+        {
+            continue;
+        }
+        let rendered = match serde_json::from_str::<Vec<AgentSpace>>(&completed.text) {
+            Ok(spaces) => spaces
+                .iter()
+                .map(|space| {
+                    let marker = if space.is_active { "*" } else { " " };
+                    format!("{marker} {}\t{}\t({})", space.id, space.name, space.profile)
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(_) => completed.text.clone(),
+        };
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,5 +363,53 @@ mod tests {
                 .is_active
         );
         assert!(rows.iter().find(|row| row.id == "local").unwrap().is_active);
+    }
+
+    #[test]
+    fn space_list_formatting_produces_concise_default_and_skips_json() {
+        let mut app = App::new();
+        app.add_systems(Update, format_list);
+        let payload = r#"[{"id":"s1","name":"Work","profile":"personal","is_active":true}]"#;
+        let plain = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: Entity::PLACEHOLDER,
+                    command: "agent.space.list".into(),
+                    json: false,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: payload.into(),
+                    image: None,
+                    command_ok: false,
+                },
+            ))
+            .id();
+        let json = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: Entity::PLACEHOLDER,
+                    command: "agent.space.list".into(),
+                    json: true,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: payload.into(),
+                    image: None,
+                    command_ok: false,
+                },
+            ))
+            .id();
+        app.update();
+
+        assert_eq!(
+            app.world().get::<CliRenderedOutput>(plain).unwrap().0,
+            Ok("* s1\tWork\t(personal)".into())
+        );
+        assert!(app.world().get::<CliRenderedOutput>(json).is_none());
     }
 }

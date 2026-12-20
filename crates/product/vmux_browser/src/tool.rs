@@ -1,9 +1,17 @@
 use bevy_app::prelude::{App, Plugin, Startup, Update};
-use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
+use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
 use serde::Deserialize;
-use vmux_api::protocol::AgentRequest;
+use vmux_api::browser::AgentOpenBrowser;
+use vmux_api::protocol::{AgentRequest, ProcessId};
+use vmux_ecs::ProcessAnchor;
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet};
+use vmux_tool::{
+    AddedTool, CliRenderedOutput, CliToolRequest, CliToolSet, CompletedCliTool, ToolCommand,
+    ToolDispatchSet,
+};
+
+use crate::cli_commands::BrowserOpen;
 
 #[cfg(feature = "host")]
 pub(crate) use interact::{
@@ -72,7 +80,9 @@ impl Plugin for BrowserToolPlugin {
         .add_systems(
             Update,
             (navigate, go_back, go_forward, history_search).in_set(ToolDispatchSet),
-        );
+        )
+        .add_systems(Update, route_open.in_set(CliToolSet::Route))
+        .add_systems(Update, format_open.in_set(CliToolSet::Format));
     }
 }
 
@@ -203,8 +213,74 @@ fn history_search(
     }
 }
 
+fn route_open(
+    invocations: Query<(Entity, &CliInvocation, &BrowserOpen), Added<BrowserOpen>>,
+    mut commands: Commands,
+) {
+    for (entity, invocation, command) in &invocations {
+        let anchor = match CliInvocationOps(invocation)
+            .value("anchor")
+            .map(str::parse::<ProcessId>)
+            .transpose()
+        {
+            Ok(anchor) => anchor,
+            Err(error) => {
+                commands.entity(entity).insert(CliResult(Err(format!(
+                    "invalid browser launch anchor: {error}"
+                ))));
+                continue;
+            }
+        };
+        if anchor.is_some() && command.source.is_none() {
+            commands.entity(entity).insert(CliResult(Err(
+                "browser launch anchor requires a source conversation".into(),
+            )));
+            continue;
+        }
+        let url = match vmux_api::browser::Url::parse(&command.url) {
+            Ok(url) => url,
+            Err(error) => {
+                commands.entity(entity).insert(CliResult(Err(error)));
+                continue;
+            }
+        };
+        let mut request = commands.spawn((
+            CliToolRequest {
+                invocation: entity,
+                command: invocation.command.clone(),
+                json: false,
+                profile: None,
+                out_path: None,
+            },
+            ToolCommand(AgentRequest::encode(&AgentOpenBrowser {
+                url: url.as_str().to_string(),
+                source: command.source.clone(),
+            })),
+        ));
+        if let Some(anchor) = anchor {
+            request.insert(ProcessAnchor(anchor));
+        }
+    }
+}
+
+fn format_open(
+    requests: Query<(Entity, &CliToolRequest), CompletedCliTool>,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        if request.command != "browser.open" {
+            continue;
+        }
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(String::new())));
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use vmux_tool::CliToolCompleted;
+
     use super::*;
 
     #[test]
@@ -271,6 +347,101 @@ mod tests {
             app.world()
                 .get::<vmux_tool::ToolDispatchError>(legacy_pane)
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn browser_open_cli_routes_to_agent_open_browser_and_enforces_anchor_source() {
+        let mut app = App::new();
+        app.add_plugins(BrowserToolPlugin);
+        let anchor = ProcessId::new();
+        let url = "https://example.test/auth?state=%2B%2F&challenge=a+b";
+        let inv = app
+            .world_mut()
+            .spawn((
+                CliInvocation {
+                    command: "browser.open".into(),
+                    arguments: std::collections::BTreeMap::from([
+                        ("url".into(), vec![url.into()]),
+                        ("source".into(), vec!["setup-session".into()]),
+                        ("anchor".into(), vec![anchor.to_string().into()]),
+                    ]),
+                },
+                BrowserOpen {
+                    url: url.into(),
+                    source: Some("setup-session".into()),
+                },
+            ))
+            .id();
+        let missing_source = app
+            .world_mut()
+            .spawn((
+                CliInvocation {
+                    command: "browser.open".into(),
+                    arguments: std::collections::BTreeMap::from([
+                        ("url".into(), vec![url.into()]),
+                        ("anchor".into(), vec![anchor.to_string().into()]),
+                    ]),
+                },
+                BrowserOpen {
+                    url: url.into(),
+                    source: None,
+                },
+            ))
+            .id();
+        app.update();
+
+        let mut query = app
+            .world_mut()
+            .query::<(&CliToolRequest, &ToolCommand, Option<&ProcessAnchor>)>();
+        let (request, command, routed_anchor) = query.single(app.world()).unwrap();
+        assert_eq!(request.invocation, inv);
+        assert_eq!(routed_anchor.map(|value| value.0), Some(anchor));
+        let decoded = command
+            .0
+            .as_ref()
+            .unwrap()
+            .decode::<AgentOpenBrowser>()
+            .unwrap()
+            .unwrap();
+        assert_eq!(decoded.url, url);
+        assert_eq!(decoded.source.as_deref(), Some("setup-session"));
+
+        let error = app
+            .world()
+            .get::<CliResult>(missing_source)
+            .unwrap()
+            .0
+            .as_ref()
+            .unwrap_err();
+        assert!(error.contains("browser launch anchor requires a source conversation"));
+    }
+
+    #[test]
+    fn browser_open_formatter_suppresses_ok_output() {
+        let mut app = App::new();
+        app.add_plugins(BrowserToolPlugin);
+        let entity = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: Entity::PLACEHOLDER,
+                    command: "browser.open".into(),
+                    json: false,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: String::new(),
+                    image: None,
+                    command_ok: true,
+                },
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<CliRenderedOutput>(entity).unwrap().0,
+            Ok(String::new())
         );
     }
 }

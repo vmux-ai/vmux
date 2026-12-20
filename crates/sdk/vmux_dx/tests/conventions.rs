@@ -12,6 +12,8 @@ use syn::{
 };
 use vmux_feature::manifest::FeatureManifest;
 
+#[path = "conventions/cli_isolation.rs"]
+mod cli_isolation;
 #[path = "../src/compiler_inputs.rs"]
 mod compiler_inputs;
 #[path = "conventions/driver_purity.rs"]

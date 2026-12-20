@@ -1,14 +1,13 @@
-use std::io::{BufReader, Read};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use vmux_api::browser::{AgentOpenBrowser, Url};
 use vmux_api::protocol::{
     AgentCommandResult, AgentImage, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
     ServiceMessage,
 };
-use vmux_transport::service::{ServiceCodec, ServiceConnection};
+use vmux_transport::service::ServiceConnection;
 
 pub struct CliRuntime;
 
@@ -242,66 +241,6 @@ impl CliIo {
             image: None,
             command_ok,
         })
-    }
-
-    pub(crate) fn send_browser_open(
-        socket: &Path,
-        url: &Url,
-        source: Option<String>,
-        anchor: Option<ProcessId>,
-    ) -> Result<u8, String> {
-        let mut stream = std::os::unix::net::UnixStream::connect(socket)
-            .map_err(|error| format!("could not connect to Vmux; open the app first: {error}"))?;
-        stream
-            .set_read_timeout(Some(vmux_api::protocol::AGENT_REQUEST_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_write_timeout(Some(vmux_api::protocol::AGENT_REQUEST_TIMEOUT))
-            .map_err(|error| error.to_string())?;
-        let request_id = AgentRequestId::new();
-        let request = AgentRequest::encode(&AgentOpenBrowser {
-            url: url.as_str().to_string(),
-            source,
-        })?;
-        ServiceCodec::write_client_blocking(
-            &mut stream,
-            &ClientMessage::AgentRequest {
-                request_id,
-                anchor,
-                request,
-            },
-        )
-        .map_err(|error| error.to_string())?;
-        let deadline = std::time::Instant::now() + vmux_api::protocol::AGENT_REQUEST_TIMEOUT;
-        let mut reader = BufReader::new(&mut stream);
-        loop {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                return Err("timed out waiting for Vmux browser open response".into());
-            }
-            reader
-                .get_mut()
-                .set_read_timeout(Some(remaining))
-                .map_err(|error| error.to_string())?;
-            let Some(message) = ServiceCodec::read_service_blocking(&mut reader)
-                .map_err(|error| error.to_string())?
-            else {
-                break;
-            };
-            let (received, result) = match message {
-                ServiceMessage::AgentCommandResult { request_id, result } => (request_id, result),
-                ServiceMessage::Error { message } => return Err(message),
-                _ => continue,
-            };
-            if received != request_id {
-                continue;
-            }
-            return match result {
-                AgentCommandResult::Ok | AgentCommandResult::Text(_) => Ok(0),
-                AgentCommandResult::Error(error) => Err(error),
-            };
-        }
-        Err("Vmux disconnected before the browser request completed".into())
     }
 }
 

@@ -1,11 +1,15 @@
 use bevy::prelude::*;
 use serde::Deserialize;
+use serde_json::json;
 use vmux_api::protocol::{AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_ecs::{HostShell, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_mcp::protocol::{McpExecution, McpRequest};
 
-use vmux_tool::{AddedTool, ToolCommand, ToolDispatchSet, ToolQuery};
+use vmux_tool::{
+    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
+    ToolCommand, ToolDispatchSet, ToolQuery,
+};
 
 use super::{AgentRun, AgentRunWithPlacementOverride, AgentTerminalSend, PlacementMode};
 use crate::driver::BlockingRun;
@@ -16,7 +20,8 @@ pub struct TerminalToolPlugin;
 impl Plugin for TerminalToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_systems(Update, (run, read, dispatch).in_set(ToolDispatchSet));
+            .add_systems(Update, (run, read, dispatch).in_set(ToolDispatchSet))
+            .add_systems(Update, format_run.in_set(CliToolSet::Format));
     }
 }
 
@@ -215,5 +220,96 @@ fn dispatch(
             })
         };
         commands.entity(entity).insert(ToolCommand(command));
+    }
+}
+
+fn format_run(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    mut commands: Commands,
+) {
+    for (entity, request, completed) in &requests {
+        if request.command != "agent.terminal.run"
+            || !request.json
+            || completed.image.is_some()
+            || completed.command_ok
+        {
+            continue;
+        }
+        let mut terminal = None;
+        let mut exit = None;
+        let mut note = None;
+        let mut output = String::new();
+        let mut in_output = false;
+        for line in completed.text.lines() {
+            if in_output {
+                if !output.is_empty() {
+                    output.push('\n');
+                }
+                output.push_str(line);
+                continue;
+            }
+            if let Some(value) = line.strip_prefix("terminal: ") {
+                terminal = Some(value.trim().to_string());
+            } else if let Some(value) = line.strip_prefix("exit: ") {
+                exit = value.trim().parse::<i32>().ok();
+            } else if let Some(value) = line.strip_prefix("note: ") {
+                note = Some(value.trim().to_string());
+            } else if line == "output:" {
+                in_output = true;
+            }
+        }
+        let rendered = json!({
+            "terminal": terminal,
+            "exit": exit,
+            "note": note,
+            "output": output,
+        })
+        .to_string();
+        commands
+            .entity(entity)
+            .insert(CliRenderedOutput(Ok(rendered)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_run_json_formatter_extracts_metadata_and_output() {
+        let mut app = App::new();
+        app.add_systems(Update, format_run);
+        let text = "terminal: term-1\nexit: 0\nnote: completed\noutput:\nline 1\nline 2";
+        let entity = app
+            .world_mut()
+            .spawn((
+                CliToolRequest {
+                    invocation: Entity::PLACEHOLDER,
+                    command: "agent.terminal.run".into(),
+                    json: true,
+                    profile: None,
+                    out_path: None,
+                },
+                CliToolCompleted {
+                    text: text.into(),
+                    image: None,
+                    command_ok: false,
+                },
+            ))
+            .id();
+        app.update();
+
+        let rendered = app
+            .world()
+            .get::<CliRenderedOutput>(entity)
+            .unwrap()
+            .0
+            .as_ref()
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(rendered).unwrap();
+        assert_eq!(value["terminal"], "term-1");
+        assert_eq!(value["exit"], 0);
+        assert_eq!(value["note"], "completed");
+        assert_eq!(value["output"], "line 1\nline 2");
     }
 }

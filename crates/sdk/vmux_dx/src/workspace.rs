@@ -168,6 +168,8 @@ impl Catalog<'_, '_> {
             hidden: command.hidden,
             subcommand_required: command.required,
             tool: None,
+            default_timeout_secs: None,
+            command_fallback: false,
             arguments,
             commands,
         }

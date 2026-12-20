@@ -445,6 +445,7 @@
                 id: "agent.ask",
                 name: "ask",
                 about: Some("Present a native multiple-choice prompt in the agent conversation"),
+                tool: Some("request_user_choice"),
                 arguments: [
                     (id: "json", long: Some("json"), flag: true, help: Some("Output machine-readable JSON")),
                     (id: "anchor", long: Some("anchor"), value_name: Some("PROCESS_ID"), help: Some("Agent anchor process ID (defaults to VMUX_ANCHOR)")),
