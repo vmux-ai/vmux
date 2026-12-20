@@ -10,12 +10,13 @@ use vmux_ecs::service::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest
 use vmux_inspect::{InspectWatchers, TraceRecordRequest, TraceSession};
 
 use super::session::InspectorSession;
+use super::socket_bridge::RuntimeTarget;
 
 pub(super) struct ServiceInspectPlugin;
 
 impl Plugin for ServiceInspectPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ServiceRuntimeCatalog>()
+        app.init_resource::<ServiceProbeState>()
             .init_resource::<RemoteInspectSeq>()
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
@@ -35,32 +36,39 @@ impl Plugin for ServiceInspectPlugin {
     }
 }
 
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(super) struct ServiceRuntime;
+
 #[derive(Resource, Default)]
-pub(super) struct ServiceRuntimeCatalog {
-    pub(super) target: Option<RuntimeTargetRow>,
+pub(super) struct ServiceProbeState {
     pub(super) probed: bool,
     pub(super) probe_generation: u64,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct RuntimeScope<'w, 's> {
-    pub(super) service: Res<'w, ServiceRuntimeCatalog>,
-    pub(super) external: Res<'w, super::socket_bridge::ExternalRuntimeCatalog>,
+    targets: Query<'w, 's, (&'static RuntimeTarget, Has<ServiceRuntime>)>,
     local: Query<'w, 's, &'static vmux_inspect::RuntimeIdentity>,
 }
 
 impl RuntimeScope<'_, '_> {
     pub(super) fn is_service(&self, session: &InspectorSession) -> bool {
-        self.service.target.as_ref().is_some_and(|row| {
-            !session.active_runtime.is_empty() && row.id == session.active_runtime
-        })
+        !session.active_runtime.is_empty()
+            && self
+                .targets
+                .iter()
+                .any(|(target, is_service)| is_service && target.0.id == session.active_runtime)
     }
 
     pub(super) fn is_external(&self, session: &InspectorSession) -> bool {
         if session.active_runtime.is_empty() {
             return false;
         }
-        if super::session::InspectorSessions::is_external(session, &self.service, &self.external) {
+        if self
+            .targets
+            .iter()
+            .any(|(target, _)| target.0.id == session.active_runtime)
+        {
             return true;
         }
         let mut has_local = false;
@@ -71,6 +79,21 @@ impl RuntimeScope<'_, '_> {
             }
         }
         has_local
+    }
+
+    pub(super) fn external_runtimes(&self) -> Vec<RuntimeTargetRow> {
+        let mut service = Vec::new();
+        let mut others = Vec::new();
+        for (target, is_service) in &self.targets {
+            if is_service {
+                service.push(target.0.clone());
+            } else {
+                others.push(target.0.clone());
+            }
+        }
+        others.sort_by(|left, right| left.id.cmp(&right.id));
+        service.extend(others);
+        service
     }
 }
 
@@ -121,35 +144,35 @@ impl RemoteSender<'_, '_> {
 
 fn discover_service_runtime(
     watchers: Res<InspectWatchers>,
-    mut catalog: ResMut<ServiceRuntimeCatalog>,
+    mut probe: ResMut<ServiceProbeState>,
     mut sender: RemoteSender,
 ) {
     if watchers.count == 0 {
-        catalog.probed = false;
+        probe.probed = false;
         return;
     }
-    if catalog.probed {
+    if probe.probed {
         return;
     }
-    catalog.probed = true;
-    catalog.probe_generation = catalog.probe_generation.wrapping_add(1).max(1);
+    probe.probed = true;
+    probe.probe_generation = probe.probe_generation.wrapping_add(1).max(1);
     sender.send(
         None,
-        catalog.probe_generation,
+        probe.probe_generation,
         &InspectRemoteRequest::Runtimes,
     );
 }
 
 fn dispatch_remote_queries(
-    catalog: Res<ServiceRuntimeCatalog>,
+    service_targets: Query<&RuntimeTarget, With<ServiceRuntime>>,
     mut sessions: Query<(Entity, &mut InspectorSession)>,
     mut sender: RemoteSender,
 ) {
-    let Some(service) = catalog.target.as_ref() else {
+    let Some(service) = service_targets.iter().next() else {
         return;
     };
     for (page, mut session) in &mut sessions {
-        if session.active_runtime != service.id || !session.remote_refresh_needed {
+        if session.active_runtime != service.0.id || !session.remote_refresh_needed {
             continue;
         }
         session.remote_refresh_needed = false;
@@ -216,7 +239,7 @@ fn dispatch_remote_trace_control(
 fn receive_remote_responses(
     mut inbound: MessageReader<ServiceInbound>,
     pending: Query<(Entity, &RemoteInspectOperation)>,
-    mut catalog: ResMut<ServiceRuntimeCatalog>,
+    mut service_targets: Query<&mut RuntimeTarget, With<ServiceRuntime>>,
     mut sessions: Query<&mut InspectorSession>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -261,7 +284,11 @@ fn receive_remote_responses(
             InspectRemoteResponse::Runtimes(mut rows) => {
                 if let Some(mut row) = rows.pop() {
                     row.status = ConnectionStatus::Connected;
-                    catalog.target = Some(row);
+                    if let Some(mut existing) = service_targets.iter_mut().next() {
+                        existing.0 = row;
+                    } else {
+                        commands.spawn((RuntimeTarget(row), ServiceRuntime));
+                    }
                     for mut session in &mut sessions {
                         if session.remote_refresh_needed {
                             should_wake = true;
@@ -312,12 +339,12 @@ fn reap_orphaned_operations(
     pending: Query<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
     watchers: Res<InspectWatchers>,
-    catalog: Res<ServiceRuntimeCatalog>,
+    probe: Res<ServiceProbeState>,
     mut commands: Commands,
 ) {
     for (op_entity, op) in &pending {
         let Some(page) = op.page else {
-            if watchers.count == 0 || op.generation != catalog.probe_generation {
+            if watchers.count == 0 || op.generation != probe.probe_generation {
                 commands.entity(op_entity).try_despawn();
             }
             continue;

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, Has, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Query, Res, ResMut, Resource,
+    Query, Res, ResMut, Resource, Single,
 };
 use bevy_window::{PrimaryWindow, Window};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
@@ -284,11 +284,17 @@ impl PixelRasterizer<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn enqueue(
     mut requests: MessageReader<AnnotationCaptureRequest>,
-    windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
-    inset: Option<Res<AnnotationViewportInset>>,
-    state: Res<AnnotationState>,
+    windows: Query<(
+        Entity,
+        &Window,
+        Has<PrimaryWindow>,
+        Option<&AnnotationViewportInset>,
+    )>,
+    fallback_inset: Option<Res<AnnotationViewportInset>>,
+    state: Single<&AnnotationState>,
     mut sequence: ResMut<CaptureSequence>,
     mut screenshots: MessageWriter<CaptureScreenshotRequest>,
     mut commands: Commands,
@@ -297,10 +303,10 @@ fn enqueue(
         for _ in requests.read() {}
         return;
     }
-    let Some((window_entity, window, _)) = windows
+    let Some((window_entity, window, _, window_inset)) = windows
         .iter()
-        .find(|(_, window, _)| window.focused)
-        .or_else(|| windows.iter().find(|(_, _, primary)| *primary))
+        .find(|(_, window, _, _)| window.focused)
+        .or_else(|| windows.iter().find(|(_, _, primary, _)| *primary))
         .or_else(|| windows.iter().next())
     else {
         for _ in requests.read() {}
@@ -311,7 +317,10 @@ fn enqueue(
     let size = CaptureSize::new(width, height);
     let scale_f32 = window.scale_factor().max(1.0);
     let scale = f64::from(scale_f32);
-    let viewport_inset = inset.map(|value| *value).unwrap_or_default();
+    let viewport_inset = window_inset
+        .copied()
+        .or_else(|| fallback_inset.map(|value| *value))
+        .unwrap_or_default();
     let pane_crop = RegionCrop::pane_rect(size, viewport_inset, scale_f32);
     let output_dir = state
         .store_root
@@ -351,7 +360,7 @@ fn apply(
     mut responses: MessageReader<CaptureScreenshotResponse>,
     pending: Query<(Entity, &PendingCapture)>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     for response in responses.read() {
@@ -450,8 +459,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("cap-space".to_string()));
         app.world_mut().spawn((Window::default(), PrimaryWindow));

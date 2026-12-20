@@ -16,9 +16,7 @@ use vmux_layout::tab::Tab;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_setting::SettingsSaveRequest;
 
-use crate::settings::{
-    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceKey, StartupDir,
-};
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceKey, StartupDir};
 
 use super::super::identity::SpaceIdentity;
 use super::surface::OpenSpaceForm;
@@ -106,13 +104,13 @@ impl SpaceGraph<'_, '_> {
         space: Entity,
         window: Entity,
         settings: Option<&SpaceConfig>,
-        global_dir: Option<&GlobalStartupDir>,
+        settings_document: Option<&vmux_setting::SettingsDocument>,
         global_url: Option<&GlobalStartupUrl>,
         startup_page: &str,
     ) -> TabLayoutSpawnRequest {
         let empty = std::collections::BTreeMap::new();
         let spaces = settings.map_or(&empty, |s| &s.spaces);
-        let global_dir = global_dir.and_then(|d| d.0.as_deref());
+        let global_dir = SpaceConfigRead::global_startup_dir(settings_document);
         let global_url = global_url.map(|u| u.0.as_str()).unwrap_or_default();
         let startup_dir =
             StartupDir::resolve(spaces, global_dir, &template.0, None).map(|dir| dir.path);
@@ -260,7 +258,7 @@ fn delete(
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     mut settings: Option<ResMut<SpaceConfig>>,
-    global_dir: Option<Res<GlobalStartupDir>>,
+    settings_document: Option<Res<vmux_setting::SettingsDocument>>,
     global_url: Option<Res<GlobalStartupUrl>>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
     startup_page: StartupPageUrl,
@@ -328,7 +326,7 @@ fn delete(
                     target_entity,
                     affected_window,
                     settings.as_deref(),
-                    global_dir.as_deref(),
+                    settings_document.as_deref(),
                     global_url.as_deref(),
                     startup_page.get().unwrap_or_default(),
                 ));
@@ -346,7 +344,7 @@ fn delete(
             space,
             affected_window,
             settings.as_deref(),
-            global_dir.as_deref(),
+            settings_document.as_deref(),
             global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));
@@ -381,7 +379,7 @@ fn attach(
             space,
             window,
             settings.config.as_deref(),
-            settings.global_dir.as_deref(),
+            settings.settings_document.as_deref(),
             settings.global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));
@@ -401,7 +399,7 @@ fn attach(
             entity,
             window,
             settings.config.as_deref(),
-            settings.global_dir.as_deref(),
+            settings.settings_document.as_deref(),
             settings.global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));

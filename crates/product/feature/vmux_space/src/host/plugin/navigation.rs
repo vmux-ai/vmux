@@ -166,7 +166,7 @@ mod tests {
     use vmux_layout::window::Main;
 
     use crate::host::plugin::lifecycle::SpaceLifecyclePlugin;
-    use crate::settings::{GlobalStartupDir, GlobalStartupUrl, SpaceConfig};
+    use crate::settings::{GlobalStartupUrl, SpaceConfig};
 
     fn nav_app() -> (App, Entity) {
         let mut app = App::new();
@@ -178,8 +178,7 @@ mod tests {
         ))
         .add_message::<TabLayoutSpawnRequest>()
         .insert_resource(SpaceConfig::default())
-        .insert_resource(GlobalStartupUrl::default())
-        .insert_resource(GlobalStartupDir::default());
+        .insert_resource(GlobalStartupUrl::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app
             .world_mut()

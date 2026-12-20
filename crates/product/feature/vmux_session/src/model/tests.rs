@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use super::*;
 use bevy_ecs::reflect::AppTypeRegistry;
+use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::{CreatedAt, Cwd, Description, Order, PageMetadata};
 
 #[derive(Resource, Default)]
@@ -535,10 +536,16 @@ fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
         .iter(app.world())
         .count();
     assert_eq!(count, 0);
-    assert!(
-        crate::ProviderSessionTombstonesOps(app.world().resource::<ProviderSessionTombstones>())
-            .contains(&key.kind.0, &key.id.0)
-    );
+    let has_tombstone = |app: &mut App, key: &ProviderSessionKey| {
+        let kind = key.kind.0.clone();
+        let id = key.id.0.clone();
+        app.world_mut()
+            .run_system_once(move |tombstones: ProviderSessionTombstones| {
+                tombstones.contains(&kind, &id)
+            })
+            .unwrap()
+    };
+    assert!(has_tombstone(&mut app, &key));
 
     app.world_mut()
         .resource_mut::<Messages<ProviderSessionRestoreRequest>>()
@@ -547,10 +554,7 @@ fn cleanup_removes_linked_provider_copies_and_can_restore_visibility() {
         });
     app.update();
 
-    assert!(
-        !crate::ProviderSessionTombstonesOps(app.world().resource::<ProviderSessionTombstones>())
-            .contains(&key.kind.0, &key.id.0)
-    );
+    assert!(!has_tombstone(&mut app, &key));
     let tombstones = app
         .world_mut()
         .query_filtered::<Entity, With<ProviderSessionTombstone>>()

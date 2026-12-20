@@ -3,7 +3,7 @@ use std::time::SystemTime;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
-    ResMut, Resource,
+    ResMut, Resource, Single,
 };
 use serde_json::Value;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationHoverTarget};
@@ -23,7 +23,6 @@ impl Plugin for EnrichPlugin {
             .add_message::<BrowserSnapshotRequest>()
             .add_message::<BrowserSnapshotResponse>()
             .init_resource::<EnrichSequence>()
-            .init_resource::<HoverSnapshotCache>()
             .add_systems(
                 Update,
                 (request, request_hover, apply)
@@ -55,7 +54,7 @@ pub(super) struct CachedDomNode {
     pub(super) height_bp: u16,
 }
 
-#[derive(Resource, Clone, Debug, Default)]
+#[derive(Component, Clone, Debug, Default)]
 pub(super) struct HoverSnapshotCache {
     pub(super) url: String,
     pub(super) fetched_at_secs: u64,
@@ -251,7 +250,7 @@ fn request(
 fn request_hover(
     mut requests: MessageReader<AnnotationHoverSnapshotRequest>,
     mut sequence: ResMut<EnrichSequence>,
-    mut cache: ResMut<HoverSnapshotCache>,
+    mut cache: Single<&mut HoverSnapshotCache>,
     mut snapshots: MessageWriter<BrowserSnapshotRequest>,
     mut commands: Commands,
 ) {
@@ -282,8 +281,8 @@ fn apply(
     pending_hover: Query<(Entity, &PendingHoverSnapshot)>,
     existing_nodes: Query<Entity, bevy_ecs::prelude::With<CachedDomNode>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut cache: ResMut<HoverSnapshotCache>,
-    mut state: ResMut<AnnotationState>,
+    mut cache: Single<&mut HoverSnapshotCache>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let now = WallTimestamp(SystemTime::now()).secs();
@@ -397,8 +396,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("dom-space".to_string()));
         app.update();
@@ -468,8 +470,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("hover-space".to_string()));
         app.update();
@@ -514,10 +519,12 @@ mod tests {
         app.update();
 
         let hover = app
-            .world()
-            .resource::<AnnotationState>()
+            .world_mut()
+            .query::<&AnnotationState>()
+            .single(app.world())
+            .unwrap()
             .hover_target
-            .as_ref()
+            .clone()
             .expect("hover target should snap to innermost button");
         assert_eq!(hover.ref_id, 9);
         assert_eq!(hover.role, "button");
@@ -556,8 +563,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("instant-hover".to_string()));
         app.update();
@@ -582,8 +592,10 @@ mod tests {
         });
         app.update();
         assert!(
-            app.world()
-                .resource::<AnnotationState>()
+            app.world_mut()
+                .query::<&AnnotationState>()
+                .single(app.world())
+                .unwrap()
                 .hover_target
                 .is_none()
         );
@@ -607,10 +619,12 @@ mod tests {
         app.update();
 
         let hover = app
-            .world()
-            .resource::<AnnotationState>()
+            .world_mut()
+            .query::<&AnnotationState>()
+            .single(app.world())
+            .unwrap()
             .hover_target
-            .as_ref()
+            .clone()
             .expect("snapshot arrival should immediately highlight cached pointer");
         assert_eq!(hover.ref_id, 4);
         assert_eq!(hover.accessible_name, "Search");

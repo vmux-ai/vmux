@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_setting::{DefaultShell, MonospaceFont, SettingsLoadSet};
-use vmux_space::GlobalStartupDir;
 
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
 
@@ -54,7 +53,6 @@ fn sync_contracts(
     settings: Option<Res<TerminalSettings>>,
     mut default_shell: Option<ResMut<DefaultShell>>,
     mut font: Option<ResMut<MonospaceFont>>,
-    mut startup_dir: Option<ResMut<GlobalStartupDir>>,
 ) {
     let Some(settings) = settings else {
         return;
@@ -77,11 +75,6 @@ fn sync_contracts(
         if **font != next {
             **font = next;
         }
-    }
-    if let Some(startup_dir) = startup_dir.as_mut()
-        && startup_dir.0 != settings.startup_dir
-    {
-        startup_dir.0.clone_from(&settings.startup_dir);
     }
 }
 

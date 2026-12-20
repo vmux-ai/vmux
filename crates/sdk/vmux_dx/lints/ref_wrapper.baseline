@@ -43,8 +43,6 @@ ref_wrapper|vmux_browser::page_discovery::OpenScratchMut
 ref_wrapper|vmux_browser::page_lifecycle::OpenPageDropdownMut
 ref_wrapper|vmux_browser::page_read::PageReadOperationOps
 ref_wrapper|vmux_browser::page_wait::PageWaitOperationOps
-ref_wrapper|vmux_browser::present::frame::FrameSyncMemoryMut
-ref_wrapper|vmux_browser::present::frame::FrameSyncMemoryOps
 ref_wrapper|vmux_browser::snapshot::routes::SnapshotResponseRouteOps
 ref_wrapper|vmux_browser::viewport::ResizeOps
 ref_wrapper|vmux_browser::window_drag::ReportedWindowDragRegionsMut
@@ -190,7 +188,6 @@ ref_wrapper|vmux_ecs::timestamp::ActivationClockMut
 ref_wrapper|vmux_ecs::ui::surface::UiEmitEventOps
 ref_wrapper|vmux_ecs::ui::surface::UiReceiveRawOps
 ref_wrapper|vmux_ecs::ui_state::state::UiStateCacheMut
-ref_wrapper|vmux_ecs::ui_state::state::UiStateDirtyMut
 ref_wrapper|vmux_ecs::ui_state::state::UiStateEncoder
 ref_wrapper|vmux_ecs::ui_state::state::UiStateMut
 ref_wrapper|vmux_ecs::ui_state::state::UiStateOps
@@ -449,8 +446,6 @@ ref_wrapper|vmux_session::host::session::start::StartRequestOps
 ref_wrapper|vmux_session::host::state::ChatUiStateProjectionMut
 ref_wrapper|vmux_session::manager::UpdatedFilterOps
 ref_wrapper|vmux_session::model::retention::ArchiveSequenceMut
-ref_wrapper|vmux_session::model::retention::ProviderSessionTombstonesMut
-ref_wrapper|vmux_session::model::retention::ProviderSessionTombstonesOps
 ref_wrapper|vmux_session::model::types::SessionMcpScopeMut
 ref_wrapper|vmux_session::model::types::SessionMcpScopeOps
 ref_wrapper|vmux_session::model::types::StageChangedAtMut

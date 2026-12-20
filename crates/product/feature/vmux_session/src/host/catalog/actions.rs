@@ -201,7 +201,7 @@ fn update_description(
 
 fn ready(
     trigger: On<vmux_ecs::UiPageReady>,
-    content: CatalogContent,
+    mut content: CatalogContent,
     spares: Query<(), With<vmux_ecs::page::PrewarmedPage>>,
     views: CatalogViews,
     pages: Query<&PageMetadata>,
@@ -212,27 +212,33 @@ fn ready(
     if spares.contains(target) {
         return;
     }
-    if views.manager_contains(target) {
+    let is_manager = views.manager_contains(target);
+    let is_chat = views.chats.contains(target);
+    let scope = scopes.get(target).ok();
+    if !is_manager && !is_chat && scope.is_none() {
+        return;
+    }
+    let snapshot = content.sources.snapshot();
+    if is_manager {
+        let repositories = content.repositories.project(&snapshot);
         commands.entity(target).insert(SessionCatalogView);
         commands.trigger(UiStateWrite::<SessionCatalogUiState>::from_event(
             target,
             &SessionCatalogUiStatePatch {
-                catalog: Some(Box::new(content.catalog.clone())),
-                repositories: Some(Box::new(content.repositories.clone())),
+                catalog: Some(Box::new(snapshot.clone())),
+                repositories: Some(Box::new(repositories)),
                 loading: Some(content.providers.loading()),
             },
         ));
     }
-    if views.chats.contains(target)
-        && let Ok(page) = pages.get(target)
-    {
+    if is_chat && let Ok(page) = pages.get(target) {
+        let repositories = content.repositories.project(&snapshot);
         commands.entity(target).insert(SessionDetailView);
         let plan = match Route::parse(&page.url) {
             Some(Route::Session(id)) => content.plans.snapshot(&id.0),
             _ => None,
         };
-        let state =
-            SessionDetailUiState::project(page, &content.catalog, &content.repositories, plan);
+        let state = SessionDetailUiState::project(page, &snapshot, &repositories, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {
@@ -243,8 +249,8 @@ fn ready(
             target, &state,
         ));
     }
-    if let Ok(scope) = scopes.get(target) {
-        let state = super::publish::ScopeProjection(&scope.0).project(&content.sources.snapshot());
+    if let Some(scope) = scope {
+        let state = super::publish::ScopeProjection(&scope.0).project(&snapshot);
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));

@@ -1,7 +1,7 @@
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Commands, On, Query, ResMut};
+use bevy_ecs::prelude::{Commands, On, Query, Single};
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationDispatchSessionRequest, AnnotationItem,
     AnnotationJumpRequest, AnnotationStatus, VisualRegion,
@@ -189,7 +189,7 @@ impl RegionLabel<'_> {
 fn on_session(
     trigger: On<UiEvent<AnnotationDispatchSessionRequest>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let req = &trigger.event().payload;
@@ -277,7 +277,7 @@ fn on_session(
 fn on_jump(
     trigger: On<UiEvent<AnnotationJumpRequest>>,
     records: Query<&AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let target_id = &trigger.event().payload.id;
@@ -358,7 +358,10 @@ mod tests {
     #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedPrompts(Vec<PromptRequest>);
 
-    fn capture_prompt(trigger: On<UiEvent<PromptRequest>>, mut captured: ResMut<CapturedPrompts>) {
+    fn capture_prompt(
+        trigger: On<UiEvent<PromptRequest>>,
+        mut captured: bevy_ecs::prelude::ResMut<CapturedPrompts>,
+    ) {
         captured.0.push(trigger.event().payload.clone());
     }
 
@@ -386,8 +389,11 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
             .init_resource::<CapturedPrompts>()
             .add_observer(capture_prompt);
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("pr-space".to_string()));
         app.update();
@@ -461,7 +467,10 @@ mod tests {
     #[derive(bevy_ecs::prelude::Resource, Default)]
     struct CapturedOpens(Vec<OpenRequest>);
 
-    fn capture_open(trigger: On<UiEvent<OpenRequest>>, mut captured: ResMut<CapturedOpens>) {
+    fn capture_open(
+        trigger: On<UiEvent<OpenRequest>>,
+        mut captured: bevy_ecs::prelude::ResMut<CapturedOpens>,
+    ) {
         captured.0.push(trigger.event().payload.clone());
     }
 
@@ -472,8 +481,11 @@ mod tests {
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin))
             .init_resource::<CapturedOpens>()
             .add_observer(capture_open);
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("jump-space".to_string()));
         app.update();

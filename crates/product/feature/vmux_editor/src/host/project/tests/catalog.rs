@@ -91,7 +91,6 @@ fn the_project_catalog_runs_without_session_contributions() {
         ProjectRoute::ROOT,
         &[("vmux://projects/repo", "Repo", &root.path().join("repo"))],
     );
-    page.app.world_mut().remove_resource::<CatalogSnapshot>();
     page.wait_for_catalog();
     let state = page
         .app

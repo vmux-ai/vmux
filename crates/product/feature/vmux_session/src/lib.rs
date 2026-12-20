@@ -6,6 +6,8 @@ extern crate self as vmux_session;
 #[cfg(host)]
 use bevy_app::{App, Plugin};
 
+#[cfg(host)]
+pub use catalog::SessionCatalog;
 pub use catalog::{
     ArchiveState, CatalogSnapshot, ProviderSession, SessionAge, SessionSummary,
     SessionSummaryProjection, StageSummary,
@@ -24,6 +26,8 @@ pub use history::{MoreRequest as ConversationHistoryMoreRequest, Window as Conve
 pub use host::SessionClientPlugin;
 #[cfg(feature = "app")]
 pub use host::SessionClientPlugin as SessionPlugin;
+#[cfg(host)]
+pub use model::ProviderSessionTombstones;
 pub use model::{
     AgentFamily, AgentId, ArchiveRequest, BackgroundWorkflow, Cleanup, CleanupRequest,
     CreateRequest, Created, DescriptionUpdateRequest, InitialPromptSubmitted, LiveViewPolicy,
@@ -35,8 +39,6 @@ pub use model::{
     StageChangeRequest, StageChangedAt, StageDefinition, StageId,
 };
 #[cfg(host)]
-pub use model::{ProviderSessionTombstones, ProviderSessionTombstonesOps};
-#[cfg(host)]
 pub use plan::{
     Plan, PlanChanges, PlanCommitted, PlanId, PlanItem, PlanItemId, PlanPlugin, PlanProjection,
     PlanRevision, PlanRuntimeBinding, PlanSet, PlanSource, PlanSourceItemId, PlanUpdateReceived,
@@ -47,7 +49,7 @@ pub use queue::{
 pub use route::Route;
 pub use run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
-    RunApproval, RunError, RunPlacementOverride, RunState, RunStateOps,
+    RunApproval, RunError, RunState, RunStateOps,
 };
 #[cfg(host)]
 pub use runtime::SessionHostPlugin;

@@ -1,5 +1,4 @@
 use std::any::TypeId;
-use std::collections::HashSet;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
@@ -21,7 +20,10 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
     fn build(&self, app: &mut App) {
         let set = ExternalIdentityIndexSet::of::<P, I, M>();
         app.init_resource::<ExternalIdentityIndex<P, I, M>>()
-            .init_resource::<Indexed<P, I, M>>()
+            .init_resource::<ExternalIdentityDirty<P, I, M>>()
+            .add_observer(on_remove_provider::<P, I, M>)
+            .add_observer(on_remove_id::<P, I, M>)
+            .add_observer(on_remove_marker::<P, I, M>)
             .add_systems(Update, (ApplyDeferred, sync::<P, I, M>).chain().in_set(set))
             .add_systems(
                 PostUpdate,
@@ -81,10 +83,40 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
 
 #[derive(Resource)]
 #[vmux_ecs::phantom_default]
-struct Indexed<P: Component, I: Component, M: Component> {
-    entities: HashSet<Entity>,
+struct ExternalIdentityDirty<P: Component, I: Component, M: Component> {
+    dirty: bool,
     #[allow(clippy::type_complexity)]
     marker: PhantomData<fn() -> (P, I, M)>,
+}
+
+fn on_remove_provider<P: Component, I: Component, M: Component>(
+    trigger: On<Remove<P>>,
+    tracked: Query<(), (With<I>, With<M>)>,
+    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
+}
+
+fn on_remove_id<P: Component, I: Component, M: Component>(
+    trigger: On<Remove<I>>,
+    tracked: Query<(), (With<P>, With<M>)>,
+    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
+}
+
+fn on_remove_marker<P: Component, I: Component, M: Component>(
+    trigger: On<Remove<M>>,
+    tracked: Query<(), (With<P>, With<I>)>,
+    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
 }
 
 type Changes<'w, 's, P, I, M> =
@@ -93,29 +125,17 @@ type Changes<'w, 's, P, I, M> =
 fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>(
     entities: Query<(Entity, &P, &I), With<M>>,
     changes: Changes<P, I, M>,
-    mut providers: RemovedComponents<P>,
-    mut ids: RemovedComponents<I>,
-    mut markers: RemovedComponents<M>,
     mut current: ResMut<ExternalIdentityIndex<P, I, M>>,
-    mut indexed: ResMut<Indexed<P, I, M>>,
+    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
 ) {
-    let mut dirty = !changes.is_empty();
-    for entity in providers.read().chain(ids.read()).chain(markers.read()) {
-        if indexed.entities.contains(&entity) {
-            dirty = true;
-        }
-    }
-    if !dirty {
+    if changes.is_empty() && !std::mem::take(&mut dirty.dirty) {
         return;
     }
     let mut next = ExternalIdentityIndex::default();
-    let mut known = HashSet::new();
     for (entity, provider, id) in &entities {
         ExternalIdentityIndexMut(&mut next).include(provider.clone(), id.clone(), entity);
-        known.insert(entity);
     }
     *current = next;
-    indexed.entities = known;
 }
 
 #[cfg(test)]

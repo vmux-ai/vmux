@@ -44,8 +44,6 @@ impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PendingOpens>()
             .init_resource::<DirectoryRevision>()
-            .init_resource::<CatalogSnapshot>()
-            .init_resource::<SessionRepositories>()
             .add_plugins((
                 NativeDialogPlugin,
                 super::manager::ManagerPlugin,
@@ -84,7 +82,7 @@ impl Plugin for CatalogPlugin {
             )
             .add_systems(
                 PostUpdate,
-                sync_repositories
+                observe_repositories
                     .run_if(Activity::<SessionCatalogView>::active)
                     .in_set(RepositoriesSet),
             );
@@ -314,11 +312,94 @@ fn open_created(
     });
 }
 
-fn sync_repositories(
-    catalog: Res<CatalogSnapshot>,
-    sources: crate::catalog::CatalogSources,
-    projects: vmux_ecs::profile::Projects,
-    mut cache: Option<Single<&mut RepoInfoCache>>,
+#[derive(bevy_ecs::system::SystemParam)]
+pub(super) struct RepositoryProjection<'w, 's> {
+    projects: vmux_ecs::profile::Projects<'w, 's>,
+    cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
+}
+
+impl RepositoryProjection<'_, '_> {
+    pub(super) fn is_changed(&self) -> bool {
+        self.cache.as_ref().is_some_and(|cache| cache.is_changed())
+    }
+
+    pub(super) fn observe(
+        &mut self,
+        owners: impl IntoIterator<Item = Entity>,
+        catalog: &CatalogSnapshot,
+    ) {
+        let Some(cache) = self.cache.as_mut() else {
+            return;
+        };
+        let cache = cache.bypass_change_detection();
+        let mut paths = Vec::new();
+        let mut unique = HashSet::new();
+        for session in &catalog.sessions {
+            if !session.cwd.is_empty() && unique.insert(&session.cwd) {
+                paths.push(PathBuf::from(&session.cwd));
+            }
+        }
+        for owner in owners {
+            vmux_git::RepoInfoCacheMut(cache).observe_active_paths(owner, paths.iter().cloned());
+        }
+    }
+
+    pub(super) fn project(&mut self, catalog: &CatalogSnapshot) -> SessionRepositories {
+        let mut sessions = Vec::with_capacity(catalog.sessions.len());
+        let mut directories: HashMap<(&str, bool), SessionRepository> = HashMap::new();
+        let projects_root = self.projects.path().ok();
+        for session in &catalog.sessions {
+            let key = (session.cwd.as_str(), session.managed);
+            if let Some(repository) = directories.get(&key) {
+                let mut repository = repository.clone();
+                repository.id = session.id.clone();
+                sessions.push(repository);
+                continue;
+            }
+            let path = Path::new(&session.cwd);
+            let info = self.cache.as_mut().and_then(|cache| {
+                vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).cached(path)
+            });
+            let repository = match info {
+                Some(info) => SessionRepository {
+                    project_identity: info.main_worktree_root().to_string_lossy().into_owned(),
+                    id: session.id.clone(),
+                    project: info.main_worktree_name(),
+                    project_url: SessionProject::url(projects_root, info.main_worktree_root()),
+                    branch: info.branch,
+                    url: vmux_git::GitUrl::from_path(&info.repo_root).unwrap_or_default(),
+                },
+                None => SessionRepository {
+                    project_identity: SessionProject::root(path, session.managed)
+                        .to_string_lossy()
+                        .into_owned(),
+                    id: session.id.clone(),
+                    project: SessionProject::fallback(path, session.managed),
+                    project_url: SessionProject::url(
+                        projects_root,
+                        &SessionProject::root(path, session.managed),
+                    ),
+                    branch: String::new(),
+                    url: (!session.cwd.is_empty())
+                        .then(|| vmux_git::GitUrl::from_path(path))
+                        .flatten()
+                        .unwrap_or_default(),
+                },
+            };
+            directories.insert(key, repository.clone());
+            sessions.push(repository);
+        }
+        SessionRepositories {
+            ready: true,
+            sessions,
+        }
+    }
+}
+
+#[allow(clippy::type_complexity)]
+fn observe_repositories(
+    mut catalog: crate::SessionCatalog,
+    mut repositories: RepositoryProjection,
     active: Query<
         Entity,
         (
@@ -338,81 +419,16 @@ fn sync_repositories(
             Or<(With<SessionCatalogView>, With<SessionDetailView>)>,
         ),
     >,
-    mut repositories: ResMut<SessionRepositories>,
 ) {
+    let catalog_changed = catalog.is_changed();
     if active.is_empty() {
         return;
     }
-    let cache_changed = cache.as_ref().is_some_and(|cache| cache.is_changed());
-    let claimed = !claimed.is_empty();
-    if !catalog.is_changed() && !cache_changed && !claimed {
+    if !catalog_changed && !repositories.is_changed() && claimed.is_empty() {
         return;
     }
-    let catalog = sources.snapshot();
-    if let Some(cache) = cache.as_mut() {
-        let cache = cache.bypass_change_detection();
-        let mut paths = Vec::new();
-        let mut unique = HashSet::new();
-        for session in &catalog.sessions {
-            if !session.cwd.is_empty() && unique.insert(&session.cwd) {
-                paths.push(PathBuf::from(&session.cwd));
-            }
-        }
-        for owner in &active {
-            vmux_git::RepoInfoCacheMut(cache).observe_active_paths(owner, paths.iter().cloned());
-        }
-    }
-    let mut sessions = Vec::with_capacity(catalog.sessions.len());
-    let mut directories: HashMap<(&str, bool), SessionRepository> = HashMap::new();
-    let projects_root = projects.path().ok();
-    for session in &catalog.sessions {
-        let key = (session.cwd.as_str(), session.managed);
-        if let Some(repository) = directories.get(&key) {
-            let mut repository = repository.clone();
-            repository.id = session.id.clone();
-            sessions.push(repository);
-            continue;
-        }
-        let path = Path::new(&session.cwd);
-        let info = cache.as_mut().and_then(|cache| {
-            vmux_git::RepoInfoCacheMut(cache.bypass_change_detection()).cached(path)
-        });
-        let repository = match info {
-            Some(info) => SessionRepository {
-                project_identity: info.main_worktree_root().to_string_lossy().into_owned(),
-                id: session.id.clone(),
-                project: info.main_worktree_name(),
-                project_url: SessionProject::url(projects_root, info.main_worktree_root()),
-                branch: info.branch,
-                url: vmux_git::GitUrl::from_path(&info.repo_root).unwrap_or_default(),
-            },
-            None => SessionRepository {
-                project_identity: SessionProject::root(path, session.managed)
-                    .to_string_lossy()
-                    .into_owned(),
-                id: session.id.clone(),
-                project: SessionProject::fallback(path, session.managed),
-                project_url: SessionProject::url(
-                    projects_root,
-                    &SessionProject::root(path, session.managed),
-                ),
-                branch: String::new(),
-                url: (!session.cwd.is_empty())
-                    .then(|| vmux_git::GitUrl::from_path(path))
-                    .flatten()
-                    .unwrap_or_default(),
-            },
-        };
-        directories.insert(key, repository.clone());
-        sessions.push(repository);
-    }
-    let next = SessionRepositories {
-        ready: true,
-        sessions,
-    };
-    if *repositories != next {
-        *repositories = next;
-    }
+    let snapshot = catalog.snapshot();
+    repositories.observe(active.iter(), &snapshot);
 }
 
 fn cleanup_inactive_views(

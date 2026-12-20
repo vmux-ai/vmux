@@ -223,7 +223,7 @@ fn cleanup(
         (With<CleanupOperation>, With<Dispatched>),
     >,
     sessions: Query<(), With<Session>>,
-    tombstones: Res<crate::ProviderSessionTombstones>,
+    tombstones: crate::ProviderSessionTombstones,
     mut commands: Commands,
 ) {
     for (entity, state, session, kind, id) in &operations {
@@ -234,7 +234,7 @@ fn cleanup(
             continue;
         }
         if let (Some(kind), Some(id)) = (kind, id)
-            && !crate::ProviderSessionTombstonesOps(&tombstones).contains(&kind.0, &id.0)
+            && !tombstones.contains(&kind.0, &id.0)
         {
             continue;
         }

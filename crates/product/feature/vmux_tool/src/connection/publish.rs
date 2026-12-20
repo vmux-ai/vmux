@@ -199,9 +199,7 @@ fn connections(
         commands.trigger(UiStateWrite::<McpServersUiState>::from_event(
             target,
             &McpServersUiState {
-                loaded: state.loaded
-                    && projection.version.valid
-                    && state.owner == projection.version.owner,
+                loaded: state.loaded && projection.is_valid(state),
                 loading: state.loading,
                 servers: entries,
                 pending,
@@ -247,10 +245,16 @@ pub(super) struct McpServerProjection<'w, 's> {
     extras: Query<'w, 's, (&'static Name, &'static McpConfiguredServer)>,
     #[cfg(host)]
     access: Query<'w, 's, &'static crate::ConnectorAccess>,
-    version: Res<'w, McpObservationVersion>,
+    versions: Query<'w, 's, &'static McpObservationVersion>,
 }
 
 impl McpServerProjection<'_, '_> {
+    fn is_valid(&self, state: &McpPageState) -> bool {
+        state
+            .owner
+            .is_some_and(|owner| self.versions.get(owner).is_ok_and(|v| v.valid))
+    }
+
     fn selected(&self, target: Entity) -> Vec<String> {
         #[cfg(host)]
         {
@@ -268,7 +272,7 @@ impl McpServerProjection<'_, '_> {
 
     fn entries(&self, state: &McpPageState) -> Vec<McpServerEntry> {
         let mut entries = Vec::new();
-        if !self.version.valid || state.owner != self.version.owner {
+        if !self.is_valid(state) {
             return entries;
         }
         for (name, server, facts) in &self.servers {

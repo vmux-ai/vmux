@@ -1,7 +1,9 @@
 use super::*;
 use crate::{CreateRequest, DomainPlugin, RenameRequest, SnapshotReceived};
+use bevy_app::App;
 #[cfg(feature = "app")]
 use bevy_asset::AssetPlugin;
+use bevy_ecs::system::RunSystemOnce;
 #[cfg(feature = "app")]
 use bevy_time::TimePlugin;
 #[cfg(feature = "app")]
@@ -9,6 +11,12 @@ use moonshine_save::load::TriggerLoad;
 #[cfg(feature = "app")]
 use moonshine_save::prelude::{LoadWorld, load_on_default_event};
 use vmux_api::session::{AssistantBlock, Message};
+
+fn snapshot(app: &mut App) -> CatalogSnapshot {
+    app.world_mut()
+        .run_system_once(|sources: CatalogSources| sources.snapshot())
+        .unwrap()
+}
 
 struct ProviderFixture {
     source: Entity,
@@ -96,7 +104,7 @@ fn imported_provider_aliases_remain_hidden_without_deleting_entries() {
         ProviderSessionId("same".into()),
     ));
     app.update();
-    let catalog = app.world().resource::<CatalogSnapshot>();
+    let catalog = snapshot(&mut app);
     assert_eq!(catalog.sessions.len(), 1);
     assert!(catalog.sessions[0].managed);
     assert_eq!(
@@ -119,7 +127,7 @@ fn catalog_tracks_session_metadata() {
         .write(request);
     app.update();
 
-    let catalog = app.world().resource::<CatalogSnapshot>();
+    let catalog = snapshot(&mut app);
     assert_eq!(catalog.sessions.len(), 1);
     assert_eq!(catalog.sessions[0].id, id.0);
     assert_eq!(catalog.sessions[0].name, "Task");
@@ -155,7 +163,8 @@ fn catalog_tracks_session_metadata() {
         });
     app.update();
 
-    let summary = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let summary = &catalog.sessions[0];
     assert_eq!(summary.conversation_title, "Fix session manager");
     assert_eq!(summary.last_prompt, "Make it feel more like Linear");
     assert_eq!(summary.last_message, "Aligned the session list with Linear");
@@ -168,14 +177,9 @@ fn catalog_tracks_session_metadata() {
         });
     app.update();
 
-    assert_eq!(
-        app.world().resource::<CatalogSnapshot>().sessions[0].name,
-        "Renamed"
-    );
-    assert_eq!(
-        app.world().resource::<CatalogSnapshot>().sessions[0].conversation_title,
-        "Renamed"
-    );
+    let catalog = snapshot(&mut app);
+    assert_eq!(catalog.sessions[0].name, "Renamed");
+    assert_eq!(catalog.sessions[0].conversation_title, "Renamed");
 }
 
 #[test]
@@ -206,7 +210,7 @@ fn catalog_applies_provider_stage_override_without_importing_the_session() {
         });
     app.update();
 
-    let catalog = app.world().resource::<CatalogSnapshot>();
+    let catalog = snapshot(&mut app);
     assert_eq!(catalog.sessions.len(), 1);
     assert_eq!(catalog.sessions[0].id, "codex:provider-session");
     assert!(!catalog.sessions[0].managed);
@@ -236,7 +240,7 @@ fn provider_removal_hides_the_session_across_source_updates() {
         },
     );
     app.update();
-    assert_eq!(app.world().resource::<CatalogSnapshot>().sessions.len(), 1);
+    assert_eq!(snapshot(&mut app).sessions.len(), 1);
 
     app.world_mut()
         .resource_mut::<Messages<crate::CleanupRequest>>()
@@ -248,22 +252,12 @@ fn provider_removal_hides_the_session_across_source_updates() {
             )],
         });
     app.update();
-    assert!(
-        app.world()
-            .resource::<CatalogSnapshot>()
-            .sessions
-            .is_empty()
-    );
+    assert!(snapshot(&mut app).sessions.is_empty());
 
     source_fixture.payload.updated_at = 20;
     source_fixture.send(&mut app);
     app.update();
-    assert!(
-        app.world()
-            .resource::<CatalogSnapshot>()
-            .sessions
-            .is_empty()
-    );
+    assert!(snapshot(&mut app).sessions.is_empty());
     let removals = app
         .world_mut()
         .query_filtered::<Entity, With<crate::ProviderSessionTombstone>>()
@@ -300,7 +294,8 @@ fn provider_archive_state_is_independent_from_stage_state() {
         });
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.archived_at, 20);
 
@@ -310,7 +305,8 @@ fn provider_archive_state_is_independent_from_stage_state() {
     source_fixture.send(&mut app);
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.archived_at, 0);
     assert!(session.stage_changed_at > 30);
@@ -319,7 +315,8 @@ fn provider_archive_state_is_independent_from_stage_state() {
     source_fixture.send(&mut app);
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.archived_at, 0);
     assert_eq!(session.stage_changed_at, 101);
@@ -354,7 +351,8 @@ fn provider_archive_override_is_fallback_until_native_state_catches_up() {
         });
     app.update();
 
-    let archived = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let archived = &catalog.sessions[0];
     assert!(archived.archived_at > 0);
     assert_eq!(archived.stage, "in_progress");
 
@@ -363,7 +361,8 @@ fn provider_archive_override_is_fallback_until_native_state_catches_up() {
     source_fixture.send(&mut app);
     app.update();
 
-    let active = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let active = &catalog.sessions[0];
     assert_eq!(active.archived_at, 0);
     assert_eq!(active.stage, "in_progress");
 }
@@ -394,12 +393,13 @@ fn provider_activity_after_archive_returns_to_the_default_stage() {
             source_updated_at: 10,
         });
     app.update();
-    let archived_at = app.world().resource::<CatalogSnapshot>().sessions[0].stage_changed_at;
+    let archived_at = snapshot(&mut app).sessions[0].stage_changed_at;
     source_fixture.payload.updated_at = archived_at + 1;
     source_fixture.send(&mut app);
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.stage_changed_at, archived_at + 1);
 
@@ -413,7 +413,8 @@ fn provider_activity_after_archive_returns_to_the_default_stage() {
         });
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "done");
     assert!(session.stage_changed_at > archived_at);
 }
@@ -444,7 +445,8 @@ fn legacy_provider_stage_uses_transition_time_as_source_fallback() {
     ));
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "done");
     assert_eq!(session.stage_changed_at, 20);
 
@@ -452,7 +454,8 @@ fn legacy_provider_stage_uses_transition_time_as_source_fallback() {
     source_fixture.send(&mut app);
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.stage_changed_at, 21);
 }
@@ -483,7 +486,8 @@ fn provider_source_timestamp_remains_authoritative() {
     ));
     app.update();
 
-    let session = &app.world().resource::<CatalogSnapshot>().sessions[0];
+    let catalog = snapshot(&mut app);
+    let session = &catalog.sessions[0];
     assert_eq!(session.stage, "in_progress");
     assert_eq!(session.stage_changed_at, 150);
 }
@@ -520,7 +524,7 @@ fn legacy_session_without_task_components_remains_in_catalog() {
 
     app.update();
 
-    let catalog = app.world().resource::<CatalogSnapshot>();
+    let catalog = snapshot(&mut app);
     assert_eq!(catalog.sessions.len(), 1);
     assert_eq!(catalog.sessions[0].id, "session-1");
     assert_eq!(catalog.sessions[0].cwd, "");

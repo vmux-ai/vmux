@@ -14,7 +14,10 @@ impl<I: Component + Clone + Eq + Hash, M: Component> Plugin for IdentityIndexPlu
     fn build(&self, app: &mut App) {
         let set = IdentityIndexSet::of::<I, M>();
         app.init_resource::<IdentityIndex<I, M>>()
-            .init_resource::<IndexedIdentities<I, M>>()
+            .init_resource::<IdentityIndexDirty<I, M>>()
+            .add_observer(on_remove_id::<I, M>)
+            .add_observer(on_remove_marker::<I, M>)
+            .add_observer(on_remove_owner::<I, M>)
             .add_systems(Update, (ApplyDeferred, sync::<I, M>).chain().in_set(set))
             .add_systems(
                 PostUpdate,
@@ -112,20 +115,47 @@ impl<I: std::fmt::Debug> std::fmt::Display for IdentityLookupError<I> {
 
 #[derive(Resource)]
 #[vmux_ecs::phantom_default]
-struct IndexedIdentities<I: Component, M: Component> {
-    entities: HashSet<Entity>,
+struct IdentityIndexDirty<I: Component, M: Component> {
+    dirty: bool,
     marker: PhantomData<fn() -> (I, M)>,
+}
+
+fn on_remove_id<I: Component, M: Component>(
+    trigger: On<Remove<I>>,
+    tracked: Query<(), With<M>>,
+    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
+}
+
+fn on_remove_marker<I: Component, M: Component>(
+    trigger: On<Remove<M>>,
+    tracked: Query<(), With<I>>,
+    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
+}
+
+fn on_remove_owner<I: Component, M: Component>(
+    trigger: On<Remove<ChildOf>>,
+    tracked: Query<(), (With<I>, With<M>)>,
+    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+) {
+    if tracked.contains(trigger.entity) {
+        dirty.dirty = true;
+    }
 }
 
 #[derive(SystemParam)]
 pub struct IdentityIndexWriter<'w, 's, I: Component + Clone + Eq + Hash, M: Component = I> {
     entities: Query<'w, 's, (Entity, &'static I, Option<&'static ChildOf>), With<M>>,
     changed: ChangedIdentities<'w, 's, I, M>,
-    removed_markers: RemovedComponents<'w, 's, M>,
-    removed_ids: RemovedComponents<'w, 's, I>,
-    removed_owners: RemovedComponents<'w, 's, ChildOf>,
     current: ResMut<'w, IdentityIndex<I, M>>,
-    indexed: ResMut<'w, IndexedIdentities<I, M>>,
+    dirty: ResMut<'w, IdentityIndexDirty<I, M>>,
 }
 
 type ChangedIdentities<'w, 's, I, M> =
@@ -133,33 +163,14 @@ type ChangedIdentities<'w, 's, I, M> =
 
 impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexWriter<'_, '_, I, M> {
     pub fn rebuild(&mut self) {
-        let mut changed = !self.changed.is_empty();
-        for entity in self.removed_markers.read() {
-            if self.indexed.entities.contains(&entity) {
-                changed = true;
-            }
-        }
-        for entity in self.removed_ids.read() {
-            if self.indexed.entities.contains(&entity) {
-                changed = true;
-            }
-        }
-        for entity in self.removed_owners.read() {
-            if self.indexed.entities.contains(&entity) {
-                changed = true;
-            }
-        }
-        if !changed {
+        if self.changed.is_empty() && !std::mem::take(&mut self.dirty.dirty) {
             return;
         }
         let mut next = IdentityIndex::default();
-        let mut indexed = HashSet::new();
         for (entity, id, owner) in &self.entities {
-            indexed.insert(entity);
             IdentityIndexMut(&mut next).include(id.clone(), entity, owner.map(ChildOf::parent));
         }
         *self.current = next;
-        self.indexed.entities = indexed;
     }
 }
 

@@ -15,13 +15,13 @@ pub use host::{
 };
 #[cfg(host)]
 pub use settings::{
-    ActivateSpaceProject, AssociateKnownProject, DirSource, ForgetSpaceProject, GlobalStartupDir,
-    GlobalStartupUrl, KnownProject, KnownProjectCheckout, KnownProjectId, KnownProjectLabel,
-    KnownProjectOrder, KnownProjectPath, RememberSpaceProject, RenameKnownProject,
-    SpaceActiveProject, SpaceBindingCheckout, SpaceBindingOrder, SpaceBindingProject,
-    SpaceBindingTarget, SpaceConfig, SpaceConfigRead, SpaceConfigWrite, SpaceKey, SpaceOverrides,
-    SpaceProject, SpaceProjectBinding, SpaceProjectRecord, SpaceSetting, SpaceSettingKey,
-    SpaceSettings, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet, SpaceStartupUrl, StartupDir,
+    ActivateSpaceProject, AssociateKnownProject, DirSource, ForgetSpaceProject, GlobalStartupUrl,
+    KnownProject, KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder,
+    KnownProjectPath, RememberSpaceProject, RenameKnownProject, SpaceActiveProject,
+    SpaceBindingCheckout, SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget, SpaceConfig,
+    SpaceConfigRead, SpaceConfigWrite, SpaceKey, SpaceOverrides, SpaceProject, SpaceProjectBinding,
+    SpaceProjectRecord, SpaceSetting, SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin,
+    SpaceSettingsPolicySet, SpaceStartupUrl, StartupDir,
 };
 pub use vmux_api::space as event;
 

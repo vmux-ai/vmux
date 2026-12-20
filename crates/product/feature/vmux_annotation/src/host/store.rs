@@ -3,8 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Or, Query, Res, ResMut,
-    Resource, With,
+    Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, Name, Or, Query, Res,
+    Resource, Single, With,
 };
 use bevy_ecs::system::SystemParam;
 use vmux_api::annotation::{
@@ -26,7 +26,6 @@ pub(super) struct StorePlugin;
 impl Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ActiveAnnotationSpace>()
-            .init_resource::<AnnotationState>()
             .add_systems(
                 Update,
                 (sync_active_space, load_space_annotations)
@@ -43,6 +42,19 @@ impl Plugin for StorePlugin {
                     .in_set(AnnotationSet::Project)
                     .before(UiStateEmitSet),
             );
+        if app
+            .world_mut()
+            .query::<&AnnotationState>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut().spawn((
+                Name::new("Annotation space"),
+                AnnotationState::default(),
+                super::enrich::HoverSnapshotCache::default(),
+            ));
+        }
     }
 }
 
@@ -51,7 +63,7 @@ pub(super) struct AnnotationRecord {
     pub(super) item: AnnotationItem,
 }
 
-#[derive(Resource, Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub(super) struct AnnotationState {
     pub(super) store_root: Option<PathBuf>,
     pub(super) active_space_id: String,
@@ -94,7 +106,7 @@ impl Default for AnnotationState {
 
 #[derive(SystemParam)]
 pub(super) struct AnnotationRecords<'w, 's> {
-    pub(super) state: ResMut<'w, AnnotationState>,
+    pub(super) state: Single<'w, 's, &'static mut AnnotationState>,
     pub(super) commands: Commands<'w, 's>,
     capture_writer: MessageWriter<'w, super::capture::AnnotationCaptureRequest>,
     enrich_writer: MessageWriter<'w, super::enrich::AnnotationDomEnrichRequest>,
@@ -214,7 +226,7 @@ impl WallTimestamp {
     }
 }
 
-fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: ResMut<AnnotationState>) {
+fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: Single<&mut AnnotationState>) {
     if !active.0.is_empty() && state.active_space_id != active.0 {
         state.active_space_id = active.0.clone();
         state.mode_active = false;
@@ -228,7 +240,7 @@ fn sync_active_space(active: Res<ActiveAnnotationSpace>, mut state: ResMut<Annot
 
 fn load_space_annotations(
     existing: Query<(Entity, &AnnotationRecord)>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     if state.loaded_space_id.as_deref() == Some(state.active_space_id.as_str()) {
@@ -292,7 +304,10 @@ fn load_space_annotations(
     state.dirty_ui = true;
 }
 
-fn save_dirty_annotations(records: Query<&AnnotationRecord>, mut state: ResMut<AnnotationState>) {
+fn save_dirty_annotations(
+    records: Query<&AnnotationRecord>,
+    mut state: Single<&mut AnnotationState>,
+) {
     if !state.dirty_store {
         return;
     }
@@ -337,7 +352,7 @@ fn project_ui_state(
         ),
         Or<(With<UiState<AnnotationUiState>>, With<PageMetadata>)>,
     >,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
     mut commands: Commands,
 ) {
     let mut active_targets = Vec::new();
@@ -409,7 +424,11 @@ mod tests {
     fn test_app(root: PathBuf) -> App {
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root = Some(root);
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(root);
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("space-pr".to_string()));
         app

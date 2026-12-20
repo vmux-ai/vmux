@@ -410,10 +410,9 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
     };
     assert_eq!(active_space.as_deref(), Some("mistral"));
     let spaces = app.world().resource::<vmux_space::SpaceConfig>();
-    let global_dir = app
-        .world()
-        .get_resource::<vmux_space::GlobalStartupDir>()
-        .and_then(|dir| dir.0.as_deref());
+    let global_dir = vmux_space::SpaceConfigRead::global_startup_dir(
+        app.world().get_resource::<vmux_setting::SettingsDocument>(),
+    );
     let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None);
     assert_eq!(
         resolved.and_then(|d| d.path.canonicalize().ok()),

@@ -17,8 +17,7 @@ pub(super) struct OnboardingPlugin;
 
 impl bevy_app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PublishedProviders>()
-            .add_message::<ProvidersChanged>()
+        app.add_message::<ProvidersChanged>()
             .add_message::<ServiceRequest>()
             .add_plugins((UiIpcEventPlugin::<(ChatAuthenticate, ChatCancelSetup)>::default(),))
             .add_observer(authenticate)
@@ -27,8 +26,8 @@ impl bevy_app::Plugin for OnboardingPlugin {
             .add_systems(
                 Update,
                 (
-                    receive.in_set(AvailabilitySet),
-                    (support, publish).chain().in_set(ProjectionSet),
+                    (receive, ApplyDeferred).chain().in_set(AvailabilitySet),
+                    (support, publish).in_set(ProjectionSet),
                 )
                     .chain()
                     .after(vmux_command::WriteCommandBarSnapshots),
@@ -44,9 +43,6 @@ pub(super) struct ProjectionSet;
 
 #[derive(Component)]
 struct PublishedKeyEntry(SessionId, AgentId);
-
-#[derive(Resource, Default)]
-struct PublishedProviders(Vec<AgentOption>);
 
 fn support(
     views: Query<(Entity, Option<&PublishedKeyEntry>), With<vmux_session::host::SessionView>>,
@@ -145,16 +141,37 @@ fn cancel(
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn publish(
     agents: Query<(&RegistryAgent, Has<super::acp::installed::InstalledAgent>)>,
+    changed_agents: Query<
+        (),
+        Or<(
+            Added<RegistryAgent>,
+            Changed<RegistryAgent>,
+            Added<super::acp::installed::InstalledAgent>,
+        )>,
+    >,
+    mut removed_agents: RemovedComponents<RegistryAgent>,
+    mut removed_installed: RemovedComponents<super::acp::installed::InstalledAgent>,
     settings: Option<Res<AgentSettings>>,
-    mut published: ResMut<PublishedProviders>,
     mut updates: MessageWriter<ProvidersChanged>,
     keys: Query<&AgentCredential>,
+    changed_keys: Query<(), Or<(Added<AgentCredential>, Changed<AgentCredential>)>>,
 ) {
     let Some(settings) = settings else {
         return;
     };
+    let removed_agent = removed_agents.read().count() > 0;
+    let removed_install = removed_installed.read().count() > 0;
+    let dirty = settings.is_changed()
+        || !changed_agents.is_empty()
+        || removed_agent
+        || removed_install
+        || !changed_keys.is_empty();
+    if !dirty {
+        return;
+    }
     let keys = keys.single().copied().unwrap_or_default();
     let mut options = Vec::new();
     for (agent, installed) in &agents {
@@ -193,10 +210,7 @@ fn publish(
             .cmp(&(left.installed, left.environment_key))
             .then_with(|| left.name.cmp(&right.name))
     });
-    if published.0 != options {
-        published.0.clone_from(&options);
-        updates.write(ProvidersChanged(options));
-    }
+    updates.write(ProvidersChanged(options));
 }
 
 #[derive(Component, Default, Clone, Copy)]

@@ -18,10 +18,10 @@ fn denied_page_retries_its_latest_snapshot_after_permission_arrives() {
 
     assert!(app.world().resource::<SnapshotEmitted>().frames.is_empty());
     assert!(
-        app.world()
-            .resource::<UiStateDirty<SnapshotState>>()
-            .entities
-            .is_empty()
+        !app.world()
+            .get::<UiState<SnapshotState>>(entity)
+            .unwrap()
+            .dirty
     );
 
     ReadyPage::allow::<SnapshotState>(&mut app, "vmux://snapshot/");
@@ -182,13 +182,8 @@ fn rejected_delivery_retries_with_a_bounded_snapshot_replay() {
     }
 
     assert_eq!(app.world().resource::<RejectedEmitted>().0, 3);
-    assert!(
-        app.world()
-            .resource::<UiStateDirty<SnapshotState>>()
-            .entities
-            .is_empty()
-    );
     let state = app.world().get::<UiState<SnapshotState>>(entity).unwrap();
+    assert!(!state.dirty);
     assert!(!state.synced);
     assert!(state.pending_snapshot);
     assert!(state.pending.is_some());

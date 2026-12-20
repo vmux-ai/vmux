@@ -546,18 +546,18 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
 
     let mut app = build_inspector_app();
     app.world_mut()
-        .resource_mut::<super::socket_bridge::ExternalRuntimeCatalog>()
+        .resource_mut::<super::socket_bridge::SocketDiscoveryConfig>()
         .sockets_dir = Some(dir.path().to_path_buf());
     let page = app.world_mut().spawn(InspectorSession::default()).id();
     let discover_until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         app.update();
-        if app
-            .world()
-            .resource::<super::socket_bridge::ExternalRuntimeCatalog>()
-            .sockets
-            .contains_key("cli-live")
-        {
+        let discovered = app
+            .world_mut()
+            .query_filtered::<&super::socket_bridge::RuntimeTarget, With<super::socket_bridge::OnlineSocket>>()
+            .iter(app.world())
+            .any(|target| target.0.id == "cli-live");
+        if discovered {
             break;
         }
         assert!(
@@ -785,10 +785,10 @@ fn offline_snapshot_projects_when_remote_refresh_needed_even_if_dirty_was_cleare
         },
         trace: TracePage::default(),
     };
-    app.world_mut()
-        .resource_mut::<super::socket_bridge::ExternalRuntimeCatalog>()
-        .offline
-        .insert(offline_id.clone(), snap);
+    app.world_mut().spawn((
+        super::socket_bridge::RuntimeTarget(snap.runtime.clone()),
+        super::socket_bridge::OfflinePostMortem(snap),
+    ));
     {
         let mut session = app.world_mut().get_mut::<InspectorSession>(page).unwrap();
         session.active_runtime = offline_id;

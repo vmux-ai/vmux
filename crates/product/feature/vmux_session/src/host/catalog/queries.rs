@@ -4,12 +4,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::{EntityTarget, PageMetadata, PageTransition, UiState};
-use vmux_session::{
-    AgentId, CatalogSnapshot, ProviderKind, ProviderSessionId, Route, Session, SessionId,
-};
+use vmux_session::{AgentId, ProviderKind, ProviderSessionId, Route, Session, SessionId};
 
 use super::super::session::SessionView;
-use crate::event::SessionRepositories;
 use crate::state::{SessionCatalogUiState, SessionDetailUiState, SessionScopeUiState};
 
 #[derive(Component)]
@@ -276,8 +273,7 @@ impl CatalogEntities<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct CatalogContent<'w, 's> {
     pub(super) sources: crate::catalog::CatalogSources<'w, 's>,
-    pub(super) catalog: Res<'w, CatalogSnapshot>,
-    pub(super) repositories: Res<'w, SessionRepositories>,
+    pub(super) repositories: super::RepositoryProjection<'w, 's>,
     pub(super) providers: crate::provider::Entries<'w, 's>,
     pub(super) plans: crate::PlanProjection<'w, 's>,
 }

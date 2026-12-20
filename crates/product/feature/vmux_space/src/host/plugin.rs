@@ -23,9 +23,7 @@ use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::{SettingsLoadSet, SettingsSectionPlugin};
 
-use crate::settings::{
-    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin,
-};
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
 
 use super::SpaceToolPlugin;
 use super::agent::SpaceAgentPlugin;
@@ -91,7 +89,6 @@ impl Plugin for SpacePlugin {
             SpaceToolPlugin,
             LayoutContractPlugin,
         ))
-        .init_resource::<GlobalStartupDir>()
         .init_resource::<GlobalStartupUrl>()
         .add_plugins(UiStatePlugin::<SpacesUiState>::default())
         .add_plugins(UiStatePlugin::<ProjectNavigation>::default())

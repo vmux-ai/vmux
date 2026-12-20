@@ -31,13 +31,12 @@ impl BevyPlugin for ResumePlugin {
         if !app.is_plugin_added::<crate::provider::ProviderPlugin>() {
             app.add_plugins(crate::provider::ProviderPlugin);
         }
-        app.init_resource::<ProviderSessionTombstones>()
-            .add_plugins(vmux_ecs::UiIpcEventPlugin::<(
-                PromptHistoryRequest,
-                ResumeListRequest,
-                ResumeSession,
-                ChatResumeQueryRequest,
-            )>::default())
+        app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
+            PromptHistoryRequest,
+            ResumeListRequest,
+            ResumeSession,
+            ChatResumeQueryRequest,
+        )>::default())
             .add_observer(prompt_history)
             .add_observer(list)
             .add_observer(open)
@@ -64,7 +63,7 @@ type Sessions<'w, 's> = Query<
 struct ResumeCatalog<'w, 's> {
     sessions: Sessions<'w, 's>,
     providers: crate::provider::Entries<'w, 's>,
-    tombstones: Res<'w, ProviderSessionTombstones>,
+    tombstones: ProviderSessionTombstones<'w, 's>,
     cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
     linked: Query<
         'w,
@@ -225,9 +224,7 @@ impl ResumeCatalog<'_, '_> {
             }) {
                 continue;
             }
-            if crate::ProviderSessionTombstonesOps(&self.tombstones)
-                .contains_family(&family, &session.id.0)
-            {
+            if self.tombstones.contains_family(&family, &session.id.0) {
                 continue;
             }
             let cwd = &session.cwd.0;

@@ -6,7 +6,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::name::Name;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res};
+use bevy_ecs::system::{Commands, Query};
 use vmux_api::session::SessionId;
 use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log};
@@ -49,6 +49,7 @@ impl BevyPlugin for SessionNavigationPlugin {
 
 fn declare_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>) {
     tabs.write(DeclareTab {
+        host: None,
         id: "remote".to_string(),
         order: 0,
         root: MobileScreenRoute::Start,
@@ -56,13 +57,12 @@ fn declare_tab(mut tabs: MessageWriter<DeclareTab<MobileScreenRoute>>) {
 }
 
 fn sync(
-    roots: Query<&MobileRoute, With<MobileRoot>>,
-    snapshot: Res<NavigationSnapshot<MobileScreenRoute>>,
+    roots: Query<(&MobileRoute, &NavigationSnapshot<MobileScreenRoute>), With<MobileRoot>>,
     mut pushes: MessageWriter<PushRoute<MobileScreenRoute>>,
     mut backs: MessageWriter<GoBack>,
     mut resets: MessageWriter<PopToRoot>,
 ) {
-    let Ok(route) = roots.single() else {
+    let Ok((route, snapshot)) = roots.single() else {
         return;
     };
     let target = match route {
@@ -76,7 +76,7 @@ fn sync(
     match target {
         MobileScreenRoute::Start => {
             if snapshot.depth > 0 {
-                resets.write(PopToRoot);
+                resets.write(PopToRoot::default());
             }
         }
         MobileScreenRoute::Session => {
@@ -87,13 +87,19 @@ fn sync(
                 .and_then(|idx| snapshot.trail.get(idx))
                 .copied();
             if previous == Some(MobileScreenRoute::Session) {
-                backs.write(GoBack);
+                backs.write(GoBack::default());
             } else {
-                pushes.write(PushRoute { route: target });
+                pushes.write(PushRoute {
+                    host: None,
+                    route: target,
+                });
             }
         }
         MobileScreenRoute::Team => {
-            pushes.write(PushRoute { route: target });
+            pushes.write(PushRoute {
+                host: None,
+                route: target,
+            });
         }
     }
 }
@@ -406,12 +412,18 @@ mod tests {
         app
     }
 
+    fn nav_snapshot(app: &mut App) -> NavigationSnapshot<MobileScreenRoute> {
+        app.world_mut()
+            .query_filtered::<&NavigationSnapshot<MobileScreenRoute>, With<MobileRoot>>()
+            .single(app.world())
+            .unwrap()
+            .clone()
+    }
+
     #[test]
     fn navigation_snapshot_tracks_session_team_and_back_transitions() {
         let mut app = nav_app();
-        let initial = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let initial = nav_snapshot(&mut app);
         assert_eq!(initial.active_tab.as_deref(), Some("remote"));
         assert_eq!(initial.current, Some(MobileScreenRoute::Start));
         assert_eq!(initial.trail, vec![MobileScreenRoute::Start]);
@@ -420,9 +432,7 @@ mod tests {
         app.world_mut()
             .write_message(OpenSession(SessionId::new("sid-nav")));
         app.update();
-        let in_session = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let in_session = nav_snapshot(&mut app);
         assert_eq!(in_session.current, Some(MobileScreenRoute::Session));
         assert_eq!(
             in_session.trail,
@@ -432,9 +442,7 @@ mod tests {
 
         app.world_mut().write_message(OpenTeam);
         app.update();
-        let in_team = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let in_team = nav_snapshot(&mut app);
         assert_eq!(in_team.current, Some(MobileScreenRoute::Team));
         assert_eq!(
             in_team.trail,
@@ -448,9 +456,7 @@ mod tests {
 
         app.world_mut().write_message(CloseTeam);
         app.update();
-        let back_to_session = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let back_to_session = nav_snapshot(&mut app);
         assert_eq!(back_to_session.current, Some(MobileScreenRoute::Session));
         assert_eq!(
             back_to_session.trail,
@@ -460,18 +466,14 @@ mod tests {
 
         app.world_mut().write_message(LeaveScreen);
         app.update();
-        let at_root = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let at_root = nav_snapshot(&mut app);
         assert_eq!(at_root.current, Some(MobileScreenRoute::Start));
         assert_eq!(at_root.trail, vec![MobileScreenRoute::Start]);
         assert_eq!(at_root.depth, 0);
 
         app.world_mut().write_message(OpenTeam);
         app.update();
-        let team_from_start = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let team_from_start = nav_snapshot(&mut app);
         assert_eq!(
             team_from_start.trail,
             vec![MobileScreenRoute::Start, MobileScreenRoute::Team]
@@ -480,9 +482,7 @@ mod tests {
 
         app.world_mut().write_message(CloseTeam);
         app.update();
-        let returned_start = app
-            .world()
-            .resource::<NavigationSnapshot<MobileScreenRoute>>();
+        let returned_start = nav_snapshot(&mut app);
         assert_eq!(returned_start.current, Some(MobileScreenRoute::Start));
         assert_eq!(returned_start.trail, vec![MobileScreenRoute::Start]);
         assert_eq!(returned_start.depth, 0);

@@ -30,6 +30,8 @@ mod layout_boundaries;
 mod non_driver_impl;
 #[path = "conventions/pure_data_debt.rs"]
 mod pure_data_debt;
+#[path = "conventions/resource_hygiene.rs"]
+mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]
 mod safety_guards;
 #[cfg(feature = "development")]

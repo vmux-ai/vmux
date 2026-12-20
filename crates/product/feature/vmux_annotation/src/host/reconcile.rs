@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, On, Query, ResMut};
+use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, On, Query, Single};
 use serde_json::Value;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationReconcileRequest, AnnotationStatus,
@@ -137,7 +137,7 @@ impl FileAnchorVerifier<'_> {
 fn browser_snapshots(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let now = WallTimestamp(SystemTime::now()).secs();
     for response in responses.read() {
@@ -187,7 +187,7 @@ fn browser_snapshots(
 fn on_request(
     _trigger: On<UiEvent<AnnotationReconcileRequest>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let now = WallTimestamp(SystemTime::now()).secs();
     for mut record in &mut records {
@@ -212,7 +212,7 @@ fn on_request(
 fn on_tray_open(
     trigger: On<UiEvent<AnnotationTrayToggleRequest>>,
     mut records: Query<&mut AnnotationRecord>,
-    mut state: ResMut<AnnotationState>,
+    mut state: Single<&mut AnnotationState>,
 ) {
     let opening = trigger.event().payload.open.unwrap_or(!state.tray_open);
     if !opening {
@@ -250,8 +250,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("stale-dom".to_string()));
         app.update();
@@ -306,8 +309,11 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
-        app.world_mut().resource_mut::<AnnotationState>().store_root =
-            Some(dir.path().to_path_buf());
+        app.world_mut()
+            .query::<&mut AnnotationState>()
+            .single_mut(app.world_mut())
+            .unwrap()
+            .store_root = Some(dir.path().to_path_buf());
         app.world_mut()
             .insert_resource(ActiveAnnotationSpace("stale-file".to_string()));
         app.update();

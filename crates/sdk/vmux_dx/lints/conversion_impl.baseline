@@ -128,7 +128,6 @@ conversion_impl|vmux_service::host::runner::WakeDrivenRunner::into_runner
 conversion_impl|vmux_session::host::media::search::ComposerFileQuery::decode_path
 conversion_impl|vmux_session::preferences::codec::StoredSessionPreferences::decode_ron
 conversion_impl|vmux_session::preferences::codec::StoredSessionPreferences::encode_ron
-conversion_impl|vmux_setting::runtime::SettingsSparseEncoder::encode
 conversion_impl|vmux_shortcut::settings::KeyComboDef::to_key_combo
 conversion_impl|vmux_shortcut::settings::ShortcutDef::to_shortcut
 conversion_impl|vmux_shortcut::settings::ShortcutDef::to_shortcut_with_leader

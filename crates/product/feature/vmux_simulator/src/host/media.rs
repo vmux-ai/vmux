@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
@@ -25,37 +24,36 @@ pub(super) struct SimulatorMediaPlugin;
 
 impl Plugin for SimulatorMediaPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PendingRecordStarts>()
-            .add_plugins((
-                SimulatorMediaToolsPlugin,
-                UiIpcEventPlugin::<(
-                    SimulatorRecordToggleRequest,
-                    SimulatorSaveBaselineRequest,
-                    SimulatorVisualDiffRequest,
-                    SimulatorToggleLogsRequest,
-                    SimulatorLogsFilterRequest,
-                    SimulatorLogsRefreshRequest,
-                    SimulatorLogsClearRequest,
-                )>::default(),
-            ))
-            .add_observer(on_recording_state_added)
-            .add_observer(on_record_toggle)
-            .add_observer(on_save_baseline)
-            .add_observer(on_visual_diff_ui)
-            .add_observer(on_toggle_logs)
-            .add_observer(on_logs_filter)
-            .add_observer(on_logs_refresh)
-            .add_observer(on_logs_clear)
-            .add_systems(
-                Update,
-                (
-                    sync_logs_query,
-                    fetch_initial_logs,
-                    poll_ui_tasks,
-                    poll_logs_ui_tasks,
-                )
-                    .chain(),
-            );
+        app.add_plugins((
+            SimulatorMediaToolsPlugin,
+            UiIpcEventPlugin::<(
+                SimulatorRecordToggleRequest,
+                SimulatorSaveBaselineRequest,
+                SimulatorVisualDiffRequest,
+                SimulatorToggleLogsRequest,
+                SimulatorLogsFilterRequest,
+                SimulatorLogsRefreshRequest,
+                SimulatorLogsClearRequest,
+            )>::default(),
+        ))
+        .add_observer(on_recording_state_added)
+        .add_observer(on_record_toggle)
+        .add_observer(on_save_baseline)
+        .add_observer(on_visual_diff_ui)
+        .add_observer(on_toggle_logs)
+        .add_observer(on_logs_filter)
+        .add_observer(on_logs_refresh)
+        .add_observer(on_logs_clear)
+        .add_systems(
+            Update,
+            (
+                sync_logs_query,
+                fetch_initial_logs,
+                poll_ui_tasks,
+                poll_logs_ui_tasks,
+            )
+                .chain(),
+        );
     }
 }
 
@@ -129,30 +127,32 @@ impl MediaPathGenerator {
     }
 }
 
-#[derive(Resource, Default)]
-struct PendingRecordStarts(HashSet<Entity>);
+#[derive(Component)]
+struct RecordStartPending;
 
-fn on_recording_state_added(
-    trigger: On<Add<SimulatorRecordingState>>,
-    mut pending: ResMut<PendingRecordStarts>,
-) {
-    pending.0.remove(&trigger.event_target());
+fn on_recording_state_added(trigger: On<Add<SimulatorRecordingState>>, mut commands: Commands) {
+    commands
+        .entity(trigger.event_target())
+        .try_remove::<RecordStartPending>();
 }
 
 fn on_record_toggle(
     trigger: On<UiEvent<SimulatorRecordToggleRequest>>,
-    devices: Query<(&SimulatorDevice, Option<&SimulatorRecordingState>)>,
-    mut pending_starts: ResMut<PendingRecordStarts>,
+    devices: Query<(
+        &SimulatorDevice,
+        Option<&SimulatorRecordingState>,
+        Has<RecordStartPending>,
+    )>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
-    let Ok((device, recording)) = devices.get(entity) else {
+    let Ok((device, recording, start_pending)) = devices.get(entity) else {
         return;
     };
     if let Some(active) = recording {
-        pending_starts.0.remove(&entity);
+        commands.entity(entity).try_remove::<RecordStartPending>();
         let Some(mut child) = active.handle.lock().ok().and_then(|mut guard| guard.take()) else {
             return;
         };
@@ -175,9 +175,10 @@ fn on_record_toggle(
         });
         return;
     }
-    if !pending_starts.0.insert(entity) {
+    if start_pending {
         return;
     }
+    commands.entity(entity).insert(RecordStartPending);
     let path = MediaPathGenerator::temp_file("recording", "mp4");
     match SimulatorMediaDriver::start_recording(&device.udid, &path) {
         Ok(child) => {
@@ -187,7 +188,7 @@ fn on_record_toggle(
             });
         }
         Err(error) => {
-            pending_starts.0.remove(&entity);
+            commands.entity(entity).try_remove::<RecordStartPending>();
             if let Ok(mut state) = diffs.get_mut(entity) {
                 state.diff_ratio_bps = None;
                 state.diff_status = error;

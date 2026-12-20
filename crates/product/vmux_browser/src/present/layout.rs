@@ -293,8 +293,7 @@ fn sync_children_to_ui(
         let pending_reveal = pending_webview_reveal || pending_command_bar_reveal;
         let renderable =
             HiddenWebviewSizing::is_renderable(computed.size, visibility, pending_reveal);
-        let sizing =
-            super::frame::FrameSyncMemoryOps::hidden_webview_sizing(renderable, under_inactive_tab);
+        let sizing = HiddenWebviewSizing::classify(renderable, under_inactive_tab);
         if sizing != HiddenWebviewSizing::Render {
             let hidden = Vec3::splat(1.0e-6);
             if tf.scale != hidden {

@@ -246,7 +246,7 @@ fn reconcile(
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProjectionReads<'w, 's> {
-    repositories: Res<'w, SessionRepositories>,
+    repositories: super::super::catalog::RepositoryProjection<'w, 's>,
     filters: FilterReads<'w, 's>,
     members: Members<'w, 's>,
     tombstones: Query<
@@ -285,7 +285,7 @@ fn project(
     profile: vmux_ecs::profile::CurrentProfile,
     sources: crate::catalog::CatalogSources,
     effects: super::super::manager_operations::MutationViews,
-    projection: ProjectionReads,
+    mut projection: ProjectionReads,
     mut commands: Commands,
 ) {
     let Ok((query, _filters, mode, context)) = views.get(event.entity) else {
@@ -340,13 +340,9 @@ fn project(
         .iter()
         .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
-    let mut presentation = ManagerFilterOps(&filter_values).project(
-        snapshot,
-        projection.repositories.clone(),
-        query,
-        mode.0,
-        &leaving,
-    );
+    let repositories = projection.repositories.project(&snapshot);
+    let mut presentation =
+        ManagerFilterOps(&filter_values).project(snapshot, repositories, query, mode.0, &leaving);
     presentation.loading = sources.loading() && presentation.snapshot.sessions.is_empty();
     for (entity, parent, _, target, ..) in &projection.members.records {
         if parent.parent() != event.entity {

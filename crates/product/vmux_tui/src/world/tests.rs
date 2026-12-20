@@ -743,10 +743,9 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     assert_eq!(active.id, "mistral");
     assert_eq!(active.name, "Mistral");
     let spaces = tui.world().resource::<vmux_space::SpaceConfig>();
-    let global_dir = tui
-        .world()
-        .get_resource::<vmux_space::GlobalStartupDir>()
-        .and_then(|dir| dir.0.as_deref());
+    let global_dir = vmux_space::SpaceConfigRead::global_startup_dir(
+        tui.world().get_resource::<vmux_setting::SettingsDocument>(),
+    );
     let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None)
         .and_then(|dir| dir.path.canonicalize().ok());
     assert_eq!(resolved, proj_dir.canonicalize().ok());

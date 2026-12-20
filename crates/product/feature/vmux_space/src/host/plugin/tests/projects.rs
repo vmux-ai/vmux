@@ -1,6 +1,4 @@
-use crate::settings::{
-    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject,
-};
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use vmux_layout::pane::Pane;
 use vmux_layout::space::CurrentSpace;
 use vmux_layout::tab::Tab;
@@ -413,14 +411,19 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
             ..Default::default()
         },
     );
+    let mut document = vmux_setting::SettingsDocument::default();
+    document.values.insert(
+        "terminal".to_string(),
+        serde_json::json!({
+            "startup_dir": fallback.path().to_string_lossy().into_owned(),
+        }),
+    );
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         LayoutContractPlugin,
     ))
-    .insert_resource(GlobalStartupDir(Some(
-        fallback.path().to_string_lossy().into_owned(),
-    )))
+    .insert_resource(document)
     .insert_resource(settings)
     .add_systems(Update, update_effective_startup);
     let space = app
