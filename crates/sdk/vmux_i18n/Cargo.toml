@@ -21,8 +21,8 @@ tracing = "0.1"
 unic-langid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 
 [lints]
 workspace = true

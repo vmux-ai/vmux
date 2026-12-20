@@ -11080,11 +11080,11 @@ name = "vmux_i18n"
 version = "0.0.35"
 dependencies = [
  "fluent-bundle",
- "libc",
  "sys-locale",
  "tracing",
  "unic-langid",
  "vmux_api",
+ "vmux_path",
 ]
 
 [[package]]
