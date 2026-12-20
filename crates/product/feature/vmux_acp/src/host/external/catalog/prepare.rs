@@ -4,12 +4,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::EntityTarget;
 use vmux_ecs::service::ServiceConnected;
+use vmux_layout::settings::DefaultShell;
 use vmux_session::provider::{
     Capability as CatalogCapability, Generation as CatalogGeneration, Origin as CatalogOrigin,
     Read as CatalogRead, Source as CatalogSource,
 };
 use vmux_session::{AgentFamily, AgentId};
-use vmux_setting::AppSettings;
+
+use crate::AgentSettings;
 
 use super::{
     AcpCatalogRead, CatalogBatch, CatalogBinding, CatalogControl, CatalogPhase, CatalogPreparing,
@@ -36,7 +38,8 @@ impl bevy_app::prelude::Plugin for PreparePlugin {
 fn begin(
     connected: Query<(), With<ServiceConnected>>,
     operations: Query<&vmux_ecs::OperationState, With<AcpCatalogRead>>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
+    default_shell: Option<Res<DefaultShell>>,
     mut state: Single<(Entity, &mut CatalogControl)>,
     sources: Query<(Entity, &CatalogOrigin), With<CatalogSource>>,
     mut commands: Commands,
@@ -54,9 +57,9 @@ fn begin(
     {
         return;
     }
-    let Some(settings) = settings else {
+    if settings.is_none() {
         return;
-    };
+    }
     let Some(cwd) = super::AcpCatalogReadOps::current_cwd() else {
         return;
     };
@@ -76,7 +79,10 @@ fn begin(
     control.generation = generation;
     commands.entity(*entity).insert(CatalogBatch {
         generation,
-        shell: vmux_setting::AppSettingsOps(&settings).shell(),
+        shell: default_shell
+            .as_deref()
+            .map(|s| s.0.clone())
+            .unwrap_or_else(|| DefaultShell::default().0),
         cwd,
     });
 }
@@ -158,7 +164,7 @@ fn configured(
     batches: Query<(Entity, &CatalogBatch)>,
     agents: Query<&RegistryAgent, With<InstalledAgent>>,
     sources: Query<(Entity, &AgentId, &CatalogOrigin), With<CatalogSource>>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
     mut state: Single<&mut CatalogControl>,
     mut commands: Commands,
 ) {
@@ -175,7 +181,7 @@ fn configured(
         present.insert(agent.id.clone());
         families.insert(AgentFamily::of(&agent.id));
     }
-    for config in &settings.agent.acp {
+    for config in &settings.acp {
         if config.command.trim().is_empty()
             || present.contains(&config.id)
             || families.contains(&AgentFamily::of(&config.id))

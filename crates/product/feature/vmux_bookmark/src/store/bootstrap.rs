@@ -1,14 +1,15 @@
 use super::ranking::{BookmarkRankingPlugin, OrderLegacy};
-use super::{BookmarkFilter, BookmarkStore, OfferedBookmarkDefaults, SeedBookmarkDefaults};
+use super::{
+    BookmarkDefaults, BookmarkFilter, BookmarkStore, OfferedBookmarkDefaults, SeedBookmarkDefaults,
+};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use std::collections::{HashMap, HashSet};
 use vmux_api::PageIcon;
-use vmux_api::bookmark::SmartBookmarkFolder;
+use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
 use vmux_ecs::store::{AutoSave, State};
 use vmux_ecs::{BookmarkOrder, Folder, PageMetadata, Pin, Uuid};
-use vmux_setting::BookmarkDefaults;
 
 pub(super) struct BookmarkBootstrapPlugin;
 
@@ -52,7 +53,8 @@ pub(super) struct BookmarkSeed<'w, 's> {
 
 #[derive(Component)]
 pub(super) struct Seeding {
-    pub(super) settings: BookmarkDefaults,
+    pub(super) urls: Vec<String>,
+    pub(super) folders: Vec<BookmarkFolderSettings>,
     pub(super) pin_revision: u32,
     pub(super) changed: bool,
 }
@@ -117,7 +119,8 @@ fn insert_defaults(
         .map_or(0, |order| order.saturating_add(1));
     seed.commands.entity(entity).insert((
         Seeding {
-            settings: settings.clone(),
+            urls: settings.urls.clone(),
+            folders: settings.folders.clone(),
             pin_revision: seed.offered.pin_order_revision,
             changed: false,
         },
@@ -133,11 +136,7 @@ fn migrate_vm(trigger: On<MigrateVm>, mut roots: Query<&mut Seeding>, mut seed: 
     };
     let vm = BookmarkSeed::key("vmux://vm/");
     if seed.offered.vm_root_revision == 0
-        && state
-            .settings
-            .urls
-            .iter()
-            .any(|url| BookmarkSeed::key(url) == vm)
+        && state.urls.iter().any(|url| BookmarkSeed::key(url) == vm)
     {
         let existing = seed
             .pins
@@ -218,7 +217,7 @@ fn claim_pins(
     }
     let mut order = next.0;
     let mut changed = false;
-    for url in &state.settings.urls {
+    for url in &state.urls {
         let key = BookmarkSeed::key(url);
         if key.is_empty() || !offered.insert(key.clone()) {
             continue;
@@ -262,7 +261,7 @@ fn publish_pins(
         }
     }
     let mut seen = HashSet::new();
-    for url in &state.settings.urls {
+    for url in &state.urls {
         let key = BookmarkSeed::key(url);
         if !seen.insert(key.clone()) {
             continue;
@@ -303,7 +302,7 @@ fn seed_folders(
         next.0 = next.0.max(order.0.saturating_add(1));
     }
     seed.offered.folder_bookmarks.clear();
-    for setting in &state.settings.folders {
+    for setting in &state.folders {
         let key = BookmarkSeed::key(&setting.name);
         if key.is_empty() || !offered.insert(key.clone()) {
             continue;
@@ -325,7 +324,7 @@ fn seed_folders(
         existing.insert(key, (folder.id(), setting.smart));
         next.0 = next.0.saturating_add(1);
     }
-    for setting in &state.settings.folders {
+    for setting in &state.folders {
         let Some(smart) = setting.smart else {
             continue;
         };

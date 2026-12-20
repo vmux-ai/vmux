@@ -16,7 +16,6 @@ use vmux_layout::state::UpdateStatus;
 use vmux_layout::state_source::{StateRevision, UpdateNoticeReceipt};
 use vmux_layout::tab::Tab;
 use vmux_layout::{Browser, Header, LayoutCef, Loading, Open, UpdateState};
-use vmux_setting::AppSettings;
 
 #[derive(Resource, Default)]
 struct ProjectionWrites(Vec<(Entity, vmux_layout::state::LayoutUiStatePatch)>);
@@ -81,7 +80,6 @@ impl ProjectionPages {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatePlugin))
             .insert_resource(LayoutSettings::default())
-            .insert_resource(AppSettings::default())
             .init_non_send::<Browsers>()
             .init_resource::<ProjectionWrites>()
             .add_observer(record_projections);
@@ -442,7 +440,6 @@ impl UpdatePages {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, StatePlugin))
             .insert_resource(LayoutSettings::default())
-            .insert_resource(AppSettings::default())
             .init_non_send::<Browsers>()
             .init_resource::<PublishedUpdates>()
             .add_observer(record_updates);
@@ -613,7 +610,7 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
 fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatePlugin))
-        .insert_resource(AppSettings::default())
+        .insert_resource(LayoutSettings::default())
         .init_non_send::<Browsers>();
     app.world_mut().spawn(UpdateState::idle());
     let layout = app.world_mut().spawn((LayoutCef, PageReady {})).id();
@@ -700,8 +697,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
 fn retiring_state_invalidates_layout_projection() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatePlugin))
-        .insert_resource(LayoutSettings::default())
-        .insert_resource(AppSettings::default());
+        .insert_resource(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
     app.update();
@@ -756,8 +752,7 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
 fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, StatePlugin))
-        .insert_resource(LayoutSettings::default())
-        .insert_resource(AppSettings::default());
+        .insert_resource(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
     app.world_mut().spawn(UpdateState::idle());
     app.update();

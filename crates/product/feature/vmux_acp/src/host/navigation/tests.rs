@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
+use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::Time;
 use vmux_ecs::UiEvent;
-use vmux_setting::AcpAgentConfig;
 
 use super::transition::{TransitionProjection, TransitionTarget};
 use super::*;
@@ -83,7 +83,7 @@ fn catalog_prefers_registry_name_then_config_then_id() {
 fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .insert_resource(AppSettings::default())
+        .insert_resource(AgentSettings::default())
         .add_message::<SwapStackSession>()
         .add_systems(Update, swap);
     app.world_mut()
@@ -256,7 +256,7 @@ fn workspace_check_runs_once_before_releasing_page_open() {
 #[test]
 fn opening_session_rebinds_the_ancestor_tab_workspace() {
     let mut world = World::new();
-    world.insert_resource(AppSettings::default());
+    world.insert_resource(AgentSettings::default());
     world.insert_resource(Time::<()>::default());
     let tab = world
         .spawn((
@@ -487,7 +487,7 @@ impl SetupRouting {
         let mut registration = App::new();
         registration
             .add_plugins((vmux_start::StartPlugin, vmux_session::SessionPlugin))
-            .insert_resource(AppSettings::default());
+            .insert_resource(AgentSettings::default());
         registration.world_mut().run_schedule(bevy_app::PreStartup);
         registration.world_mut().run_schedule(bevy_app::Startup);
         let pools: Vec<_> = registration
@@ -506,7 +506,7 @@ impl SetupRouting {
             super::NavigationPlugin,
             super::super::attach::AttachPlugin,
         ))
-        .insert_resource(AppSettings::default())
+        .insert_resource(AgentSettings::default())
         .add_message::<SwapStackSession>()
         .add_message::<vmux_ecs::PageOpenRequest>();
         let pool_count: usize = pools.iter().map(|pool| pool.pool_size).sum();

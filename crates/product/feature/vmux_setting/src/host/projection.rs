@@ -5,12 +5,12 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_ui::i18n::Locale;
 
-use super::runtime::SettingsManifest;
 use super::state::{Settings, SettingsViewState};
-use crate::AppSettings;
 use crate::event::CurrentUpdateCheckStatus;
+use crate::runtime::SettingsManifest;
 use crate::schema::{SettingsSchema, SettingsSchemaMut, SettingsSchemaView};
 use crate::state::SettingsUiState;
+use crate::{AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsSyncSet};
 
 pub(super) use items::DefaultLookup;
 use sections::SectionProjector;
@@ -29,7 +29,9 @@ impl Plugin for ProjectionPlugin {
             .add_plugins(vmux_ecs::UiStatePlugin::<SettingsUiState>::default())
             .add_systems(
                 Update,
-                (localize_metadata, project_schema, project_fields, publish).chain(),
+                (localize_metadata, project_schema, project_fields, publish)
+                    .chain()
+                    .after(SettingsSyncSet::Push),
             );
     }
 }
@@ -45,10 +47,10 @@ fn spawn_status(mut commands: Commands) {
 pub(super) struct SettingsRenderProjection(pub(super) SettingsUiState);
 
 fn localize_metadata(
-    settings: Res<AppSettings>,
+    appearance: Res<AppearanceSettings>,
     mut views: Query<&mut PageMetadata, With<Settings>>,
 ) {
-    let locale = Locale::requested(Some(&settings.appearance.locale));
+    let locale = Locale::requested(Some(&appearance.locale));
     let title = locale.translate("settings-title");
     for mut metadata in &mut views {
         if metadata.title != title {
@@ -58,17 +60,17 @@ fn localize_metadata(
 }
 
 fn project_schema(
-    settings: Res<AppSettings>,
+    appearance: Res<AppearanceSettings>,
     manifests: Query<&SettingsManifest, Without<Settings>>,
     changed_manifests: Query<(), Changed<SettingsManifest>>,
     profile: vmux_ecs::profile::CurrentProfile,
     mut views: Query<&mut SettingsSchema, With<Settings>>,
 ) {
     let added = views.iter_mut().any(|schema| schema.is_added());
-    if !settings.is_changed() && changed_manifests.is_empty() && !added {
+    if !appearance.is_changed() && changed_manifests.is_empty() && !added {
         return;
     }
-    let locale = Locale::requested(Some(&settings.appearance.locale));
+    let locale = Locale::requested(Some(&appearance.locale));
     let mut schema = SettingsSchema::default();
     for manifest in &manifests {
         schema.sections.extend(manifest.sections.iter().cloned());
@@ -87,8 +89,9 @@ fn project_schema(
 }
 
 fn project_fields(
-    settings: Res<AppSettings>,
-    defaults: Option<Res<crate::core::runtime::SettingsDefaults>>,
+    document: Res<SettingsDocument>,
+    appearance: Res<AppearanceSettings>,
+    defaults: Option<Res<SettingsDefaults>>,
     status: Single<Ref<CurrentUpdateCheckStatus>>,
     mut views: Query<
         (
@@ -99,12 +102,13 @@ fn project_fields(
         With<Settings>,
     >,
 ) {
-    let locale = Locale::requested(Some(&settings.appearance.locale));
+    let locale = Locale::requested(Some(&appearance.locale));
     let defaults_changed = defaults.as_ref().is_some_and(|d| d.is_changed());
-    let fallback = AppSettings::default();
-    let baseline = defaults.as_deref().map_or(&fallback, |d| &d.0);
+    let fallback = Map::new();
+    let baseline = defaults.as_deref().map_or(&fallback, |d| &d.values);
     for (schema, view, mut projection) in &mut views {
-        if !settings.is_changed()
+        if !document.is_changed()
+            && !appearance.is_changed()
             && !defaults_changed
             && !status.is_changed()
             && !schema.is_changed()
@@ -113,8 +117,14 @@ fn project_fields(
         {
             continue;
         }
-        let next =
-            SectionProjector::build_state(&settings, baseline, &schema, &status.0, &locale, &view);
+        let next = SectionProjector::build_state(
+            &document.values,
+            baseline,
+            &schema,
+            &status.0,
+            &locale,
+            &view,
+        );
         if projection.0 != next {
             projection.0 = next;
         }
@@ -198,8 +208,15 @@ mod projection_tests {
     #[test]
     fn initial_settings_state_projects_typed_fields() {
         let mut app = App::new();
+        let mut values = Map::new();
+        values.insert("auto_update".to_string(), serde_json::json!(true));
+        values.insert("update_channel".to_string(), serde_json::json!("stable"));
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .insert_resource(AppSettings::default())
+            .insert_resource(AppearanceSettings::default())
+            .insert_resource(SettingsDocument {
+                values,
+                ..Default::default()
+            })
             .init_resource::<Emitted>()
             .add_observer(record_settings_state);
         let feature =
@@ -270,7 +287,8 @@ mod projection_tests {
         ];
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), ProjectionPlugin))
-            .insert_resource(AppSettings::default());
+            .insert_resource(AppearanceSettings::default())
+            .init_resource::<SettingsDocument>();
         let page = app.world_mut().spawn(Settings).id();
         for source in manifests {
             let feature = vmux_feature::manifest::FeatureManifest::parse(source);

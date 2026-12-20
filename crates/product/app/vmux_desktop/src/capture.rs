@@ -7,8 +7,8 @@ use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 use vmux_command::WriteCommandRequests;
 use vmux_ecs::profile::CurrentProfile;
 use vmux_flex::prelude::ComputedNode;
+use vmux_input::RecordingSettings;
 use vmux_profile::Product;
-use vmux_setting::AppSettings;
 
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
@@ -78,13 +78,13 @@ impl Plugin for CapturePlugin {
 
 #[derive(SystemParam)]
 struct CaptureOutput<'w, 's> {
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, RecordingSettings>,
     profile: CurrentProfile<'w, 's>,
 }
 
 impl CaptureOutput<'_, '_> {
     fn directory(&self, missing_error: &str) -> Result<PathBuf, String> {
-        if let Some(path) = self.settings.recording.output_dir.as_deref() {
+        if let Some(path) = self.settings.output_dir.as_deref() {
             let path = path.trim();
             if !path.is_empty() {
                 return Ok(PathBuf::from(path));
@@ -400,7 +400,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, CapturePlugin))
             .add_message::<ScreenshotRequest>()
             .add_message::<ScreenshotResponse>()
-            .insert_resource(AppSettings::default());
+            .insert_resource(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         app.world_mut().write_message(ScreenshotRequest {
             request_id: [41; 16],
@@ -426,7 +426,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, CapturePlugin))
             .add_message::<ScreenshotRequest>()
             .add_message::<ScreenshotResponse>()
-            .insert_resource(AppSettings::default());
+            .insert_resource(RecordingSettings::default());
         app.world_mut().spawn((Window::default(), vmux_ecs::Active));
         for (idx, pane) in ["pane:0", "pane:4294967296"].into_iter().enumerate() {
             app.world_mut().write_message(ScreenshotRequest {

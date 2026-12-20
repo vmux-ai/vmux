@@ -1,7 +1,8 @@
 use bevy::prelude::{MessageWriter, ResMut};
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+use vmux_space::SpaceConfig;
 
 use crate::input::{CsiInput, RawKeyInput};
 use crate::session::{TuiDisplay, TuiModals};
@@ -15,7 +16,7 @@ impl TuiModals<'_, '_> {
         display: &mut TuiDisplay,
         boot: &BootConfig,
         projection: &LayoutProjection,
-        app_settings: &mut ResMut<AppSettings>,
+        space_config: &mut ResMut<SpaceConfig>,
         settings_saves: &mut MessageWriter<SettingsSaveRequest>,
         command_invocations: &mut MessageWriter<CommandInvocation>,
         service_requests: &mut MessageWriter<ServiceRequest>,
@@ -48,7 +49,7 @@ impl TuiModals<'_, '_> {
             byte,
             display,
             boot,
-            app_settings,
+            space_config,
             settings_saves,
             command_invocations,
             service_requests,

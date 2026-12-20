@@ -1,8 +1,8 @@
 use super::*;
 use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
+use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_ecs::time::Clock;
-use vmux_setting::AppSettings;
 
 #[test]
 fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
@@ -271,8 +271,10 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
 
 #[test]
 fn migration_preserves_distinct_existing_vm_and_containers_pins() {
-    let mut settings = AppSettings::default();
-    settings.browser.bookmarks = vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()];
+    let defaults = BookmarkDefaults {
+        urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
+        folders: Vec::new(),
+    };
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -281,8 +283,7 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
         vmux_ecs::PrimitivesPlugin,
         BookmarkStorePlugin,
     ))
-    .insert_resource(BookmarkDefaults::from(&settings))
-    .insert_resource(settings)
+    .insert_resource(defaults)
     .insert_resource(OfferedBookmarkDefaults {
         urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
         pin_order_revision: 5,
@@ -323,8 +324,10 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
 
 #[test]
 fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
-    let mut settings = AppSettings::default();
-    settings.browser.bookmarks = vec!["vmux://simulator/".into(), "vmux://vm/".into()];
+    let defaults = BookmarkDefaults {
+        urls: vec!["vmux://simulator/".into(), "vmux://vm/".into()],
+        folders: Vec::new(),
+    };
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -333,8 +336,7 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
         vmux_ecs::PrimitivesPlugin,
     ))
     .add_plugins(BookmarkStorePlugin)
-    .insert_resource(BookmarkDefaults::from(&settings))
-    .insert_resource(settings)
+    .insert_resource(defaults)
     .insert_resource(OfferedBookmarkDefaults {
         urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
         pin_order_revision: 4,
@@ -415,12 +417,13 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
 
 #[test]
 fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
-    let mut settings = AppSettings::default();
-    settings.browser.bookmarks = vec!["vmux://simulator/".into(), "vmux://vm/".into()];
-    settings.browser.bookmark_folders = vec![vmux_setting::BookmarkFolderSettings {
-        name: "Notes".into(),
-        smart: None,
-    }];
+    let defaults = BookmarkDefaults {
+        urls: vec!["vmux://simulator/".into(), "vmux://vm/".into()],
+        folders: vec![BookmarkFolderSettings {
+            name: "Notes".into(),
+            smart: None,
+        }],
+    };
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -429,8 +432,7 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
         vmux_ecs::PrimitivesPlugin,
         BookmarkStorePlugin,
     ))
-    .insert_resource(BookmarkDefaults::from(&settings))
-    .insert_resource(settings)
+    .insert_resource(defaults)
     .insert_resource(OfferedBookmarkDefaults {
         urls: vec!["vmux://simulator/".into()],
         pin_order_revision: 4,
@@ -512,18 +514,19 @@ fn existing_bookmark_store_receives_missing_defaults() {
     save_app.update();
     save_app.update();
 
-    let mut settings = AppSettings::default();
-    settings.browser.bookmarks = vec!["vmux://start/".into(), "vmux://terminal/".into()];
-    settings.browser.bookmark_folders = vec![
-        vmux_setting::BookmarkFolderSettings {
-            name: "Projects".into(),
-            smart: Some(SmartBookmarkFolder::Projects),
-        },
-        vmux_setting::BookmarkFolderSettings {
-            name: "Knowledge".into(),
-            smart: Some(SmartBookmarkFolder::Knowledge),
-        },
-    ];
+    let defaults = BookmarkDefaults {
+        urls: vec!["vmux://start/".into(), "vmux://terminal/".into()],
+        folders: vec![
+            BookmarkFolderSettings {
+                name: "Projects".into(),
+                smart: Some(SmartBookmarkFolder::Projects),
+            },
+            BookmarkFolderSettings {
+                name: "Knowledge".into(),
+                smart: Some(SmartBookmarkFolder::Knowledge),
+            },
+        ],
+    };
     let mut load_app = App::new();
     let store = load_app
         .world_mut()
@@ -538,9 +541,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
             SchemaPlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
-        .insert_resource(BookmarkDefaults::from(&settings))
-        .insert_resource(settings)
-        .init_resource::<BookmarkDefaults>()
+        .insert_resource(defaults)
         .init_resource::<OfferedBookmarkDefaults>()
         .add_observer(load_on::<LoadWorld<BookmarkFilter>>)
         .add_observer(seed_defaults);
@@ -688,8 +689,10 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
 fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("bookmarks.ron");
-    let mut settings = AppSettings::default();
-    settings.browser.bookmarks = vec!["vmux://start/".into(), "vmux://knowledge/".into()];
+    let defaults = BookmarkDefaults {
+        urls: vec!["vmux://start/".into(), "vmux://knowledge/".into()],
+        folders: Vec::new(),
+    };
 
     let mut app = App::new();
     app.add_plugins((
@@ -703,7 +706,7 @@ fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
         AutoSavePlugin::<BookmarkStore>::default(),
         bootstrap::BookmarkBootstrapPlugin,
     ))
-    .insert_resource(BookmarkDefaults::from(&settings))
+    .insert_resource(defaults)
     .init_resource::<OfferedBookmarkDefaults>()
     .add_systems(Startup, load_bookmarks_on_startup);
 

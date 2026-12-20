@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
+use crate::AcpAgentConfig;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::ServiceRequest;
-use vmux_setting::AcpAgentConfig;
 use vmux_tool::ToolProviderBinding;
 
 use self::environment::AcpEnvironment;

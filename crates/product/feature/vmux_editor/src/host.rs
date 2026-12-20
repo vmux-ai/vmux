@@ -20,6 +20,7 @@ impl Plugin for EditorPlugin {
             crate::ui::KnowledgePage::plugin(),
         ));
         app.add_plugins((
+            vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
             ContractPlugin,
             FileToolPlugin,
             LspPlugin,

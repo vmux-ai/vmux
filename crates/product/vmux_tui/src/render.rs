@@ -8,10 +8,11 @@ use vmux_ecs::event::TermResizeEvent;
 #[cfg(test)]
 use vmux_ecs::event::TerminalViewportState;
 use vmux_ecs::{UiEvent, UiState};
+use vmux_layout::settings::LayoutSettings;
 #[cfg(test)]
 use vmux_layout::state::LayoutUiState;
+use vmux_setting::Settings;
 use vmux_setting::state::SettingsUiState;
-use vmux_setting::{AppSettings, Settings};
 use vmux_shortcut::PendingPrefix;
 
 use crate::driver::terminal::{TerminalDriver, TerminalIo};
@@ -108,7 +109,7 @@ type SurfaceWindow<'w, 's> = Query<
 #[allow(clippy::too_many_arguments)]
 fn compose(
     mut windows: SurfaceWindow,
-    app_settings: Res<AppSettings>,
+    layout_settings: Res<LayoutSettings>,
     projection: LayoutProjection,
     pty_sizes: Query<&TerminalPtySize>,
     existing_rects: Query<Entity, With<PaneRect>>,
@@ -131,7 +132,7 @@ fn compose(
     let mut ui = projection.layout_ui().unwrap_or_default();
     projection.enrich_side_sheet_titles(&mut ui);
     let workspace = TuiDisplayLayout(&display).workspace_rect(&ui);
-    let pane_gap = app_settings.layout.pane.gap > 0.0;
+    let pane_gap = layout_settings.pane.gap > 0.0;
     let (panes, dividers) = if FrameRenderer::is_too_small(display.cols, display.rows) {
         (Vec::new(), Vec::new())
     } else {

@@ -16,7 +16,9 @@ use vmux_layout::stack::ComputeFocusSet;
 #[cfg(test)]
 use vmux_path::FileUrl;
 use vmux_session::RunState;
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::AgentSettings;
 
 use super::follow_layout::AgentFileLayout;
 
@@ -81,7 +83,7 @@ impl TidyFiles<'_, '_> {
         self.layout.agent_pane(process)
     }
 
-    fn run(&mut self, agent_pane: Entity, settings: &AppSettings) {
+    fn run(&mut self, agent_pane: Entity, settings: &AgentSettings) {
         let Some((follow_pane, stacks)) = self.layout.file_stacks_for(agent_pane) else {
             return;
         };
@@ -107,11 +109,11 @@ impl TidyFiles<'_, '_> {
                     .unwrap_or(true);
             rows.push((*stack, timestamp, changed));
         }
-        let closable = Self::select_closable(&rows, settings.agent.tidy_files_max);
+        let closable = Self::select_closable(&rows, settings.tidy_files_max);
         if closable.is_empty() {
             return;
         }
-        if settings.agent.tidy_files_auto {
+        if settings.tidy_files_auto {
             for stack in closable {
                 self.close.write(CloseStackRequest::tidying(stack));
             }
@@ -143,7 +145,7 @@ fn request(
     trigger: On<UiEvent<FileTidyRequest>>,
     child_of: Query<&ChildOf>,
     pending: Query<&PendingTidy>,
-    settings: Option<ResMut<AppSettings>>,
+    settings: Option<ResMut<AgentSettings>>,
     mut save: MessageWriter<SettingsSaveRequest>,
     mut close: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
@@ -170,7 +172,7 @@ fn request(
     match trigger.event().payload.choice {
         TidyChoice::Dismiss => {}
         TidyChoice::Always => {
-            settings.agent.tidy_files_auto = true;
+            settings.tidy_files_auto = true;
             save.write(SettingsSaveRequest);
             for stack in closable {
                 close.write(CloseStackRequest::tidying(stack));
@@ -186,7 +188,7 @@ fn request(
 
 fn attention(
     mut reader: MessageReader<AgentAttention>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
     agents: Query<&ProcessId, With<Agent>>,
     mut tidy: TidyFiles,
 ) {
@@ -194,7 +196,7 @@ fn attention(
         for _ in reader.read() {}
         return;
     };
-    if !settings.agent.tidy_files {
+    if !settings.tidy_files {
         for _ in reader.read() {}
         return;
     }
@@ -210,14 +212,14 @@ fn attention(
 }
 
 fn idle(
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
     sessions: Query<(&ProcessAnchor, &RunState), Changed<RunState>>,
     mut tidy: TidyFiles,
 ) {
     let Some(settings) = settings else {
         return;
     };
-    if !settings.agent.tidy_files {
+    if !settings.tidy_files {
         return;
     }
     for (anchor, state) in &sessions {

@@ -25,12 +25,16 @@ impl ArchiveEditorFixture {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("archive.txt");
         std::fs::write(&path, "original\n").unwrap();
-        let mut settings = vmux_setting::AppSettings::default();
-        settings.editor.keymap = vmux_api::editor::KeymapKind::Vim;
+        let settings = vmux_editor::EditorSettings {
+            keymap: vmux_api::editor::KeymapKind::Vim,
+            ..Default::default()
+        };
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_setting::ColorSchemeChanged>()
+            .init_resource::<vmux_setting::AppearanceSettings>()
+            .init_resource::<vmux_layout::settings::MonospaceFont>()
             .insert_resource(settings)
             .insert_non_send(Browsers::default())
             .insert_resource(vmux_job::BlockingRuntime::new(

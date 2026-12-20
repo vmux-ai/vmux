@@ -160,7 +160,7 @@ fn start(
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_layout::space::FocusedSpace,
-    settings: Option<Res<vmux_setting::AppSettings>>,
+    spaces: vmux_space::SpaceConfigRead,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {
@@ -171,12 +171,10 @@ fn start(
         .map(|(_, paths)| paths.0.agents())
         .unwrap_or_else(|| ProfilePaths::current().agents())
         .join("registry.json");
-    let persisted_offline = settings.as_deref().is_some_and(|settings| {
-        focused_space
-            .id()
-            .and_then(|id| vmux_setting::AppSettingsOps(settings).space(id))
-            .is_some_and(|overrides| overrides.offline_only)
-    });
+    let persisted_offline = focused_space
+        .id()
+        .and_then(|id| spaces.space(id))
+        .is_some_and(|overrides| overrides.offline_only);
     let offline_only = focused_space.offline_only() || persisted_offline;
     for (entity, mut catalog) in &mut catalogs {
         if !catalog.requested || catalog.loading {

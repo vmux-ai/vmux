@@ -31,10 +31,12 @@ use vmux_layout::state::LayoutUiState;
 use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
 use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
-use vmux_setting::{AppSettings, ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
-use vmux_space::Spaces;
+use vmux_setting::{ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
-use vmux_terminal::{Terminal, TerminalPlugin};
+use vmux_space::{
+    GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord, Spaces,
+};
+use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings};
 
 use crate::driver::io::TuiFs;
 use crate::service::ServiceBridgePlugin;
@@ -60,7 +62,10 @@ pub(crate) struct TuiRuntimePlugin {
 impl Plugin for TuiRuntimePlugin {
     fn build(&self, app: &mut App) {
         let boot = BootConfig {
-            settings: self.config.settings.clone(),
+            layout: self.config.layout.clone(),
+            terminal: self.config.terminal.clone(),
+            spaces: self.config.spaces.clone(),
+            startup_url: self.config.startup_url.clone(),
             shell_override: self.config.shell_override.clone(),
             cwd: self.config.cwd.clone(),
             isolated_config: self.config.isolated_config,
@@ -107,7 +112,6 @@ impl Plugin for TuiRuntimePlugin {
             .add_message::<PageOpenRequest>()
             .add_message::<TuiQuitRequest>()
             .add_message::<TuiOpenSettingsRequest>()
-            .insert_resource(self.config.settings.clone().unwrap_or_default())
             .configure_sets(
                 Update,
                 (
@@ -327,38 +331,49 @@ fn finish_page_opens(done: Query<Entity, FinishedPageOpens>, mut commands: Comma
 #[allow(clippy::too_many_arguments)]
 fn apply_config(
     mut config: ResMut<BootConfig>,
-    mut settings: ResMut<AppSettings>,
+    mut space_config: ResMut<SpaceConfig>,
+    mut terminal_settings: ResMut<TerminalSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
+    mut startup_url: ResMut<GlobalStartupUrl>,
     mut confirm: ResMut<ConfirmCloseSettings>,
     mut appearance: Query<&mut SystemAppearance>,
     restores: Query<&WorkspaceRestore>,
     mut bootstrap_spaces: Query<(&SpaceId, &mut EffectiveStartupDir), With<Space>>,
     mut commands: Commands,
 ) {
-    if config.isolated_config
-        && let Some(test_settings) = &config.settings
-    {
-        *settings = test_settings.clone();
-        *layout_settings = test_settings.layout.clone();
+    if config.isolated_config {
+        if let Some(layout) = &config.layout {
+            *layout_settings = layout.clone();
+        }
+        if let Some(terminal) = &config.terminal {
+            *terminal_settings = terminal.clone();
+        }
+        if let Some(spaces) = &config.spaces {
+            *space_config = spaces.clone();
+        }
+        if let Some(url) = &config.startup_url {
+            startup_url.0.clone_from(url);
+        }
     }
     if config.shell_override.is_none() {
-        config.shell_override = DesktopConfig::resolve_shell_override(&settings);
+        config.shell_override = DesktopConfig::resolve_shell_override(&terminal_settings);
     }
     let store_restored = restores.iter().any(|restore| restore.store_present);
-    let has_named_spaces = settings.spaces.values().any(|overrides| {
+    let has_named_spaces = space_config.spaces.values().any(|overrides| {
         overrides
             .name
             .as_deref()
             .is_some_and(|name| !name.trim().is_empty())
     });
-    let has_project = vmux_setting::AppSettingsOps(&settings)
-        .space(BOOTSTRAP_SPACE_ID)
+    let has_project = SpaceKey(BOOTSTRAP_SPACE_ID.to_string())
+        .find_in(&space_config.spaces)
         .is_some_and(|space| space.active_dir().is_some());
     if !store_restored && !has_named_spaces && !has_project && !config.cwd.as_os_str().is_empty() {
-        vmux_setting::AppSettingsMut(&mut settings).remember_space_project(
-            BOOTSTRAP_SPACE_ID,
-            vmux_setting::SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
-        );
+        SpaceProjectRecord {
+            space_id: BOOTSTRAP_SPACE_ID.to_string(),
+            project: SpaceProject::at(config.cwd.to_string_lossy().into_owned()),
+        }
+        .remember_into(&mut space_config);
         for (space_id, mut startup_dir) in &mut bootstrap_spaces {
             if space_id.0.eq_ignore_ascii_case(BOOTSTRAP_SPACE_ID) && startup_dir.0.is_none() {
                 startup_dir.0 = Some(config.cwd.clone());

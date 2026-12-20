@@ -1,8 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_layout::settings::DefaultShell;
 use vmux_session::host::ProvidersChanged;
 use vmux_session::onboarding::AgentOption;
-use vmux_setting::AppSettings;
+
+use crate::AgentSettings;
 
 use super::acp::registry::RegistryAgent;
 use vmux_api::protocol::ClientMessage;
@@ -145,7 +147,7 @@ fn cancel(
 
 fn publish(
     agents: Query<(&RegistryAgent, Has<super::acp::installed::InstalledAgent>)>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
     mut published: ResMut<PublishedProviders>,
     mut updates: MessageWriter<ProvidersChanged>,
     keys: Query<&AgentCredential>,
@@ -173,7 +175,7 @@ fn publish(
             key_variable: AgentKey(&agent.id).input_variable(),
         });
     }
-    for config in &settings.agent.acp {
+    for config in &settings.acp {
         if config.command.is_empty() || options.iter().any(|agent| agent.id == config.id) {
             continue;
         }
@@ -208,11 +210,14 @@ pub(super) struct AgentCredential {
 struct CredentialScan(bevy_tasks::Task<AgentCredential>);
 
 fn capture(
-    settings: Res<AppSettings>,
+    default_shell: Option<Res<DefaultShell>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    let shell = vmux_setting::AppSettingsOps(&settings).shell();
+    let shell = default_shell
+        .as_deref()
+        .map(|s| s.0.clone())
+        .unwrap_or_else(|| DefaultShell::default().0);
     let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
         let result = AgentKey(&shell).capture_shell();
@@ -346,7 +351,7 @@ mod tests {
 
     impl DeferredSettings {
         fn load(mut commands: Commands) {
-            commands.insert_resource(AppSettings::default());
+            commands.insert_resource(DefaultShell::default());
         }
     }
 
@@ -365,7 +370,7 @@ mod tests {
 
         app.update();
 
-        assert!(app.world().contains_resource::<AppSettings>());
+        assert!(app.world().contains_resource::<DefaultShell>());
         let mut discovery = app
             .world_mut()
             .query_filtered::<Entity, Or<(With<CredentialScan>, With<AgentCredential>)>>();

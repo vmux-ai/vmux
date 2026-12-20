@@ -5,7 +5,9 @@ use bevy::window::PrimaryWindow;
 use vmux_flex::Node;
 use vmux_layout::PaneSize;
 use vmux_layout::pane::Pane;
-use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
+use vmux_layout::settings::LayoutSettings;
+use vmux_setting::{ResolvedColorScheme, ResolvedScheme};
+use vmux_terminal::{TerminalSettings, TerminalTheme};
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut, TerminalIo};
 use crate::render::{HitMap, RenderedFrame, TuiRenderPlugin};
@@ -107,7 +109,8 @@ impl Plugin for TuiSessionPlugin {
 }
 
 fn init_display(
-    settings: Res<AppSettings>,
+    layout: Res<LayoutSettings>,
+    terminal: Res<TerminalSettings>,
     schemes: Query<&ResolvedColorScheme>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
 ) {
@@ -116,13 +119,10 @@ fn init_display(
         .next()
         .is_some_and(|scheme| scheme.0 == ResolvedScheme::Light);
     for mut display in &mut windows {
-        display.focus_follows_mouse = settings.layout.pane.focus_follows_mouse;
+        display.focus_follows_mouse = layout.pane.focus_follows_mouse;
         if !display.explicit_theme {
-            let base = settings
-                .terminal
-                .as_ref()
-                .and_then(|t| ThemePreset::parse(&t.resolve_theme(&t.default_theme).color_scheme))
-                .unwrap_or(display.theme);
+            let resolved = TerminalTheme::resolve_from(&terminal, &terminal.default_theme);
+            let base = ThemePreset::parse(&resolved.color_scheme).unwrap_or(display.theme);
             display.theme = base.for_scheme(is_light);
         }
     }

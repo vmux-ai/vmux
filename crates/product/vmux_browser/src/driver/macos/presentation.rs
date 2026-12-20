@@ -7,8 +7,8 @@ use vmux_ecs::time::{Clock, ClockOps, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
 use vmux_layout::hosted_page::SurfaceHandoffOps;
 use vmux_layout::presentation::Layer as PresentationLayer;
+use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
-use vmux_setting::AppSettings;
 
 use super::renderer::PageRenderer;
 use super::surface_state::{
@@ -93,7 +93,7 @@ pub(super) struct Placement<'w, 's> {
     corners: Query<'w, 's, &'static AllCorners>,
     windows: Query<'w, 's, &'static Window>,
     capturing: Query<'w, 's, &'static HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, LayoutSettings>,
     frame_queries: WindowFrameQueries<'w, 's>,
 }
 
@@ -128,7 +128,7 @@ impl Placement<'_, '_> {
         };
         SurfacePresentation::Visible {
             frame,
-            radius: self.settings.layout.radius as f64,
+            radius: self.settings.radius as f64,
             opacity,
             all_corners,
             ring,

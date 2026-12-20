@@ -8,7 +8,9 @@ use vmux_ecs::agent::{
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
 use vmux_layout::pane::{Pane, PaneSplit};
 use vmux_layout::stack::FocusedStack;
-use vmux_setting::AppSettings;
+use vmux_space::SpaceConfigRead;
+
+use crate::settings::TerminalSettings;
 
 pub use super::ShellMode as AgentShellMode;
 
@@ -66,7 +68,7 @@ fn open_tab(
     focus: FocusedStack,
     panes: Query<Entity, (With<Pane>, Without<PaneSplit>)>,
     active_space: vmux_layout::space::FocusedSpace,
-    settings: Res<AppSettings>,
+    spaces: SpaceConfigRead,
     mut terminal_spawn: MessageWriter<super::TerminalStackSpawnRequest>,
     mut process_spawn: MessageWriter<ProcessStackSpawnRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
@@ -79,9 +81,9 @@ fn open_tab(
                 Err(message) => AgentCommandResult::Error(message),
                 Ok(cwd) => {
                     let cwd = cwd.into_path().or_else(|| {
-                        active_space.id().and_then(|space_id| {
-                            vmux_setting::AppSettingsOps(&settings).startup_dir(space_id)
-                        })
+                        active_space
+                            .id()
+                            .and_then(|space_id| spaces.startup_dir(space_id))
                     });
                     if request.payload.command.trim().is_empty() {
                         terminal_spawn.write(super::TerminalStackSpawnRequest {
@@ -159,7 +161,7 @@ fn send_to(
 
 fn respond_process_stack_spawn(
     mut requests: MessageReader<ProcessStackSpawnRequest>,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
     mut commands: Commands,
 ) {
     for request in requests.read() {

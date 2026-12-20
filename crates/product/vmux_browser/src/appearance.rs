@@ -1,12 +1,13 @@
-use bevy::ecs::system::Commands;
+use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiPageReady, UiStatePlugin, UiStateWrite};
 use vmux_layout::LayoutCef;
+use vmux_layout::settings::LayoutSettings;
 
-use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme};
+use vmux_setting::{AppearanceSettings, ColorScheme, ResolvedColorScheme, ResolvedScheme};
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemeScheme, ThemeUiState};
 
@@ -47,31 +48,46 @@ impl BrowserLocale {
     }
 }
 
-struct BrowserAppearance<'a>(&'a AppSettings);
+#[derive(SystemParam)]
+struct BrowserTheme<'w, 's> {
+    appearance: Res<'w, AppearanceSettings>,
+    layout: Res<'w, LayoutSettings>,
+    resolved: Query<'w, 's, Ref<'static, ResolvedColorScheme>>,
+}
 
-impl BrowserAppearance<'_> {
+impl BrowserTheme<'_, '_> {
+    fn is_changed(&self) -> bool {
+        self.appearance.is_changed()
+            || self.layout.is_changed()
+            || self.resolved.iter().next().is_some_and(|r| r.is_changed())
+    }
+
     fn color_mode(&self) -> CefColorMode {
-        match self.0.appearance.mode {
-            vmux_setting::ColorScheme::Light => CefColorMode::Light,
-            vmux_setting::ColorScheme::Dark => CefColorMode::Dark,
-            vmux_setting::ColorScheme::Device => CefColorMode::System,
+        match self.appearance.mode {
+            ColorScheme::Light => CefColorMode::Light,
+            ColorScheme::Dark => CefColorMode::Dark,
+            ColorScheme::Device => CefColorMode::System,
         }
     }
 
-    fn theme(&self, resolved: Option<ResolvedScheme>) -> ThemeUiState {
-        let locale = BrowserLocale::requested(&self.0.appearance.locale);
-        let resolved =
-            resolved.unwrap_or_else(|| ResolvedScheme::resolve(self.0.appearance.mode, None));
+    fn theme(&self) -> ThemeUiState {
+        let locale = BrowserLocale::requested(&self.appearance.locale);
+        let resolved = self
+            .resolved
+            .iter()
+            .next()
+            .map(|resolved| resolved.0)
+            .unwrap_or_else(|| ResolvedScheme::resolve(self.appearance.mode, None));
         ThemeUiState {
-            radius: self.0.layout.radius,
+            radius: self.layout.radius,
             catalog: locale.catalog(),
             locale: locale.0,
             scheme: match resolved {
                 ResolvedScheme::Light => ThemeScheme::Light,
                 ResolvedScheme::Dark => ThemeScheme::Dark,
             },
-            preset: self.0.appearance.preset,
-            project_icon: self.0.appearance.project_icon,
+            preset: self.appearance.preset,
+            project_icon: self.appearance.project_icon,
         }
     }
 }
@@ -89,7 +105,7 @@ impl Plugin for AppearancePlugin {
 
 fn reassert_color_scheme(
     mut committed: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
-    settings: Res<AppSettings>,
+    theme: BrowserTheme,
     mut browsers: Option<NonSendMut<Browsers>>,
 ) {
     if committed.read().count() == 0 {
@@ -99,14 +115,13 @@ fn reassert_color_scheme(
         return;
     };
 
-    browsers.set_color_scheme(BrowserAppearance(&settings).color_mode());
+    browsers.set_color_scheme(theme.color_mode());
 }
 
 fn webview_ready_send_theme(
     trigger: On<UiPageReady>,
     browsers: NonSend<Browsers>,
-    settings: Res<AppSettings>,
-    resolved: Option<Single<&ResolvedColorScheme>>,
+    theme: BrowserTheme,
     cef_q: Query<(), With<LayoutCef>>,
     modal_q: Query<(), With<WindowOverlay>>,
     mut zoom_q: Query<&mut bevy_cef::prelude::ZoomLevel>,
@@ -115,7 +130,7 @@ fn webview_ready_send_theme(
     let entity = trigger.event().page;
     commands.trigger(UiStateWrite::<ThemeUiState>::from_event(
         entity,
-        &BrowserAppearance(&settings).theme(resolved.as_ref().map(|resolved| resolved.0)),
+        &theme.theme(),
     ));
     if cef_q.get(entity).is_ok() || modal_q.get(entity).is_ok() {
         if let Ok(mut zoom) = zoom_q.get_mut(entity) {
@@ -126,26 +141,21 @@ fn webview_ready_send_theme(
 }
 
 fn sync_to_cef(
-    settings: Res<AppSettings>,
-    resolved: Option<Single<Ref<ResolvedColorScheme>>>,
+    theme: BrowserTheme,
     mut scheme: ResMut<bevy_cef::prelude::CefColorScheme>,
     mut accept_language_list: Option<ResMut<bevy_cef::prelude::CefAcceptLanguageList>>,
     mut browsers: Option<NonSendMut<Browsers>>,
     ready: Query<Entity, With<PageReady>>,
     mut commands: Commands,
 ) {
-    let resolved_changed = resolved
-        .as_ref()
-        .is_some_and(|resolved| resolved.is_changed());
-    if !settings.is_changed() && !resolved_changed {
+    if !theme.is_changed() {
         return;
     }
-    let appearance = BrowserAppearance(&settings);
-    let mode = appearance.color_mode();
+    let mode = theme.color_mode();
     if scheme.0 != mode {
         scheme.0 = mode;
     }
-    let locale = BrowserLocale::requested(&settings.appearance.locale);
+    let locale = BrowserLocale::requested(&theme.appearance.locale);
     let next_accept_language_list = locale.accept_language_list();
     if accept_language_list
         .as_deref()
@@ -158,7 +168,7 @@ fn sync_to_cef(
             browsers.set_accept_language_list(&next_accept_language_list);
         }
     }
-    let payload = appearance.theme(resolved.as_ref().map(|resolved| resolved.0));
+    let payload = theme.theme();
     for entity in &ready {
         commands.trigger(UiStateWrite::<ThemeUiState>::from_event(entity, &payload));
     }
@@ -166,27 +176,40 @@ fn sync_to_cef(
 
 #[cfg(test)]
 mod appearance_bridge_tests {
-    use super::{BrowserAppearance, BrowserLocale};
+    use super::{BrowserLocale, BrowserTheme};
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::*;
     use bevy_cef::prelude::CefColorMode;
-    use vmux_setting::{AppSettings, ColorScheme, ResolvedScheme};
+    use vmux_layout::settings::LayoutSettings;
+    use vmux_setting::{AppearanceSettings, ColorScheme, ResolvedColorScheme, ResolvedScheme};
     use vmux_ui::theme::ThemeScheme;
 
     #[test]
     fn maps_color_scheme_to_cef_mode() {
-        let mut settings = AppSettings::default();
-        settings.appearance.mode = ColorScheme::Light;
+        let mut world = World::new();
+        world.insert_resource(LayoutSettings::default());
+        world.insert_resource(AppearanceSettings {
+            mode: ColorScheme::Light,
+            ..Default::default()
+        });
         assert_eq!(
-            BrowserAppearance(&settings).color_mode(),
+            world
+                .run_system_once(|theme: BrowserTheme| theme.color_mode())
+                .unwrap(),
             CefColorMode::Light
         );
-        settings.appearance.mode = ColorScheme::Dark;
+        world.resource_mut::<AppearanceSettings>().mode = ColorScheme::Dark;
         assert_eq!(
-            BrowserAppearance(&settings).color_mode(),
+            world
+                .run_system_once(|theme: BrowserTheme| theme.color_mode())
+                .unwrap(),
             CefColorMode::Dark
         );
-        settings.appearance.mode = ColorScheme::Device;
+        world.resource_mut::<AppearanceSettings>().mode = ColorScheme::Device;
         assert_eq!(
-            BrowserAppearance(&settings).color_mode(),
+            world
+                .run_system_once(|theme: BrowserTheme| theme.color_mode())
+                .unwrap(),
             CefColorMode::System
         );
     }
@@ -209,17 +232,23 @@ mod appearance_bridge_tests {
 
     #[test]
     fn resolved_scheme_is_sent_to_pages() {
-        let settings = AppSettings::default();
+        let mut world = World::new();
+        world.insert_resource(LayoutSettings::default());
+        world.insert_resource(AppearanceSettings::default());
+        let entity = world.spawn(ResolvedColorScheme(ResolvedScheme::Light)).id();
         assert_eq!(
-            BrowserAppearance(&settings)
-                .theme(Some(ResolvedScheme::Light))
-                .scheme,
+            world
+                .run_system_once(|theme: BrowserTheme| theme.theme().scheme)
+                .unwrap(),
             ThemeScheme::Light
         );
+        world
+            .entity_mut(entity)
+            .insert(ResolvedColorScheme(ResolvedScheme::Dark));
         assert_eq!(
-            BrowserAppearance(&settings)
-                .theme(Some(ResolvedScheme::Dark))
-                .scheme,
+            world
+                .run_system_once(|theme: BrowserTheme| theme.theme().scheme)
+                .unwrap(),
             ThemeScheme::Dark
         );
     }

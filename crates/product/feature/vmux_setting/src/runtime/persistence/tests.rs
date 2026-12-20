@@ -1,15 +1,33 @@
 use super::super::save::{SettingsSavePlugin, SettingsSaveWake};
-use super::super::tests::base_settings;
 use super::*;
 use bevy_ecs::message::Messages;
+use vmux_ecs::watch::FileWatchEventKind;
+use vmux_feature::settings::SettingsSectionPlugin;
 
 fn save_test_app() -> App {
     let mut app = App::new();
-    app.insert_resource(base_settings())
-        .init_resource::<SettingsDefaults>()
-        .add_message::<SettingsSaveRequest>()
-        .add_message::<SettingsWriteRequest>()
-        .add_plugins(SettingsSavePlugin);
+    app.add_plugins((
+        SettingsSectionPlugin::<crate::GeneralSettings>::default(),
+        SettingsSectionPlugin::<AppearanceSettings>::default(),
+        SettingsSavePlugin,
+    ))
+    .init_resource::<SettingsDocument>()
+    .init_resource::<SettingsDefaults>()
+    .add_message::<SettingsSaveRequest>()
+    .add_message::<SettingsWriteRequest>();
+    let registry = app.world().resource::<SettingsRegistry>().clone();
+    let mut values = Map::new();
+    for entry in &registry.entries {
+        (entry.write_default)(&mut values).unwrap();
+    }
+    app.insert_resource(SettingsDefaults {
+        values: values.clone(),
+    })
+    .insert_resource(SettingsDocument {
+        values,
+        extra_ron: BTreeMap::new(),
+        pending_push: false,
+    });
     app
 }
 
@@ -42,7 +60,7 @@ fn flush_writes_after_due_elapses() {
         SettingsSaveDebounce {
             due: Some(Instant::now() - Duration::from_secs(1)),
         },
-        SettingsPath(config.clone()),
+        SettingsFileLocation(config.clone()),
         LastSelfWriteHash::default(),
     ));
     app.update();
@@ -65,7 +83,7 @@ fn flush_skips_before_due() {
         SettingsSaveDebounce {
             due: Some(Instant::now() + Duration::from_secs(60)),
         },
-        SettingsPath(config.clone()),
+        SettingsFileLocation(config.clone()),
         LastSelfWriteHash::default(),
     ));
     app.update();
@@ -83,20 +101,19 @@ fn flush_skips_before_due() {
 fn reload_settings_reacts_only_to_matching_watch_events() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("settings.ron");
-    std::fs::write(&config, r#"(browser: (search_engine: "duckduckgo"))"#).unwrap();
+    std::fs::write(&config, r#"(appearance: (mode: dark))"#).unwrap();
     let other = tempfile::tempdir().unwrap();
 
-    let mut app = App::new();
+    let mut app = save_test_app();
     app.add_message::<FileWatchEvent>()
-        .insert_resource(SettingsDefaults(AppSettings::test_embedded_defaults()))
-        .insert_resource(AppSettings::test_embedded_defaults())
-        .insert_resource(LayoutSettings::default())
-        .insert_resource(ConfirmCloseSettings { enabled: true })
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(None)))
         .add_systems(Update, reload_settings_on_change);
     let runtime = app
         .world_mut()
-        .spawn((SettingsPath(config.clone()), LastSelfWriteHash::default()))
+        .spawn((
+            SettingsFileLocation(config.clone()),
+            LastSelfWriteHash::default(),
+        ))
         .id();
 
     app.world_mut().write_message(FileWatchEvent::changed(
@@ -105,8 +122,8 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppSettings>().browser.search_engine,
-        "google"
+        app.world().resource::<AppearanceSettings>().mode,
+        crate::ColorScheme::Device
     );
 
     app.world_mut().write_message(FileWatchEvent::changed(
@@ -115,24 +132,23 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppSettings>().browser.search_engine,
-        "duckduckgo"
+        app.world().resource::<AppearanceSettings>().mode,
+        crate::ColorScheme::Dark
     );
 
-    let self_written = r#"(browser: (search_engine: "bing"))"#;
+    let self_written = r#"(appearance: (mode: light))"#;
     std::fs::write(&config, self_written).unwrap();
-    app.world_mut()
+    *app.world_mut()
         .get_mut::<LastSelfWriteHash>(runtime)
-        .unwrap()
-        .0 = Some(SelfWriteDigest(self_written.as_bytes()).compute());
+        .unwrap() = LastSelfWriteHash::from(self_written.as_bytes());
     app.world_mut().write_message(FileWatchEvent::changed(
         vec![config],
         FileWatchEventKind::Modified,
     ));
     app.update();
     assert_eq!(
-        app.world().resource::<AppSettings>().browser.search_engine,
-        "duckduckgo"
+        app.world().resource::<AppearanceSettings>().mode,
+        crate::ColorScheme::Dark
     );
 }
 
@@ -145,16 +161,14 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
     std::fs::write(locales_dir.join("en-IE.ftl"), "menu-edit = Reloaded Edit\n").unwrap();
     std::fs::write(&config, r#"(appearance: (locale: "en-IE"))"#).unwrap();
 
-    let mut app = App::new();
+    let mut app = save_test_app();
     app.add_message::<FileWatchEvent>()
-        .insert_resource(SettingsDefaults(AppSettings::test_embedded_defaults()))
-        .insert_resource(AppSettings::test_embedded_defaults())
-        .insert_resource(LayoutSettings::default())
-        .insert_resource(ConfirmCloseSettings { enabled: true })
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")))
         .add_systems(Update, reload_settings_on_change);
-    app.world_mut()
-        .spawn((SettingsPath(config.clone()), LastSelfWriteHash::default()));
+    app.world_mut().spawn((
+        SettingsFileLocation(config.clone()),
+        LastSelfWriteHash::default(),
+    ));
 
     app.world_mut().write_message(FileWatchEvent::changed(
         vec![config],
@@ -200,23 +214,15 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
 fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("settings.ron");
-    let defaults = AppSettings::test_embedded_defaults();
-    let mut settings = defaults.clone();
-    settings.browser.search_engine = "duckduckgo".into();
-
-    let mut app = App::new();
-    app.insert_resource(SettingsDefaults(defaults))
-        .insert_resource(settings)
-        .add_message::<SettingsSaveRequest>()
-        .add_message::<SettingsWriteRequest>()
-        .add_plugins(SettingsSavePlugin);
+    let mut app = save_test_app();
+    app.world_mut().resource_mut::<AppearanceSettings>().locale = "ja".into();
     let runtime = app
         .world_mut()
         .spawn((
             SettingsSaveDebounce {
                 due: Some(Instant::now() + Duration::from_secs(60)),
             },
-            SettingsPath(config.clone()),
+            SettingsFileLocation(config.clone()),
             LastSelfWriteHash::default(),
         ))
         .id();
@@ -232,5 +238,5 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
             .is_none()
     );
     let written = std::fs::read_to_string(&config).expect("settings flushed on exit");
-    assert!(written.contains("duckduckgo"), "{written}");
+    assert!(written.contains("ja"), "{written}");
 }

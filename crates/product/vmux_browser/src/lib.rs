@@ -35,6 +35,10 @@ pub use navigation::OpenHistoryRequest;
 pub use popup::{
     PopupBounds, PopupHideRequest, PopupPresented, PopupScriptRequest, PopupWebviewsPlugin,
 };
+#[cfg(feature = "host")]
+pub use settings::{
+    AutoRejectCookiesSetting, BrowserSettings, BrowserSettingsPlugin, SearchEngineSetting,
+};
 #[cfg(feature = "tool")]
 pub use tool::BrowserToolPlugin;
 #[cfg(feature = "host")]
@@ -129,6 +133,8 @@ mod popup;
 mod present;
 #[cfg(feature = "host")]
 mod scroll;
+#[cfg(feature = "host")]
+mod settings;
 #[cfg(feature = "host")]
 mod snapshot;
 #[cfg(feature = "host")]
@@ -271,6 +277,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
         let startup_locale = appearance::BrowserLocale::requested(&startup_appearance.locale);
         let startup_accept_language_list = startup_locale.accept_language_list();
         app.add_plugins((
+            BrowserSettingsPlugin,
             cef_bridge::CefUiBridgePlugin,
             host::AgentBrowserPlugin,
             vmux_command::CommandBarPlugin,

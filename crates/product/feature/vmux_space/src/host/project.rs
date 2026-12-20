@@ -1,9 +1,9 @@
+use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::{ProjectRow, ProjectRowKind};
 use vmux_ecs::store::StoreAppExt;
 use vmux_layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
-use vmux_setting::AppSettings;
 
 use super::project_projection::SpaceProjectProjectionPlugin;
 use catalog::ProjectCatalogPlugin;
@@ -39,7 +39,7 @@ impl Plugin for SpaceProjectPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub struct SpaceProjects<'w, 's> {
-    settings: Option<Res<'w, AppSettings>>,
+    settings: Option<Res<'w, SpaceConfig>>,
     active_space: FocusedSpace<'w, 's>,
     hierarchy: SpaceHierarchy<'w, 's>,
     space_ids: Query<'w, 's, &'static SpaceId>,
@@ -263,16 +263,12 @@ impl SpaceProjects<'_, '_> {
             return Vec::new();
         }
         let snapshot = self.registrations.snapshot(root);
-        let space = self
-            .settings
-            .as_deref()
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).space(space_id));
-        let active = space.and_then(|space| space.active_dir());
-        let known = active.and_then(|dir| {
-            self.settings
-                .as_deref()
-                .and_then(|settings| vmux_setting::AppSettingsOps(settings).project(dir))
-        });
+        let cfg = self.settings.as_deref();
+        let space = cfg.and_then(|s| SpaceKey(space_id.to_string()).find_in(&s.spaces));
+        let active = space.and_then(SpaceOverrides::active_dir);
+        let known = active
+            .zip(cfg)
+            .and_then(|(d, s)| SpaceProject::find_in(&s.spaces, &s.projects, d));
         SpaceProjectFilter::from_space(space, &snapshot).build_rows(snapshot, active, known)
     }
 
@@ -282,13 +278,10 @@ impl SpaceProjects<'_, '_> {
     }
 }
 
-struct SpaceProjectFilter<'a>(Option<&'a [vmux_setting::SpaceProject]>);
+struct SpaceProjectFilter<'a>(Option<&'a [SpaceProject]>);
 
 impl<'a> SpaceProjectFilter<'a> {
-    fn from_space(
-        space: Option<&'a vmux_setting::SpaceOverrides>,
-        snapshot: &vmux_project::Snapshot,
-    ) -> Self {
+    fn from_space(space: Option<&'a SpaceOverrides>, snapshot: &vmux_project::Snapshot) -> Self {
         let projects = space
             .map(|s| s.projects.as_slice())
             .filter(|p| !p.is_empty())
@@ -300,11 +293,7 @@ impl<'a> SpaceProjectFilter<'a> {
         Self(projects)
     }
 
-    fn matches(
-        projects: &[vmux_setting::SpaceProject],
-        id: &str,
-        directory: &std::path::Path,
-    ) -> bool {
+    fn matches(projects: &[SpaceProject], id: &str, directory: &std::path::Path) -> bool {
         let resolved_dir = vmux_path::PathIdentity::resolve(directory);
         projects.iter().any(|project| {
             (!project.id.is_empty() && project.id == id)
@@ -324,7 +313,7 @@ impl<'a> SpaceProjectFilter<'a> {
         &self,
         snapshot: vmux_project::Snapshot,
         active: Option<&str>,
-        known: Option<&vmux_setting::SpaceProject>,
+        known: Option<&SpaceProject>,
     ) -> Vec<ProjectRow> {
         let mut selected = None;
         if let Some(active) = active {

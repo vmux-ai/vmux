@@ -1,9 +1,10 @@
-use bevy_ecs::prelude::Resource;
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 use vmux_api::terminal::{AnsiPalette, RgbColor};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalColorScheme {
     pub name: String,
     #[serde(default)]
@@ -43,50 +44,35 @@ impl From<TerminalColorSchemeRon> for TerminalColorScheme {
     }
 }
 
-#[derive(Clone, Debug, Default, Resource)]
-pub struct TerminalColorSchemes(pub(crate) Vec<TerminalColorScheme>);
-
-pub(crate) struct TerminalColorSchemeRegistryMut<'a>(pub(crate) &'a mut TerminalColorSchemes);
-
-impl TerminalColorSchemeRegistryMut<'_> {
-    pub(crate) fn extend(&mut self, schemes: impl IntoIterator<Item = TerminalColorSchemeRon>) {
-        for scheme in schemes {
-            let scheme = TerminalColorScheme::from(scheme);
-            if let Some(current) = self
-                .0
-                .0
-                .iter_mut()
-                .find(|current| current.name == scheme.name)
-            {
-                *current = scheme;
-            } else {
-                self.0.0.push(scheme);
-            }
-        }
-        self.0.0.sort_by(|left, right| left.name.cmp(&right.name));
-    }
+#[derive(Clone, Debug, Default, Deserialize)]
+pub(crate) struct TerminalColorSchemesManifest {
+    #[serde(default)]
+    pub(crate) terminal_color_schemes: Vec<TerminalColorSchemeRon>,
 }
 
-pub struct TerminalColorSchemeRegistry<'a>(pub &'a TerminalColorSchemes);
+#[derive(Clone, Debug, Default, Resource)]
+pub struct TerminalColorSchemes(pub Vec<TerminalColorScheme>);
 
-impl TerminalColorSchemeRegistry<'_> {
+#[derive(SystemParam)]
+pub struct TerminalPaletteLookup<'w> {
+    pub schemes: Option<Res<'w, TerminalColorSchemes>>,
+}
+
+impl TerminalPaletteLookup<'_> {
     pub fn resolve(
         &self,
         name: &str,
         custom_themes: &[TerminalColorScheme],
-    ) -> TerminalColorScheme {
+    ) -> Option<TerminalColorScheme> {
+        let schemes = self.schemes.as_deref()?;
         if let Some(theme) = custom_themes.iter().find(|theme| theme.name == name) {
-            return theme.clone();
+            return Some(theme.clone());
         }
-        if let Some(theme) = self.0.0.iter().find(|theme| theme.name == name) {
-            return theme.clone();
+        if let Some(theme) = schemes.0.iter().find(|theme| theme.name == name) {
+            return Some(theme.clone());
         }
         warn!("unknown terminal color scheme {name}; using the first registered scheme");
-        self.0
-            .0
-            .first()
-            .cloned()
-            .expect("the settings feature manifest must register a terminal color scheme")
+        schemes.0.first().cloned()
     }
 
     pub fn for_appearance(
@@ -102,6 +88,6 @@ impl TerminalColorSchemeRegistry<'_> {
         let Some(counterpart) = counterpart else {
             return scheme;
         };
-        self.resolve(counterpart, custom_themes)
+        self.resolve(counterpart, custom_themes).unwrap_or(scheme)
     }
 }

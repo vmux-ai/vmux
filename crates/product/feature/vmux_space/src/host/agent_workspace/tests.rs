@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::settings::SpaceConfig;
 use bevy_ecs::message::MessageCursor;
 use vmux_api::protocol::{AgentNotify, AgentRequest, ServiceMessage};
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestReady};
@@ -8,7 +9,6 @@ use vmux_ecs::{Cwd, EntityTarget};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_layout::worktree::ManagedWorktreeRoot;
 use vmux_session::{Session, SessionId};
-use vmux_setting::AppSettings;
 
 use super::*;
 
@@ -59,7 +59,7 @@ impl WorkspaceFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AgentWorkspaceRequestPlugin,
         ))
-        .init_resource::<AppSettings>()
+        .init_resource::<SpaceConfig>()
         .insert_resource(ManagedWorktreeRoot(root.path().into()));
         let anchor = ProcessId::new();
         let tab = app

@@ -13,9 +13,9 @@ use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
 use vmux_layout::tab::Tab;
 use vmux_layout::window::Main;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
-use vmux_setting::{
-    AppSettings, AppSettingsOps, SettingsReloaded, SettingsSaveRequest, SpaceOverrides,
-};
+use vmux_setting::{SettingsReloaded, SettingsSaveRequest};
+
+use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceOverrides};
 
 use super::SpaceWindow;
 
@@ -148,7 +148,7 @@ impl SpaceActivator<'_, '_> {
         active_id: &str,
         target: Entity,
         existing: &[ExistingSpaceRow],
-        settings: &AppSettings,
+        settings: &SpaceConfigRead,
         main: Entity,
         commands: &mut Commands,
     ) {
@@ -169,9 +169,8 @@ impl SpaceActivator<'_, '_> {
         if !self.tabs.iter().any(|parent| parent.parent() == target)
             && let Some(window) = self.space_window.window_of(main)
         {
-            let startup_dir = AppSettingsOps(settings).startup_dir(active_id);
-            let url = AppSettingsOps(settings)
-                .startup_url(active_id, self.startup_page.get().unwrap_or_default());
+            let startup_dir = settings.startup_dir(active_id);
+            let url = settings.startup_url(active_id, self.startup_page.get().unwrap_or_default());
             let content = if url.is_empty() {
                 TabLayoutSpawnContent::startup_url_or_prompt()
             } else {
@@ -201,7 +200,7 @@ impl ReconcileTarget<'_, '_> {
         &mut self,
         entries: &[(&String, &SpaceOverrides)],
         existing: &[ExistingSpaceRow],
-        settings: &AppSettings,
+        settings: &SpaceConfigRead,
         profile_label: &str,
         main: Entity,
     ) -> (HashMap<String, Entity>, Option<(String, Entity)>) {
@@ -232,7 +231,7 @@ impl ReconcileTarget<'_, '_> {
                     .unwrap_or(space_id.as_str());
                 let order = overrides.order.unwrap_or(next_order);
                 next_order = next_order.max(order.saturating_add(1));
-                let dir = AppSettingsOps(settings).startup_dir(space_id);
+                let dir = settings.startup_dir(space_id);
                 let spawned = self
                     .commands
                     .spawn((
@@ -267,7 +266,7 @@ fn spawn(mut commands: Commands) {
 }
 
 fn reconcile(
-    settings: Option<Res<AppSettings>>,
+    settings: SpaceConfigRead,
     scope: ProfileScope,
     mut reloaded: Option<MessageReader<SettingsReloaded>>,
     mut states: Query<&mut SettingsSyncState>,
@@ -277,7 +276,7 @@ fn reconcile(
     let externally_reloaded = reloaded
         .as_mut()
         .is_some_and(|reader| reader.read().count() > 0);
-    let Some(settings) = settings else {
+    let Some(config) = settings.config.as_deref() else {
         return;
     };
     let Some(main) = scope.ready_main() else {
@@ -291,7 +290,7 @@ fn reconcile(
     }
     let (profile_label, profile_id) = scope.identity();
     let store_restored = scope.store_restored();
-    let mut entries: Vec<_> = settings
+    let mut entries: Vec<_> = config
         .spaces
         .iter()
         .filter(|(_, overrides)| {
@@ -308,7 +307,7 @@ fn reconcile(
     let existing = scope.existing_rows(main);
     let (entities_by_id, mut desired_active) =
         target.upsert(&entries, &existing, &settings, &profile_label, main);
-    let settings_ids: HashSet<String> = settings
+    let settings_ids: HashSet<String> = config
         .spaces
         .keys()
         .map(|key| key.to_ascii_lowercase())
@@ -360,7 +359,7 @@ fn reconcile(
 }
 
 fn publish(
-    settings: Option<ResMut<AppSettings>>,
+    settings: Option<ResMut<SpaceConfig>>,
     scope: ProfileScope,
     mut states: Query<&mut SettingsSyncState>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
@@ -450,7 +449,7 @@ mod tests {
     #[test]
     fn external_reload_removing_active_space_activates_surviving_space() {
         let mut app = App::new();
-        let mut initial_settings = AppSettings::default();
+        let mut initial_settings = SpaceConfig::default();
         initial_settings.spaces.insert(
             "alpha".to_string(),
             SpaceOverrides {
@@ -485,7 +484,7 @@ mod tests {
         assert!(alpha_active);
 
         app.world_mut()
-            .resource_mut::<AppSettings>()
+            .resource_mut::<SpaceConfig>()
             .spaces
             .remove("alpha");
         app.world_mut().write_message(SettingsReloaded);

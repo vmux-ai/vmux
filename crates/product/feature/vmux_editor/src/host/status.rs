@@ -8,7 +8,10 @@ pub use vmux_ecs::event::FileViewModeRequest;
 use vmux_ecs::event::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_layout::settings::MonospaceFont;
+use vmux_setting::SettingsSaveRequest;
+
+use crate::EditorSettings;
 
 use crate::host::editor::{Editor, FileDocumentRevision, FileView};
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileBuffer};
@@ -184,10 +187,10 @@ fn render_document(
 
 fn resend_file_theme_on_change(
     sent: Query<Entity, With<FileThemeSent>>,
-    settings: Res<AppSettings>,
+    font: Option<Res<MonospaceFont>>,
     mut commands: Commands,
 ) {
-    if !settings.is_changed() || settings.is_added() {
+    if !font.is_some_and(|font| font.is_changed() && !font.is_added()) {
         return;
     }
     for entity in &sent {
@@ -197,7 +200,7 @@ fn resend_file_theme_on_change(
 
 fn send_file_theme(
     pending: Query<Entity, ReadyUnsentTheme>,
-    settings: Res<AppSettings>,
+    font: Option<Res<MonospaceFont>>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -208,17 +211,9 @@ fn send_file_theme(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let (font_family, font_size, line_height) = settings
-            .terminal
-            .as_ref()
-            .map(|terminal| {
-                let theme = terminal.resolve_theme(&terminal.default_theme);
-                (
-                    theme.font_family.clone(),
-                    theme.font_size,
-                    theme.line_height,
-                )
-            })
+        let (font_family, font_size, line_height) = font
+            .as_deref()
+            .map(|font| (font.font_family.clone(), font.font_size, font.line_height))
             .unwrap_or_else(|| (String::new(), 0.0, 0.0));
         commands.trigger(FileUiStateWrite::from_event(
             entity,
@@ -265,7 +260,7 @@ fn send_file_view_mode(
 }
 
 fn send_file_keymap(
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<EditorSettings>>,
     pending: Query<Entity, ReadyUnsentKeymap>,
     sent: Query<Entity, ReadySentKeymap>,
     browsers: crate::host::delivery::Surface,
@@ -343,25 +338,18 @@ fn file_view_mode_set(
 fn file_keymap_set(
     trigger: On<UiEvent<FileKeymapSet>>,
     views: Query<(), With<FileView>>,
-    mut settings: ResMut<AppSettings>,
+    mut settings: ResMut<EditorSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     if !views.contains(trigger.event().page) {
         return;
     }
     let keymap = trigger.event().payload.keymap;
-    if settings.editor.keymap == keymap {
+    if settings.keymap == keymap {
         return;
     }
-    match vmux_setting::AppSettingsMut(&mut settings).apply_update(
-        "editor.keymap",
-        serde_json::to_value(keymap).unwrap_or_default(),
-    ) {
-        Ok(()) => {
-            saves.write(SettingsSaveRequest);
-        }
-        Err(error) => tracing::warn!("editor: keymap update rejected: {error}"),
-    }
+    settings.keymap = keymap;
+    saves.write(SettingsSaveRequest);
 }
 
 #[cfg(test)]

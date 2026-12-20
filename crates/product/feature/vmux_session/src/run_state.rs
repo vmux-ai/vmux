@@ -1,5 +1,8 @@
-use bevy_ecs::prelude::Component;
+use bevy_ecs::prelude::{Component, Resource};
 use std::time::Duration;
+
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunPlacementOverride(pub bool);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[require(AgentTurnMeta)]

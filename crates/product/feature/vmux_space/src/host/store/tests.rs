@@ -7,10 +7,8 @@ use std::time::{Duration, Instant};
 use vmux_ecs::PrimitivesPlugin;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::time::Clock;
-use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-};
-use vmux_setting::{AgentSettings, AppSettings, BrowserSettings, ShortcutSettings};
+
+use crate::settings::SpaceConfig;
 
 use super::persistence::Written;
 use super::*;
@@ -93,30 +91,8 @@ impl Drop for HomeEnvGuard {
     }
 }
 
-fn test_settings() -> AppSettings {
-    AppSettings {
-        browser: BrowserSettings {
-            startup_url: "about:blank".to_string(),
-            ..Default::default()
-        },
-        layout: LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 0.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        },
-        shortcuts: ShortcutSettings::default(),
-        terminal: None,
-        auto_update: false,
-        update_channel: Default::default(),
-        agent: AgentSettings::default(),
-        spaces: Default::default(),
-        projects: Default::default(),
-        recording: Default::default(),
-        editor: Default::default(),
-        appearance: Default::default(),
-    }
+fn test_settings() -> SpaceConfig {
+    SpaceConfig::default()
 }
 
 #[derive(Resource, Default)]

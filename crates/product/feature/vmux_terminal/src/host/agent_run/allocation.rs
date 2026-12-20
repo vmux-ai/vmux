@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::settings::TerminalSettings;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
@@ -8,7 +9,6 @@ use vmux_ecs::{LastActivatedAt, PageMetadata, UnixMillis};
 use vmux_layout::pane::Pane;
 use vmux_layout::placement::{PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_layout::stack::Stack;
-use vmux_setting::AppSettings;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};
@@ -68,7 +68,7 @@ fn allocate_run(
     event: On<AllocateRun>,
     ready: Query<&PreparedRun>,
     context: AgentRunContext,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
     regions: Query<&AgentTerminalRegion>,
     mut commands: Commands,
     mut responses: MessageWriter<AgentCommandResponse>,

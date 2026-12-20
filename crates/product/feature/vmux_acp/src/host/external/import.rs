@@ -1,3 +1,4 @@
+use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -15,7 +16,6 @@ use vmux_session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionTombstones, Route,
     Session, SessionDuplicate, SessionId,
 };
-use vmux_setting::AppSettings;
 
 use crate::AcpSessionId;
 use crate::host::acp::installed::InstalledAgent;
@@ -28,7 +28,7 @@ impl bevy_app::prelude::Plugin for ImportPlugin {
         if !app.is_plugin_added::<vmux_session::provider::ProviderPlugin>() {
             app.add_plugins(vmux_session::provider::ProviderPlugin);
         }
-        app.init_resource::<AppSettings>()
+        app.init_resource::<AgentSettings>()
             .add_message::<PageOpenRequest>()
             .add_message::<TabLayoutSpawnRequest>()
             .add_observer(open)
@@ -356,7 +356,7 @@ fn imported(
 
 #[derive(SystemParam)]
 struct AgentCatalog<'w, 's> {
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, AgentSettings>,
     registry: Query<'w, 's, &'static RegistryAgent>,
     installed: Query<'w, 's, &'static RegistryAgent, With<InstalledAgent>>,
 }
@@ -367,13 +367,7 @@ impl AgentCatalog<'_, '_> {
         if let Some(agent) = self.installed.iter().find(|agent| agent.id == source) {
             return AgentId(agent.id.clone());
         }
-        if let Some(config) = self
-            .settings
-            .agent
-            .acp
-            .iter()
-            .find(|config| config.id == source)
-        {
+        if let Some(config) = self.settings.acp.iter().find(|config| config.id == source) {
             return AgentId(config.id.clone());
         }
         if let Some(agent) = self
@@ -385,7 +379,6 @@ impl AgentCatalog<'_, '_> {
         }
         if let Some(config) = self
             .settings
-            .agent
             .acp
             .iter()
             .find(|config| AgentFamily::of(&config.id) == family)

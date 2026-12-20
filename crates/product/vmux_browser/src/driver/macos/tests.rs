@@ -159,7 +159,7 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
 fn surface_settle_deadline_is_canceled_on_surface_teardown() {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, SurfacePresentationPlugin))
-        .init_resource::<vmux_setting::AppSettings>();
+        .init_resource::<vmux_layout::settings::LayoutSettings>();
     let clock = app.world().resource::<vmux_ecs::time::Clock>().clone();
     let entity = app
         .world_mut()
@@ -194,7 +194,7 @@ impl HistoryFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, SurfacePresentationPlugin))
-            .init_resource::<vmux_setting::AppSettings>();
+            .init_resource::<vmux_layout::settings::LayoutSettings>();
         let surface = app
             .world_mut()
             .spawn((

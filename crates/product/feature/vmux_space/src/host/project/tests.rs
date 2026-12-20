@@ -14,7 +14,9 @@ use vmux_project::{
     ArchiveProjectRequest, Project, ProjectChanged, ProjectId, Registered, RemoveProjectRequest,
     Repository, Root, SaveProjectRequest,
 };
-use vmux_setting::{SettingsSaveRequest, SpaceOverrides, SpaceProject};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{SpaceConfig, SpaceOverrides, SpaceProject};
 
 use super::catalog::PickerDirectory;
 use super::discovery::{PendingRepoRoot, ProjectRememberSet, RepoRootTask};
@@ -23,7 +25,7 @@ use super::*;
 #[derive(Resource, Default)]
 struct SawSettingsChange(bool);
 
-fn record_settings_change(settings: Res<AppSettings>, mut saw: ResMut<SawSettingsChange>) {
+fn record_settings_change(settings: Res<SpaceConfig>, mut saw: ResMut<SawSettingsChange>) {
     saw.0 = settings.is_changed();
 }
 
@@ -42,7 +44,7 @@ impl Fixture {
             .add_message::<SettingsSaveRequest>()
             .init_resource::<SawSettingsChange>()
             .add_systems(Update, record_settings_change.after(ProjectRememberSet))
-            .insert_resource(AppSettings::default());
+            .insert_resource(SpaceConfig::default());
         let space = app
             .world_mut()
             .spawn((Space, SpaceId(space_id.to_string())))
@@ -142,7 +144,7 @@ impl Fixture {
     fn checkouts(&self, space_id: &str) -> Vec<Option<String>> {
         self.app
             .world()
-            .resource::<AppSettings>()
+            .resource::<SpaceConfig>()
             .spaces
             .get(space_id)
             .map(|space| space.projects.iter().map(|p| p.checkout.clone()).collect())
@@ -152,7 +154,7 @@ impl Fixture {
     fn remembered(&self, space_id: &str) -> Option<String> {
         self.app
             .world()
-            .resource::<AppSettings>()
+            .resource::<SpaceConfig>()
             .spaces
             .get(space_id)?
             .active_dir()
@@ -162,7 +164,7 @@ impl Fixture {
     fn listed(&self, space_id: &str) -> Vec<String> {
         self.app
             .world()
-            .resource::<AppSettings>()
+            .resource::<SpaceConfig>()
             .spaces
             .get(space_id)
             .map(|space| space.projects.iter().map(|p| p.path.clone()).collect())
@@ -172,7 +174,7 @@ impl Fixture {
     fn known(&self) -> Vec<String> {
         self.app
             .world()
-            .resource::<AppSettings>()
+            .resource::<SpaceConfig>()
             .projects
             .iter()
             .map(|p| p.path.clone())
@@ -519,7 +521,7 @@ fn active_project_tree_is_visible_without_a_persisted_toggle() {
     let project = root.path().join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     let path = project.to_string_lossy().into_owned();
-    let mut settings = AppSettings::default();
+    let mut settings = SpaceConfig::default();
     settings.spaces.insert(
         "work".to_string(),
         SpaceOverrides {
@@ -811,7 +813,7 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     let beta_path = beta.to_string_lossy().into_owned();
     let gamma_path = gamma.to_string_lossy().into_owned();
 
-    let mut settings = AppSettings::default();
+    let mut settings = SpaceConfig::default();
     settings.spaces.insert(
         "vmux".into(),
         SpaceOverrides {

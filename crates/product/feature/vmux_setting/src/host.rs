@@ -1,6 +1,3 @@
-pub(crate) use crate::core::{
-    AppSettings, SettingsPolicyPlugin, SettingsRuntimePlugin, SettingsSaveRequest, runtime,
-};
 pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, SystemAppearance};
 use bevy_app::prelude::*;
 use bevy_ecs::message::MessageReader;
@@ -9,6 +6,10 @@ pub use state::Settings;
 pub use tool::SettingToolPlugin;
 use vmux_command::ReadCommandRequests;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
+
+pub(crate) use crate::runtime::{
+    SettingsDocument, SettingsPatch, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet,
+};
 
 mod agent;
 mod appearance;
@@ -26,7 +27,6 @@ impl Plugin for SettingsPlugin {
         app.add_plugins((
             agent::AgentSettingsPlugin,
             SettingsRuntimePlugin,
-            SettingsPolicyPlugin,
             SettingToolPlugin,
             state::StatePlugin,
             projection::ProjectionPlugin,

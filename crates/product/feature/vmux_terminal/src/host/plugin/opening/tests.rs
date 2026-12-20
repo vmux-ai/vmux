@@ -6,8 +6,8 @@ use vmux_flex::Visibility;
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
 use vmux_layout::{Browser, TerminalLayoutSpawnRequest};
-use vmux_setting::SpaceOverrides;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
+use vmux_space::{SpaceConfig, SpaceOverrides};
 
 use super::super::tests::test_settings;
 use super::{handle_page_open, spawn_layout_requested_content};
@@ -120,8 +120,8 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
 #[test]
 fn open_terminal_page_uses_per_space_startup_dir() {
     let dir = tempfile::tempdir().unwrap();
-    let mut settings = test_settings();
-    settings.spaces.insert(
+    let mut spaces = SpaceConfig::default();
+    spaces.spaces.insert(
         BOOTSTRAP_SPACE_ID.to_string(),
         SpaceOverrides {
             startup_url: None,
@@ -132,7 +132,8 @@ fn open_terminal_page_uses_per_space_startup_dir() {
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(settings)
+        .insert_resource(test_settings())
+        .insert_resource(spaces)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
 
@@ -172,8 +173,8 @@ fn open_terminal_page_without_workspace_uses_shell_default() {
 fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
     let space_dir = tempfile::tempdir().unwrap();
     let tab_dir = tempfile::tempdir().unwrap();
-    let mut settings = test_settings();
-    settings.spaces.insert(
+    let mut spaces = SpaceConfig::default();
+    spaces.spaces.insert(
         BOOTSTRAP_SPACE_ID.to_string(),
         SpaceOverrides {
             startup_url: None,
@@ -184,7 +185,8 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(settings)
+        .insert_resource(test_settings())
+        .insert_resource(spaces)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
 
@@ -213,8 +215,8 @@ fn open_terminal_page_prefers_ancestor_tab_startup_dir() {
 #[test]
 fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
     let fallback_dir = tempfile::tempdir().unwrap();
-    let mut settings = test_settings();
-    settings.spaces.insert(
+    let mut spaces = SpaceConfig::default();
+    spaces.spaces.insert(
         BOOTSTRAP_SPACE_ID.to_string(),
         SpaceOverrides {
             startup_url: None,
@@ -225,7 +227,8 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
 
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(settings)
+        .insert_resource(test_settings())
+        .insert_resource(spaces)
         .add_systems(Update, handle_page_open);
     PageOpenFixture::active_space(&mut app);
 
@@ -254,8 +257,8 @@ fn open_terminal_page_rejects_invalid_ancestor_tab_startup_dir() {
 #[test]
 fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
     let fallback_dir = tempfile::tempdir().unwrap();
-    let mut settings = test_settings();
-    settings.spaces.insert(
+    let mut spaces = SpaceConfig::default();
+    spaces.spaces.insert(
         BOOTSTRAP_SPACE_ID.to_string(),
         SpaceOverrides {
             startup_url: None,
@@ -267,7 +270,8 @@ fn layout_terminal_rejects_invalid_ancestor_tab_startup_dir() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<TerminalLayoutSpawnRequest>()
-        .insert_resource(settings)
+        .insert_resource(test_settings())
+        .insert_resource(spaces)
         .add_systems(Update, spawn_layout_requested_content);
     PageOpenFixture::active_space(&mut app);
 

@@ -68,7 +68,7 @@ pub(crate) struct KeymapConfig {
 }
 
 impl KeymapConfig {
-    pub(super) fn resolve(settings: Option<&vmux_setting::AppSettings>) -> Self {
+    pub(super) fn resolve(settings: Option<&crate::EditorSettings>) -> Self {
         let Some(settings) = settings else {
             return Self {
                 kind: KeymapKind::default(),
@@ -77,9 +77,9 @@ impl KeymapConfig {
             };
         };
         Self {
-            kind: settings.editor.keymap,
-            maps: settings.editor.mappings.clone(),
-            leader: settings.editor.leader.clone(),
+            kind: settings.keymap,
+            maps: settings.mappings.clone(),
+            leader: settings.leader.clone(),
         }
     }
 

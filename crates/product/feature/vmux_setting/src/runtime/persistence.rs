@@ -1,0 +1,372 @@
+use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use bevy_app::{App, Plugin, PreStartup, Startup, Update};
+use bevy_ecs::message::Messages;
+use bevy_ecs::prelude::*;
+use ron::value::RawValue;
+use serde::Deserialize;
+use serde_json::Map;
+use tracing::{debug, error, info, warn};
+use vmux_command::ResolvedLocale;
+use vmux_ecs::watch::{FileWatch, FileWatchEvent};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOps};
+use vmux_feature::settings::{RawRonFields, SettingsRegistry};
+
+use super::save::{SettingsSavePlugin, SettingsSaveSet};
+use super::{
+    AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsRonLoader,
+};
+use crate::schema::{FieldSpec, SectionSpec};
+
+#[cfg(test)]
+mod tests;
+
+const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Message, Clone, Copy, Debug, Default)]
+pub struct SettingsReloaded;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct SettingsPersistenceSet;
+
+pub(super) struct SettingsPersistencePlugin;
+
+impl Plugin for SettingsPersistencePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(SettingsSavePlugin)
+            .add_message::<SettingsReloaded>()
+            .add_systems(PreStartup, register_manifests)
+            .add_systems(Startup, compose_defaults.before(SettingsLoadSet))
+            .add_systems(Startup, load_settings.in_set(SettingsLoadSet))
+            .add_systems(
+                Update,
+                reload_settings_on_change
+                    .in_set(SettingsPersistenceSet)
+                    .after(SettingsSaveSet),
+            )
+            .add_systems(Update, sync_resolved_locale);
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct OptionalRawRon(pub(super) Option<Box<RawValue>>);
+
+impl<'de> Deserialize<'de> for OptionalRawRon {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Box::<RawValue>::deserialize(deserializer).map(|raw| Self(Some(raw)))
+    }
+}
+
+#[derive(Component, Clone, Debug, Default, Deserialize)]
+pub(crate) struct SettingsManifest {
+    #[serde(default)]
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
+    pub sections: Vec<SectionSpec>,
+    #[serde(default)]
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
+    pub fields: Vec<FieldSpec>,
+    #[serde(default)]
+    pub(super) defaults: OptionalRawRon,
+}
+
+#[derive(Component, Clone)]
+pub(super) struct SettingsFileLocation(pub(super) PathBuf);
+
+fn register_manifests(
+    manifests: Query<(Entity, &FeatureManifest), Added<FeatureManifest>>,
+    mut commands: Commands,
+) {
+    for (entity, manifest) in &manifests {
+        match FeatureManifestOps(manifest).settings::<SettingsManifest>() {
+            Ok(Some(settings)) => {
+                commands.entity(entity).insert(settings);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                error!("settings: feature manifest is invalid: {error}");
+            }
+        }
+    }
+}
+
+fn compose_defaults(world: &mut World) {
+    let entries = world
+        .get_resource::<SettingsRegistry>()
+        .map(|reg| reg.entries.clone())
+        .unwrap_or_default();
+    let mut query = world.query::<(Option<&Name>, &FeatureManifest, Option<&SettingsManifest>)>();
+    let mut manifests = query
+        .iter(world)
+        .map(|(name, feature, settings)| {
+            (
+                name.map(Name::as_str).unwrap_or_default().to_string(),
+                feature.clone(),
+                settings.and_then(|s| s.defaults.0.as_ref().map(|raw| raw.get_ron().to_string())),
+            )
+        })
+        .collect::<Vec<_>>();
+    manifests.sort_by(|left, right| left.0.cmp(&right.0));
+
+    let mut values = Map::new();
+    for entry in &entries {
+        if let Err(error) = (entry.write_default)(&mut values) {
+            warn!("settings: default init failed: {error}");
+        }
+    }
+    for (_, _, raw_defaults) in &manifests {
+        let Some(raw) = raw_defaults else {
+            continue;
+        };
+        match RawRonFields::try_from(raw.as_str()) {
+            Ok(fields) => {
+                for entry in &entries {
+                    if let Err(error) = (entry.apply_ron_to_map)(&mut values, &fields.0) {
+                        warn!("settings: manifest defaults apply failed: {error}");
+                    }
+                }
+            }
+            Err(error) => warn!("settings: invalid manifest defaults RON: {error}"),
+        }
+    }
+    let feature_refs: Vec<&FeatureManifest> = manifests.iter().map(|(_, f, _)| f).collect();
+    for entry in &entries {
+        if let Err(error) = (entry.seed_from_manifests)(&mut values, &feature_refs) {
+            warn!("settings: seed from manifests failed: {error}");
+        }
+    }
+    world.insert_resource(SettingsDefaults { values });
+}
+
+fn load_settings(world: &mut World) {
+    let defaults = world
+        .get_resource::<SettingsDefaults>()
+        .map(|d| d.values.clone())
+        .unwrap_or_default();
+    let entries = world
+        .get_resource::<SettingsRegistry>()
+        .map(|r| r.entries.clone())
+        .unwrap_or_default();
+    let registry = SettingsRegistry {
+        entries: entries.clone(),
+    };
+    let profile_paths = {
+        let mut q = world.query_filtered::<
+            &vmux_ecs::profile::ProfileDirectories,
+            With<vmux_ecs::profile::ActiveProfile>,
+        >();
+        q.iter(world).next().map(|dirs| dirs.0.clone())
+    };
+    let config_path = profile_paths.as_ref().map(|paths| paths.settings());
+    let runtime_entity = {
+        let mut q = world.query_filtered::<Entity, With<LastSelfWriteHash>>();
+        q.iter(world).next()
+    };
+
+    let mut values = defaults.clone();
+    let mut extra_ron = BTreeMap::new();
+    let mut migrate = false;
+    let mut active_path = None;
+    if let Some(path) = config_path
+        && vmux_path::AtomicFile::ensure_parent(&path).is_ok()
+    {
+        active_path = Some(path.clone());
+        if let Ok(source) =
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
+        {
+            if let Some(entity) = runtime_entity
+                && let Some(mut hash) = world.get_mut::<LastSelfWriteHash>(entity)
+            {
+                *hash = LastSelfWriteHash::from(source.as_bytes());
+            }
+            let loader = SettingsRonLoader {
+                source,
+                defaults: defaults.clone(),
+            };
+            match loader.parse(&registry) {
+                Ok(outcome) => {
+                    values = outcome.values;
+                    extra_ron = outcome.extra_ron;
+                    migrate = outcome.needs_migration;
+                }
+                Err(error) => {
+                    warn!(
+                        "Ignoring invalid config {}: {error}; using feature defaults",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    for entry in &entries {
+        if let Err(error) = (entry.sync_from_map)(world, &values) {
+            warn!("settings: sync section on load failed: {error}");
+        }
+    }
+    world.insert_resource(SettingsDocument {
+        values,
+        extra_ron,
+        pending_push: false,
+    });
+    if migrate {
+        world.write_message(SettingsSaveRequest);
+    }
+
+    let locale_str = world
+        .get_resource::<AppearanceSettings>()
+        .map(|a| a.locale.clone())
+        .unwrap_or_else(|| "system".to_string());
+    let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
+    if let Some(paths) = &profile_paths {
+        locale.load_overrides(&paths.config().join("locales"));
+    }
+    locale.make_current();
+    world.insert_resource(ResolvedLocale(locale));
+
+    if let (Some(entity), Some(path)) = (runtime_entity, active_path) {
+        let watch_dir = path.parent().map(std::path::Path::to_path_buf);
+        world
+            .entity_mut(entity)
+            .insert(SettingsFileLocation(path.clone()));
+        if let Some(dir) = watch_dir {
+            info!("Watching {} for changes", path.display());
+            world
+                .entity_mut(entity)
+                .insert(FileWatch::non_recursive(dir));
+        }
+    }
+}
+
+fn reload_settings_on_change(world: &mut World) {
+    let watched = world
+        .query::<(Entity, &SettingsFileLocation)>()
+        .iter(world)
+        .next()
+        .map(|(entity, loc)| (entity, loc.0.clone()));
+    let events: Vec<FileWatchEvent> = world
+        .get_resource_mut::<Messages<FileWatchEvent>>()
+        .map(|mut messages| messages.drain().collect())
+        .unwrap_or_default();
+    let Some((runtime_entity, path)) = watched else {
+        return;
+    };
+    if world
+        .get::<SettingsSaveDebounce>(runtime_entity)
+        .is_some_and(|pending| pending.due.is_some())
+        || !SettingsRonLoader::watch_matches(&path, &events)
+    {
+        return;
+    }
+    let Ok(text) =
+        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, MAX_SETTINGS_BYTES)
+            .inspect_err(|e| warn!("Settings reload failed (read error): {e}"))
+    else {
+        return;
+    };
+    let current_hash = LastSelfWriteHash::from(text.as_bytes());
+    if world.get::<LastSelfWriteHash>(runtime_entity) == Some(&current_hash) {
+        debug!("settings: skipping reload (matches last self-write)");
+        return;
+    }
+    let defaults = world
+        .get_resource::<SettingsDefaults>()
+        .map(|d| d.values.clone())
+        .unwrap_or_default();
+    let registry = world
+        .get_resource::<SettingsRegistry>()
+        .cloned()
+        .unwrap_or_default();
+    let Ok(outcome) = (SettingsRonLoader {
+        source: text,
+        defaults,
+    })
+    .parse(&registry)
+    .inspect_err(|e| warn!("Settings reload failed (parse error): {e}")) else {
+        return;
+    };
+    info!("Settings reloaded from {}", path.display());
+    for entry in &registry.entries {
+        if let Err(e) = (entry.sync_from_map)(world, &outcome.values) {
+            warn!("settings: sync section on reload failed: {e}");
+        }
+    }
+    world.insert_resource(SettingsDocument {
+        values: outcome.values,
+        extra_ron: outcome.extra_ron,
+        pending_push: false,
+    });
+    let locale_str = world
+        .get_resource::<AppearanceSettings>()
+        .map_or_else(|| "system".to_string(), |a| a.locale.clone());
+    let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
+    if let Some(parent) = path.parent() {
+        locale.load_overrides(&parent.join("locales"));
+    }
+    locale.make_current();
+    world.insert_resource(ResolvedLocale(locale));
+    if let Some(mut hash) = world.get_mut::<LastSelfWriteHash>(runtime_entity) {
+        *hash = current_hash;
+    }
+    if world.contains_resource::<Messages<SettingsReloaded>>() {
+        world.write_message(SettingsReloaded);
+    }
+}
+
+fn sync_resolved_locale(
+    appearance: Option<Res<AppearanceSettings>>,
+    profile: vmux_ecs::profile::CurrentProfile,
+    mut resolved_locale: Option<ResMut<ResolvedLocale>>,
+) {
+    let Some(appearance) = appearance else {
+        return;
+    };
+    if !appearance.is_changed() {
+        return;
+    }
+    let Some(resolved_locale) = resolved_locale.as_mut() else {
+        return;
+    };
+    let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
+    if resolved_locale.0 == next {
+        return;
+    }
+    if let Some(paths) = profile.paths() {
+        next.load_overrides(&paths.config().join("locales"));
+    }
+    next.make_current();
+    resolved_locale.0 = next;
+}
+
+#[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastSelfWriteHash(pub Option<u64>);
+
+impl From<&[u8]> for LastSelfWriteHash {
+    fn from(bytes: &[u8]) -> Self {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        Self(Some(hasher.finish()))
+    }
+}
+
+#[derive(Message, Debug, Clone)]
+pub(super) struct SettingsWriteRequest {
+    pub ron_bytes: String,
+}
+
+#[derive(Message, Debug, Clone)]
+pub struct SettingsSaveRequest;
+
+#[derive(Component, Default)]
+pub(super) struct SettingsSaveDebounce {
+    pub due: Option<Instant>,
+}
+
+impl SettingsSaveDebounce {
+    pub(super) const DEBOUNCE: Duration = Duration::from_millis(400);
+}

@@ -11,36 +11,37 @@ pub struct AcpPlugin;
 
 impl Plugin for AcpPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            super::acp::ConfigPlugin,
-            super::runtime::RuntimePlugin,
-            super::command_bar::CommandBarPlugin,
-            super::approval::ApprovalPlugin,
-            super::attach::AttachPlugin,
-            super::attention::AttentionPlugin,
-            super::command::CommandPlugin,
-            super::continuation::ContinuationPlugin,
-            super::external::ExternalPlugin,
-            super::follow::FollowPlugin,
-            super::handoff::HandoffPlugin,
-            super::ingress::IngressPlugin,
-            super::navigation::NavigationPlugin,
-            super::tidy::TidyPlugin,
-            super::toast::ToastPlugin,
-        ))
-        .add_plugins((
-            super::plan::PlanPlugin,
-            super::onboarding::OnboardingPlugin,
-            super::local_models::LocalModelsPlugin,
-        ))
-        .register_stored::<AcpSessionId>()
-        .add_message::<AgentRequestInput>()
-        .add_message::<AgentToolCallRequest>()
-        .add_message::<SwapStackSession>()
-        .add_message::<BellReceived>()
-        .add_message::<AgentAttention>()
-        .add_message::<OsNotify>()
-        .init_resource::<bevy_ecs::message::Messages<PageOpenRequest>>();
+        app.add_plugins(crate::AgentSettingsPlugin)
+            .add_plugins((
+                super::acp::ConfigPlugin,
+                super::runtime::RuntimePlugin,
+                super::command_bar::CommandBarPlugin,
+                super::approval::ApprovalPlugin,
+                super::attach::AttachPlugin,
+                super::attention::AttentionPlugin,
+                super::command::CommandPlugin,
+                super::continuation::ContinuationPlugin,
+                super::external::ExternalPlugin,
+                super::follow::FollowPlugin,
+                super::handoff::HandoffPlugin,
+                super::ingress::IngressPlugin,
+                super::navigation::NavigationPlugin,
+                super::tidy::TidyPlugin,
+                super::toast::ToastPlugin,
+            ))
+            .add_plugins((
+                super::plan::PlanPlugin,
+                super::onboarding::OnboardingPlugin,
+                super::local_models::LocalModelsPlugin,
+            ))
+            .register_stored::<AcpSessionId>()
+            .add_message::<AgentRequestInput>()
+            .add_message::<AgentToolCallRequest>()
+            .add_message::<SwapStackSession>()
+            .add_message::<BellReceived>()
+            .add_message::<AgentAttention>()
+            .add_message::<OsNotify>()
+            .init_resource::<bevy_ecs::message::Messages<PageOpenRequest>>();
         #[cfg(target_os = "macos")]
         app.add_plugins(super::credentials::CredentialsPlugin);
     }

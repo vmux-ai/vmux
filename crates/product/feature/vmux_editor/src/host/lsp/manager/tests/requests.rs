@@ -24,15 +24,15 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
             fixture.app.world().get::<OperationState>(request),
             Some(&OperationState::Succeeded)
         );
-        let settings = AppSettings::default();
+        let settings = EditorSettings::default();
         fixture.app.world_mut().entity_mut(fixture.view).insert((
             EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
             crate::host::viewport::FileViewport {
                 top_row: 0,
                 rows: 20,
                 wrap_columns: 0,
-                word_wrap: settings.editor.word_wrap,
-                word_wrap_column: settings.editor.word_wrap_column,
+                word_wrap: settings.word_wrap,
+                word_wrap_column: settings.word_wrap_column,
                 scroll_revision: 0,
             },
         ));

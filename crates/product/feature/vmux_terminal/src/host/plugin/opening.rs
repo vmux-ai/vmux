@@ -10,8 +10,10 @@ use vmux_layout::TerminalLayoutSpawnRequest;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::TabHierarchy;
-use vmux_setting::AppSettings;
+use vmux_space::SpaceConfigRead;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
+
+use crate::settings::TerminalSettings;
 
 use super::TerminalPlugin;
 use super::bundles::TerminalBundle;
@@ -38,7 +40,8 @@ impl Plugin for TerminalOpeningPlugin {
 
 fn spawn_layout_requested_content(
     mut reader: MessageReader<TerminalLayoutSpawnRequest>,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
+    spaces: SpaceConfigRead,
     active_space: FocusedSpace,
     space_hierarchy: SpaceHierarchy,
     tabs: TabHierarchy,
@@ -50,9 +53,7 @@ fn spawn_layout_requested_content(
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
         let tab_dir = tabs.startup_dir(request.stack);
-        let Ok(cwd) =
-            vmux_setting::AppSettingsOps(&settings).workspace_dir(&space_id, tab_dir.as_deref())
-        else {
+        let Ok(cwd) = spaces.workspace_dir(&space_id, tab_dir.as_deref()) else {
             continue;
         };
         let terminal = commands
@@ -71,7 +72,8 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 struct PageOpenDirectory<'w, 's> {
     saved_launches: Query<'w, 's, &'static TerminalLaunch, With<Stack>>,
     tabs: TabHierarchy<'w, 's>,
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, TerminalSettings>,
+    spaces: SpaceConfigRead<'w>,
     active_space: FocusedSpace<'w, 's>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
 }
@@ -102,8 +104,7 @@ impl PageOpenDirectory<'_, '_> {
             vmux_space::WorkspaceCwd::try_from(cwd)?.into_path()
         } else {
             let tab_dir = self.tabs.startup_dir(task.stack);
-            vmux_setting::AppSettingsOps(&self.settings)
-                .workspace_dir(&space_id, tab_dir.as_deref())?
+            self.spaces.workspace_dir(&space_id, tab_dir.as_deref())?
         };
         Ok((saved_launch, cwd))
     }

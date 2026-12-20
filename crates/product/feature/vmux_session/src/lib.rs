@@ -47,7 +47,7 @@ pub use queue::{
 pub use route::Route;
 pub use run_state::{
     AgentTurnMeta, Authentication, Failure, FailureKind, Preparation, PreparationPhase,
-    RunApproval, RunError, RunState, RunStateOps,
+    RunApproval, RunError, RunPlacementOverride, RunState, RunStateOps,
 };
 #[cfg(host)]
 pub use runtime::SessionHostPlugin;

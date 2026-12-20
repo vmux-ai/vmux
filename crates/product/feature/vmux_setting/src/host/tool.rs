@@ -35,7 +35,7 @@ impl Plugin for SettingToolPlugin {
 
 fn answer_settings_queries(
     mut queries: MessageReader<ToolQueryRequest>,
-    settings: Option<Res<crate::AppSettings>>,
+    document: Option<Res<crate::SettingsDocument>>,
     mut handled: MessageWriter<ToolQueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -45,9 +45,9 @@ fn answer_settings_queries(
         }
         handled.write(ToolQueryHandled(request.request_id));
         let result = match serde_json::from_slice::<AgentGetSettings>(&request.query.body) {
-            Ok(_) => match settings.as_deref() {
-                Some(settings) => {
-                    serde_json::to_string(settings).map_err(|error| error.to_string())
+            Ok(_) => match document.as_deref() {
+                Some(document) => {
+                    serde_json::to_string(&document.values).map_err(|error| error.to_string())
                 }
                 None => Err("settings unavailable".to_string()),
             },

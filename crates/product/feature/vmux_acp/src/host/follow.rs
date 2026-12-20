@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use vmux_ecs::agent::AgentRequestReady;
 
+use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, FileTouchKind, ProcessId};
@@ -19,7 +20,6 @@ use vmux_layout::worktree::{
 };
 use vmux_path::FileUrl;
 use vmux_session::{LiveViewPolicy, Session, SessionId};
-use vmux_setting::AppSettings;
 
 use super::follow_layout::AgentFileLayout;
 use crate::host::event::{AcpTerminalCreated, CommandOrigin};
@@ -133,7 +133,7 @@ fn collect_file_touch(
     mut reader: MessageReader<AgentRequestReady>,
     mut resolve: AgentFileResolve,
     live_view: SessionLiveView,
-    settings: Res<AppSettings>,
+    settings: Res<AgentSettings>,
     mut previews: MessageWriter<PendingFilePreview>,
 ) {
     for request in reader.read() {
@@ -173,9 +173,7 @@ fn collect_file_touch(
                 kind,
             });
         }
-        let allow_follow = live_view
-            .editor(*anchor)
-            .unwrap_or(settings.agent.follow_files);
+        let allow_follow = live_view.editor(*anchor).unwrap_or(settings.follow_files);
         if !allow_follow {
             continue;
         }

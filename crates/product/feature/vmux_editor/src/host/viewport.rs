@@ -390,20 +390,18 @@ fn rehighlight_on_color_scheme(
 }
 
 fn sync_wrap_settings(
-    settings: Res<vmux_setting::AppSettings>,
+    settings: Res<crate::EditorSettings>,
     mut views: Query<(Entity, &mut FileViewport, Option<Edit>, Has<EditorKeymap>)>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
     for (entity, mut viewport, edit, has_keymap) in &mut views {
-        let wanted_column = settings.editor.word_wrap_column.max(1);
-        if viewport.word_wrap == settings.editor.word_wrap
-            && viewport.word_wrap_column == wanted_column
-        {
+        let wanted_column = settings.word_wrap_column.max(1);
+        if viewport.word_wrap == settings.word_wrap && viewport.word_wrap_column == wanted_column {
             continue;
         }
         let showing = viewport.top_row;
-        viewport.word_wrap = settings.editor.word_wrap;
+        viewport.word_wrap = settings.word_wrap;
         viewport.word_wrap_column = wanted_column;
         viewport.top_row = 0;
         if let Some(mut edit) = edit {

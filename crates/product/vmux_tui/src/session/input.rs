@@ -8,8 +8,9 @@ use vmux_command::{CommandInvocation, ReadCommandRequests};
 use vmux_ecs::service::{ServiceRequest, ServiceUnavailable};
 use vmux_layout::SelectRequest;
 use vmux_layout::settings::LayoutSettings;
-use vmux_setting::{AppSettings, ResolvedColorScheme, ResolvedScheme, SettingsSaveRequest};
+use vmux_setting::{AppearanceSettings, ResolvedColorScheme, ResolvedScheme, SettingsSaveRequest};
 use vmux_shortcut::PendingPrefix;
+use vmux_space::SpaceConfig;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
 use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent};
@@ -142,7 +143,8 @@ fn process_queued(
     mut windows: InputWindow,
     mut driver: Option<ResMut<TerminalDriver>>,
     boot: Res<BootConfig>,
-    mut app_settings: ResMut<AppSettings>,
+    layout_settings: Res<LayoutSettings>,
+    mut space_config: ResMut<SpaceConfig>,
     projection: LayoutProjection,
     mut tracker: ResMut<CommandTracker>,
     prefixes: Query<&PendingPrefix>,
@@ -185,7 +187,7 @@ fn process_queued(
                     &mut sidebar_drag,
                     &mut pane_drag,
                     &boot,
-                    &app_settings,
+                    &layout_settings,
                     &projection,
                     &mut writers.select_requests,
                     &mut writers.service_requests,
@@ -199,7 +201,7 @@ fn process_queued(
                 &mut display,
                 &boot,
                 &projection,
-                &mut app_settings,
+                &mut space_config,
                 &mut writers.settings_saves,
                 &mut writers.command_invocations,
                 &mut writers.service_requests,
@@ -251,7 +253,6 @@ fn evaluate_pending_key(
     prefixes: Query<&PendingPrefix>,
     mut keyboard: ResMut<Messages<KeyboardInput>>,
     boot: Res<BootConfig>,
-    mut app_settings: ResMut<AppSettings>,
     mut layout_settings: ResMut<LayoutSettings>,
     projection: LayoutProjection,
     mut modals: TuiModals,
@@ -296,12 +297,11 @@ fn evaluate_pending_key(
                 display.full_clear = true;
             }
             [b'g'] => {
-                let next = if app_settings.layout.pane.gap > 0.0 {
+                let next = if layout_settings.pane.gap > 0.0 {
                     0.0
                 } else {
                     8.0
                 };
-                app_settings.layout.pane.gap = next;
                 layout_settings.pane.gap = next;
                 display.full_clear = true;
             }
@@ -342,20 +342,19 @@ fn sync_events(
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
     unavailable: Query<&ServiceUnavailable>,
     projection: LayoutProjection,
-    app_settings: Res<AppSettings>,
-    mut layout_settings: ResMut<LayoutSettings>,
+    layout_settings: Res<LayoutSettings>,
+    appearance: Res<AppearanceSettings>,
     schemes: Query<Ref<ResolvedColorScheme>>,
     mut modals: TuiModals,
 ) {
     let Ok(mut display) = windows.single_mut() else {
         return;
     };
-    if app_settings.is_changed() {
-        *layout_settings = app_settings.layout.clone();
-        display.focus_follows_mouse = app_settings.layout.pane.focus_follows_mouse;
+    if layout_settings.is_changed() {
+        display.focus_follows_mouse = layout_settings.pane.focus_follows_mouse;
     }
     if let Some(scheme) = schemes.iter().next()
-        && (scheme.is_changed() || app_settings.is_changed())
+        && (scheme.is_changed() || appearance.is_changed())
     {
         let is_light = scheme.0 == ResolvedScheme::Light;
         if display.theme.is_light() != is_light && !display.explicit_theme {

@@ -13,10 +13,9 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::store::StoreAppExt;
-use vmux_setting::{
-    AppSettings, EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH,
-    SettingsSaveRequest,
-};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::{EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings};
 
 use super::{ExplorerPanelDefaults, ExplorerPanelSent, RevealCurrent};
 use crate::host::editor::FileView;
@@ -138,7 +137,7 @@ impl From<Entity> for ExplorerFindInFilesRequest {
 type PanelUnsentReady = (With<FileView>, Without<ExplorerPanelSent>, With<PageReady>);
 
 fn load_defaults(
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<EditorSettings>>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
     views: Query<Entity, With<FileView>>,
     mut commands: Commands,
@@ -149,8 +148,8 @@ fn load_defaults(
     let Some(settings) = settings else {
         return;
     };
-    panel.default_visible = settings.editor.explorer.visible();
-    panel.width = settings.editor.explorer.width();
+    panel.default_visible = settings.explorer.visible();
+    panel.width = settings.explorer.width();
     panel.loaded = true;
     for entity in &views {
         commands
@@ -492,7 +491,7 @@ fn reflow(
 fn width(
     trigger: On<UiEvent<ExplorerPanelWidth>>,
     mut panel: Single<&mut ExplorerPanelDefaults>,
-    settings: Option<ResMut<AppSettings>>,
+    settings: Option<ResMut<EditorSettings>>,
     saves: Option<ResMut<Messages<SettingsSaveRequest>>>,
     mut mutation: ExplorerPanelMutation,
 ) {
@@ -502,7 +501,7 @@ fn width(
         .px
         .clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH);
     if let Some(mut settings) = settings {
-        settings.editor.explorer.width = Some(panel.width);
+        settings.explorer.width = Some(panel.width);
         if let Some(mut saves) = saves {
             saves.write(SettingsSaveRequest);
         }

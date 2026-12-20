@@ -1,7 +1,7 @@
 use super::ReqKind;
+use crate::EditorSettings;
 use crate::lsp::registry::ServerSpec;
 use std::path::Path;
-use vmux_setting::AppSettings;
 
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
@@ -14,10 +14,9 @@ impl LspManager<'_, '_> {
     }
 
     pub(super) fn server_overrides(
-        settings: &AppSettings,
+        settings: &EditorSettings,
     ) -> std::collections::BTreeMap<String, ServerSpec> {
         settings
-            .editor
             .lsp
             .servers
             .iter()

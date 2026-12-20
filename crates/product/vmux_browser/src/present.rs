@@ -12,12 +12,12 @@ use vmux_command::CommandBarPanelActive;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::page::PageReady;
 use vmux_flex::prelude::{ComputedNode, LayoutSystems, Visibility};
+use vmux_layout::settings::LayoutSettings;
 use vmux_layout::{
     Browser, LayoutCef, PendingWebviewReveal,
     bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive},
     presentation::Layer as PresentationLayer,
 };
-use vmux_setting::AppSettings;
 
 mod command_bar;
 mod frame;
@@ -106,7 +106,7 @@ pub(crate) type LayoutKeyboardHost = (With<LayoutCef>, LayoutKeyboardCapture);
 #[derive(bevy::ecs::system::SystemParam)]
 struct VisibleWindowedFrameApplier<'w, 's> {
     browsers: NonSend<'w, Browsers>,
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, LayoutSettings>,
     clear_color: Res<'w, vmux_layout::window::WindowBackground>,
     memory: ResMut<'w, FrameSyncMemory>,
     commands: Commands<'w, 's>,
@@ -162,7 +162,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         let z = WindowedFrameRect::z_position(capture_or_transition, presentation);
         b.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
-        let radius = self.settings.layout.radius * scale;
+        let radius = self.settings.radius * scale;
         b.set_windowed_corner_radius(&entity, radius, scale, all_corners);
         b.set_windowed_focus_ring(&entity, focus_ring_width, scale, focus_ring_rgb);
         self.commands.entity(entity).insert((
@@ -241,8 +241,7 @@ fn sync_windowed_frames(
     mut applier: VisibleWindowedFrameApplier,
     added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,
     mut removed_hidden_windows: RemovedComponents<vmux_layout::toggle::LayoutHidden>,
-    focus: vmux_layout::stack::FocusedStack,
-    active_panes: vmux_layout::active_pane::ActivePaneQuery,
+    rings: frame::FocusRingResolver,
     browser_q: WindowedBrowserQuery,
     queries: WindowFrameQueries,
     focused_window: vmux_layout::window::FocusedWindow,
@@ -314,15 +313,7 @@ fn sync_windowed_frames(
             continue;
         };
         let url = page_meta.map(|meta| meta.url.as_str());
-        let ring = frame::FocusRingOps::windowed_for(
-            parent,
-            &focus,
-            visible_pane_count,
-            active_panes.agent_in_pane(pane_entity),
-            url,
-            &applier.settings,
-            scale,
-        );
+        let ring = rings.windowed_for(parent, pane_entity, visible_pane_count, url, scale);
         let window_capturing = host_window.is_some_and(|w| capturing.iter().any(|h| h.0 == w));
         applier.apply(
             entity,

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -18,7 +19,6 @@ use vmux_session::provider::{
     Read as CatalogRead, Source as CatalogSource,
 };
 use vmux_session::{AgentFamily, AgentId, ProviderSession, Route};
-use vmux_setting::AppSettings;
 use vmux_tool::ToolInventoryChanged;
 
 use super::text::Timestamp;
@@ -202,7 +202,7 @@ impl AcpCatalogReceivedOps<'_> {
 fn register(
     agents: Query<&RegistryAgent, With<InstalledAgent>>,
     pending: Query<&RegistryAgent, Without<Checked>>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<AgentSettings>>,
     sources: Query<(Entity, &AgentId, &CatalogOrigin, Option<&Name>), With<CatalogSource>>,
     mut state: Single<&mut CatalogControl>,
     mut commands: Commands,
@@ -245,7 +245,7 @@ fn register(
             present.insert(agent.id.as_str());
         }
     }
-    for config in &settings.agent.acp {
+    for config in &settings.acp {
         if config.command.trim().is_empty()
             || present.contains(config.id.as_str())
             || installed_families.contains(&AgentFamily::of(&config.id))

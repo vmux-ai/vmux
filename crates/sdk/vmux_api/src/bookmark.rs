@@ -18,6 +18,13 @@ pub enum SmartBookmarkFolder {
     Tools,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct BookmarkFolderSettings {
+    pub name: String,
+    #[serde(default)]
+    pub smart: Option<SmartBookmarkFolder>,
+}
+
 #[vmux_api::contract(Eq, Default)]
 pub struct BookmarkRow {
     pub uuid: String,

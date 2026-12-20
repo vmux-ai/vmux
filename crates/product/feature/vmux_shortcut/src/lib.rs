@@ -2,6 +2,8 @@
 pub use host::{ShortcutCaptureSet, ShortcutPlugin};
 #[cfg(host)]
 pub use input::{PendingPrefix, ShortcutInputPlugin};
+#[cfg(host)]
+pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
@@ -112,6 +114,8 @@ mod claim;
 mod host;
 #[cfg(host)]
 mod input;
+#[cfg(host)]
+pub mod settings;
 
 #[cfg(ui)]
 pub mod ui;

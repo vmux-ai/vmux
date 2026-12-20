@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_git::GitCheckForUpdatesRequest;
 use vmux_layout::UpdateState;
 use vmux_setting::{
-    AppSettings, UpdateChannel,
+    GeneralSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
 };
 use vmux_window::update::{
@@ -69,7 +69,7 @@ impl Plugin for UpdatePlugin {
     }
 }
 
-fn sync_policy(settings: Res<AppSettings>, mut policy: ResMut<UpdatePolicy>) {
+fn sync_policy(settings: Res<GeneralSettings>, mut policy: ResMut<UpdatePolicy>) {
     let channel = UpdatePlugin::channel_name(settings.update_channel);
     if policy.active_channel != channel {
         policy.active_channel = channel.to_string();
@@ -207,10 +207,9 @@ mod tests {
     #[test]
     fn bridge_syncs_settings_and_projects_status_transitions() {
         let mut app = App::new();
-        app.insert_resource(AppSettings {
+        app.insert_resource(GeneralSettings {
             auto_update: false,
             update_channel: UpdateChannel::Preview,
-            ..Default::default()
         })
         .add_message::<CheckForUpdatesRequest>()
         .add_message::<GitCheckForUpdatesRequest>()

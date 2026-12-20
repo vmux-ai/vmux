@@ -5,6 +5,10 @@ pub use host::{
 };
 #[cfg(all(host, feature = "host"))]
 pub use project::ProjectRoute;
+pub use settings::{
+    EXPLORER_DEFAULT_WIDTH, EXPLORER_MAX_WIDTH, EXPLORER_MIN_WIDTH, EditorSettings,
+    ExplorerSettings, LspServerOverride, LspSettings,
+};
 #[cfg(all(host, any(feature = "tool", feature = "host")))]
 pub use tool::FileToolPlugin;
 
@@ -17,6 +21,7 @@ pub(crate) mod event;
 mod picker;
 #[cfg(feature = "host")]
 pub(crate) mod project;
+pub mod settings;
 #[cfg(feature = "host")]
 mod text;
 

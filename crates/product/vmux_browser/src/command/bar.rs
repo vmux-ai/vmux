@@ -1,3 +1,4 @@
+use crate::SearchEngineSetting;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
@@ -14,7 +15,6 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_feature::manifest::FeatureManifest;
-use vmux_setting::SearchEngineSetting;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 pub(super) struct CommandBarInputPlugin;

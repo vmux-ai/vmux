@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use vmux_setting::StartupDir;
+use crate::settings::StartupDir;
 
 pub struct WorkspaceCwd(Option<PathBuf>);
 

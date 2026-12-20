@@ -17,6 +17,10 @@ pub use host::{
 };
 #[cfg(host)]
 pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};
+#[cfg(host)]
+pub use settings::{TerminalSettings, TerminalSettingsPlugin, TerminalTheme};
+#[cfg(host)]
+pub use themes::{TerminalColorScheme, TerminalColorSchemes, TerminalPaletteLookup};
 
 #[cfg(host)]
 #[vmux_feature::manifest]
@@ -32,3 +36,7 @@ pub mod ui;
 mod driver;
 #[cfg(host)]
 mod host;
+#[cfg(host)]
+pub mod settings;
+#[cfg(host)]
+pub mod themes;

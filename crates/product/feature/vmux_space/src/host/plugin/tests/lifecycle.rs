@@ -1,3 +1,4 @@
+use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides};
 use bevy_cef::core::prelude::CefEmbeddedHosts;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
@@ -8,7 +9,6 @@ use vmux_history::LastActivatedAt;
 use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::space::CurrentSpace;
 use vmux_layout::tab::Tab;
-use vmux_setting::SpaceOverrides;
 
 use super::super::lifecycle::SpaceLifecyclePlugin;
 use super::super::surface::SpaceForm;
@@ -114,7 +114,7 @@ fn creation_uses_the_new_identity_for_startup_overrides() {
     fixture
         .app
         .world_mut()
-        .resource_mut::<AppSettings>()
+        .resource_mut::<SpaceConfig>()
         .spaces
         .insert(
             "work-2".into(),
@@ -180,8 +180,8 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
         .expect("vault space entity");
     assert!(offline);
     assert!(
-        vmux_setting::AppSettingsOps(fixture.app.world().resource::<AppSettings>())
-            .space("vault")
+        SpaceKey("vault".to_string())
+            .find_in(&fixture.app.world().resource::<SpaceConfig>().spaces)
             .is_some_and(|overrides| overrides.offline_only)
     );
 }

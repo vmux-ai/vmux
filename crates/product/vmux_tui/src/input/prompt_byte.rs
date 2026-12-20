@@ -1,7 +1,8 @@
 use bevy::prelude::{Entity, MessageWriter, ResMut};
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+use vmux_space::SpaceConfig;
 
 use crate::session::{TuiDisplay, TuiModals};
 use crate::world::{BootConfig, LayoutProjection};
@@ -17,7 +18,7 @@ impl TuiModals<'_, '_> {
         byte: u8,
         display: &mut TuiDisplay,
         boot: &BootConfig,
-        app_settings: &mut ResMut<AppSettings>,
+        space_config: &mut ResMut<SpaceConfig>,
         settings_saves: &mut MessageWriter<SettingsSaveRequest>,
         command_invocations: &mut MessageWriter<CommandInvocation>,
         service_requests: &mut MessageWriter<ServiceRequest>,
@@ -58,7 +59,7 @@ impl TuiModals<'_, '_> {
                             | TuiPromptCommand::RenameSpace { .. }
                             | TuiPromptCommand::DeleteSpace { .. }
                             | TuiPromptCommand::SwitchSpace { .. } => {
-                                self.run_space(projection, cmd, boot, app_settings, settings_saves)
+                                self.run_space(projection, cmd, boot, space_config, settings_saves)
                             }
                             other => self.run_action(
                                 projection,

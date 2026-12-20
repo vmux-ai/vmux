@@ -8,6 +8,8 @@ pub use host::AcpPlugin;
 pub use service::AcpServicePlugin;
 #[cfg(all(host, feature = "app"))]
 pub use session::AcpSessionId;
+#[cfg(all(host, any(feature = "app", feature = "service")))]
+pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
 
 #[cfg(all(host, feature = "app"))]
 #[vmux_feature::manifest("feature.ron")]
@@ -33,3 +35,5 @@ mod remote_media;
 mod service;
 #[cfg(all(host, feature = "app"))]
 mod session;
+#[cfg(all(host, any(feature = "app", feature = "service")))]
+pub mod settings;

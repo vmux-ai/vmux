@@ -1,3 +1,4 @@
+use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
@@ -8,7 +9,6 @@ use vmux_ecs::{KeyboardOwner, PageMetadata};
 use vmux_history::LastActivatedAt;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
-use vmux_setting::{AppSettings, TerminalTheme};
 
 use super::TerminalPlugin;
 use super::bundles::{
@@ -35,7 +35,7 @@ impl Plugin for TerminalServicePlugin {
                     .after(ServiceMessageSet),
             )
             .add_systems(Update, respond_spawn.in_set(ReadCommandRequests))
-            .add_systems(Update, prewarm.run_if(resource_added::<AppSettings>))
+            .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
             .add_systems(Update, sync_launch_to_stack)
             .add_observer(seed_renderer)
             .add_observer(spawn_placed)
@@ -45,7 +45,7 @@ impl Plugin for TerminalServicePlugin {
     }
 }
 
-fn prewarm(settings: Res<AppSettings>, mut commands: Commands) {
+fn prewarm(settings: Res<TerminalSettings>, mut commands: Commands) {
     vmux_process::LoginShellEnvironment::prewarm(TerminalBundle::default_shell(&settings));
     commands.spawn(vmux_ecs::page::PrewarmPage::renderer(
         TerminalPlugin::url(),
@@ -114,7 +114,7 @@ fn removed(
 fn respond_spawn(
     mut reader: MessageReader<TerminalSpawnRequest>,
     mut commands: Commands,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
     child_of_q: Query<&ChildOf>,
     stacks: Query<(), With<Stack>>,
     panes: Query<(), With<Pane>>,
@@ -197,7 +197,7 @@ fn respond_stack_spawn(
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct SpawnTerminals<'w, 's> {
-    settings: Res<'w, AppSettings>,
+    settings: Res<'w, TerminalSettings>,
     terminal_inputs: MessageWriter<'w, QueueTerminalInput>,
     commands: Commands<'w, 's>,
 }
@@ -254,7 +254,7 @@ fn restart_pty(
         Has<crate::AgentRunTerminal>,
     )>,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -275,11 +275,7 @@ fn restart_pty(
             l.env.clone(),
         ),
         None => {
-            let shell = settings
-                .terminal
-                .as_ref()
-                .map(|t| t.resolve_theme(&t.default_theme).shell)
-                .unwrap_or_else(TerminalTheme::default_shell);
+            let shell = TerminalTheme::resolve_from(&settings, &settings.default_theme).shell;
             (shell, vec![], String::new(), Vec::new())
         }
     };

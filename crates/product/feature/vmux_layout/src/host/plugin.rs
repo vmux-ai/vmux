@@ -49,10 +49,18 @@ impl Plugin for LayoutRuntimePlugin {
                 PostUpdate,
                 sync_header_visibility.before(LayoutSystems::Layout),
             )
-            .add_plugins((LayoutContractPlugin, LayoutRequestPlugin, LayoutAgentPlugin))
+            .add_plugins((
+                LayoutContractPlugin,
+                LayoutRequestPlugin,
+                LayoutAgentPlugin,
+                vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
+                ),
+            ))
             .register_stored::<Open>()
             .register_stored::<crate::profile::Profile>()
             .init_resource::<settings::ConfirmCloseSettings>()
+            .init_resource::<settings::DefaultShell>()
+            .init_resource::<settings::MonospaceFont>()
             .init_resource::<settings::ResolvedLocale>()
             .add_message::<TerminalLayoutSpawnRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()

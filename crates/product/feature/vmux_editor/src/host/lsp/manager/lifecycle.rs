@@ -6,6 +6,7 @@ use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use std::path::{Path, PathBuf};
 
+use crate::EditorSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -17,7 +18,6 @@ use vmux_lsp::{
     ServerCompleted, ServerFailure, StartServer, Stopped,
 };
 use vmux_path::PathIdentity;
-use vmux_setting::AppSettings;
 
 use super::{
     DocumentPhase, DocumentSet, LspContext, LspInitialized, LspManager, LspOpened,
@@ -271,7 +271,7 @@ fn prepare_servers(
     q: Query<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
     availability: ServerAvailability,
     registry: Single<&LspRegistry>,
-    settings: Res<AppSettings>,
+    settings: Res<EditorSettings>,
     manager: LspManager,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

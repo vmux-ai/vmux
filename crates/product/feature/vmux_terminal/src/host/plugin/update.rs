@@ -11,7 +11,9 @@ use vmux_layout::CloseRequiresConfirmation;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_layout::stack::CloseStackRequest;
 use vmux_layout::tab::TabHierarchy;
-use vmux_setting::AppSettings;
+use vmux_space::SpaceConfigRead;
+
+use crate::settings::TerminalSettings;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 
 use super::bundles::{
@@ -125,7 +127,7 @@ fn resolve_pending_cwd(
     mut pending: Query<(Entity, &mut TerminalLaunch), (With<Terminal>, With<PendingServiceCreate>)>,
     tabs: TabHierarchy,
     space_hierarchy: SpaceHierarchy,
-    settings: Res<AppSettings>,
+    spaces: SpaceConfigRead,
     active_space: FocusedSpace,
 ) {
     for (entity, mut launch) in &mut pending {
@@ -137,9 +139,7 @@ fn resolve_pending_cwd(
             .id(entity)
             .or_else(|| active_space.id().map(str::to_string))
             .unwrap_or_else(|| BOOTSTRAP_SPACE_ID.to_string());
-        let Ok(Some(cwd)) =
-            vmux_setting::AppSettingsOps(&settings).workspace_dir(&space_id, tab_dir.as_deref())
-        else {
+        let Ok(Some(cwd)) = spaces.workspace_dir(&space_id, tab_dir.as_deref()) else {
             continue;
         };
         launch.cwd = cwd.to_string_lossy().into_owned();
@@ -198,7 +198,7 @@ fn send_service_requests(
     connected: Option<Single<(), With<ServiceConnected>>>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
 ) {
     if connected.is_none() {
         return;
@@ -408,7 +408,7 @@ fn apply_service_errors(
     terminals: Query<Has<crate::AgentRunTerminal>, ServiceTerminalFilter>,
     process_index: Single<&TerminalProcessIndex>,
     launches: Query<&TerminalLaunch>,
-    settings: Res<AppSettings>,
+    settings: Res<TerminalSettings>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {

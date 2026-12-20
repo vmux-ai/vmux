@@ -45,7 +45,7 @@ fn order_legacy(
             }
         }
         let mut default_orders = HashMap::new();
-        for url in &state.settings.urls {
+        for url in &state.urls {
             let key = BookmarkSeed::key(url);
             if pinned.contains(&key) && !default_orders.contains_key(&key) {
                 default_orders.insert(key, default_orders.len() as u32);
@@ -103,7 +103,7 @@ fn order_vm(
                 }
             }
             let mut seen = HashSet::new();
-            for url in &state.settings.urls {
+            for url in &state.urls {
                 let key = BookmarkSeed::key(url);
                 if !seen.insert(key.clone()) {
                     continue;

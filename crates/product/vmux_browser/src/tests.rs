@@ -3,8 +3,8 @@ use crate::host::*;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::{PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenTarget, PageOpenTask};
 use vmux_flex::prelude::{ComputedNode, Node, UiRect, Val};
+use vmux_layout::settings::LayoutSettings;
 use vmux_layout::stack::Stack;
-use vmux_setting::AppSettings;
 
 use vmux_ecs::PageIdentity;
 
@@ -266,29 +266,13 @@ fn layout_fixed_offsets_use_computed_header_rect() {
     assert_eq!(offsets.height, 84.0);
 }
 
-pub(crate) fn test_app_settings_with_radius(radius: f32) -> AppSettings {
-    AppSettings {
-        browser: vmux_setting::BrowserSettings {
-            startup_url: "about:blank".to_string(),
-            ..Default::default()
-        },
-        layout: vmux_layout::settings::LayoutSettings {
-            radius,
-            window: vmux_layout::settings::WindowSettings { padding: 0.0 },
-            pane: vmux_layout::settings::PaneSettings::default(),
-            side_sheet: vmux_layout::settings::SideSheetSettings::default(),
-            focus_ring: vmux_layout::settings::FocusRingSettings::default(),
-        },
-        shortcuts: vmux_setting::ShortcutSettings::default(),
-        terminal: None,
-        auto_update: false,
-        update_channel: Default::default(),
-        agent: vmux_setting::AgentSettings::default(),
-        spaces: Default::default(),
-        projects: Default::default(),
-        recording: Default::default(),
-        editor: Default::default(),
-        appearance: Default::default(),
+pub(crate) fn test_layout_settings_with_radius(radius: f32) -> LayoutSettings {
+    LayoutSettings {
+        radius,
+        window: vmux_layout::settings::WindowSettings { padding: 0.0 },
+        pane: vmux_layout::settings::PaneSettings::default(),
+        side_sheet: vmux_layout::settings::SideSheetSettings::default(),
+        focus_ring: vmux_layout::settings::FocusRingSettings::default(),
     }
 }
 
@@ -296,14 +280,14 @@ pub(crate) fn test_app_settings_with_radius(radius: f32) -> AppSettings {
 fn appearance_change_updates_cef_color_scheme() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(test_app_settings_with_radius(0.0))
+        .insert_resource(test_layout_settings_with_radius(0.0))
+        .init_resource::<vmux_setting::AppearanceSettings>()
         .init_resource::<CefColorScheme>()
         .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_plugins(crate::appearance::AppearancePlugin);
     app.update();
     app.world_mut()
-        .resource_mut::<AppSettings>()
-        .appearance
+        .resource_mut::<vmux_setting::AppearanceSettings>()
         .mode = vmux_setting::ColorScheme::Light;
     app.update();
     assert_eq!(

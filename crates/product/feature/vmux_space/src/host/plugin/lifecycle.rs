@@ -14,7 +14,11 @@ use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId, Spac
 use vmux_layout::stack::{FocusedStack, Stack};
 use vmux_layout::tab::Tab;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
-use vmux_setting::{AppSettings, SettingsSaveRequest};
+use vmux_setting::SettingsSaveRequest;
+
+use crate::settings::{
+    GlobalStartupDir, GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceKey, StartupDir,
+};
 
 use super::super::identity::SpaceIdentity;
 use super::surface::OpenSpaceForm;
@@ -101,19 +105,24 @@ impl SpaceGraph<'_, '_> {
         template: &(String, String, u32),
         space: Entity,
         window: Entity,
-        settings: Option<&AppSettings>,
+        settings: Option<&SpaceConfig>,
+        global_dir: Option<&GlobalStartupDir>,
+        global_url: Option<&GlobalStartupUrl>,
         startup_page: &str,
     ) -> TabLayoutSpawnRequest {
-        let startup_dir = settings
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&template.0));
-        let content = settings
-            .map(|settings| {
-                vmux_setting::AppSettingsOps(settings).startup_url(&template.0, startup_page)
-            })
-            .or_else(|| Some(startup_page.to_string()))
-            .filter(|url| !url.is_empty())
-            .map(|url| TabLayoutSpawnContent::url(url, None))
-            .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt);
+        let empty = std::collections::BTreeMap::new();
+        let spaces = settings.map_or(&empty, |s| &s.spaces);
+        let global_dir = global_dir.and_then(|d| d.0.as_deref());
+        let global_url = global_url.map(|u| u.0.as_str()).unwrap_or_default();
+        let startup_dir =
+            StartupDir::resolve(spaces, global_dir, &template.0, None).map(|dir| dir.path);
+        let url =
+            SpaceKey(template.0.clone()).resolve_startup_url(spaces, global_url, startup_page);
+        let content = if url.is_empty() {
+            TabLayoutSpawnContent::startup_url_or_prompt()
+        } else {
+            TabLayoutSpawnContent::url(url, None)
+        };
         TabLayoutSpawnRequest {
             space,
             primary_window: window,
@@ -165,7 +174,7 @@ fn rename(
 fn set_offline_mode(
     trigger: On<vmux_ecs::UiEvent<SpaceOfflineModeRequest>>,
     mut spaces: Query<(&SpaceId, &mut SpaceOfflineMode), With<Space>>,
-    settings: Option<ResMut<AppSettings>>,
+    settings: Option<ResMut<SpaceConfig>>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let request = &trigger.event().payload;
@@ -250,7 +259,9 @@ fn delete(
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    mut settings: Option<ResMut<AppSettings>>,
+    mut settings: Option<ResMut<SpaceConfig>>,
+    global_dir: Option<Res<GlobalStartupDir>>,
+    global_url: Option<Res<GlobalStartupUrl>>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
     startup_page: StartupPageUrl,
     mut commands: Commands,
@@ -317,6 +328,8 @@ fn delete(
                     target_entity,
                     affected_window,
                     settings.as_deref(),
+                    global_dir.as_deref(),
+                    global_url.as_deref(),
                     startup_page.get().unwrap_or_default(),
                 ));
             }
@@ -333,6 +346,8 @@ fn delete(
             space,
             affected_window,
             settings.as_deref(),
+            global_dir.as_deref(),
+            global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));
     }
@@ -343,7 +358,7 @@ fn attach(
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: Option<Res<AppSettings>>,
+    settings: SpaceConfigRead,
     startup_page: StartupPageUrl,
     mut commands: Commands,
 ) {
@@ -365,7 +380,9 @@ fn attach(
             &template,
             space,
             window,
-            settings.as_deref(),
+            settings.config.as_deref(),
+            settings.global_dir.as_deref(),
+            settings.global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));
         return;
@@ -383,7 +400,9 @@ fn attach(
             &template,
             entity,
             window,
-            settings.as_deref(),
+            settings.config.as_deref(),
+            settings.global_dir.as_deref(),
+            settings.global_url.as_deref(),
             startup_page.get().unwrap_or_default(),
         ));
     }
@@ -395,7 +414,7 @@ fn create(
     graph: SpaceGraph,
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
-    settings: Option<Res<AppSettings>>,
+    settings: SpaceConfigRead,
     mut commands: Commands,
 ) {
     let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
@@ -420,9 +439,7 @@ fn create(
             ChildOf(main),
         ))
         .id();
-    let startup_dir = settings
-        .as_deref()
-        .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id));
+    let startup_dir = settings.startup_dir(&id);
     layout_requests.write(TabLayoutSpawnRequest {
         space,
         primary_window: window,
@@ -440,7 +457,7 @@ fn handle_open_in_new(
     identity: SpaceIdentity,
     graph: SpaceGraph,
     space_window: SpaceWindow,
-    settings: Option<Res<AppSettings>>,
+    settings: SpaceConfigRead,
     startup_page: StartupPageUrl,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     mut commands: Commands,
@@ -464,16 +481,8 @@ fn handle_open_in_new(
                 ChildOf(main),
             ))
             .id();
-        let startup_dir = settings
-            .as_deref()
-            .and_then(|settings| vmux_setting::AppSettingsOps(settings).startup_dir(&id));
-        let startup_url = settings
-            .as_deref()
-            .map(|settings| {
-                vmux_setting::AppSettingsOps(settings)
-                    .startup_url(&id, startup_page.get().unwrap_or_default())
-            })
-            .unwrap_or_else(|| startup_page.get().unwrap_or_default().to_string());
+        let startup_dir = settings.startup_dir(&id);
+        let startup_url = settings.startup_url(&id, startup_page.get().unwrap_or_default());
         commands.entity(space).insert((
             EffectiveStartupDir(startup_dir.clone()),
             EffectiveStartupUrl(startup_url.clone()),

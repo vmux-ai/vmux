@@ -59,7 +59,7 @@ type BookmarkMenuEntries<'w, 's> = Query<
 struct BookmarkMenuBuilder<'w, 's> {
     focused: vmux_layout::window::FocusedWindow<'w, 's>,
     entries: BookmarkMenuEntries<'w, 's>,
-    settings: Res<'w, vmux_setting::AppSettings>,
+    settings: Res<'w, vmux_setting::AppearanceSettings>,
     context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
     commands: Commands<'w, 's>,
 }
@@ -429,7 +429,7 @@ fn show(
     for entity in &builder.context_menus {
         builder.commands.entity(entity).despawn();
     }
-    let locale = Locale::requested(Some(&builder.settings.appearance.locale));
+    let locale = Locale::requested(Some(&builder.settings.locale));
     let folders = builder.folders();
     let menu = builder.commands.spawn(ContextMenu::new(view_ptr)).id();
     match request.target.kind {

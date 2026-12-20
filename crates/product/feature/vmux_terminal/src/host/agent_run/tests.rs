@@ -4,45 +4,20 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
 use vmux_layout::AgentPaneDirection;
 use vmux_layout::pane::{Pane, SpawnSeq};
-use vmux_layout::settings::{
-    FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
-};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
-use vmux_setting::{AppSettings, BrowserSettings, ShortcutSettings, TerminalSettings};
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::{AgentRun, AgentRunPlugin, PlacementMode};
 use crate::launch::TerminalLaunch;
+use crate::settings::TerminalSettings;
 use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
 
 mod execution;
 mod targeting;
 
-fn test_settings() -> AppSettings {
-    AppSettings {
-        browser: BrowserSettings {
-            startup_url: "about:blank".to_string(),
-            ..Default::default()
-        },
-        layout: LayoutSettings {
-            radius: 0.0,
-            window: WindowSettings { padding: 0.0 },
-            pane: PaneSettings::default(),
-            side_sheet: SideSheetSettings::default(),
-            focus_ring: FocusRingSettings::default(),
-        },
-        shortcuts: ShortcutSettings::default(),
-        terminal: None,
-        auto_update: false,
-        update_channel: Default::default(),
-        agent: vmux_setting::AgentSettings::default(),
-        spaces: Default::default(),
-        projects: Default::default(),
-        recording: Default::default(),
-        editor: Default::default(),
-        appearance: Default::default(),
-    }
+fn test_settings() -> TerminalSettings {
+    TerminalSettings::default()
 }
 
 fn spawn_stack_in_pane(app: &mut App, pane: Entity, url: &str) -> Entity {
@@ -69,8 +44,7 @@ impl PlacementFixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        let mut settings = test_settings();
-        settings.terminal = Some(TerminalSettings {
+        let settings = TerminalSettings {
             default_theme: "default".into(),
             themes: vec![
                 serde_json::from_value(
@@ -79,7 +53,7 @@ impl PlacementFixture {
                 .unwrap(),
             ],
             ..Default::default()
-        });
+        };
         app.add_plugins((MinimalPlugins, AgentRunPlugin))
             .insert_resource(settings)
             .add_message::<AgentCommandResponse>()

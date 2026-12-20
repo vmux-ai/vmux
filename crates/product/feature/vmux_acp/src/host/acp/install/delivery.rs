@@ -6,8 +6,8 @@ use bevy_ecs::prelude::{
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{Cwd, ProcessAnchor};
+use vmux_layout::settings::DefaultShell;
 use vmux_session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
-use vmux_setting::AppSettings;
 
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;
@@ -123,7 +123,7 @@ fn prepare_mcp(
 fn deliver(
     profile: CurrentProfile,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    settings: Option<Res<AppSettings>>,
+    default_shell: Option<Res<DefaultShell>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut jobs: Query<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
     mut waiters: Query<
@@ -208,7 +208,7 @@ fn deliver(
                         cwd,
                         anchor,
                         resume,
-                        settings.as_deref(),
+                        default_shell.as_deref(),
                         managed_mcp_servers,
                     )));
                     *state = RunState::Idle;

@@ -5,7 +5,8 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use vmux_setting::{AcpAgentConfig, AppSettings};
+use vmux_acp::{AcpAgentConfig, AgentSettings};
+use vmux_feature::settings::SettingsSection;
 
 use crate::start_tui::state::ConfiguredAgent;
 
@@ -55,7 +56,6 @@ impl WorkspaceProbe {
     pub(crate) fn load_agents() -> Vec<ConfiguredAgent> {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
         let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
-        let defaults = AppSettings::default();
         let mut options = OpenOptions::new();
         options.read(true);
         #[cfg(unix)]
@@ -77,12 +77,12 @@ impl WorkspaceProbe {
                     .then(|| String::from_utf8(bytes).ok())
                     .flatten()
             })
-            .and_then(|raw| AppSettings::parse_with_defaults(&raw, &defaults).ok())
-            .unwrap_or(defaults);
-        let configs: Vec<AcpAgentConfig> = if settings.agent.acp.is_empty() {
-            AppSettings::default().agent.acp
+            .map(|raw| AgentSettings::from_ron(&raw))
+            .unwrap_or_default();
+        let configs: Vec<AcpAgentConfig> = if settings.acp.is_empty() {
+            AgentSettings::default().acp
         } else {
-            settings.agent.acp
+            settings.acp
         };
         configs
             .into_iter()

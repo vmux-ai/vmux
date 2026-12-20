@@ -27,12 +27,12 @@ fn registered_project_names_take_precedence_over_legacy_settings() {
         root.path(),
     )
     .unwrap();
-    let mut configured = vmux_setting::SpaceProject::at(path.to_string_lossy().into_owned());
+    let mut configured = vmux_space::SpaceProject::at(path.to_string_lossy().into_owned());
     configured.label = Some("Legacy name".to_string());
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.app
         .world_mut()
-        .resource_mut::<vmux_setting::AppSettings>()
+        .resource_mut::<vmux_space::SpaceConfig>()
         .projects
         .push(configured);
     page.wait_for_catalog();

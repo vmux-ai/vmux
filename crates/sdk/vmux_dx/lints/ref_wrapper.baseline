@@ -26,7 +26,6 @@ ref_wrapper|vmux_acp::remote_media::MediaOps
 ref_wrapper|vmux_annotation::host::enrich::HoverCacheLookup
 ref_wrapper|vmux_api::page::UiPermissionCheck
 ref_wrapper|vmux_browser::HostedPageLifecycleOps
-ref_wrapper|vmux_browser::appearance::BrowserAppearance
 ref_wrapper|vmux_browser::command::OpenRequestOps
 ref_wrapper|vmux_browser::command::bar::OpenPageTargetOps
 ref_wrapper|vmux_browser::command::dispatch::HistoryGestureCooldownMut
@@ -44,7 +43,6 @@ ref_wrapper|vmux_browser::page_discovery::OpenScratchMut
 ref_wrapper|vmux_browser::page_lifecycle::OpenPageDropdownMut
 ref_wrapper|vmux_browser::page_read::PageReadOperationOps
 ref_wrapper|vmux_browser::page_wait::PageWaitOperationOps
-ref_wrapper|vmux_browser::present::frame::FocusRingOps
 ref_wrapper|vmux_browser::present::frame::FrameSyncMemoryMut
 ref_wrapper|vmux_browser::present::frame::FrameSyncMemoryOps
 ref_wrapper|vmux_browser::snapshot::routes::SnapshotResponseRouteOps
@@ -461,18 +459,9 @@ ref_wrapper|vmux_session::model::types::StageChangedAtMut
 ref_wrapper|vmux_session::provider::types::NativeContextOps
 ref_wrapper|vmux_session::queue::PromptQueueMut
 ref_wrapper|vmux_session::run_state::RunStateOps
-ref_wrapper|vmux_setting::core::runtime::AppSettingsMut
-ref_wrapper|vmux_setting::core::runtime::AppSettingsOps
-ref_wrapper|vmux_setting::core::runtime::AppSettingsProjectsMut
-ref_wrapper|vmux_setting::core::runtime::AppSettingsUpdate
-ref_wrapper|vmux_setting::core::runtime::file::AppSettingsPathParser
-ref_wrapper|vmux_setting::core::runtime::path_update::AppSettingsPath
-ref_wrapper|vmux_setting::core::runtime::sparse::AppSettingsSparse
 ref_wrapper|vmux_setting::host::projection::SchemaOrder
 ref_wrapper|vmux_setting::schema::SettingsSchemaMut
 ref_wrapper|vmux_setting::schema::SettingsSchemaView
-ref_wrapper|vmux_setting::themes::TerminalColorSchemeRegistry
-ref_wrapper|vmux_setting::themes::TerminalColorSchemeRegistryMut
 ref_wrapper|vmux_simulator::host::device::AxeTool
 ref_wrapper|vmux_simulator::host::device::SimulatorDeviceOps
 ref_wrapper|vmux_simulator::host::stream::StreamControl

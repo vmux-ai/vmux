@@ -5,7 +5,6 @@ use vmux_ui::i18n::Locale;
 use super::items::{FieldProjector, ItemProjector};
 use super::search::SectionSearchText;
 use super::status::{TitleLabel, UpdateStatusField};
-use crate::AppSettings;
 use crate::event::UpdateCheckStatus;
 use crate::host::state::SettingsViewState;
 use crate::schema::{SectionSpec, SettingsSchema};
@@ -47,24 +46,21 @@ pub(super) struct SectionProjector<'a> {
 
 impl<'a> SectionProjector<'a> {
     pub(super) fn build_state(
-        settings: &AppSettings,
-        baseline: &AppSettings,
+        settings: &Map<String, Value>,
+        baseline: &Map<String, Value>,
         schema: &SettingsSchema,
         status: &UpdateCheckStatus,
         locale: &Locale,
         view: &SettingsViewState,
     ) -> SettingsUiState {
-        let Ok(Value::Object(map)) = serde_json::to_value(settings) else {
-            return SettingsUiState::default();
-        };
-        let defaults = serde_json::to_value(baseline).ok();
+        let defaults = Value::Object(baseline.clone());
         let mut projector = SectionProjector {
-            settings: &map,
+            settings,
             schema,
             status,
             locale,
             view,
-            defaults: defaults.as_ref(),
+            defaults: Some(&defaults),
             fields_out: Vec::new(),
             items_out: Vec::new(),
         };

@@ -108,7 +108,7 @@ impl Plugin for ScrollPlugin {
 
 fn auto_reject_banners(
     mut loaded: MessageReader<crate::WebviewLoadCompleted>,
-    setting: Option<Single<&vmux_setting::AutoRejectCookiesSetting>>,
+    setting: Option<Single<&crate::AutoRejectCookiesSetting>>,
     metadata: Query<&PageMetadata>,
     browsers: Option<NonSend<Browsers>>,
 ) {

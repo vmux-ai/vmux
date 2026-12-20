@@ -321,7 +321,7 @@ impl ProjectPageQueries<'_, '_> {
         root: &Path,
         revision: u64,
         collection_view: vmux_ecs::CollectionView,
-        settings: &vmux_setting::AppSettings,
+        settings: &vmux_setting::AppearanceSettings,
         registrations: &Registrations,
         wake: Option<&JobWake>,
         commands: &mut Commands,
@@ -379,15 +379,10 @@ impl ProjectPageQueries<'_, '_> {
             None => return,
         };
         let state = state.identified();
-        if let ProjectView::Catalog(catalog) = &state.view {
-            commands.entity(entity).insert(ProjectPageCatalog {
-                entries: catalog.entries.clone(),
-                operation_pending: catalog.operation_pending,
-            });
-        } else {
-            commands.entity(entity).remove::<ProjectPageCatalog>();
-        }
-        commands.entity(entity).insert(Choices(state.choices()));
+        commands
+            .entity(entity)
+            .remove::<ProjectPageCatalog>()
+            .insert(Choices(state.choices()));
         if let ProjectView::Detail(detail) = &state.view {
             page.title.clone_from(&detail.name);
         } else {
@@ -400,7 +395,7 @@ impl ProjectPageQueries<'_, '_> {
         };
         page.icon = vmux_api::PageIcon::favicon(IdenticonSpec::favicon_with_variant(
             seed,
-            settings.appearance.project_icon,
+            settings.project_icon,
         ));
         commands.entity(entity).remove::<ProjectCatalogTask>();
         commands.trigger(ScopeProjectionRequest {
