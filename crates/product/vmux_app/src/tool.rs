@@ -7,8 +7,8 @@ impl Plugin for VmuxToolPlugin {
         app.add_plugins((
             vmux_container::ContainerCliPlugin,
             vmux_service::ServiceCliPlugin,
-            vmux_tool::ToolCliPlugin,
-            vmux_tool::ConnectorToolPlugin,
+            vmux_mcp::ToolCliPlugin,
+            vmux_mcp::ConnectorToolPlugin,
             vmux_mcp::McpCliPlugin,
             vmux_annotation::AnnotationToolPlugin,
         ))

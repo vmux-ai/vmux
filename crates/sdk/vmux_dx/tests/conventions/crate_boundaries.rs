@@ -159,6 +159,31 @@ vmux_i18n = { path = "../../../sdk/vmux_i18n" }
         )
         .is_empty()
     );
+
+    let tool_manifest = r#"
+[package]
+name = "vmux_tool"
+
+[dependencies]
+vmux_artifact = { path = "../../../sdk/vmux_artifact" }
+vmux_http = { path = "../../../sdk/vmux_http" }
+vmux_page = { path = "../../../sdk/vmux_page" }
+vmux_runner = { path = "../../../sdk/vmux_runner" }
+vmux_ui = { path = "../../../sdk/vmux_ui" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries(
+            "crates/product/feature/vmux_tool/Cargo.toml",
+            tool_manifest
+        ),
+        vec![
+            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_artifact`".to_string(),
+            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_http`".to_string(),
+            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_page`".to_string(),
+            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_runner`".to_string(),
+            "crates/product/feature/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_ui`".to_string(),
+        ]
+    );
 }
 
 #[test]
@@ -247,6 +272,22 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
         violations.push(format!(
             "{rel}: host-only crate `{crate_name}` must not depend on `vmux_ui` (use `vmux_i18n` for localization)"
         ));
+    }
+
+    if crate_name == "vmux_tool" {
+        for forbidden in [
+            "vmux_artifact",
+            "vmux_http",
+            "vmux_page",
+            "vmux_runner",
+            "vmux_ui",
+        ] {
+            if deps.contains(forbidden) {
+                violations.push(format!(
+                    "{rel}: `vmux_tool` must not depend on `{forbidden}`"
+                ));
+            }
+        }
     }
 
     violations

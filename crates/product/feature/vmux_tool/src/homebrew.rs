@@ -13,7 +13,7 @@ use crate::{
     ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
 };
 
-pub(crate) struct HomebrewToolPlugin;
+pub struct HomebrewToolPlugin;
 
 impl Plugin for HomebrewToolPlugin {
     fn build(&self, app: &mut App) {
@@ -114,9 +114,9 @@ impl ImportBrewfile {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ImportedBrewfile {
-    pub(super) formulae: usize,
-    pub(super) casks: usize,
+pub struct ImportedBrewfile {
+    pub formulae: usize,
+    pub casks: usize,
 }
 
 #[derive(Component)]

@@ -104,7 +104,7 @@ daemon = [
     "dep:vmux_service",
     "vmux_acp/service",
 ]
-tool = ["layout-runtime", "dep:vmux_tool"]
+tool = ["layout-runtime", "dep:vmux_mcp"]
 capture = ["tool", "dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
@@ -238,7 +238,6 @@ vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = 
 vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", optional = true }
 vmux_team = { version = "=0.0.35", path = "../feature/vmux_team", default-features = false, optional = true }
 vmux_terminal = { version = "=0.0.35", path = "../feature/vmux_terminal", optional = true }
-vmux_tool = { version = "=0.0.35", path = "../feature/vmux_tool", optional = true }
 vmux_vault = { version = "=0.0.35", path = "../feature/vmux_vault", default-features = false, optional = true }
 vmux_tasks = { version = "=0.0.35", path = "../feature/vmux_tasks", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../feature/vmux_workflow", default-features = false, optional = true }

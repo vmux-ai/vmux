@@ -106,7 +106,7 @@ struct Ready;
 struct Outcome(Result<(), String>);
 
 #[derive(Component)]
-pub(crate) struct Published;
+pub struct Published;
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct Notifications<'w> {

@@ -8,17 +8,12 @@ pub use crate::driver::files::{
 };
 pub use crate::driver::fs::{
     DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes, FindExecutable, InspectLink,
-    LinkFacts, ReadDirectory, ReadFile, WriteFile,
+    LinkFacts, LocalFs, ReadDirectory, ReadFile, WriteFile,
 };
-pub use crate::driver::http::{Authorization, Get, LoopbackGet};
 pub use crate::driver::links::{
     CleanupPath, LinkPath, PathChanged, PathReceipt, PathReceiptOps, UnlinkPath,
 };
 pub use crate::process::Execute;
-pub use vmux_artifact::temporary::{
-    CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryDirectoryHandle,
-    TemporaryTransfer,
-};
 
 pub struct ObservationIoPlugin;
 
@@ -28,8 +23,6 @@ impl Plugin for ObservationIoPlugin {
             JobPlugin::<ReadFile>::default(),
             JobPlugin::<ReadDirectory>::default(),
             JobPlugin::<WriteFile>::default(),
-            JobPlugin::<Get>::default(),
-            JobPlugin::<LoopbackGet>::default(),
             JobPlugin::<Execute>::default(),
             JobPlugin::<InspectLink>::default(),
             JobPlugin::<FindExecutable>::default(),

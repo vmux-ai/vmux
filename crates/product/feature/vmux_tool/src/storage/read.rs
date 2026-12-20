@@ -26,12 +26,12 @@ impl Plugin for ReadPlugin {
 pub(super) struct ReadSet;
 
 #[derive(Component)]
-pub(crate) struct ReadRequest {
-    pub(crate) retain_lease: bool,
+pub struct ReadRequest {
+    pub retain_lease: bool,
 }
 
 #[derive(Component)]
-pub(crate) struct ReadResult(pub(crate) Result<ToolsManifest, String>);
+pub struct ReadResult(pub Result<ToolsManifest, String>);
 
 #[derive(Component)]
 struct Active;

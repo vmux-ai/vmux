@@ -71,12 +71,12 @@ impl Job for ReadFile {
 #[derive(Component)]
 pub struct FileBytes(pub Option<Vec<u8>>);
 
-pub(crate) struct LocalFs;
+pub struct LocalFs;
 
 impl LocalFs {
-    pub(crate) const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
+    pub const MAX_CONFIG_READ_BYTES: u64 = 2 * 1024 * 1024;
 
-    pub(crate) fn read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    pub fn read(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
         let meta = std::fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             return Err(std::io::Error::new(
@@ -120,7 +120,7 @@ impl LocalFs {
         Ok(bytes)
     }
 
-    pub(crate) fn read_bounded_regular_to_string(
+    pub fn read_bounded_regular_to_string(
         path: &std::path::Path,
         max_bytes: u64,
     ) -> std::io::Result<String> {
@@ -154,24 +154,24 @@ impl LocalFs {
         String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
     }
 
-    pub(crate) fn read_to_string(path: &std::path::Path) -> std::io::Result<String> {
+    pub fn read_to_string(path: &std::path::Path) -> std::io::Result<String> {
         let bytes = Self::read(path)?;
         String::from_utf8(bytes).map_err(|error| std::io::Error::new(ErrorKind::InvalidData, error))
     }
 
-    pub(crate) fn symlink_metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
+    pub fn symlink_metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
         std::fs::symlink_metadata(path)
     }
 
-    pub(crate) fn rename(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    pub fn rename(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
         std::fs::rename(from, to)
     }
 
-    pub(crate) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
+    pub fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
         std::fs::remove_file(path)
     }
 
-    pub(crate) fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
         if path.parent().is_none() {
             return Err("MCP credential path has no parent".into());
         }

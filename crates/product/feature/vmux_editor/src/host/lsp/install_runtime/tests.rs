@@ -10,9 +10,11 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
+use vmux_artifact::http::Get;
+use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::JobRequest;
-use vmux_tool::io::{Execute, Get, TemporaryDirectory};
+use vmux_tool::io::Execute;
 
 struct WakeChannel(mpsc::SyncSender<()>);
 

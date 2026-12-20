@@ -12,7 +12,6 @@ crates/product/feature/vmux_account/src/sync_runtime.rs|ProfileSyncPlugin|vmux_f
 crates/product/feature/vmux_account/src/sync_runtime/transfer.rs|TransferPlugin|TimePlugin
 crates/product/feature/vmux_acp/src/approval.rs|ApprovalPlugin|vmux_ecs::OperationPlugin
 crates/product/feature/vmux_acp/src/host/acp/config.rs|ConfigPlugin|vmux_ecs::agent::AgentRequestDispatchPlugin
-crates/product/feature/vmux_acp/src/host/acp/install.rs|InstallPlugin|vmux_tool::McpRegistryPlugin
 crates/product/feature/vmux_acp/src/host/acp/package.rs|PackagePreparationPlugin|JobPlugin<CloseStaging>
 crates/product/feature/vmux_acp/src/host/acp/package.rs|PackagePreparationPlugin|JobPlugin<CreateStaging>
 crates/product/feature/vmux_acp/src/host/acp/package.rs|PackagePreparationPlugin|JobPlugin<Download>
@@ -37,7 +36,6 @@ crates/product/feature/vmux_acp/src/host/external/history.rs|HistoryReadPlugin|v
 crates/product/feature/vmux_acp/src/host/external/import.rs|ImportPlugin|vmux_session::provider::ProviderPlugin
 crates/product/feature/vmux_acp/src/host/follow.rs|FollowPlugin|vmux_ecs::agent::AgentRequestDispatchPlugin
 crates/product/feature/vmux_acp/src/host/handoff.rs|HandoffPlugin|vmux_ecs::OperationPlugin
-crates/product/feature/vmux_acp/src/host/local_models.rs|LocalModelsPlugin|ObservationIoPlugin
 crates/product/feature/vmux_acp/src/host/local_models.rs|LocalModelsPlugin|TimePlugin
 crates/product/feature/vmux_acp/src/remote.rs|RemoteRequestPlugin|vmux_ecs::OperationPlugin
 crates/product/feature/vmux_annotation/src/host/intake.rs|IntakePlugin|CommandRuntimePlugin
@@ -175,18 +173,6 @@ crates/product/feature/vmux_terminal/src/host/plugin/attach.rs|PresentationPlugi
 crates/product/feature/vmux_terminal/src/host/process_monitor.rs|ProcessMonitorPlugin|vmux_command::CommandRuntimePlugin
 crates/product/feature/vmux_terminal/src/host/process_monitor/polling.rs|MonitorPollingPlugin|TimePlugin
 crates/product/feature/vmux_terminal/src/host/request.rs|TerminalRequestPlugin|InputQueuePlugin
-crates/product/feature/vmux_tool/src/cli.rs|ToolCliPlugin|StoragePlugin
-crates/product/feature/vmux_tool/src/cli.rs|ToolCliPlugin|ToolRuntimePlugin
-crates/product/feature/vmux_tool/src/cli.rs|ToolCliPlugin|crate::dotfiles::DotfileToolPlugin
-crates/product/feature/vmux_tool/src/cli.rs|ToolCliPlugin|crate::homebrew::HomebrewToolPlugin
-crates/product/feature/vmux_tool/src/cli.rs|ToolCliPlugin|crate::npm::NpmToolPlugin
-crates/product/feature/vmux_tool/src/connection.rs|McpConnectionPlugin|OperationPlugin
-crates/product/feature/vmux_tool/src/connection.rs|McpConnectionPlugin|crate::McpRegistryPlugin
-crates/product/feature/vmux_tool/src/dotfile_staging.rs|DotfileImportPlugin|vmux_job::JobPlugin<CloseTemporary>
-crates/product/feature/vmux_tool/src/dotfile_staging.rs|DotfileImportPlugin|vmux_job::JobPlugin<CreateTemporary>
-crates/product/feature/vmux_tool/src/mcp_registry.rs|McpRegistryPlugin|ObservationIoPlugin
-crates/product/feature/vmux_tool/src/mcp_registry/resolve.rs|ResolvePlugin|JobPlugin<ResolveWorkspaceRoot>
-crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|McpRegistryPlugin
 crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|OperationPlugin
 crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|ToolRegistryPlugin
 crates/product/feature/vmux_tool/src/runtime.rs|ToolRuntimePlugin|io::ObservationIoPlugin

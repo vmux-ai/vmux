@@ -13,7 +13,7 @@ use crate::{
     ToolStoreTarget, ToolTaskSet,
 };
 
-pub(crate) struct NpmToolPlugin;
+pub struct NpmToolPlugin;
 
 impl Plugin for NpmToolPlugin {
     fn build(&self, app: &mut App) {
@@ -33,7 +33,7 @@ impl Plugin for NpmToolPlugin {
 }
 
 #[derive(Component)]
-pub(crate) struct NpmProvider;
+pub struct NpmProvider;
 
 fn spawn(mut commands: Commands) {
     let provider = commands
@@ -102,8 +102,8 @@ impl ImportNpmManifest {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct ImportedNpmManifest {
-    pub(super) packages: usize,
+pub struct ImportedNpmManifest {
+    pub packages: usize,
 }
 
 impl ImportedNpmManifest {
