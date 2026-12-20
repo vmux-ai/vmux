@@ -18,6 +18,7 @@ static CACHE: EnvironmentCache = EnvironmentCache::new();
 struct EnvironmentCache {
     values: OnceLock<Vec<(String, String)>>,
     capture: Mutex<()>,
+    allow_isolation: bool,
 }
 
 impl EnvironmentCache {
@@ -25,6 +26,16 @@ impl EnvironmentCache {
         Self {
             values: OnceLock::new(),
             capture: Mutex::new(()),
+            allow_isolation: true,
+        }
+    }
+
+    #[cfg(test)]
+    const fn native() -> Self {
+        Self {
+            values: OnceLock::new(),
+            capture: Mutex::new(()),
+            allow_isolation: false,
         }
     }
 
@@ -45,7 +56,13 @@ impl EnvironmentCache {
         if let Some(values) = self.values.get() {
             return values;
         }
-        let Some(values) = LoginShellEnvironment::capture_snapshot(shell) else {
+        let Some(values) = (if self.allow_isolation {
+            LoginShellEnvironment::capture_snapshot(shell)
+        } else {
+            let args = LoginShellEnvironment::capture_args(shell);
+            LoginShellDriver::capture_via_pty(shell, &args)
+                .map(|bytes| LoginShellEnvironment::extract(&bytes))
+        }) else {
             return &[];
         };
         if vmux_job::BlockingCancellation::canceled() {
