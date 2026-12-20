@@ -3,8 +3,8 @@ use std::hash::{Hash, Hasher};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata};
-use vmux_history::LastActivatedAt;
 
 use crate::CloseRequiresConfirmation;
 use crate::pane::{Pane, PaneSize, PaneSplit, Zoomed};

@@ -1,9 +1,9 @@
 use super::*;
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
 use vmux_flex::ComputedNode;
-use vmux_history::LastActivatedAt;
 
 #[derive(Resource, Default)]
 struct Results(Vec<(Entity, Entity, Result<Entity, String>)>);

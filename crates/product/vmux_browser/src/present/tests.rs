@@ -16,7 +16,7 @@ use vmux_layout::{
 use crate::tests::test_layout_settings_with_radius;
 use bevy::ecs::system::RunSystemOnce;
 
-use vmux_history::LastActivatedAt;
+use vmux_ecs::LastActivatedAt;
 use vmux_layout::stack::Stack;
 
 #[test]

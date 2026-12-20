@@ -390,7 +390,6 @@ ref_wrapper|vmux_layout::host::worktree::WorktreeNameOps
 ref_wrapper|vmux_layout::host::zoom::PaneZoomTransitionMut
 ref_wrapper|vmux_layout::modal::OverlayBoundsOps
 ref_wrapper|vmux_lsp::transport::TransportClient
-ref_wrapper|vmux_mcp::disclosure::DescribeToolsRenderer
 ref_wrapper|vmux_mcp::disclosure::ListToolsRenderer
 ref_wrapper|vmux_menu::EventDispatch
 ref_wrapper|vmux_process::plugin::ProcessDirectoryControl

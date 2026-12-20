@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_transform::prelude::Transform;
+use vmux_api::deep_link::DeepLinkIntent;
+use vmux_ecs::event::DeepLinkReceived;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::*;
 
@@ -43,7 +45,17 @@ impl Plugin for CommandBarPlugin {
             palette::PalettePlugin,
             panel::PanelPlugin,
         ))
+        .add_observer(on_deep_link)
         .add_systems(Startup, spawn);
+    }
+}
+
+fn on_deep_link(
+    trigger: On<DeepLinkReceived>,
+    mut command_bar: MessageWriter<CommandBarOpenRequest>,
+) {
+    if let DeepLinkIntent::RunPrompt { prompt, .. } = &trigger.0 {
+        command_bar.write(CommandBarOpenRequest::query(prompt.clone()));
     }
 }
 

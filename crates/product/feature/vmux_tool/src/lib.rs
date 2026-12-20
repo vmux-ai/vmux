@@ -24,6 +24,9 @@ pub use driver::mcp_proxy::McpProxy;
 pub use driver::mcp_sync;
 #[cfg(host)]
 pub use driver::mcp_sync::{McpDoctor, McpSync, McpSyncAgent};
+pub use execution::{
+    AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture,
+};
 pub use homebrew::*;
 pub use manifest::*;
 pub use mcp::*;
@@ -93,6 +96,7 @@ mod dotfile_ops;
 mod dotfile_staging;
 mod dotfiles;
 mod driver;
+mod execution;
 #[cfg(ui)]
 mod extension;
 mod homebrew;

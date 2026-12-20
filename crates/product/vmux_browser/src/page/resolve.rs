@@ -3,13 +3,13 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostHistory, PageMetadataCatalog};
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
     PageOpenTask,
 };
-use vmux_history::LastActivatedAt;
 use vmux_layout::{
     pane::{Pane, PaneSplit, PaneSplitDirection, PaneTree},
     presentation::Retiring,

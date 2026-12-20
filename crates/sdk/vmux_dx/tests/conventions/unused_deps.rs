@@ -21,7 +21,7 @@ const FEATURE_UNIFICATION_ALLOWLIST: &[(&str, &str)] = &[
 ];
 
 #[test]
-fn workspace_crates_do_not_declare_unused_direct_external_dependencies() {
+fn workspace_crates_do_not_declare_unused_direct_dependencies() {
     let root = Workspace::current().0;
     let crates_dir = root.join("crates");
     let mut manifests = Vec::new();
@@ -53,7 +53,7 @@ fn workspace_crates_do_not_declare_unused_direct_external_dependencies() {
 
     assert!(
         violations.is_empty(),
-        "remove unreferenced direct external dependencies (or document explicit feature unification in unused_deps.rs):\n{}",
+        "remove unreferenced direct dependencies (or document explicit feature unification in unused_deps.rs):\n{}",
         violations.join("\n")
     );
 }
@@ -69,15 +69,21 @@ serde = { version = "1", features = ["derive"] }
 used-crate = "1"
 dead-crate = "2"
 vmux_ecs = { path = "../vmux_ecs" }
+vmux_dead = { path = "../vmux_dead" }
 
 [target.'cfg(unix)'.dependencies]
 dead-unix = "0.2"
 "#;
     let mut identifiers = BTreeSet::new();
     identifiers.insert("used_crate".to_string());
+    identifiers.insert("vmux_ecs".to_string());
     assert_eq!(
         audit_manifest_unused_deps(manifest, &identifiers),
-        vec!["dead-crate".to_string(), "dead-unix".to_string()]
+        vec![
+            "dead-crate".to_string(),
+            "dead-unix".to_string(),
+            "vmux_dead".to_string(),
+        ]
     );
 }
 
@@ -114,8 +120,7 @@ fn audit_manifest_unused_deps(
     }
     let mut unused = Vec::new();
     for dep in deps {
-        if dep.starts_with("vmux_")
-            || MACRO_IMPLIED_DEPS.contains(&dep.as_str())
+        if MACRO_IMPLIED_DEPS.contains(&dep.as_str())
             || FEATURE_UNIFICATION_ALLOWLIST.contains(&(crate_name, dep.as_str()))
         {
             continue;

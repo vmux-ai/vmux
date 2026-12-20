@@ -8,10 +8,9 @@ pub use core::{GitError, GitRepository, GitRepositoryOps, worktree};
 pub use host::GitPlugin;
 #[cfg(all(host, feature = "host"))]
 pub use host::{
-    FileGit, FileGitOps, GitCheckForUpdatesRequest, GitDiffSource, GitHostPlugin, GitRuntime,
-    GitRuntimeOps, GitTask, RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps,
-    RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
-    RepositorySource,
+    FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
+    RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps, RepositoryProvisionCompleted,
+    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
 };
 #[cfg(feature = "tui")]
 pub use tui::GitTuiPlugin;

@@ -2,8 +2,8 @@ use crate::event::{TabActivateRequest, TabCloseRequest, TabCreateRequest, TabReo
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_history::LastActivatedAt;
 
 use super::{CloseTabRequest, Tab, TabHandleSet};
 

@@ -12,8 +12,8 @@ use vmux_ecs::browser::{
     BrowserScrollResponse, BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse,
     BrowserWaitForRequest, BrowserWaitForResponse,
 };
+use vmux_ecs::event::HistoryOpenIntent;
 use vmux_ecs::service::ServiceRequest;
-use vmux_history::HistoryOpenIntent;
 use vmux_layout::active_pane::ActivatePane;
 use vmux_layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenBesideRequest,

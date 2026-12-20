@@ -34,6 +34,8 @@ pub struct Command {
     pub label: String,
     pub group: String,
     #[serde(default)]
+    pub group_message_ids: Vec<String>,
+    #[serde(default)]
     pub accelerator: Option<String>,
     #[serde(default)]
     pub hidden: bool,

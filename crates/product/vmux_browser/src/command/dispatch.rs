@@ -6,10 +6,16 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_api::VmuxRoute;
+use vmux_api::deep_link::DeepLinkIntent;
 use vmux_command::ReadCommandRequests;
+use vmux_ecs::event::DeepLinkReceived;
+use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{
     Active, PageOpenRequest, PageOpenTarget,
-    page::{HostHistoryDelta, HostHistoryStep},
+    page::{
+        HandlesPaneFontZoom, HandlesPaneRestart, HostHistoryDelta, HostHistoryStep,
+        PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest,
+    },
 };
 use vmux_layout::{
     Browser,
@@ -19,7 +25,6 @@ use vmux_layout::{
     tab::Tab,
     window::{WindowHierarchy, WindowScope},
 };
-use vmux_terminal::{RestartPty, Terminal};
 
 pub(super) struct CommandDispatchPlugin;
 
@@ -31,8 +36,10 @@ impl Plugin for CommandDispatchPlugin {
             .add_message::<PageOpenRequest>()
             .add_message::<ZoomRequest>()
             .add_message::<ShowDevToolsRequest>()
-            .add_message::<vmux_terminal::TerminalFontSizeCommand>()
+            .add_message::<PaneFontZoomRequest>()
+            .add_message::<PaneRestartRequest>()
             .add_observer(stop_loading)
+            .add_observer(on_deep_link)
             .add_systems(
                 Update,
                 (
@@ -167,9 +174,10 @@ fn handle_navigation_requests(
             With<Retiring>,
         )>,
     >,
-    kind_q: Query<(Has<Terminal>, Has<vmux_editor::FileView>)>,
+    pane_caps: Query<(Has<Terminal>, Has<HandlesPaneRestart>)>,
     histories: crate::navigation::NavigationHistory,
     mut host_history_steps: MessageWriter<HostHistoryStep>,
+    mut pane_restarts: MessageWriter<PaneRestartRequest>,
     mut commands: Commands,
     mut gestures: Query<&mut HistoryGestureCooldown, With<Stack>>,
 ) {
@@ -188,7 +196,7 @@ fn handle_navigation_requests(
         else {
             continue;
         };
-        let (is_terminal, _) = kind_q.get(webview).unwrap_or((false, false));
+        let (is_terminal, handles_restart) = pane_caps.get(webview).unwrap_or((false, false));
         if request.target_kind == NavigationTargetKind::Surface
             && matches!(
                 request.operation,
@@ -233,15 +241,15 @@ fn handle_navigation_requests(
                 }
             }
             NavigationOperation::Reload => {
-                if is_terminal {
-                    commands.trigger(RestartPty { entity: webview });
+                if handles_restart {
+                    pane_restarts.write(PaneRestartRequest { entity: webview });
                 } else {
                     commands.trigger(RequestReload { webview });
                 }
             }
             NavigationOperation::HardReload => {
-                if is_terminal {
-                    commands.trigger(RestartPty { entity: webview });
+                if handles_restart {
+                    pane_restarts.write(PaneRestartRequest { entity: webview });
                 } else {
                     commands.trigger(RequestReloadIgnoreCache { webview });
                 }
@@ -259,6 +267,17 @@ fn handle_navigation_requests(
 fn stop_loading(request: On<StopLoadingRequested>, browsers: Option<NonSend<Browsers>>) {
     if let Some(browsers) = browsers {
         browsers.stop_loading_webview(&request.webview);
+    }
+}
+
+fn on_deep_link(trigger: On<DeepLinkReceived>, mut open_requests: MessageWriter<OpenRequest>) {
+    match &trigger.0 {
+        DeepLinkIntent::RunPrompt { url: Some(url), .. }
+        | DeepLinkIntent::OpenUrl { url }
+        | DeepLinkIntent::OpenPage { url } => {
+            open_requests.write(OpenRequest::focused(Some(url.clone())));
+        }
+        DeepLinkIntent::RunPrompt { url: None, .. } => {}
     }
 }
 
@@ -290,9 +309,9 @@ fn handle_zoom_requests(
     mut requests: MessageReader<ZoomRequest>,
     target: BrowserRequestTarget,
     surfaces: vmux_layout::hosted_page::StackSurface,
-    kind_q: Query<(Has<Terminal>, Has<vmux_editor::FileView>)>,
+    font_zoom_panes: Query<(), With<HandlesPaneFontZoom>>,
     mut zoom_q: Query<&mut ZoomLevel, With<Browser>>,
-    mut font_size_writer: MessageWriter<vmux_terminal::TerminalFontSizeCommand>,
+    mut font_zoom_writer: MessageWriter<PaneFontZoomRequest>,
 ) {
     for request in requests.read() {
         let Some(active) = target.stack(request.origin) else {
@@ -301,26 +320,34 @@ fn handle_zoom_requests(
         let Some(webview) = surfaces.current(active) else {
             continue;
         };
-        let (is_terminal, is_file) = kind_q.get(webview).unwrap_or((false, false));
-        let is_text_grid = is_terminal || is_file;
+        let handles_font_zoom = font_zoom_panes.contains(webview);
         match request.change {
             ZoomChange::In => {
-                if is_text_grid {
-                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::increase());
+                if handles_font_zoom {
+                    font_zoom_writer.write(PaneFontZoomRequest {
+                        entity: webview,
+                        change: PaneFontZoomChange::Increase,
+                    });
                 } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
                     zoom.0 = (zoom.0 + 0.5).clamp(-5.0, 5.0);
                 }
             }
             ZoomChange::Out => {
-                if is_text_grid {
-                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::decrease());
+                if handles_font_zoom {
+                    font_zoom_writer.write(PaneFontZoomRequest {
+                        entity: webview,
+                        change: PaneFontZoomChange::Decrease,
+                    });
                 } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
                     zoom.0 = (zoom.0 - 0.5).clamp(-5.0, 5.0);
                 }
             }
             ZoomChange::Reset => {
-                if is_text_grid {
-                    font_size_writer.write(vmux_terminal::TerminalFontSizeCommand::reset());
+                if handles_font_zoom {
+                    font_zoom_writer.write(PaneFontZoomRequest {
+                        entity: webview,
+                        change: PaneFontZoomChange::Reset,
+                    });
                 } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
                     zoom.0 = 0.0;
                 }

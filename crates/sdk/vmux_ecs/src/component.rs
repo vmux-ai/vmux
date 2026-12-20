@@ -33,6 +33,12 @@ pub enum CollectionView {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WindowFullscreen(pub bool);
 
+#[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
+pub struct CheckUpdatesRequest {
+    pub force: bool,
+    pub channel: Option<String>,
+}
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TuiWindow;
 

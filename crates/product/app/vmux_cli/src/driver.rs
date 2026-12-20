@@ -4,10 +4,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use vmux_api::protocol::{
-    AgentCommandResult, AgentImage, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
-    ServiceMessage,
+    AgentCommandResult, AgentImage, AgentQueryResult, AgentRequest, ProcessId,
 };
-use vmux_transport::service::ServiceConnection;
+use vmux_transport::service::ServiceRpc;
 
 pub struct CliRuntime;
 
@@ -23,6 +22,46 @@ pub(crate) struct CliOutcome {
     pub(crate) text: String,
     pub(crate) image: Option<AgentImage>,
     pub(crate) command_ok: bool,
+}
+
+impl TryFrom<AgentCommandResult> for CliOutcome {
+    type Error = String;
+
+    fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
+        match result {
+            AgentCommandResult::Ok => Ok(Self {
+                text: String::new(),
+                image: None,
+                command_ok: true,
+            }),
+            AgentCommandResult::Text(text) => Ok(Self {
+                text,
+                image: None,
+                command_ok: false,
+            }),
+            AgentCommandResult::Error(message) => Err(message),
+        }
+    }
+}
+
+impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliOutcome {
+    type Error = String;
+
+    fn try_from(
+        (mut result, out_path): (AgentQueryResult, Option<PathBuf>),
+    ) -> Result<Self, Self::Error> {
+        if result.is_error {
+            return Err(result.content);
+        }
+        if let (Some(target), Some(image)) = (out_path, result.image.as_mut()) {
+            image.path = CliIo::save_image(&target, &image.png)?;
+        }
+        Ok(Self {
+            text: result.content,
+            image: result.image,
+            command_ok: false,
+        })
+    }
 }
 
 pub(crate) struct CliIo;
@@ -113,57 +152,14 @@ impl CliIo {
         anchor: Option<ProcessId>,
         profile: Option<String>,
     ) -> Result<CliOutcome, String> {
-        let request_id = AgentRequestId::new();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(65);
-        let connection = tokio::time::timeout_at(
-            deadline,
-            ServiceConnection::connect_for_profile(profile.as_deref()),
+        let timeout = std::time::Duration::from_secs(65);
+        tokio::time::timeout(
+            timeout,
+            ServiceRpc::new(profile, timeout).command(request, anchor),
         )
         .await
-        .map_err(|_| "timed out connecting to vmux_service".to_string())?
-        .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        tokio::time::timeout_at(
-            deadline,
-            connection.send(&ClientMessage::AgentRequest {
-                request_id,
-                anchor,
-                request,
-            }),
-        )
-        .await
-        .map_err(|_| "timed out sending agent command to vmux_service".to_string())?
-        .map_err(|error| format!("cannot send agent command: {error}"))?;
-        loop {
-            let Some(message) = tokio::time::timeout_at(deadline, connection.recv())
-                .await
-                .map_err(|_| "vmux_service timed out waiting for command response".to_string())?
-                .map_err(|error| format!("cannot read service response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentCommandResult {
-                    request_id: received,
-                    result,
-                } if received == request_id => {
-                    return match result {
-                        AgentCommandResult::Ok => Ok(CliOutcome {
-                            text: String::new(),
-                            image: None,
-                            command_ok: true,
-                        }),
-                        AgentCommandResult::Text(text) => Ok(CliOutcome {
-                            text,
-                            image: None,
-                            command_ok: false,
-                        }),
-                        AgentCommandResult::Error(message) => Err(message),
-                    };
-                }
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
-            }
-        }
+        .map_err(|_| "vmux_service timed out waiting for command response".to_string())?
+        .and_then(CliOutcome::try_from)
     }
 
     pub(crate) async fn send_query(
@@ -171,53 +167,15 @@ impl CliIo {
         out_path: Option<PathBuf>,
         profile: Option<String>,
     ) -> Result<CliOutcome, String> {
-        let request_id = AgentRequestId::new();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(65);
-        let connection = tokio::time::timeout_at(
-            deadline,
-            ServiceConnection::connect_for_profile(profile.as_deref()),
-        )
-        .await
-        .map_err(|_| "timed out connecting to vmux_service".to_string())?
-        .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        tokio::time::timeout_at(
-            deadline,
-            connection.send(&ClientMessage::AgentQuery { request_id, query }),
-        )
-        .await
-        .map_err(|_| "timed out sending query to vmux_service".to_string())?
-        .map_err(|error| format!("cannot send query: {error}"))?;
-        loop {
-            let Some(message) = tokio::time::timeout_at(deadline, connection.recv())
-                .await
-                .map_err(|_| "vmux_service timed out waiting for query response".to_string())?
-                .map_err(|error| format!("cannot read query response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentQueryResult(mut result) if result.request_id == request_id => {
-                    if result.is_error {
-                        return Err(result.content);
-                    }
-                    if let (Some(target), Some(image)) = (out_path, result.image.as_mut()) {
-                        let saved = Self::save_image(&target, &image.png)?;
-                        image.path = saved;
-                    }
-                    return Ok(CliOutcome {
-                        text: result.content,
-                        image: result.image,
-                        command_ok: false,
-                    });
-                }
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
-            }
-        }
+        let timeout = std::time::Duration::from_secs(65);
+        tokio::time::timeout(timeout, ServiceRpc::new(profile, timeout).query(query))
+            .await
+            .map_err(|_| "vmux_service timed out waiting for query response".to_string())?
+            .and_then(|result| CliOutcome::try_from((result, out_path)))
     }
 
     pub(crate) async fn run_mcp_execution(
-        future: vmux_mcp::protocol::McpFuture,
+        future: vmux_tool::ToolExecutionFuture,
     ) -> Result<CliOutcome, String> {
         let value = future.await?;
         let text = value

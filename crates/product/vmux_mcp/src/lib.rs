@@ -9,6 +9,5 @@ pub(crate) struct Feature;
 mod bridge;
 mod cli;
 pub mod disclosure;
-pub mod host_quote;
 pub mod protocol;
 mod request;

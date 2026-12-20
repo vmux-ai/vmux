@@ -23,8 +23,10 @@ use tracing::{info, warn};
 #[derive(Default)]
 pub struct WindowGlassHandles(pub HashMap<Entity, NativeWindowGlass>);
 
+type SurfaceWallpaperEntry = (String, Retained<NSView>, Retained<NSView>);
+
 thread_local! {
-    static SURFACE_WALLPAPERS: RefCell<HashMap<Entity, (String, Retained<NSView>, Retained<NSView>)>> =
+    static SURFACE_WALLPAPERS: RefCell<HashMap<Entity, SurfaceWallpaperEntry>> =
         RefCell::new(HashMap::new());
 }
 

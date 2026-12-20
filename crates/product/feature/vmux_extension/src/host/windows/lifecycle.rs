@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, WindowMode, WindowPosition};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
-use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
 use super::super::manager_page::popup;

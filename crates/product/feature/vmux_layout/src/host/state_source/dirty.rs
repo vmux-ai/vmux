@@ -2,6 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
 use vmux_api::bookmark::SmartBookmarkFolder;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::page::{HostHistory, PageReady};
 use vmux_ecs::ui::UiIpcReady;
@@ -10,7 +11,6 @@ use vmux_ecs::{
 };
 use vmux_flex::prelude::*;
 use vmux_git::{GitDiffSource, RepoInfoCache};
-use vmux_history::LastActivatedAt;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::page_slot::Current;

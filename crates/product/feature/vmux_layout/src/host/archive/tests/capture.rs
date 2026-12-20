@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use bevy::ecs::system::Command;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{
     Active, ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PageMetadata,
     PaneStep, SplitAxis, UnixMillis, WorkspaceKind,
 };
-use vmux_history::LastActivatedAt;
 
 use super::super::ArchivePlugin;
 use super::super::topology;

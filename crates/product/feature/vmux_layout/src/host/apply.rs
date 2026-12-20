@@ -234,7 +234,7 @@ impl Command for ApplyActivation {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        let now = vmux_history::LastActivatedAt::now();
+        let now = vmux_ecs::LastActivatedAt::now();
         if let Some(active) = self.active {
             for tab in self.all_tabs {
                 if tab != active

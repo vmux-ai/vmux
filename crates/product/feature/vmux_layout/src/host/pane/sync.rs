@@ -51,7 +51,7 @@ mod tests {
     use crate::space::Space;
     use crate::tab::Tab;
     use vmux_ecs::Active;
-    use vmux_history::LastActivatedAt;
+    use vmux_ecs::LastActivatedAt;
 
     #[test]
     fn toggle_synchronize_panes_flips_marker_on_active_tab() {

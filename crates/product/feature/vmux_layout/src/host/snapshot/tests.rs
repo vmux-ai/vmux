@@ -2,8 +2,8 @@ use super::*;
 use crate::pane::Pane;
 use crate::stack::Stack;
 use bevy::ecs::system::RunSystemOnce;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement};
-use vmux_history::LastActivatedAt;
 
 fn make_app() -> App {
     let mut app = App::new();

@@ -17,8 +17,14 @@ pub struct ProfilePlugin;
 
 impl Plugin for ProfilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((migration::MigrationPlugin, bootstrap::BootstrapPlugin));
+        app.add_message::<ProfileSwitchRequested>()
+            .add_plugins((migration::MigrationPlugin, bootstrap::BootstrapPlugin));
     }
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct ProfileSwitchRequested {
+    pub profile_id: String,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]

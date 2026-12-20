@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest};
-use vmux_history::LastActivatedAt;
 
 use crate::LauncherDismissRequest;
 use crate::pane::Pane;

@@ -3,12 +3,13 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
+use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::service::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
-use vmux_history::LastActivatedAt;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
 
@@ -38,6 +39,7 @@ impl Plugin for TerminalServicePlugin {
                     .after(ServiceMessageSet),
             )
             .add_systems(Update, respond_spawn.in_set(ReadCommandRequests))
+            .add_systems(Update, forward_pane_restart.after(ReadCommandRequests))
             .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
             .add_systems(Update, (sync_launch_to_stack, sync_process_to_stack))
             .add_observer(seed_renderer)
@@ -275,6 +277,20 @@ impl SpawnTerminals<'_, '_> {
         if let Some(data) = request.pending_input.clone() {
             self.terminal_inputs
                 .write(QueueTerminalInput { terminal, data });
+        }
+    }
+}
+
+fn forward_pane_restart(
+    mut requests: MessageReader<PaneRestartRequest>,
+    terminals: Query<(), With<Terminal>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        if terminals.contains(request.entity) {
+            commands.trigger(RestartPty {
+                entity: request.entity,
+            });
         }
     }
 }

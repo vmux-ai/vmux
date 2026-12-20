@@ -9,6 +9,7 @@ use vmux_ecs::Active;
 use vmux_ecs::agent::AgentRequestAppExt;
 use vmux_ecs::event::team::TeamProfileForm;
 use vmux_ecs::page::HostedUiPlugin;
+pub use vmux_ecs::profile::ProfileSwitchRequested;
 use vmux_ecs::profile::{ProfileId, SessionEnvironment};
 use vmux_ecs::team::{Profile, Tester, User};
 
@@ -32,11 +33,6 @@ impl Plugin for TeamPlugin {
         .add_agent_request::<AgentRenameProfile>()
         .add_systems(Startup, spawn_user_profile);
     }
-}
-
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct ProfileSwitchRequested {
-    pub profile_id: String,
 }
 
 #[vmux_api::agent]

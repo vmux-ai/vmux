@@ -3,8 +3,8 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::store::StoreAppExt;
-use vmux_history::LastActivatedAt;
 
 use super::{Pane, PaneSplit};
 use crate::stack::Stack;

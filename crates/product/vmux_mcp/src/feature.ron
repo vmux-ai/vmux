@@ -1,4 +1,64 @@
 (
+    tools: [
+        (
+            name: "vmux_list_tools",
+            description: "List available Vmux tools with compact one-line summaries (no full schemas). Filter optionally by group or search query, then call vmux_describe_tools for schemas before invoking.",
+            disclosure: eager,
+            group: Some("meta"),
+            input_schema: (
+                type: Object,
+                properties: {
+                    "group": (
+                        type: String,
+                        description: Some("Optional tool group filter (e.g. server or feature group name)."),
+                    ),
+                    "query": (
+                        type: String,
+                        description: Some("Optional case-insensitive substring filter matching tool name, group, or description."),
+                    ),
+                },
+            ),
+        ),
+        (
+            name: "vmux_describe_tools",
+            description: "Return full descriptions and JSON inputSchema definitions for specific Vmux tool names returned by vmux_list_tools.",
+            disclosure: eager,
+            group: Some("meta"),
+            input_schema: (
+                type: Object,
+                required: ["names"],
+                properties: {
+                    "names": (
+                        type: Array,
+                        items: (type: String),
+                        min_items: Some(1),
+                        description: Some("Tool names to inspect."),
+                    ),
+                },
+            ),
+        ),
+        (
+            name: "vmux_call_tool",
+            description: "Invoke any Vmux tool by name with its JSON arguments. Use vmux_list_tools and vmux_describe_tools first to discover tool names and required parameters.",
+            disclosure: eager,
+            group: Some("meta"),
+            input_schema: (
+                type: Object,
+                required: ["name"],
+                properties: {
+                    "name": (
+                        type: String,
+                        description: Some("Name of the Vmux tool to invoke."),
+                    ),
+                    "arguments": (
+                        type: Object,
+                        additional_properties: true,
+                        description: Some("JSON object of arguments for the target tool."),
+                    ),
+                },
+            ),
+        ),
+    ],
     cli: Some((
         commands: [
             (

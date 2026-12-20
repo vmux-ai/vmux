@@ -12,8 +12,8 @@ use bevy_cef::prelude::HostWindow;
 use vmux_ecs::{
     Active, EffectiveStartupUrl, PageOpenRequest, PageOpenSet, PageOpenTarget, PendingPrompt,
 };
+use vmux_ecs::{CreatedAt, LastActivatedAt};
 use vmux_flex::prelude::*;
-use vmux_history::{CreatedAt, LastActivatedAt};
 
 use super::WindowShellSet;
 

@@ -1,7 +1,7 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata};
-use vmux_history::LastActivatedAt;
 
 use crate::active_pane::{ActiveStack, ProfileId};
 use crate::host::command::LayoutRequestSet;

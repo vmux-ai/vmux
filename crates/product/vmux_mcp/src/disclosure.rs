@@ -6,11 +6,14 @@ use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
-use vmux_feature::manifest::ToolDisclosure;
-use vmux_tool::{ExternalListOutcome, McpGateway, ToolCatalog, ToolCatalogRequest, ToolDefinition};
+use vmux_feature::manifest::{FeatureManifestOps, ToolDisclosure};
+use vmux_tool::{
+    AsyncToolExecution, ExternalListOutcome, McpGateway, ToolCatalog, ToolCatalogRequest,
+    ToolDefinition,
+};
 
 use crate::bridge::AgentBridge;
-use crate::protocol::{McpConfig, McpExecution, McpRequestId, McpSet};
+use crate::protocol::{McpConfig, McpRequestId, McpSet};
 
 #[cfg(test)]
 mod tests;
@@ -67,64 +70,39 @@ impl DisclosureCatalog<'_, '_> {
     pub(crate) fn compact_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
         let mut tools = Vec::new();
         for definition in definitions {
-            if definition.disclosure == ToolDisclosure::Eager {
+            if definition.disclosure == ToolDisclosure::Eager && definition.group != "meta" {
                 tools.push(definition.clone());
             }
         }
-        tools.extend(Self::meta_tools());
+        tools.extend(Self::meta_tools(definitions));
         tools
     }
 
-    pub(crate) fn meta_tools() -> Vec<ToolDefinition> {
-        vec![
-            Self::meta_tool(
-                ToolDisclosureMode::LIST_TOOLS,
-                "List available Vmux tools with compact one-line summaries (no full schemas). Filter optionally by group or search query, then call vmux_describe_tools for schemas before invoking.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "group": { "type": "string", "description": "Optional tool group filter (e.g. browser, layout, terminal, editor, git, space, bookmark, container, simulator, knowledge, session, workflows, settings, vault, inspect)." },
-                        "query": { "type": "string", "description": "Optional case-insensitive substring filter matching tool name, group, or description." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            Self::meta_tool(
-                ToolDisclosureMode::DESCRIBE_TOOLS,
-                "Return full descriptions and JSON inputSchema definitions for specific Vmux tool names returned by vmux_list_tools.",
-                json!({
-                    "type": "object",
-                    "required": ["names"],
-                    "properties": {
-                        "names": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Tool names to inspect." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            Self::meta_tool(
-                ToolDisclosureMode::CALL_TOOL,
-                "Invoke any Vmux tool by name with its JSON arguments. Use vmux_list_tools and vmux_describe_tools first to discover tool names and required parameters.",
-                json!({
-                    "type": "object",
-                    "required": ["name"],
-                    "properties": {
-                        "name": { "type": "string", "description": "Name of the Vmux tool to invoke." },
-                        "arguments": { "type": "object", "description": "JSON object of arguments for the target tool.", "additionalProperties": true }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-        ]
-    }
-
-    fn meta_tool(name: &str, description: &str, schema: Value) -> ToolDefinition {
-        ToolDefinition {
-            name: name.to_string(),
-            description: description.to_string(),
-            input_schema: JsonSchema::try_from(schema).expect("valid meta-tool schema"),
-            disclosure: ToolDisclosure::Eager,
-            group: "meta".to_string(),
-        }
+    pub(crate) fn meta_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
+        let groups: BTreeSet<&str> = definitions
+            .iter()
+            .map(|definition| definition.group.trim())
+            .filter(|group| !group.is_empty() && *group != "meta")
+            .collect();
+        let group_description = (!groups.is_empty()).then(|| {
+            let list = groups.into_iter().collect::<Vec<_>>().join(", ");
+            format!("Optional tool group filter (e.g. {list}).")
+        });
+        FeatureManifestOps::of::<crate::Feature>()
+            .tools
+            .iter()
+            .map(|tool| {
+                let mut definition = ToolDefinition::from(tool);
+                if definition.name == ToolDisclosureMode::LIST_TOOLS
+                    && let Some(description) = &group_description
+                {
+                    definition
+                        .input_schema
+                        .set_property_description("group", description.clone());
+                }
+                definition
+            })
+            .collect()
     }
 }
 
@@ -270,15 +248,15 @@ impl DescribeToolsQuery {
     }
 }
 
-struct DescribeToolsRenderer<'a> {
-    query: &'a DescribeToolsQuery,
-    definitions: &'a [ToolDefinition],
-    external: &'a ExternalListOutcome,
+struct DescribeToolsRenderer {
+    query: DescribeToolsQuery,
+    definitions: Vec<ToolDefinition>,
+    external: ExternalListOutcome,
 }
 
-impl DescribeToolsRenderer<'_> {
+impl DescribeToolsRenderer {
     fn render(&self) -> Result<Value, String> {
-        let meta = DisclosureCatalog::meta_tools();
+        let meta = DisclosureCatalog::meta_tools(&self.definitions);
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         let mut missing = Vec::new();
@@ -353,7 +331,7 @@ impl ExternalCatalog<'_> {
         let mut definitions = Vec::with_capacity(self.0.tools.len());
         for tool in &self.0.tools {
             let schema = JsonSchema::try_from(tool.input_schema.clone())
-                .unwrap_or_else(|_| JsonSchema::try_from(json!({"type": "object"})).unwrap());
+                .unwrap_or_else(|_| JsonSchema::object());
             definitions.push(ToolDefinition {
                 name: tool.name.clone(),
                 description: tool.description.clone(),
@@ -430,7 +408,7 @@ fn start_discovery_list(
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<ListToolsQuery>()
-            .insert(McpExecution::new(async move {
+            .insert(AsyncToolExecution::new(async move {
                 let mut definitions = if external_only {
                     Vec::new()
                 } else {
@@ -438,6 +416,7 @@ fn start_discovery_list(
                         .merge_live_commands(definitions)
                         .await?
                 };
+                definitions.retain(|definition| definition.group != "meta");
                 let external = if let Some(gateway) = gateway {
                     tokio::task::spawn_blocking(move || gateway.list_tools(group_filter))
                         .await
@@ -487,7 +466,7 @@ fn start_discovery_describe(
             .remove::<ToolCatalogRequest>()
             .remove::<ToolCatalog>()
             .remove::<DescribeToolsQuery>()
-            .insert(McpExecution::new(async move {
+            .insert(AsyncToolExecution::new(async move {
                 let definitions = if external_only || !needs_builtin {
                     Vec::new()
                 } else {
@@ -505,9 +484,9 @@ fn start_discovery_describe(
                     ExternalListOutcome::default()
                 };
                 DescribeToolsRenderer {
-                    query: &query,
-                    definitions: &definitions,
-                    external: &external,
+                    query,
+                    definitions,
+                    external,
                 }
                 .render()
             }));

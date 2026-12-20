@@ -1,9 +1,9 @@
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
+use vmux_ecs::{CreatedAt, LastActivatedAt};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
-use vmux_history::{CreatedAt, LastActivatedAt};
 
 use crate::TerminalLayoutSpawnRequest;
 use crate::host::zoom::{PaneZoomAnimation, PaneZoomTransition};

@@ -102,7 +102,6 @@ daemon = [
     "vmux_profile?/logging",
     "dep:vmux_acp",
     "dep:vmux_service",
-    "dep:vmux_transport",
     "vmux_acp/service",
 ]
 tool = ["layout-runtime", "dep:vmux_tool"]
@@ -246,7 +245,6 @@ tokio = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", optional = true }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", optional = true }
-vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", optional = true }
 
 [dev-dependencies]
 bevy_ecs.workspace = true

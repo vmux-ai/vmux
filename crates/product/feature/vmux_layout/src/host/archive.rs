@@ -1,6 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_command::CommandRuntimePlugin;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::{
@@ -9,7 +10,6 @@ use vmux_ecs::{
 };
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_history::LastActivatedAt;
 
 use super::command::LayoutRequestSet;
 use crate::TabLayoutSpawnRequest;

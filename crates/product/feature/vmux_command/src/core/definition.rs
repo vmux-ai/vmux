@@ -85,6 +85,7 @@ pub struct CommandDefinition {
     pub aliases: Vec<String>,
     pub label: String,
     pub group: String,
+    pub group_message_ids: Vec<String>,
     pub accelerator: Option<String>,
     pub hidden: bool,
     pub native_menu: bool,

@@ -2,6 +2,7 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::{ClosingWindow, PrimaryWindow};
 use moonshine_save::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageMetadataCatalog, PagePlacementCatalog};
 use vmux_ecs::store::StoreAppExt;
 pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
@@ -9,7 +10,6 @@ use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 pub use crate::active_pane::FocusedStack;
 use crate::presentation::{Projection, Retiring, Transition};

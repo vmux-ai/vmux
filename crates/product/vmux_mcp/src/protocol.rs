@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_tool::{
-    ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolDispatchError, ToolDispatchFlush,
-    ToolDispatchSet, ToolInvocation, ToolQuery, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet,
-    UnclaimedToolInvocation,
+    AsyncToolExecution, ToolCall, ToolCatalog, ToolCatalogRequest, ToolCommand, ToolCommandOutput,
+    ToolDispatchError, ToolDispatchFlush, ToolDispatchSet, ToolExecutionContext, ToolInvocation,
+    ToolQuery, ToolRegistryPlugin, ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
 
 use crate::bridge::AgentBridge;
@@ -19,7 +19,10 @@ pub(crate) use crate::request::{
     McpConfig, McpInput, McpMethod, McpOutput, McpParams, McpProtocolError, McpRequestId,
     McpRequestSequence, McpResult, McpRouted, McpRuntime, McpTask, RequestRouter, WakeGuard,
 };
-pub use crate::request::{McpExecution, McpFuture, McpRequest};
+pub use vmux_tool::{
+    AsyncToolExecution as McpExecution, ToolExecutionContext as McpRequest,
+    ToolExecutionFuture as McpFuture,
+};
 
 pub struct McpResponse;
 
@@ -37,13 +40,7 @@ impl McpResponse {
     }
 
     pub fn command_result(result: AgentCommandResult) -> Result<Value, String> {
-        match result {
-            AgentCommandResult::Ok => Ok(json!({ "content": [{"type": "text", "text": "ok"}] })),
-            AgentCommandResult::Text(text) => {
-                Ok(json!({ "content": [{"type": "text", "text": text}] }))
-            }
-            AgentCommandResult::Error(message) => Err(message),
-        }
+        Value::try_from(ToolCommandOutput(result))
     }
 
     pub fn query_response(response: ServiceMessage) -> Value {
@@ -151,7 +148,7 @@ type PendingRequests<'w, 's> = Query<
         &'static McpParams,
         &'static McpRequestSequence,
     ),
-    (With<McpRequest>, Without<McpRouted>),
+    (With<ToolExecutionContext>, Without<McpRouted>),
 >;
 
 fn receive_requests(
@@ -175,7 +172,7 @@ fn receive_requests(
         let sequence = server.next_request_sequence;
         server.next_request_sequence += 1;
         commands.spawn((
-            McpRequest {
+            ToolExecutionContext {
                 run_block_timeout: config.run_block_timeout,
                 profile: config.profile.clone(),
             },
@@ -304,7 +301,7 @@ fn finish_unclaimed_tools(
             Without<ToolCommand>,
             Without<ToolQuery>,
             Without<ToolDispatchError>,
-            Without<McpExecution>,
+            Without<AsyncToolExecution>,
         ),
     >,
 ) {
@@ -337,7 +334,7 @@ fn start_list_tools(
         let external_only = config.as_ref().is_some_and(|cfg| cfg.external_only);
         if *mode == ToolDisclosureMode::Compact {
             let tools = if external_only {
-                crate::disclosure::DisclosureCatalog::meta_tools()
+                crate::disclosure::DisclosureCatalog::meta_tools(&[])
             } else {
                 crate::disclosure::DisclosureCatalog::compact_tools(&request.0)
             };
@@ -357,13 +354,15 @@ fn start_list_tools(
             .remove::<ToolCatalog>()
             .insert((
                 ListToolsResponse,
-                McpExecution::new(async move {
+                AsyncToolExecution::new(async move {
                     let mut definitions = if external_only {
                         Vec::new()
                     } else {
-                        AgentBridge(profile)
+                        let mut merged = AgentBridge(profile)
                             .merge_live_commands(definitions)
-                            .await?
+                            .await?;
+                        merged.retain(|definition| definition.group != "meta");
+                        merged
                     };
                     if let Some(gateway) = gateway {
                         let external =
@@ -381,57 +380,62 @@ fn start_list_tools(
 fn start_tool_commands(
     mut commands: Commands,
     requests: Query<
-        (Entity, &McpRequest, Option<&ProcessAnchor>, &ToolCommand),
+        (
+            Entity,
+            &ToolExecutionContext,
+            Option<&ProcessAnchor>,
+            &ToolCommand,
+        ),
         (Added<ToolCommand>, With<McpRequestId>),
     >,
 ) {
-    for (entity, mcp_request, anchor, result) in &requests {
+    for (entity, execution_context, anchor, result) in &requests {
         let mut request = commands.entity(entity);
-        request
-            .remove::<ToolInvocation>()
-            .remove::<ToolCall>()
-            .remove::<ToolCommand>();
-        let command = match result.0.clone() {
-            Ok(command) => command,
+        request.remove::<(ToolInvocation, ToolCall, ToolCommand)>();
+        match result.0.clone() {
+            Ok(command) => {
+                request.insert(AsyncToolExecution::new(
+                    AgentBridge(execution_context.profile.clone())
+                        .command(command, anchor.map(|anchor| anchor.0)),
+                ));
+            }
             Err(message) => {
                 request.insert(McpResult(Err(message)));
-                continue;
             }
-        };
-        request.insert(McpExecution::new(
-            AgentBridge(mcp_request.profile.clone())
-                .command(command, anchor.map(|anchor| anchor.0)),
-        ));
+        }
     }
 }
 
 fn start_tool_queries(
     mut commands: Commands,
-    requests: Query<(Entity, &McpRequest, &ToolQuery), (Added<ToolQuery>, With<McpRequestId>)>,
+    requests: Query<
+        (Entity, &ToolExecutionContext, &ToolQuery),
+        (Added<ToolQuery>, With<McpRequestId>),
+    >,
 ) {
-    for (entity, mcp_request, result) in &requests {
+    for (entity, execution_context, result) in &requests {
         let mut request = commands.entity(entity);
-        request
-            .remove::<ToolInvocation>()
-            .remove::<ToolCall>()
-            .remove::<ToolQuery>();
-        let query = match result.0.clone() {
-            Ok(query) => query,
+        request.remove::<(ToolInvocation, ToolCall, ToolQuery)>();
+        match result.0.clone() {
+            Ok(query) => {
+                request.insert(AsyncToolExecution::new(
+                    AgentBridge(execution_context.profile.clone()).query(query),
+                ));
+            }
             Err(message) => {
                 request.insert(McpResult(Err(message)));
-                continue;
             }
-        };
-        request.insert(McpExecution::new(
-            AgentBridge(mcp_request.profile.clone()).query(query),
-        ));
+        }
     }
 }
 
 fn start_tasks(
     runtimes: Query<&McpRuntime>,
     wake: Res<vmux_ecs::cli::CliWake>,
-    mut pending: Query<(Entity, &mut McpExecution), (Added<McpExecution>, With<McpRequestId>)>,
+    mut pending: Query<
+        (Entity, &mut AsyncToolExecution),
+        (Added<AsyncToolExecution>, With<McpRequestId>),
+    >,
     mut commands: Commands,
 ) {
     let Ok(runtime) = runtimes.single() else {
@@ -452,7 +456,7 @@ fn start_tasks(
         }));
         commands
             .entity(entity)
-            .remove::<McpExecution>()
+            .remove::<AsyncToolExecution>()
             .insert(McpTask(receiver));
     }
 }

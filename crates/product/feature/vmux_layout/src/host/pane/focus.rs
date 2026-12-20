@@ -3,8 +3,8 @@ use bevy::prelude::*;
 use bevy::window::Window;
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
+use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use super::{FocusRequest, Pane, PaneDrag, PaneSplit};
 use crate::{

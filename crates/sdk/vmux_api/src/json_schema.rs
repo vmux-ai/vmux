@@ -89,6 +89,12 @@ impl JsonSchema {
         self
     }
 
+    pub fn set_property_description(&mut self, name: &str, description: impl Into<String>) {
+        if let Some(property) = self.properties.get_mut(name) {
+            property.description = Some(description.into());
+        }
+    }
+
     pub fn to_json(&self) -> Value {
         JsonSchemaSerializer(self).to_value()
     }

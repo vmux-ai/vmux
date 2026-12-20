@@ -7,8 +7,8 @@ use crate::pane::{Pane, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
+use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::{FlexDirection, Node};
-use vmux_history::LastActivatedAt;
 
 use bevy::ecs::message::Messages;
 

@@ -2,8 +2,10 @@ use std::collections::HashMap;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_command::ResolvedLocale;
-use vmux_command::{BindCommands, CommandDefinition, CommandDefinitionOps, CommandShortcutsOps};
+use vmux_command::{
+    BindCommands, CommandDefinition, CommandDefinitionOps, CommandGroupId, CommandShortcutsOps,
+    ResolvedLocale,
+};
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
 use vmux_ui::i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
@@ -22,38 +24,11 @@ impl Plugin for OsMenuEntriesPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct LocalizedSubmenu(&'static str);
+pub(super) struct LocalizedSubmenu(String);
 
 struct MenuLabels<'a>(&'a OsMenuState);
 
 impl MenuLabels<'_> {
-    fn message_id(title: &str, locale: &Locale) -> Option<&'static str> {
-        let english = Locale::from(DEFAULT_LOCALE);
-        [
-            "menu-scene",
-            "menu-layout",
-            "menu-terminal",
-            "menu-browser",
-            "menu-service",
-            "menu-bookmark",
-            "menu-edit",
-            "command-group-interactive-mode",
-            "command-group-window",
-            "command-group-tab",
-            "command-group-pane",
-            "command-group-stack",
-            "command-group-space",
-            "command-group-navigation",
-            "command-group-open",
-            "command-group-view",
-            "command-group-bar",
-        ]
-        .into_iter()
-        .find(|message_id| {
-            title == locale.translate(message_id) || title == english.translate(message_id)
-        })
-    }
-
     fn close_product_label(&self) -> String {
         self.0.locale.translate_with(
             "menu-close-product",
@@ -140,7 +115,7 @@ impl MenuSpawner<'_, '_> {
             }
             let mut parent = bar;
             let mut has_group = false;
-            for segment in definition.group.split(" > ") {
+            for (index, segment) in definition.group.split(" > ").enumerate() {
                 if segment.is_empty() {
                     continue;
                 }
@@ -149,8 +124,15 @@ impl MenuSpawner<'_, '_> {
                 parent = if let Some(&existing) = submenus.get(&key) {
                     existing
                 } else {
-                    let message_id = MenuLabels::message_id(segment, english);
+                    let message_id = CommandGroupId::resolve(
+                        index,
+                        segment,
+                        &definition.group_message_ids,
+                        english,
+                    )
+                    .map(|id| id.0);
                     let title = message_id
+                        .as_deref()
                         .map(|id| state.locale.translate(id))
                         .unwrap_or_else(|| segment.to_string());
                     let entity = self
@@ -199,7 +181,7 @@ fn setup(
     spawner.spawn_command_menus(bar, &state, &definitions, &english);
     spawner.commands.spawn((
         Submenu::standard_edit(state.locale.translate("menu-edit")),
-        LocalizedSubmenu("menu-edit"),
+        LocalizedSubmenu("menu-edit".to_string()),
         ChildOf(bar),
     ));
 }
@@ -229,7 +211,7 @@ fn sync_locale(
     state.locale = resolved.0.clone();
     let labels = MenuLabels(&state);
     for (mut submenu, localized) in &mut submenus {
-        submenu.title = state.locale.translate(localized.0);
+        submenu.title = state.locale.translate(&localized.0);
     }
     let close_label = labels.close_product_label();
     for mut entry in &mut close_entries {

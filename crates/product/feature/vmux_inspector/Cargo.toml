@@ -32,7 +32,6 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-featur
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "manifest"] }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
-vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro" }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 

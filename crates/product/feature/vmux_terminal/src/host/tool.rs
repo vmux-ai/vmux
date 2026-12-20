@@ -4,13 +4,13 @@ use serde_json::json;
 use vmux_api::protocol::{AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_ecs::{HostShell, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_mcp::protocol::{McpExecution, McpRequest};
 
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet, CompletedCliTool,
-    ToolCommand, ToolDispatchSet, ToolQuery,
+    AddedTool, AsyncToolExecution, CliRenderedOutput, CliToolCompleted, CliToolRequest, CliToolSet,
+    CompletedCliTool, ToolCommand, ToolDispatchSet, ToolExecutionContext, ToolQuery,
 };
 
+use super::host_quote::HostQuote;
 use super::{AgentRun, AgentRunWithPlacementOverride, AgentTerminalSend, PlacementMode};
 use crate::driver::BlockingRun;
 use vmux_ecs::AgentPaneDirection;
@@ -121,7 +121,7 @@ fn run(
         ),
         Added<Run>,
     >,
-    protocol_requests: Query<&McpRequest>,
+    protocol_requests: Query<&ToolExecutionContext>,
 ) {
     for (entity, name, anchor, host_shell, args) in &requests {
         let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
@@ -133,7 +133,7 @@ fn run(
             }
             if let Some(interpreter) = args.shell.as_ref().filter(|value| !value.trim().is_empty())
             {
-                command = vmux_mcp::host_quote::HostQuote::handing_to(
+                command = HostQuote::handing_to(
                     host_shell.map_or("", |shell| shell.0.as_str()),
                     interpreter,
                     &command,
@@ -169,7 +169,7 @@ fn run(
                 if let Ok(request) = protocol_requests.get(entity) {
                     commands
                         .entity(entity)
-                        .insert(McpExecution::new(BlockingRun::execute(
+                        .insert(AsyncToolExecution::new(BlockingRun::execute(
                             run,
                             placement_override,
                             request.run_block_timeout,

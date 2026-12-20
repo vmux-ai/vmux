@@ -144,7 +144,11 @@ impl McpHarness {
         let mut app = App::new();
         app.insert_resource(mode)
             .insert_resource(CliWake::current())
-            .add_plugins((McpPlugin, SampleToolPlugin));
+            .add_plugins((
+                FeaturePlugin::<crate::Feature>::default(),
+                McpPlugin,
+                SampleToolPlugin,
+            ));
         app.world_mut().spawn((
             Name::new("Test MCP runtime"),
             McpRuntime(runtime.handle().clone()),
@@ -323,6 +327,19 @@ fn compact_and_full_modes_control_tools_list_output() {
             ToolDisclosureMode::DESCRIBE_TOOLS,
             ToolDisclosureMode::CALL_TOOL,
         ]
+    );
+    let list_tool = response["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == ToolDisclosureMode::LIST_TOOLS)
+        .unwrap();
+    let group_hint = list_tool["inputSchema"]["properties"]["group"]["description"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        group_hint,
+        "Optional tool group filter (e.g. browser, command, simulator, terminal)."
     );
 
     let mut full = McpHarness::new(ToolDisclosureMode::Full, McpHarness::default_config());

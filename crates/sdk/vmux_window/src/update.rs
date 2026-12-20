@@ -4,6 +4,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+pub use vmux_ecs::CheckUpdatesRequest;
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
@@ -123,12 +124,6 @@ impl Default for UpdatePolicy {
             auto_check: true,
         }
     }
-}
-
-#[derive(Message, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CheckUpdatesRequest {
-    pub force: bool,
-    pub channel: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
