@@ -162,7 +162,7 @@ impl<'a> LiveProgressSummary<'a> {
             out.push_str(&format!("{sep}{text}"));
         }
         if include_elapsed && let Some(dur) = self.active_elapsed {
-            let elapsed = DurationFormat(dur).elapsed();
+            let elapsed = DurationFormat::elapsed(DurationFormat(dur));
             out.push_str(&format!("  {}", theme.muted(&elapsed)));
         }
         out
