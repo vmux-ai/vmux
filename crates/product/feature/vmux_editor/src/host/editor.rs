@@ -11,6 +11,7 @@ use crate::host::viewport::FileViewport;
 #[derive(Component, Clone, Debug)]
 #[require(
     vmux_ecs::FileUiStateUpdates,
+    vmux_ecs::page::HandlesPaneFontZoom,
     super::address::AddressSource,
     FileDocumentRevision,
     crate::host::panel::FilePanel,

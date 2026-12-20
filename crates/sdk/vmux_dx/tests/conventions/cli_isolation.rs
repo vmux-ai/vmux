@@ -9,6 +9,7 @@ use super::Workspace;
 const ALLOWED_DRIVER_ENVELOPE_AGENT_TYPES: &[&str] = &[
     "AgentCommandResult",
     "AgentImage",
+    "AgentQueryResult",
     "AgentRequest",
     "AgentRequestId",
     "AGENT_REQUEST_TIMEOUT",
@@ -180,7 +181,7 @@ fn cli_isolation_rejects_regressions_and_allows_generic_cli_code() {
 
     let driver_envelope = syn::parse_file(
         r#"
-        use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentRequest, AgentRequestId};
+        use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentQueryResult, AgentRequest, AgentRequestId};
         "#,
     )
     .unwrap();

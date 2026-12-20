@@ -8,10 +8,10 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::Window;
 use bevy_cef::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageEmbedSet;
 use vmux_ecs::{Active, EffectiveStartupUrl, Order};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use super::{Main, MainColumn, VmuxWindow, WindowFocusSet, WindowShellSet};
 

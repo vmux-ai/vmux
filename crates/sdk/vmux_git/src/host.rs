@@ -25,7 +25,7 @@ pub use repository_provision::{
 };
 pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
 pub use status::{FileGit, FileGitOps};
-use vmux_ecs::{JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
+use vmux_ecs::{CheckUpdatesRequest, JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoCacheOps};
 
@@ -57,7 +57,7 @@ impl Plugin for GitHostPlugin {
         app.add_plugins(FeaturePlugin::<crate::Feature>::default())
             .init_resource::<GitRuntime>()
             .add_observer(normalize)
-            .add_message::<GitCheckForUpdatesRequest>()
+            .add_message::<CheckUpdatesRequest>()
             .add_message::<PageOpenRequest>()
             .add_plugins(UiPlugin::events::<(
                 GitConfigEditRequest,
@@ -121,9 +121,6 @@ enum GitUpdateSet {
     Jobs,
 }
 
-#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GitCheckForUpdatesRequest;
-
 fn config_edit_request(
     trigger: On<UiEvent<GitConfigEditRequest>>,
     child_of: Query<&ChildOf>,
@@ -179,9 +176,9 @@ fn poll_config_edits(
 
 fn update_check_request(
     _trigger: On<UiEvent<GitUpdateCheckRequest>>,
-    mut requests: MessageWriter<GitCheckForUpdatesRequest>,
+    mut requests: MessageWriter<CheckUpdatesRequest>,
 ) {
-    requests.write(GitCheckForUpdatesRequest);
+    requests.write(CheckUpdatesRequest::default());
 }
 
 #[cfg(test)]

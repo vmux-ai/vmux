@@ -28,7 +28,6 @@ app = [
     "dep:vmux_git",
     "dep:vmux_page",
     "dep:vmux_path",
-    "dep:vmux_runner",
     "dep:vmux_tool",
     "dep:vmux_ui",
     "vmux_ecs/host",
@@ -76,7 +75,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 ignore = "0.4"
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
-vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
 [target.'cfg(unix)'.dependencies]

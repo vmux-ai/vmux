@@ -19,7 +19,7 @@ host = ["vmux_feature/page",
     "dep:vmux_page", "dep:vmux_path", "dep:vmux_ui", "dep:vmux_session", "dep:vmux_git",
     "dep:bevy", "dep:bevy_asset", "dep:bevy_cef", "dep:libc",
     "dep:raw-window-handle", "dep:vmux_window", "dep:ron", "dep:sha2", "dep:uuid",
-    "dep:vmux_history", "dep:vmux_input", "dep:vmux_tool", "dep:vmux_annotation",
+    "dep:vmux_input", "dep:vmux_tool", "dep:vmux_annotation",
     "dep:dioxus", "dep:qrcode",
     "dep:tempfile",
 ]
@@ -65,7 +65,6 @@ ron = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 uuid = { workspace = true, optional = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
-vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
 vmux_input = { version = "=0.0.35", path = "../vmux_input", optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", default-features = false, features = ["app"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }

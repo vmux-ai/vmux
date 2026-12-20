@@ -7,10 +7,10 @@ use bevy::{
     prelude::*,
 };
 use moonshine_save::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use crate::{
     active_pane::FocusedStack,

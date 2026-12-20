@@ -47,6 +47,9 @@ impl Plugin for CapturePlugin {
             )
             .add_systems(Update, forward_screenshot_responses.after(ScreenshotSet));
 
+        #[cfg(all(feature = "recording", feature = "tray"))]
+        app.add_plugins(crate::capture_tray::RecordingTrayPlugin);
+
         #[cfg(feature = "recording")]
         app.add_plugins(RecordingPlugin)
             .add_message::<RecordStartRequest>()

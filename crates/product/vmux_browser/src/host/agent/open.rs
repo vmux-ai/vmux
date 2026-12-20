@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use vmux_api::browser::{AgentOpenBrowser, OpenExternalBrowserRequest, Url};
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
     CommandOrigin,
@@ -10,7 +11,6 @@ use vmux_ecs::agent::{
 use vmux_ecs::browser::BrowserOpenRequest;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent, UiIpcEventPlugin};
 use vmux_flex::prelude::ComputedNode;
-use vmux_history::LastActivatedAt;
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::stack::{FocusedStack, Stack};
 

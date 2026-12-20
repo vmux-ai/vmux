@@ -1,6 +1,6 @@
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessPresentationRequest};
-use vmux_history::LastActivatedAt;
 use vmux_layout::placement::{
     PlaceStackRequest, PlacementCommitSet, PlacementPlugin, PlacementStarting, StackPlaced,
 };

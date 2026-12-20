@@ -3,8 +3,8 @@ use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::open_target::{PaneOpenMode, PaneTarget};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, TimestampPlugin};
-use vmux_history::LastActivatedAt;
 
 use super::super::{
     OpenRequest, Pane, PaneHierarchy, PaneSplitDirection, PaneStacks, PaneTree, PendingCursorWarp,

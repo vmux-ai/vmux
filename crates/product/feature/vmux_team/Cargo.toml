@@ -19,7 +19,6 @@ host = [
     "dep:uuid",
     "dep:serde_json",
     "dep:vmux_ecs",
-    "dep:vmux_command",
     "dep:vmux_layout",
     "dep:vmux_session",
     "dep:vmux_tool",
@@ -44,7 +43,6 @@ vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true 
 uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"], optional = true }
-vmux_command = { version = "=0.0.35", path = "../vmux_command", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_session = { version = "=0.0.35", path = "../vmux_session", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }

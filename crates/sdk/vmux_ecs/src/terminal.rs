@@ -5,6 +5,7 @@ use bevy_reflect::Reflect;
 pub type TerminalUiStateUpdates = super::UiState<crate::event::TerminalUiState>;
 
 #[derive(Component)]
+#[require(crate::event::HandlesPaneFontZoom, crate::event::HandlesPaneRestart)]
 #[cfg_attr(feature = "ui", require(TerminalUiStateUpdates))]
 pub struct Terminal;
 

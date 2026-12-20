@@ -15,3 +15,5 @@ pub mod quic;
 pub mod service;
 #[cfg(all(host, feature = "service"))]
 pub mod service_peer;
+#[cfg(all(host, feature = "service"))]
+pub mod service_rpc;

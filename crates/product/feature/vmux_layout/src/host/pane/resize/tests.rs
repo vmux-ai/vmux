@@ -3,7 +3,7 @@ use crate::{stack::Stack, tab::Tab};
 use bevy::{ecs::message::Messages, window::SystemCursorIcon};
 use bevy_cef::prelude::HostWindow;
 use vmux_api::open_target::PaneDirection;
-use vmux_history::LastActivatedAt;
+use vmux_ecs::LastActivatedAt;
 
 fn spawn_pane(app: &mut App, parent: Entity, flex_grow: f32, activated_at: i64) -> Entity {
     let pane = app

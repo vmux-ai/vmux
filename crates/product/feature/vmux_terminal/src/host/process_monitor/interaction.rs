@@ -6,9 +6,9 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
 };
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiEvent;
 use vmux_ecs::service::ServiceRequest;
-use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{ActiveTabParam, CloseStackRequest, LayoutFocus, Stack};
 
 use super::process::ServiceProcess;

@@ -7,7 +7,7 @@ use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
-use vmux_history::LastActivatedAt;
+use vmux_ecs::LastActivatedAt;
 
 use super::harness::ApplyHarness;
 

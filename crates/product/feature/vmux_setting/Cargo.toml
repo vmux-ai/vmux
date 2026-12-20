@@ -15,8 +15,6 @@ host = [
     "vmux_command/host",
     "vmux_feature/page-binding",
     "dep:bevy_window",
-    "dep:vmux_flex",
-    "dep:vmux_history",
     "dep:vmux_page",
     "dep:vmux_tool",
 ]
@@ -42,8 +40,6 @@ ron = { workspace = true }
 tracing = "0.1"
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
-vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
-vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]

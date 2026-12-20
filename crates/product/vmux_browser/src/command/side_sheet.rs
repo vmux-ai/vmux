@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
-use vmux_history::LastActivatedAt;
 use vmux_layout::event::{
     SideSheetProjectOpenRequest, SideSheetProjectPageOpenRequest, SideSheetResizeEvent,
     SideSheetSectionRequest, SideSheetStackActivateRequest, SideSheetStackCloseRequest,

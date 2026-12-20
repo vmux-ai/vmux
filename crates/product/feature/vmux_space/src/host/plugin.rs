@@ -4,6 +4,7 @@ use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_command::CommandInvocation;
 use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
 use vmux_ecs::page::HostedUiPlugin;
@@ -14,7 +15,6 @@ use vmux_ecs::{
     Active, EffectiveStartupUrl, Order, OrderPlugin, PageOpenRequest, PageOpenTarget, RenamePlugin,
     UiStatePlugin,
 };
-use vmux_history::LastActivatedAt;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{
     CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId, SpaceOfflineMode,

@@ -3,8 +3,9 @@ use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_api::deep_link::DeepLinkIntent;
-use vmux_browser::{BridgeOrigin, OpenRequest};
-use vmux_command::{CommandBarOpenRequest, ReadCommandRequests};
+use vmux_browser::BridgeOrigin;
+use vmux_command::ReadCommandRequests;
+use vmux_ecs::event::DeepLinkReceived;
 use vmux_ecs::{JobWake, PageMetadata};
 
 use crate::ShowAllWindowsRequest;
@@ -50,7 +51,7 @@ impl Plugin for DeepLinkPlugin {
             }
             app.add_systems(Startup, attach_macos_proxy).add_systems(
                 Update,
-                (drain_macos, enqueue, ApplyDeferred, dispatch)
+                (drain_macos, enqueue, ApplyDeferred, dispatch, ApplyDeferred)
                     .chain()
                     .before(ReadCommandRequests)
                     .before(ShowAllWindowsSet),
@@ -60,7 +61,7 @@ impl Plugin for DeepLinkPlugin {
         {
             app.add_systems(
                 Update,
-                (enqueue, ApplyDeferred, dispatch)
+                (enqueue, ApplyDeferred, dispatch, ApplyDeferred)
                     .chain()
                     .before(ReadCommandRequests)
                     .before(ShowAllWindowsSet),
@@ -162,8 +163,6 @@ fn dispatch(
     splash: Query<&crate::boot_status::SplashStatus>,
     pending: Query<(Entity, &PendingDeepLink)>,
     mut show_windows: MessageWriter<ShowAllWindowsRequest>,
-    mut open_requests: MessageWriter<OpenRequest>,
-    mut command_bar: MessageWriter<CommandBarOpenRequest>,
     wake: Option<Res<JobWake>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
@@ -175,17 +174,7 @@ fn dispatch(
     }
     for (entity, PendingDeepLink(intent)) in &pending {
         show_windows.write(ShowAllWindowsRequest);
-        match intent {
-            DeepLinkIntent::RunPrompt { prompt, url, .. } => {
-                if let Some(url) = url.clone() {
-                    open_requests.write(OpenRequest::focused(Some(url)));
-                }
-                command_bar.write(CommandBarOpenRequest::query(prompt.clone()));
-            }
-            DeepLinkIntent::OpenUrl { url } | DeepLinkIntent::OpenPage { url } => {
-                open_requests.write(OpenRequest::focused(Some(url.clone())));
-            }
-        }
+        commands.trigger(DeepLinkReceived(intent.clone()));
         commands.entity(entity).despawn();
     }
     if let Some(wake) = wake {
@@ -217,11 +206,18 @@ mod tests {
         }
     }
 
+    #[derive(Resource, Default)]
+    struct CapturedDeepLinks(Vec<DeepLinkIntent>);
+
+    fn capture(trigger: On<DeepLinkReceived>, mut captured: ResMut<CapturedDeepLinks>) {
+        captured.0.push(trigger.0.clone());
+    }
+
     fn test_app() -> App {
         let mut app = App::new();
         app.add_message::<ShowAllWindowsRequest>()
-            .add_message::<OpenRequest>()
-            .add_message::<CommandBarOpenRequest>()
+            .init_resource::<CapturedDeepLinks>()
+            .add_observer(capture)
             .add_plugins(DeepLinkPlugin);
         app
     }
@@ -294,22 +290,15 @@ mod tests {
             0
         );
         assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
-        let opens: Vec<_> = app
-            .world()
-            .resource::<Messages<OpenRequest>>()
-            .iter_current_update_messages()
-            .collect();
-        assert_eq!(opens.len(), 1);
-        assert_eq!(opens[0].url.as_deref(), Some("https://vmux.ai"));
-        let bar_opens: Vec<_> = app
-            .world()
-            .resource::<Messages<CommandBarOpenRequest>>()
-            .iter_current_update_messages()
-            .collect();
-        assert_eq!(bar_opens.len(), 1);
+        let received = &app.world().resource::<CapturedDeepLinks>().0;
         assert_eq!(
-            bar_opens[0],
-            &CommandBarOpenRequest::query("Compare laptops")
+            received,
+            &vec![DeepLinkIntent::RunPrompt {
+                prompt: "Compare laptops".to_string(),
+                url: Some("https://vmux.ai".to_string()),
+                workflow: None,
+                agent: None,
+            }]
         );
     }
 
@@ -323,20 +312,7 @@ mod tests {
                 "vmux://open?url=file%3A%2F%2F%2Fetc%2Fpasswd".to_string(),
             ));
         app.update();
-        assert_eq!(
-            app.world()
-                .resource::<Messages<OpenRequest>>()
-                .iter_current_update_messages()
-                .count(),
-            0
-        );
-        assert_eq!(
-            app.world()
-                .resource::<Messages<CommandBarOpenRequest>>()
-                .iter_current_update_messages()
-                .count(),
-            0
-        );
+        assert!(app.world().resource::<CapturedDeepLinks>().0.is_empty());
     }
 
     #[test]
@@ -454,13 +430,7 @@ mod tests {
         });
         app.update();
         assert_eq!(wakes.0.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            app.world()
-                .resource::<Messages<CommandBarOpenRequest>>()
-                .iter_current_update_messages()
-                .count(),
-            0
-        );
+        assert!(app.world().resource::<CapturedDeepLinks>().0.is_empty());
 
         app.world_mut().trigger(Receive {
             webview: trusted,
@@ -471,12 +441,15 @@ mod tests {
         });
         app.update();
         assert!(wakes.0.load(Ordering::SeqCst) >= 1);
-        let bar_opens: Vec<_> = app
-            .world()
-            .resource::<Messages<CommandBarOpenRequest>>()
-            .iter_current_update_messages()
-            .collect();
-        assert_eq!(bar_opens, vec![&CommandBarOpenRequest::query("Review PR")]);
+        assert_eq!(
+            app.world().resource::<CapturedDeepLinks>().0,
+            vec![DeepLinkIntent::RunPrompt {
+                prompt: "Review PR".to_string(),
+                url: None,
+                workflow: None,
+                agent: None,
+            }]
+        );
     }
 
     #[test]
@@ -489,17 +462,15 @@ mod tests {
         app.world_mut()
             .write_message(ExternalUrlOpened("vmux://vm/docker/containers".to_string()));
         app.update();
-        let opens: Vec<_> = app
-            .world()
-            .resource::<Messages<OpenRequest>>()
-            .iter_current_update_messages()
-            .cloned()
-            .collect();
         assert_eq!(
-            opens,
+            app.world().resource::<CapturedDeepLinks>().0,
             vec![
-                OpenRequest::focused(Some("vmux://debug/".to_string())),
-                OpenRequest::focused(Some("vmux://vm/docker/containers".to_string())),
+                DeepLinkIntent::OpenPage {
+                    url: "vmux://debug/".to_string(),
+                },
+                DeepLinkIntent::OpenPage {
+                    url: "vmux://vm/docker/containers".to_string(),
+                },
             ]
         );
     }

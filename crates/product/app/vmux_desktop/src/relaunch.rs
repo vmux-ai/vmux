@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 use vmux_api::service::RelaunchRequest;
+use vmux_ecs::profile::ProfileSwitchRequested;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_window::relaunch::RelaunchProcess;
 
@@ -8,6 +9,7 @@ pub struct RelaunchPlugin;
 impl Plugin for RelaunchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiIpcEventPlugin::<(RelaunchRequest,)>::default())
+            .add_message::<ProfileSwitchRequested>()
             .add_message::<RelaunchApplication>()
             .add_message::<LaunchProfile>()
             .add_observer(restart_request)
@@ -62,7 +64,7 @@ fn restart_request(
 }
 
 fn request_profile_launch(
-    mut requests: MessageReader<vmux_team::ProfileSwitchRequested>,
+    mut requests: MessageReader<ProfileSwitchRequested>,
     mut launches: MessageWriter<LaunchProfile>,
 ) {
     let Some(request) = requests.read().last() else {

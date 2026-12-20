@@ -2,8 +2,8 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::CreatedAt;
+use vmux_ecs::LastActivatedAt;
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use crate::host::command::LayoutRequestSet;
 use crate::space::Space;

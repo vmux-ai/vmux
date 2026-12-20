@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_history::LastActivatedAt;
 
 use crate::LauncherDismissRequest;
 use crate::pane::Pane;

@@ -21,7 +21,6 @@ host = [
     "dep:serde_json",
     "dep:vmux_command",
     "dep:vmux_menu",
-    "dep:vmux_page",
     "dep:vmux_tool",
     "dep:vmux_ui",
 ]
@@ -47,7 +46,6 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["p
 vmux_command = { version = "=0.0.35", path = "../vmux_command", default-features = false, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", default-features = false, features = ["headless-host", "product"] }
 vmux_menu = { version = "=0.0.35", path = "../../../sdk/vmux_menu", optional = true }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting", default-features = false }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }

@@ -7,11 +7,11 @@ use bevy_cef::core::prelude::{
 use std::time::{Duration, Instant};
 #[cfg(feature = "tray")]
 use vmux_api::protocol::ProcessId;
+#[cfg(feature = "tray")]
+use vmux_ecs::terminal::{PtyExited, Terminal};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(feature = "tray")]
 use vmux_ecs::{OperationBundle, OperationState};
-#[cfg(feature = "tray")]
-use vmux_terminal::{PtyExited, Terminal};
 #[cfg(feature = "tray")]
 use vmux_window::dialog::{
     DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult, NativeDialogPlugin,

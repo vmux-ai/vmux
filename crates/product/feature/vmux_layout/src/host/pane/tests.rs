@@ -5,10 +5,10 @@ use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use bevy::ecs::message::Messages;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis, PageSplitPreference};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 mod beside_anchor;
 mod beside_batch;

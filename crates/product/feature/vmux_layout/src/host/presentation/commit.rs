@@ -3,11 +3,11 @@ use std::collections::{HashMap, HashSet};
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use crate::PendingWebviewReveal;
 use crate::cef::Browser;

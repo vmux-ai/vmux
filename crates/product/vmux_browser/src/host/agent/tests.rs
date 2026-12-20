@@ -1,11 +1,11 @@
 use super::*;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::open_target::PaneDirection;
+use vmux_ecs::LastActivatedAt;
 #[cfg(target_os = "macos")]
 use vmux_ecs::UiEvent;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
-use vmux_history::LastActivatedAt;
 use vmux_layout::active_pane::ActiveStack;
 use vmux_layout::stack::Stack;
 

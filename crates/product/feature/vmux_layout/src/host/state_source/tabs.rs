@@ -2,9 +2,9 @@ use std::collections::HashSet;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::notify::AgentDoneUnseen;
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
-use vmux_history::LastActivatedAt;
 
 use crate::cef::Browser;
 use crate::event::{TabListState, TabRow};

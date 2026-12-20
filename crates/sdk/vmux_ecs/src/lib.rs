@@ -45,11 +45,11 @@ pub use combobox::{
 #[cfg(feature = "contracts")]
 pub use component::ProcessAnchor;
 pub use component::{
-    Active, Bookmark, BookmarkOrder, Collapsed, CollectionView, Cwd, Description,
-    EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, HostShell, JsonArguments,
-    JsonArgumentsOps, KeyboardOwner, PagePresented, Pin, RegistrationOrder, Terminal,
-    TransitionType, TuiWindow, Url, Uuid, Visit, VisitCount, VisitedUrl, WindowFullscreen,
-    WindowFullscreenSet,
+    Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
+    Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, HostShell,
+    JsonArguments, JsonArgumentsOps, KeyboardOwner, PagePresented, Pin, RegistrationOrder,
+    Terminal, TransitionType, TuiWindow, Url, Uuid, Visit, VisitCount, VisitedUrl,
+    WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "product")]
 pub use component::{PendingPrompt, PendingPromptAttachments};

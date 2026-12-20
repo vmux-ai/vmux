@@ -20,7 +20,7 @@ host = [
     "tool", "filesystem", "dep:vmux_layout", "dep:bevy", "dep:bevy_cef",
     "dep:crossbeam-channel", "dep:base64", "dep:inventory", "dep:libc", "dep:polling", "dep:ring", "dep:rkyv",
     "dep:sha2", "dep:tempfile", "dep:tungstenite", "dep:url", "dep:uuid",
-    "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_history", "dep:vmux_macro", "dep:zip",
+    "dep:vmux_artifact", "dep:vmux_browser", "dep:vmux_flex", "dep:vmux_macro", "dep:zip",
 ]
 
 [dependencies]
@@ -53,7 +53,6 @@ uuid = { workspace = true, optional = true }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", optional = true }
 vmux_browser = { version = "=0.0.35", path = "../../vmux_browser", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
-vmux_history = { version = "=0.0.35", path = "../vmux_history", optional = true }
 vmux_macro = { version = "=0.0.35", path = "../../../sdk/vmux_macro", features = ["product"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
 zip = { version = "2", default-features = false, features = ["deflate"], optional = true }

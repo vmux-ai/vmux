@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::{UpdateStage, UpdateState};
-use vmux_git::GitCheckForUpdatesRequest;
 use vmux_setting::{
     GeneralSettings, UpdateChannel,
     event::{CheckForUpdatesRequest, CurrentUpdateCheckStatus, UpdateCheckStatus},
@@ -88,11 +87,9 @@ fn sync_policy(settings: Res<GeneralSettings>, mut policy: ResMut<UpdatePolicy>)
 
 fn forward_requests(
     mut manual_requests: MessageReader<CheckForUpdatesRequest>,
-    mut git_requests: MessageReader<GitCheckForUpdatesRequest>,
     mut update_requests: MessageWriter<CheckUpdatesRequest>,
 ) {
-    let requested = manual_requests.read().count() + git_requests.read().count();
-    if requested > 0 {
+    if manual_requests.read().count() > 0 {
         update_requests.write(CheckUpdatesRequest::default());
     }
 }
@@ -217,7 +214,6 @@ mod tests {
             update_channel: UpdateChannel::Preview,
         })
         .add_message::<CheckForUpdatesRequest>()
-        .add_message::<GitCheckForUpdatesRequest>()
         .add_plugins(UpdatePlugin {
             config: UpdateConfig::new("1.0.0")
                 .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")

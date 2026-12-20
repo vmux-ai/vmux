@@ -2,13 +2,13 @@ use crate::{OpenRequest, ZoomChange, ZoomRequest};
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use bevy_cef::prelude::RequestNavigate;
-use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_history::LastActivatedAt;
+use vmux_ecs::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
+use vmux_ecs::terminal::Terminal;
+use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_layout::Browser;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
-use vmux_terminal::Terminal;
 
 #[derive(Resource, Default)]
 struct CapturedNavigateUrls(Vec<String>);
@@ -22,7 +22,6 @@ fn build_app() -> App {
         MinimalPlugins,
         vmux_ecs::PrimitivesPlugin,
         vmux_command::CommandPlugin,
-        vmux_terminal::TerminalContractPlugin,
         crate::command::CommandPlugin,
     ))
     .add_message::<PageOpenRequest>()
@@ -358,15 +357,13 @@ fn zoom_in_on_terminal_emits_font_size_increase() {
 
     app.update();
 
-    let cmds: Vec<vmux_terminal::TerminalFontSizeCommand> = app
+    let cmds: Vec<PaneFontZoomRequest> = app
         .world_mut()
-        .resource_mut::<Messages<vmux_terminal::TerminalFontSizeCommand>>()
+        .resource_mut::<Messages<PaneFontZoomRequest>>()
         .drain()
         .collect();
-    assert_eq!(
-        cmds,
-        vec![vmux_terminal::TerminalFontSizeCommand::increase()]
-    );
+    assert_eq!(cmds.len(), 1);
+    assert_eq!(cmds[0].change, PaneFontZoomChange::Increase);
 }
 
 #[test]
@@ -380,12 +377,34 @@ fn zoom_reset_on_terminal_emits_font_size_reset() {
 
     app.update();
 
-    let cmds: Vec<vmux_terminal::TerminalFontSizeCommand> = app
+    let cmds: Vec<PaneFontZoomRequest> = app
         .world_mut()
-        .resource_mut::<Messages<vmux_terminal::TerminalFontSizeCommand>>()
+        .resource_mut::<Messages<PaneFontZoomRequest>>()
         .drain()
         .collect();
-    assert_eq!(cmds, vec![vmux_terminal::TerminalFontSizeCommand::reset()]);
+    assert_eq!(cmds.len(), 1);
+    assert_eq!(cmds[0].change, PaneFontZoomChange::Reset);
+}
+
+#[test]
+fn reload_on_terminal_emits_pane_restart_request() {
+    let mut app = build_app();
+    build_focused_terminal_stack(&mut app);
+
+    app.world_mut()
+        .resource_mut::<Messages<crate::NavigationRequest>>()
+        .write(crate::NavigationRequest::focused(
+            crate::NavigationOperation::Reload,
+        ));
+
+    app.update();
+
+    let restarts: Vec<PaneRestartRequest> = app
+        .world_mut()
+        .resource_mut::<Messages<PaneRestartRequest>>()
+        .drain()
+        .collect();
+    assert_eq!(restarts.len(), 1);
 }
 
 #[test]

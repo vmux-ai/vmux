@@ -13,6 +13,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::driver::service_socket::ServiceSocketDriver;
 use crate::framing::LengthPrefixed;
 use crate::service_peer::LocalPeer;
+pub use crate::service_rpc::ServiceRpc;
 
 pub type RemoteFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -147,6 +148,19 @@ impl ServiceConnection {
 
     pub fn peer(&self) -> &LocalPeer {
         &self.peer
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_parts(
+        peer: LocalPeer,
+        reader: tokio::net::unix::OwnedReadHalf,
+        writer: tokio::net::unix::OwnedWriteHalf,
+    ) -> Self {
+        Self {
+            peer,
+            reader: Mutex::new(BufReader::new(reader)),
+            writer: Mutex::new(writer),
+        }
     }
 
     pub async fn send(&self, message: &ClientMessage) -> std::io::Result<()> {

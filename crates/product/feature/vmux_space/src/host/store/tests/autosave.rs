@@ -2,9 +2,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
+use vmux_ecs::Visit;
 use vmux_ecs::store::{State, StoreAppExt};
 use vmux_ecs::{ArchivedPage, CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
-use vmux_history::Visit;
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_path::AtomicFile;
 

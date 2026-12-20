@@ -7,6 +7,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentRequest, AgentRequestId};
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
+use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{
     LastActivatedAt, PageMetadata, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenId,
     PageOpenSet, PageOpenTask,
@@ -17,7 +18,6 @@ use vmux_layout::pane::Pane;
 use vmux_layout::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
-use vmux_terminal::Terminal;
 
 use bevy_cef::prelude::RequestNavigate;
 
@@ -52,7 +52,6 @@ impl Plugin for ConsumerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_layout::LayoutContractPlugin,
-            vmux_terminal::TerminalRequestPlugin,
             crate::page::PagePlugin,
             crate::navigation::NavigationPlugin,
             crate::host::AgentBrowserPlugin,
@@ -65,7 +64,7 @@ impl Plugin for ConsumerPlugin {
         .add_message::<vmux_space::SpaceDeleteRequest>()
         .add_message::<vmux_space::SpaceOpenPageRequest>()
         .add_message::<vmux_space::SpaceRenameRequest>()
-        .add_message::<vmux_history::HistoryOpenIntent>()
+        .add_message::<vmux_ecs::event::HistoryOpenIntent>()
         .add_message::<vmux_ecs::page::HostHistoryStep>()
         .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
         .add_systems(
@@ -660,7 +659,7 @@ fn page_open_error_renders_error_page() {
         .world_mut()
         .spawn((
             vmux_layout::stack::Stack::bundle(),
-            vmux_history::LastActivatedAt::now(),
+            LastActivatedAt::now(),
             ChildOf(pane),
         ))
         .id();

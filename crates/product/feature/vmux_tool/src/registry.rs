@@ -366,6 +366,18 @@ fn invocations(
     }
 }
 
+impl From<&Tool> for ToolDefinition {
+    fn from(tool: &Tool) -> Self {
+        Self {
+            name: tool.name.clone(),
+            description: tool.description.clone(),
+            input_schema: tool.input_schema.clone(),
+            disclosure: tool.disclosure,
+            group: tool.resolved_group(),
+        }
+    }
+}
+
 impl ToolDefinition {
     pub fn merge_commands(
         mut definitions: Vec<Self>,

@@ -261,8 +261,8 @@ fn retire_receipts(removed: On<Remove<LayoutCef>>, mut commands: Commands) {
 mod tests {
     use super::*;
     use bevy_cef::prelude::HostWindow;
+    use vmux_ecs::LastActivatedAt;
     use vmux_ecs::{Active, UiStateWrite};
-    use vmux_history::LastActivatedAt;
 
     use crate::pane::Pane;
     use crate::stack::Stack;

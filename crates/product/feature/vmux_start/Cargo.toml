@@ -31,7 +31,6 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["b
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"] }
-vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git" }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"] }
 vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"] }

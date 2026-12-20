@@ -1,0 +1,350 @@
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use syn::visit::{self, Visit};
+use syn::{ExprMacro, ExprStruct, ImplItemFn, ItemFn};
+
+use super::Workspace;
+
+#[test]
+fn workspace_crates_respect_dependency_direction_boundaries() {
+    let root = Workspace::current().0;
+    let crates_dir = root.join("crates");
+    let mut manifests = Vec::new();
+    collect_manifests(&crates_dir, &mut manifests);
+    manifests.sort();
+
+    let mut violations = Vec::new();
+    for manifest_path in manifests {
+        let rel = manifest_path
+            .strip_prefix(&root)
+            .unwrap_or(&manifest_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("crates/sdk/vmux_dx/lints/") {
+            continue;
+        }
+        let Ok(manifest_source) = std::fs::read_to_string(&manifest_path) else {
+            continue;
+        };
+        violations.extend(audit_crate_boundaries(&rel, &manifest_source));
+    }
+
+    assert!(
+        violations.is_empty(),
+        "crate dependency-direction boundary violations:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn mcp_disclosure_loads_meta_tools_declaratively_from_feature_manifest() {
+    let root = Workspace::current().0;
+    let disclosure_path = root.join("crates/product/vmux_mcp/src/disclosure.rs");
+    let source = std::fs::read_to_string(&disclosure_path).expect("read disclosure.rs");
+    let violations = audit_declarative_disclosure_source(&source);
+    assert!(
+        violations.is_empty(),
+        "crates/product/vmux_mcp/src/disclosure.rs must load MCP meta-tool definitions from feature.ron instead of hardcoding inline schemas:\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn crate_boundary_audit_catches_forbidden_edges() {
+    let feature_with_mcp = r#"
+[package]
+name = "vmux_sample"
+
+[dependencies]
+vmux_mcp = { path = "../../vmux_mcp" }
+vmux_history = { path = "../vmux_history" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries(
+            "crates/product/feature/vmux_sample/Cargo.toml",
+            feature_with_mcp
+        ),
+        vec![
+            "crates/product/feature/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_mcp`".to_string(),
+            "crates/product/feature/vmux_sample/Cargo.toml: feature crate must not depend on `vmux_history`".to_string(),
+        ]
+    );
+
+    let browser_manifest = r#"
+[package]
+name = "vmux_browser"
+
+[dependencies]
+vmux_terminal = { path = "../feature/vmux_terminal" }
+vmux_editor = { path = "../feature/vmux_editor" }
+vmux_start = { path = "../feature/vmux_start" }
+vmux_history = { path = "../feature/vmux_history" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries("crates/product/vmux_browser/Cargo.toml", browser_manifest),
+        vec![
+            "crates/product/vmux_browser/Cargo.toml: `vmux_browser` must not depend on `vmux_editor`".to_string(),
+            "crates/product/vmux_browser/Cargo.toml: `vmux_browser` must not depend on `vmux_history`".to_string(),
+            "crates/product/vmux_browser/Cargo.toml: `vmux_browser` must not depend on `vmux_start`".to_string(),
+            "crates/product/vmux_browser/Cargo.toml: `vmux_browser` must not depend on `vmux_terminal`".to_string(),
+        ]
+    );
+
+    let desktop_manifest = r#"
+[package]
+name = "vmux_desktop"
+
+[dependencies]
+vmux_team = { path = "../../feature/vmux_team" }
+vmux_git = { path = "../../../sdk/vmux_git" }
+vmux_terminal = { path = "../../feature/vmux_terminal" }
+"#;
+    assert_eq!(
+        audit_crate_boundaries(
+            "crates/product/app/vmux_desktop/Cargo.toml",
+            desktop_manifest
+        ),
+        vec![
+            "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_git`".to_string(),
+            "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_team`".to_string(),
+            "crates/product/app/vmux_desktop/Cargo.toml: `vmux_desktop` must not depend on `vmux_terminal`".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn disclosure_guard_rejects_inline_tool_definition_json_schemas() {
+    let bad_vec = r#"
+fn meta_tools() -> Vec<ToolDefinition> {
+    vec![ToolDefinition {
+        name: "vmux_list_tools".into(),
+        description: "List".into(),
+        input_schema: JsonSchema::try_from(json!({ "type": "object", "properties": {} })).unwrap(),
+        disclosure: ToolDisclosure::Eager,
+        group: "meta".into(),
+    }]
+}
+"#;
+    assert!(!audit_declarative_disclosure_source(bad_vec).is_empty());
+
+    let bad_helper = r#"
+impl DisclosureCatalog<'_, '_> {
+    fn meta_tools() -> Vec<ToolDefinition> {
+        vec![Self::meta_tool("vmux_list_tools", "List", json!({ "type": "object" }))]
+    }
+}
+"#;
+    assert!(!audit_declarative_disclosure_source(bad_helper).is_empty());
+
+    let good = r#"
+fn meta_tools() -> Vec<ToolDefinition> {
+    FeatureManifestOps::of::<crate::Feature>()
+        .tools
+        .iter()
+        .map(ToolDefinition::from)
+        .collect()
+}
+"#;
+    assert!(audit_declarative_disclosure_source(good).is_empty());
+}
+
+fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
+    let Ok(table) = toml::from_str::<toml::Table>(manifest_source) else {
+        return Vec::new();
+    };
+    let crate_name = table
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .and_then(|pkg| pkg.get("name"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or_default();
+    let deps = direct_dependencies(&table);
+    let mut violations = Vec::new();
+
+    if rel.starts_with("crates/product/feature/") {
+        if deps.contains("vmux_mcp") {
+            violations.push(format!(
+                "{rel}: feature crate must not depend on `vmux_mcp`"
+            ));
+        }
+        if crate_name != "vmux_history" && deps.contains("vmux_history") {
+            violations.push(format!(
+                "{rel}: feature crate must not depend on `vmux_history`"
+            ));
+        }
+    }
+
+    if crate_name == "vmux_browser" {
+        for forbidden in ["vmux_editor", "vmux_history", "vmux_start", "vmux_terminal"] {
+            if deps.contains(forbidden) {
+                violations.push(format!(
+                    "{rel}: `vmux_browser` must not depend on `{forbidden}`"
+                ));
+            }
+        }
+    }
+
+    if crate_name == "vmux_desktop" {
+        for forbidden in ["vmux_git", "vmux_team", "vmux_terminal"] {
+            if deps.contains(forbidden) {
+                violations.push(format!(
+                    "{rel}: `vmux_desktop` must not depend on `{forbidden}`"
+                ));
+            }
+        }
+    }
+
+    violations
+}
+
+fn direct_dependencies(table: &toml::Table) -> BTreeSet<String> {
+    let mut deps = BTreeSet::new();
+    if let Some(section) = table.get("dependencies").and_then(toml::Value::as_table) {
+        for key in section.keys() {
+            deps.insert(key.clone());
+        }
+    }
+    if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+        for target_table in targets.values().filter_map(toml::Value::as_table) {
+            if let Some(section) = target_table
+                .get("dependencies")
+                .and_then(toml::Value::as_table)
+            {
+                for key in section.keys() {
+                    deps.insert(key.clone());
+                }
+            }
+        }
+    }
+    deps
+}
+
+#[derive(Default)]
+struct InlineToolSchemaAudit {
+    in_meta_fn: bool,
+    violations: Vec<String>,
+}
+
+impl<'ast> Visit<'ast> for InlineToolSchemaAudit {
+    fn visit_item_fn(&mut self, func: &'ast ItemFn) {
+        let prev = self.in_meta_fn;
+        let name = func.sig.ident.to_string();
+        if name == "meta_tools" || name == "meta_tool" {
+            self.in_meta_fn = true;
+        }
+        visit::visit_item_fn(self, func);
+        self.in_meta_fn = prev;
+    }
+
+    fn visit_impl_item_fn(&mut self, func: &'ast ImplItemFn) {
+        let prev = self.in_meta_fn;
+        let name = func.sig.ident.to_string();
+        if name == "meta_tools" || name == "meta_tool" {
+            self.in_meta_fn = true;
+        }
+        visit::visit_impl_item_fn(self, func);
+        self.in_meta_fn = prev;
+    }
+
+    fn visit_expr_struct(&mut self, expr: &'ast ExprStruct) {
+        let is_tool_def = expr
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "ToolDefinition");
+        if is_tool_def {
+            if self.in_meta_fn {
+                self.violations.push(
+                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from feature.ron".to_string(),
+                );
+            }
+            let mut finder = InlineJsonSchemaFinder::default();
+            finder.visit_expr_struct(expr);
+            if finder.found_json_macro {
+                self.violations.push(
+                    "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in feature.ron".to_string(),
+                );
+            }
+        }
+        visit::visit_expr_struct(self, expr);
+    }
+
+    fn visit_expr_macro(&mut self, expr: &'ast ExprMacro) {
+        let is_json = expr
+            .mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "json");
+        let tokens = expr.mac.tokens.to_string();
+        if self.in_meta_fn {
+            if is_json || tokens.contains("json !") || tokens.contains("json!") {
+                self.violations.push(
+                    "inline json! schema inside meta_tools; declare tool schemas in feature.ron"
+                        .to_string(),
+                );
+            }
+            if tokens.contains("ToolDefinition") {
+                self.violations.push(
+                    "hardcoded ToolDefinition literal inside meta_tools; load definitions from feature.ron"
+                        .to_string(),
+                );
+            }
+        } else if tokens.contains("ToolDefinition")
+            && (tokens.contains("json !") || tokens.contains("json!"))
+        {
+            self.violations.push(
+                "hardcoded ToolDefinition literal with inline json! schema found; declare tool schemas in feature.ron"
+                    .to_string(),
+            );
+        }
+        visit::visit_expr_macro(self, expr);
+    }
+}
+
+#[derive(Default)]
+struct InlineJsonSchemaFinder {
+    found_json_macro: bool,
+}
+
+impl<'ast> Visit<'ast> for InlineJsonSchemaFinder {
+    fn visit_expr_macro(&mut self, expr: &'ast ExprMacro) {
+        if expr
+            .mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|segment| segment.ident == "json")
+        {
+            self.found_json_macro = true;
+        }
+        visit::visit_expr_macro(self, expr);
+    }
+}
+
+fn audit_declarative_disclosure_source(source: &str) -> Vec<String> {
+    let Ok(file) = syn::parse_file(source) else {
+        return vec!["failed to parse disclosure.rs".to_string()];
+    };
+    let mut audit = InlineToolSchemaAudit::default();
+    audit.visit_file(&file);
+    audit.violations
+}
+
+fn collect_manifests(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path.file_name().and_then(|name| name.to_str()) == Some("target") {
+                continue;
+            }
+            collect_manifests(&path, out);
+        } else if path.file_name().and_then(|name| name.to_str()) == Some("Cargo.toml") {
+            out.push(path);
+        }
+    }
+}

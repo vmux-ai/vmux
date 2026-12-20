@@ -212,7 +212,7 @@ mod tests {
     use crate::stack::Stack;
     use crate::tab::Tab;
     use vmux_ecs::Active;
-    use vmux_history::LastActivatedAt;
+    use vmux_ecs::LastActivatedAt;
 
     fn test_app() -> (App, Entity, Entity, Entity) {
         let mut app = App::new();

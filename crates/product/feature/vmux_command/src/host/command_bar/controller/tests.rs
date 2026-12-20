@@ -74,6 +74,7 @@ fn build_payload_includes_commands_and_target() {
         aliases: Vec::new(),
         label: "Test Command".to_string(),
         group: "Test".to_string(),
+        group_message_ids: Vec::new(),
         accelerator: None,
         hidden: false,
         native_menu: false,

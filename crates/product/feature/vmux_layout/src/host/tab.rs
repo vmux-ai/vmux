@@ -10,12 +10,12 @@ use input::TabInputPlugin;
 use moonshine_save::prelude::*;
 use picker::TabPickerPlugin;
 pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::Order;
 use vmux_ecs::launcher::LauncherDismissRequest;
 use vmux_ecs::store::StoreAppExt;
 pub use vmux_ecs::workspace::TabCommandSet;
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use super::{command::LayoutRequestSet, target::SiblingDirection};
 

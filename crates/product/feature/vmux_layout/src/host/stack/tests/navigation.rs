@@ -1,9 +1,9 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use vmux_command::CommandInvocation;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 use vmux_feature::manifest::FeatureManifestOps;
-use vmux_history::LastActivatedAt;
 
 use crate::active_pane::{ActiveStack, FocusedStack, ProfileId};
 use crate::host::target::SiblingDirection;

@@ -4,12 +4,12 @@ use super::*;
 use bevy::ecs::system::RunSystemOnce;
 use bevy_cef::prelude::*;
 use vmux_command::CommandInvocation;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::page::HostHistoryObserve;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent};
 use vmux_feature::manifest::FeatureManifestOps;
 use vmux_flex::prelude::{Node, Val};
-use vmux_history::LastActivatedAt;
 use vmux_layout::Browser;
 use vmux_layout::event::{
     HeaderBackRequest, HeaderForwardRequest, SideSheetResizeEvent, SideSheetSectionRequest,
@@ -169,7 +169,6 @@ impl NavArrow {
             CommandPlugin,
         ))
         .add_message::<PageOpenRequest>()
-        .add_message::<vmux_terminal::TerminalFontSizeCommand>()
         .init_resource::<CefNavigations>()
         .add_observer(CefNavigations::record_back);
 

@@ -1,7 +1,4 @@
-use std::future::Future;
 use std::io::{self, BufRead, Read};
-use std::pin::Pin;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use bevy_ecs::name::Name;
@@ -11,7 +8,8 @@ use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, ToolCatalogRequest, ToolCommandFallback, ToolInvocation,
+    AcpSessionContext, AcpTerminalContext, AsyncToolExecution, ToolCatalogRequest,
+    ToolCommandFallback, ToolInvocation,
 };
 
 use crate::disclosure::ToolDisclosureMode;
@@ -59,7 +57,7 @@ impl RequestRouter<'_, '_> {
             };
             self.commands
                 .entity(entity)
-                .insert(McpExecution::new(async move {
+                .insert(AsyncToolExecution::new(async move {
                     tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
                         .await
                         .map_err(|error| error.to_string())?
@@ -181,21 +179,6 @@ impl McpInput {
 }
 
 #[derive(Component)]
-pub struct McpRequest {
-    pub run_block_timeout: Duration,
-    pub profile: Option<String>,
-}
-
-impl McpRequest {
-    pub fn new(run_block_timeout: Duration) -> Self {
-        Self {
-            run_block_timeout,
-            profile: None,
-        }
-    }
-}
-
-#[derive(Component)]
 pub(crate) struct McpRequestId(pub(crate) Value);
 
 #[derive(Component)]
@@ -220,18 +203,6 @@ pub(crate) struct McpResult(pub(crate) Result<Value, String>);
 pub(crate) struct McpProtocolError {
     pub(crate) code: i64,
     pub(crate) message: String,
-}
-
-pub type McpFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
-
-#[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct McpExecution(pub Mutex<Option<McpFuture>>);
-
-impl McpExecution {
-    pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
-        Self(Mutex::new(Some(Box::pin(future))))
-    }
 }
 
 pub(crate) struct WakeGuard(pub(crate) vmux_ecs::cli::CliWake);

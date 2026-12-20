@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 use bevy::ecs::message::Messages;
 use bevy::ecs::system::RunSystemOnce;
 use bevy_cef::prelude::HostWindow;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{Active, PageMetadata, PageNavigation, PageOpenId, PagePresented};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use crate::hosted_page::{SurfaceBlocked, SurfaceHandoff, SurfacePresentationReady};
 use crate::page_slot::{Current as SlotCurrent, PageSlotPlugin, Transition as SlotTransition};

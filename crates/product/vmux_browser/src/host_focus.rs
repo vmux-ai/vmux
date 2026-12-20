@@ -4,11 +4,11 @@ use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::overlay::{Overlay, OverlayState, WindowOverlay};
+use vmux_ecs::terminal::Terminal;
 use vmux_input::{KeyboardContext, KeyboardContextSet};
 use vmux_layout::Header;
 use vmux_layout::side_sheet::SideSheet;
 use vmux_layout::stack::FocusedStack;
-use vmux_terminal::Terminal;
 
 use crate::Browser;
 use vmux_flex::prelude::*;

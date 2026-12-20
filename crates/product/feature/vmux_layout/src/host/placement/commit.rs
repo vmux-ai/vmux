@@ -1,8 +1,8 @@
 use bevy::ecs::system::Commands;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{EntityTarget, OperationState, Order, PageOpenRequest, PageOpenTarget};
-use vmux_history::LastActivatedAt;
 
 use crate::pane::{Pane, PaneSplitDirection, PaneTree, SpawnCounter, SpawnSeq};
 use crate::stack::Stack;

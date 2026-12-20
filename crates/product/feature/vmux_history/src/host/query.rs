@@ -8,6 +8,7 @@ use crate::event::{
 };
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use vmux_ecs::event::HistoryOpenIntent;
 use vmux_ecs::{
     CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin, Url, Visit, VisitCount,
     VisitedUrl,
@@ -238,12 +239,6 @@ fn clear_all_request(
         }
         page.set_changed();
     }
-}
-
-#[derive(Clone, Debug, Message)]
-pub struct HistoryOpenIntent {
-    pub url: String,
-    pub in_new_stack: bool,
 }
 
 fn open_request(

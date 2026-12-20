@@ -3,12 +3,14 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
+use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::PaneRestartRequest;
 use vmux_ecs::service::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
-use vmux_history::LastActivatedAt;
+use vmux_feature::manifest::FeatureManifestOps;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
 
@@ -38,6 +40,7 @@ impl Plugin for TerminalServicePlugin {
                     .after(ServiceMessageSet),
             )
             .add_systems(Update, respond_spawn.in_set(ReadCommandRequests))
+            .add_systems(Update, forward_pane_restart.after(ReadCommandRequests))
             .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
             .add_systems(Update, (sync_launch_to_stack, sync_process_to_stack))
             .add_observer(seed_renderer)
@@ -183,7 +186,15 @@ fn respond_spawn(
                 Some(pane),
             ),
         };
-        if let Some(metadata) = req.metadata.clone() {
+        if let Some(mut metadata) = req.metadata.clone() {
+            if metadata.url.is_empty()
+                && let Some(url) = FeatureManifestOps::of::<crate::Feature>()
+                    .pages
+                    .first()
+                    .map(|page| page.url.clone())
+            {
+                metadata.url = url;
+            }
             commands.entity(stack_e).try_insert(metadata);
         }
         commands.entity(term_e).insert(ChildOf(stack_e));
@@ -275,6 +286,20 @@ impl SpawnTerminals<'_, '_> {
         if let Some(data) = request.pending_input.clone() {
             self.terminal_inputs
                 .write(QueueTerminalInput { terminal, data });
+        }
+    }
+}
+
+fn forward_pane_restart(
+    mut requests: MessageReader<PaneRestartRequest>,
+    terminals: Query<(), With<Terminal>>,
+    mut commands: Commands,
+) {
+    for request in requests.read() {
+        if terminals.contains(request.entity) {
+            commands.trigger(RestartPty {
+                entity: request.entity,
+            });
         }
     }
 }
@@ -472,6 +497,38 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn respond_spawn_populates_empty_metadata_url_from_feature_manifest() {
+        let mut app = App::new();
+        app.insert_resource(test_settings())
+            .add_message::<TerminalSpawnRequest>()
+            .add_systems(Update, respond_spawn);
+        let pane = app.world_mut().spawn(Pane).id();
+
+        app.world_mut().write_message(TerminalSpawnRequest {
+            cwd: None,
+            metadata: Some(PageMetadata {
+                title: "Terminal (/tmp)".to_string(),
+                ..default()
+            }),
+            target: TerminalSpawnTarget::NewStackInPane(pane),
+        });
+        app.update();
+
+        let expected = FeatureManifestOps::of::<crate::Feature>()
+            .pages
+            .first()
+            .expect("terminal feature declares a page")
+            .url
+            .clone();
+        let mut stacks = app
+            .world_mut()
+            .query_filtered::<&PageMetadata, With<Stack>>();
+        let metadata = stacks.single(app.world()).expect("stack metadata inserted");
+        assert_eq!(metadata.url, expected);
+        assert_eq!(metadata.title, "Terminal (/tmp)");
     }
 
     #[test]

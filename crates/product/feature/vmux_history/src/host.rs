@@ -2,9 +2,9 @@
 use bevy_app::{App, Plugin};
 pub use core::HistoryCorePlugin;
 pub use prune::HistoryPrunePlugin;
-#[cfg(feature = "host")]
-pub use query::HistoryOpenIntent;
 pub use spawn::HistorySpawnPlugin;
+#[cfg(feature = "host")]
+pub use vmux_ecs::event::HistoryOpenIntent;
 #[cfg(feature = "host")]
 use vmux_ecs::page::HostedPage;
 #[cfg(feature = "host")]

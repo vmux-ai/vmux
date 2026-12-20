@@ -8,6 +8,7 @@ use bevy_cef::prelude::{Browsers, WebviewCommittedNavigationEvent, WebviewLoadin
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_app::VmuxPlugin;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{ProfileBootstrapSpec, ProfilePaths, ProjectsRoot};
@@ -18,7 +19,6 @@ use vmux_ecs::{
     Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
     PageOpenSet, PageOpenTarget, PageOpenTask,
 };
-use vmux_history::LastActivatedAt;
 use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
 use vmux_layout::presentation::Retiring;
 use vmux_layout::settings::LayoutSettings;

@@ -24,6 +24,8 @@ mod archive_tests;
 mod boot_status;
 #[cfg(any(feature = "recording", feature = "screenshots"))]
 mod capture;
+#[cfg(all(feature = "recording", feature = "tray"))]
+mod capture_tray;
 mod deep_link;
 #[cfg(any(
     not(feature = "recording"),

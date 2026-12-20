@@ -5,14 +5,17 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use url::Url;
-use vmux_api::protocol::{AgentRequest, AgentRequestId, ClientMessage, ProcessId, ServiceMessage};
+use vmux_api::protocol::{AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::{AgentOpenBeside, AgentPaneDirection};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_mcp::protocol::{McpExecution, McpRequest};
-use vmux_tool::{AgentWorkingDirectory, ToolCommand, ToolDispatchSet};
-use vmux_transport::service::ServiceConnection;
+use vmux_tool::{
+    AgentWorkingDirectory, AsyncToolExecution, ToolCommand, ToolCommandOutput, ToolDispatchSet,
+    ToolExecutionContext,
+};
+use vmux_transport::service::ServiceRpc;
 
 pub struct FileToolPlugin;
 
@@ -56,7 +59,7 @@ struct OpenFileTool {
 fn open_file(
     mut commands: Commands,
     requests: Query<(Entity, &Name, Option<&ProcessAnchor>, &OpenFileTool), Added<OpenFileTool>>,
-    protocol_requests: Query<&McpRequest>,
+    protocol_requests: Query<&ToolExecutionContext>,
 ) {
     for (entity, name, anchor, args) in &requests {
         let parsed = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
@@ -74,7 +77,7 @@ fn open_file(
                     .and_then(|request| request.profile.clone());
                 commands
                     .entity(entity)
-                    .insert(McpExecution::new(async move {
+                    .insert(AsyncToolExecution::new(async move {
                         let execution = FileToolExecution {
                             anchor: Some(anchor),
                             profile: profile.as_deref(),
@@ -174,40 +177,15 @@ impl FileToolExecution<'_> {
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         };
-        let connection = ServiceConnection::connect_for_profile(self.profile)
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        let request_id = AgentRequestId::new();
-        connection
-            .send(&ClientMessage::AgentQuery {
-                request_id,
-                query: AgentRequest::encode(&AgentWorkingDirectory { anchor })?,
-            })
-            .await
-            .map_err(|error| format!("cannot send query: {error}"))?;
-        loop {
-            let Some(message) = connection
-                .recv()
-                .await
-                .map_err(|error| format!("cannot read query response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentQueryResult(result) if result.request_id == request_id => {
-                    if result.is_error {
-                        return Err(result.content);
-                    }
-                    return PathBuf::from(result.content)
-                        .canonicalize()
-                        .map_err(|error| {
-                            format!("cannot resolve agent working directory: {error}")
-                        });
-                }
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
-            }
+        let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
+            .query(AgentRequest::encode(&AgentWorkingDirectory { anchor })?)
+            .await?;
+        if result.is_error {
+            return Err(result.content);
         }
+        PathBuf::from(result.content)
+            .canonicalize()
+            .map_err(|error| format!("cannot resolve agent working directory: {error}"))
     }
 
     async fn scoped_path(&self, requested: &Path, tool: &str) -> Result<PathBuf, String> {
@@ -220,37 +198,10 @@ impl FileToolExecution<'_> {
     }
 
     async fn send(&self, request: AgentRequest) -> Result<Value, String> {
-        let request_id = AgentRequestId::new();
-        let connection = ServiceConnection::connect_for_profile(self.profile)
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        connection
-            .send(&ClientMessage::AgentRequest {
-                request_id,
-                anchor: self.anchor,
-                request,
-            })
-            .await
-            .map_err(|error| format!("cannot send agent command: {error}"))?;
-        loop {
-            let Some(message) = connection
-                .recv()
-                .await
-                .map_err(|error| format!("cannot read service response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentCommandResult {
-                    request_id: received,
-                    result,
-                } if received == request_id => {
-                    return vmux_mcp::protocol::McpResponse::command_result(result);
-                }
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
-            }
-        }
+        let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
+            .command(request, self.anchor)
+            .await?;
+        Value::try_from(ToolCommandOutput(result))
     }
 }
 

@@ -195,7 +195,6 @@ fn open(
                 cwd: Some(directory.to_path_buf()),
                 target: TerminalSpawnTarget::NewStackInPane(pane),
                 metadata: Some(PageMetadata {
-                    url: vmux_terminal::TerminalPlugin::url().to_string(),
                     title: locale.translate_with(
                         "command-terminal-path",
                         &[(

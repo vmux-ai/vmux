@@ -13,6 +13,10 @@ pub use vmux_api::PageReady;
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
+pub use crate::event::{
+    HandlesPaneFontZoom, HandlesPaneRestart, PaneFontZoomChange, PaneFontZoomRequest,
+    PaneRestartRequest,
+};
 pub(crate) use history::HostHistoryPlugin;
 pub use history::{
     HostHistory, HostHistoryDelta, HostHistoryEntry, HostHistoryObserve, HostHistoryOps,

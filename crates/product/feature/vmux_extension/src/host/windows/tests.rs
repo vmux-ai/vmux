@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
-use vmux_history::LastActivatedAt;
 use vmux_layout::stack::{CloseStackRequest, Stack};
 
 use crate::host::bridge::BridgeAuthorization;

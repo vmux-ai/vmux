@@ -3,9 +3,9 @@ use std::collections::HashSet;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
+use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
-use vmux_history::LastActivatedAt;
 
 use crate::pane::{Pane, PaneHierarchy, PaneSize, PaneSplit, PaneStacks};
 use crate::presentation::{Projection, Retiring, Transition};

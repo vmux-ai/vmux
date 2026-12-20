@@ -8,10 +8,10 @@ use vmux_api::VmuxRoute;
 use vmux_command::{CommandDefinition, CommandInvocation};
 use vmux_command::{CommandRuntimePlugin, ReadCommandRequests};
 use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
+use vmux_ecs::{CreatedAt, LastActivatedAt, Visit};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_history::{CreatedAt, LastActivatedAt, Visit};
 use vmux_layout::Browser;
 use vmux_layout::{
     Header,

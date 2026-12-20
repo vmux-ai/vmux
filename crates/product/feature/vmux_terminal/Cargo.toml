@@ -38,9 +38,7 @@ tokio = { workspace = true }
 url = { workspace = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
-vmux_history = { version = "=0.0.35", path = "../vmux_history" }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"] }
-vmux_mcp = { version = "=0.0.35", path = "../../vmux_mcp" }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }

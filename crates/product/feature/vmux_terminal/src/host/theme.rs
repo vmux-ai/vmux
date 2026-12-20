@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
@@ -76,10 +76,24 @@ impl ThemeSignature<'_> {
 
 fn font_size(
     mut reader: MessageReader<TerminalFontSizeCommand>,
+    mut pane_zoom_reader: MessageReader<PaneFontZoomRequest>,
+    font_zoom_panes: Query<(), With<HandlesPaneFontZoom>>,
     mut terminal: ResMut<TerminalSettings>,
     mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
-    for cmd in reader.read() {
+    let mut changes: Vec<TerminalFontSizeChange> = reader.read().map(|cmd| cmd.change).collect();
+    for request in pane_zoom_reader.read() {
+        if !font_zoom_panes.contains(request.entity) {
+            continue;
+        }
+        let change = match request.change {
+            PaneFontZoomChange::Increase => TerminalFontSizeChange::Increase,
+            PaneFontZoomChange::Decrease => TerminalFontSizeChange::Decrease,
+            PaneFontZoomChange::Reset => TerminalFontSizeChange::Reset,
+        };
+        changes.push(change);
+    }
+    for change in changes {
         let name = terminal.default_theme.clone();
         let idx = match terminal.themes.iter().position(|theme| theme.name == name) {
             Some(idx) => idx,
@@ -90,7 +104,7 @@ fn font_size(
             }
         };
         let current = terminal.themes[idx].font_size;
-        let next = match cmd.change {
+        let next = match change {
             TerminalFontSizeChange::Increase => (current + 1.0).min(40.0),
             TerminalFontSizeChange::Decrease => (current - 1.0).max(6.0),
             TerminalFontSizeChange::Reset => 14.0,
