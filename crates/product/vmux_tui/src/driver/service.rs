@@ -71,7 +71,7 @@ impl Drop for ServiceDriver {
             if tokio::runtime::Handle::try_current().is_ok() {
                 driver.abort();
             } else if self.is_daemon {
-                let _ = vmux_ecs::TokioRuntimeOps(&self._runtime)
+                vmux_ecs::TokioRuntimeOps(&self._runtime)
                     .handle()
                     .block_on(async {
                         let _ = tokio::time::timeout(Duration::from_millis(500), driver).await;
