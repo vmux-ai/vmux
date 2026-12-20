@@ -117,6 +117,22 @@ fn list(
     }
 }
 
+fn resolve_dir(ops: &CliInvocationOps<'_>) -> Result<String, String> {
+    let Some(raw) = ops.value("dir") else {
+        return Ok(std::env::current_dir()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/".to_string()));
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
+        return Ok(trimmed.to_string());
+    }
+    std::env::current_dir()
+        .map(|dir| dir.join(trimmed).to_string_lossy().into_owned())
+        .map_err(|error| format!("cannot resolve current directory: {error}"))
+}
+
 fn create(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut spawner: SessionCliSpawner,
@@ -132,29 +148,12 @@ fn create(
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
-        let cwd = match ops.value("dir") {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
-                    trimmed.to_string()
-                } else {
-                    match std::env::current_dir() {
-                        Ok(dir) => dir.join(trimmed).to_string_lossy().into_owned(),
-                        Err(error) => {
-                            spawner.fail(
-                                entity,
-                                json_out,
-                                format!("cannot resolve current directory: {error}"),
-                            );
-                            continue;
-                        }
-                    }
-                }
+        let cwd = match resolve_dir(&ops) {
+            Ok(cwd) => cwd,
+            Err(error) => {
+                spawner.fail(entity, json_out, error);
+                continue;
             }
-            None => std::env::current_dir()
-                .ok()
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "/".to_string()),
         };
         let command_args: Vec<String> = ops
             .values("command")
