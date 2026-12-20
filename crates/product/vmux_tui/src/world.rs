@@ -28,7 +28,10 @@ use vmux_layout::stack::{
     CloseStackSet, LayoutFocus, Stack,
 };
 use vmux_layout::state::LayoutUiState;
-use vmux_layout::tab::{CloseRequest as TabCloseRequest, Tab};
+use vmux_layout::tab::{
+    ChooseTreeRequest, CloseRequest as TabCloseRequest, FindWindowRequest, RenameTabPromptRequest,
+    Tab,
+};
 use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
@@ -42,13 +45,18 @@ use crate::driver::io::TuiFs;
 use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
+pub(crate) use tree::{PowerOverlayState, WorkspaceTreeQuery, WorkspaceWindowQuery};
 use types::SurfaceReadySent;
-pub(crate) use types::{BootConfig, CommandTracker, PaneRect, TerminalPtySize, TerminalScrollTop};
+pub(crate) use types::{
+    BootConfig, CommandTracker, FindWindowEntry, PaneRect, TerminalPtySize, TerminalScrollTop,
+    TreeEntry, TreeEntryKind,
+};
 pub use types::{DesktopConfig, Divider, PaneView, Rect, SplitAxis};
 
 mod projection;
 #[cfg(test)]
 mod tests;
+mod tree;
 mod types;
 
 pub(crate) struct TuiRuntimePlugin {
@@ -147,7 +155,8 @@ impl Plugin for TuiRuntimePlugin {
                     keep_confirm_disabled,
                     watch_last_pane_exit.before(CloseStackSet),
                     track_commands.in_set(ReadCommandRequests),
-                    track_command_bar.after(ReadCommandRequests),
+                    track_tui_modals.after(ReadCommandRequests),
+                    track_command_bar.after(track_tui_modals),
                     resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
                     finish_page_opens.in_set(PageOpenSet::Respond),
                     detach_terminals,
@@ -453,12 +462,35 @@ fn track_commands(
     }
 }
 
+fn track_tui_modals(
+    mut choose_tree: MessageReader<ChooseTreeRequest>,
+    mut find_window: MessageReader<FindWindowRequest>,
+    mut rename_prompts: MessageReader<RenameTabPromptRequest>,
+    mut tracker: ResMut<CommandTracker>,
+) {
+    if choose_tree.read().count() > 0 {
+        tracker.choose_tree_requested = true;
+    }
+    for req in find_window.read() {
+        tracker.find_window_requested = true;
+        tracker.find_window_query = req.query.clone();
+    }
+    for prompt in rename_prompts.read() {
+        tracker.rename_tab_requested = Some((prompt.tab, prompt.current_name.clone()));
+    }
+}
+
 fn track_command_bar(
     mut requests: MessageReader<CommandBarOpenRequest>,
     mut tracker: ResMut<CommandTracker>,
 ) {
     for _ in requests.read() {
-        tracker.space_picker_requested = true;
+        if !tracker.choose_tree_requested
+            && !tracker.find_window_requested
+            && tracker.rename_tab_requested.is_none()
+        {
+            tracker.space_picker_requested = true;
+        }
     }
 }
 

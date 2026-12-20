@@ -1,11 +1,13 @@
 use bevy::prelude::Commands;
 use bevy::{
     ecs::{
-        lifecycle::HookContext, relationship::Relationship, system::SystemParam,
-        world::DeferredWorld,
+        entity::MapEntities, lifecycle::HookContext, relationship::Relationship,
+        system::SystemParam, world::DeferredWorld,
     },
     prelude::*,
 };
+use moonshine_save::prelude::*;
+use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_history::LastActivatedAt;
@@ -17,7 +19,7 @@ use crate::{
     tab::Tab,
 };
 
-use super::{command::LayoutRequestSet, pane::ArrangementSet};
+use super::{command::LayoutRequestSet, pane::ArrangementSet, store::LayoutRestoreCommitted};
 
 pub(crate) struct PaneZoomPlugin;
 
@@ -26,9 +28,12 @@ pub(super) struct PaneZoomAnimation;
 impl Plugin for PaneZoomPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<PaneZoomAnimation>::default())
+            .register_stored::<Zoomed>()
+            .register_type::<Vec<Entity>>()
             .add_message::<FocusRequest>()
             .add_message::<OpenRequest>()
             .add_message::<ToggleZoomRequest>()
+            .add_message::<LayoutRestoreCommitted>()
             .add_systems(
                 Update,
                 handle_command
@@ -37,17 +42,28 @@ impl Plugin for PaneZoomPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (clear_on_pane_removal, sync_visibility, animate)
+                (
+                    clear_on_pane_removal,
+                    restore_on_commit,
+                    ApplyDeferred,
+                    sync_visibility,
+                    animate,
+                )
                     .chain()
                     .before(LayoutSystems::Layout),
             );
     }
 }
 
-#[derive(Component, Debug)]
+#[derive(Component, Reflect, MapEntities, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component, MapEntities)]
+#[type_path = "vmux_desktop::layout::pane"]
+#[require(Save)]
 #[component(on_remove = on_zoomed_remove)]
 pub struct Zoomed {
+    #[entities]
     pub leaf: Entity,
+    #[entities]
     pub hidden: Vec<Entity>,
 }
 
@@ -292,6 +308,42 @@ impl ZoomLayout<'_, '_> {
     }
 }
 
+#[derive(SystemParam)]
+struct ZoomVisibility<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    splits: Query<'w, 's, &'static PaneSplit>,
+    nodes: Query<'w, 's, &'static mut Node>,
+}
+
+impl ZoomVisibility<'_, '_> {
+    fn apply_hidden(&mut self, hidden: &[Entity]) {
+        let mut split_entities = Vec::new();
+        for &entity in hidden {
+            if let Ok(mut node) = self.nodes.get_mut(entity) {
+                node.flex_grow = 0.0;
+                node.display = Display::None;
+            }
+            if let Ok(parent) = self.parents.get(entity).map(Relationship::get)
+                && self.splits.contains(parent)
+                && !split_entities.contains(&parent)
+            {
+                split_entities.push(parent);
+            }
+        }
+        for split_entity in split_entities {
+            let Ok(direction) = self.splits.get(split_entity).map(|s| s.direction) else {
+                continue;
+            };
+            if let Ok(mut node) = self.nodes.get_mut(split_entity) {
+                match direction {
+                    crate::pane::PaneSplitDirection::Row => node.column_gap = Val::Px(0.0),
+                    crate::pane::PaneSplitDirection::Column => node.row_gap = Val::Px(0.0),
+                }
+            }
+        }
+    }
+}
+
 fn handle_command(
     time: Res<Time>,
     mut focus_requests: MessageReader<FocusRequest>,
@@ -357,21 +409,62 @@ fn handle_command(
     }
 }
 
+fn restore_on_commit(
+    mut committed: MessageReader<LayoutRestoreCommitted>,
+    zoomed: Query<(Entity, &Zoomed)>,
+    panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
+    children: Query<&Children>,
+    mut visibility: ZoomVisibility,
+    mut commands: Commands,
+) {
+    if committed.read().count() == 0 {
+        return;
+    }
+    for (tab, zoom) in &zoomed {
+        if !panes.contains(zoom.leaf) {
+            commands.entity(tab).remove::<Zoomed>();
+            continue;
+        }
+        let mut hidden = Vec::new();
+        let mut current = zoom.leaf;
+        while current != tab {
+            let Ok(parent) = visibility.parents.get(current).map(Relationship::get) else {
+                break;
+            };
+            if visibility.splits.contains(parent)
+                && let Ok(list) = children.get(parent)
+            {
+                for child in list.iter() {
+                    if child != current {
+                        hidden.push(child);
+                    }
+                }
+            }
+            current = parent;
+        }
+        if hidden.is_empty() {
+            commands.entity(tab).remove::<Zoomed>();
+            continue;
+        }
+        visibility.apply_hidden(&hidden);
+        commands.entity(zoom.leaf).insert(LastActivatedAt::now());
+        commands.entity(tab).insert(Zoomed {
+            leaf: zoom.leaf,
+            hidden,
+        });
+    }
+}
+
 fn sync_visibility(
     zoomed: Query<(Entity, &Zoomed), Added<Zoomed>>,
     transitions: Query<(), With<PaneZoomTransition>>,
-    mut nodes: Query<&mut Node>,
+    mut visibility: ZoomVisibility,
 ) {
     for (tab, zoomed) in &zoomed {
         if transitions.contains(tab) {
             continue;
         }
-        for &entity in &zoomed.hidden {
-            if let Ok(mut node) = nodes.get_mut(entity) {
-                node.flex_grow = 0.0;
-                node.display = Display::None;
-            }
-        }
+        visibility.apply_hidden(&zoomed.hidden);
     }
 }
 

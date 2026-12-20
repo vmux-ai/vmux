@@ -55,6 +55,18 @@ pub struct DecodedKey {
     pub(super) csi_byte: Option<u8>,
 }
 
+const SHIFTED_ASCII: &[(u8, KeyCode)] = &[
+    (b'!', KeyCode::Digit1),
+    (b'%', KeyCode::Digit5),
+    (b'"', KeyCode::Quote),
+    (b'&', KeyCode::Digit7),
+    (b'{', KeyCode::BracketLeft),
+    (b'}', KeyCode::BracketRight),
+    (b'<', KeyCode::Comma),
+    (b'>', KeyCode::Period),
+    (b':', KeyCode::Semicolon),
+];
+
 impl DecodedKey {
     pub fn parse(bytes: &[u8]) -> Option<Self> {
         if let Some(csi_u) = Self::parse_csi_u(bytes) {
@@ -127,13 +139,6 @@ impl DecodedKey {
             b'a'..=b'z' => Some(Self::plain(LETTERS[(byte - b'a') as usize], 1)),
             b'A'..=b'Z' => Some(Self::shifted(LETTERS[(byte - b'A') as usize])),
             b'0'..=b'9' => Some(Self::plain(DIGITS[(byte - b'0') as usize], 1)),
-            b'%' => Some(Self::shifted(KeyCode::Digit5)),
-            b'"' => Some(Self::shifted(KeyCode::Quote)),
-            b'&' => Some(Self::shifted(KeyCode::Digit7)),
-            b'{' => Some(Self::shifted(KeyCode::BracketLeft)),
-            b'}' => Some(Self::shifted(KeyCode::BracketRight)),
-            b'<' => Some(Self::shifted(KeyCode::Comma)),
-            b'>' => Some(Self::shifted(KeyCode::Period)),
             b'=' => Some(Self::plain(KeyCode::Equal, 1)),
             b'-' => Some(Self::plain(KeyCode::Minus, 1)),
             b'[' => Some(Self::plain(KeyCode::BracketLeft, 1)),
@@ -142,12 +147,13 @@ impl DecodedKey {
             b',' => Some(Self::plain(KeyCode::Comma, 1)),
             b'.' => Some(Self::plain(KeyCode::Period, 1)),
             b';' => Some(Self::plain(KeyCode::Semicolon, 1)),
-            b':' => Some(Self::shifted(KeyCode::Semicolon)),
             b' ' => Some(Self::plain(KeyCode::Space, 1)),
             b'\r' | b'\n' => Some(Self::plain(KeyCode::Enter, 1)),
             b'\t' => Some(Self::plain(KeyCode::Tab, 1)),
             0x7f | 0x08 => Some(Self::plain(KeyCode::Backspace, 1)),
-            _ => None,
+            _ => SHIFTED_ASCII
+                .iter()
+                .find_map(|&(ch, code)| (ch == byte).then(|| Self::shifted(code))),
         }
     }
 }

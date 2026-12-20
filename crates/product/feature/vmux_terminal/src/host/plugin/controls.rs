@@ -9,12 +9,12 @@ use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{KeyboardOwner, PageIdentity, UiStateWrite};
 use vmux_layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 
-use super::bundles::{OscTitleChanged, ProcessExitedEvent};
+use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};
 use super::update::ServiceSyncSet;
 use crate::event::TermTitleEvent;
 use crate::host::command::{
-    CopyModeRequest, SendPrefixRequest, TerminalClearRequest, TerminalCloseRequest,
-    TerminalNextRequest, TerminalPrevRequest,
+    CopyModeRequest, RespawnPaneRequest, SendPrefixRequest, TerminalClearRequest,
+    TerminalCloseRequest, TerminalNextRequest, TerminalPrevRequest,
 };
 use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::state::{CopyModeState, TerminalCopyMode};
@@ -28,7 +28,13 @@ impl Plugin for TerminalControlsPlugin {
             .add_systems(Update, clear_osc_title_on_exit.after(ServiceMessageSet))
             .add_systems(
                 Update,
-                (navigate_terminals, clear, enter_copy_mode, send_prefix)
+                (
+                    navigate_terminals,
+                    clear,
+                    enter_copy_mode,
+                    send_prefix,
+                    respawn_pane,
+                )
                     .chain()
                     .in_set(ReadCommandRequests)
                     .after(ServiceSyncSet),
@@ -268,6 +274,26 @@ fn send_prefix(
             terminal,
             data: data.clone(),
         });
+    }
+}
+
+fn respawn_pane(
+    mut requests: MessageReader<RespawnPaneRequest>,
+    focus: FocusedStack,
+    terminals: Query<(Entity, &ChildOf), With<Terminal>>,
+    mut commands: Commands,
+) {
+    let target = focus.stack.and_then(|stack| {
+        terminals
+            .iter()
+            .find(|(_, parent)| parent.get() == stack)
+            .map(|(entity, _)| entity)
+    });
+    for _ in requests.read() {
+        let Some(entity) = target else {
+            continue;
+        };
+        commands.trigger(RestartPty { entity });
     }
 }
 
@@ -513,5 +539,38 @@ mod tests {
                 [expected]
             );
         }
+    }
+
+    #[test]
+    fn respawn_pane_triggers_restart_on_exited_terminal() {
+        #[derive(Resource, Default)]
+        struct Restarted(Vec<Entity>);
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Restarted>()
+            .add_message::<RespawnPaneRequest>()
+            .add_systems(Update, respawn_pane)
+            .add_observer(|trigger: On<RestartPty>, mut out: ResMut<Restarted>| {
+                out.0.push(trigger.event().entity);
+            });
+        let stack = app.world_mut().spawn_empty().id();
+        let term = app
+            .world_mut()
+            .spawn((Terminal, ProcessExited, ChildOf(stack)))
+            .id();
+        app.world_mut().spawn(
+            vmux_layout::active_pane::ActiveStack {
+                tab: None,
+                pane: None,
+                stack: Some(stack),
+            }
+            .local_bundle(),
+        );
+
+        app.world_mut().write_message(RespawnPaneRequest);
+        app.update();
+
+        assert_eq!(app.world().resource::<Restarted>().0, vec![term]);
     }
 }

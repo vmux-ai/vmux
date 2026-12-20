@@ -216,9 +216,54 @@ pub(crate) struct BootConfig {
 pub(crate) struct CommandTracker {
     pub dispatched: bool,
     pub space_picker_requested: bool,
+    pub choose_tree_requested: bool,
+    pub find_window_requested: bool,
+    pub find_window_query: Option<String>,
+    pub rename_tab_requested: Option<(Entity, String)>,
     pub settings_requested: bool,
     pub exit_requested: bool,
     pub prev_pages: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TreeEntryKind {
+    Space {
+        space: Entity,
+        tab_count: usize,
+        collapsed: bool,
+    },
+    Tab {
+        space: Entity,
+        tab: Entity,
+        pane_count: usize,
+        collapsed: bool,
+    },
+    Pane {
+        space: Entity,
+        tab: Entity,
+        pane: Entity,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TreeEntry {
+    pub kind: TreeEntryKind,
+    pub label: String,
+    pub detail: String,
+    pub active: bool,
+    pub preview: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FindWindowEntry {
+    pub space: Entity,
+    pub tab: Entity,
+    pub pane: Entity,
+    pub space_name: String,
+    pub tab_name: String,
+    pub title: String,
+    pub detail: String,
+    pub active: bool,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

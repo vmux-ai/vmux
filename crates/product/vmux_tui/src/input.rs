@@ -4,6 +4,8 @@ pub(crate) use copy_mode::CopyModeInput;
 pub use decoded_key::DecodedKey;
 pub use keys::MouseEvent;
 pub(crate) use keys::{CsiInput, RawKeyInput};
+#[cfg(feature = "runtime")]
+pub(crate) use tree_picker::PowerModalInput;
 
 #[cfg(feature = "runtime")]
 mod click;
@@ -44,3 +46,5 @@ mod settings_apply;
 mod sidebar_click;
 #[cfg(feature = "runtime")]
 mod space_picker;
+#[cfg(feature = "runtime")]
+mod tree_picker;

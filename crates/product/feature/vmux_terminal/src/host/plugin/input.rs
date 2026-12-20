@@ -1,19 +1,21 @@
 use std::time::{Duration, Instant};
 
-use bevy::{input::keyboard::Key, prelude::*};
+use bevy::{ecs::system::SystemParam, input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::{ChordLookup, CommandInvocation, Keymap, KeymapOps};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JobWake, PageMetadata};
+use vmux_layout::pane::SynchronizePanes;
+use vmux_layout::tab::TabHierarchy;
 
 use super::{CopyModeKeyMapper, TerminalInput, TerminalPlugin};
-use crate::Terminal;
 use crate::host::link::LinkPlugin;
 use crate::host::mouse::{MousePlugin, TerminalMouseState};
 use crate::host::process_control::ProcessControlPlugin;
 use crate::host::state::{CopyModeState, TerminalCopyMode, TerminalMode, TerminalShortcutState};
 use crate::pid::{Pid, PidIndexSet, PidUrl};
+use crate::{ProcessExited, Terminal};
 
 pub(super) struct TerminalInputPlugin;
 
@@ -211,14 +213,63 @@ impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolut
     }
 }
 
+#[derive(SystemParam)]
+struct SynchronizedInput<'w, 's> {
+    tabs: TabHierarchy<'w, 's>,
+    synced_tabs: Query<'w, 's, (), With<SynchronizePanes>>,
+    service_requests: MessageWriter<'w, ServiceRequest>,
+}
+
+impl SynchronizedInput<'_, '_> {
+    fn write_bytes(
+        &mut self,
+        target: Entity,
+        primary_pid: ProcessId,
+        data: Vec<u8>,
+        terminals: &Query<
+            (
+                Entity,
+                &ProcessId,
+                &mut TerminalMode,
+                &mut TerminalCopyMode,
+                &mut TerminalShortcutState,
+                Has<ProcessExited>,
+            ),
+            With<Terminal>,
+        >,
+    ) {
+        if let Some(tab) = self.tabs.entity(target)
+            && self.synced_tabs.contains(tab)
+        {
+            for (term_entity, pid, _, _, _, exited) in terminals {
+                if !exited && self.tabs.entity(term_entity) == Some(tab) {
+                    self.service_requests
+                        .write(ServiceRequest(ClientMessage::ProcessInput {
+                            process_id: *pid,
+                            data: data.clone(),
+                        }));
+                }
+            }
+            return;
+        }
+        self.service_requests
+            .write(ServiceRequest(ClientMessage::ProcessInput {
+                process_id: primary_pid,
+                data,
+            }));
+    }
+}
+
 fn term_key(
     trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
     mut terminals: Query<
         (
+            Entity,
             &ProcessId,
             &mut TerminalMode,
             &mut TerminalCopyMode,
             &mut TerminalShortcutState,
+            Has<ProcessExited>,
         ),
         With<Terminal>,
     >,
@@ -226,11 +277,11 @@ fn term_key(
     mut command_invocations: MessageWriter<CommandInvocation>,
     user_q: Query<Entity, With<vmux_ecs::team::User>>,
     wake: Option<Res<JobWake>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    mut input: SynchronizedInput,
 ) {
     let entity = trigger.event_target();
     let event = &trigger.payload;
-    let Ok((pid, mut mode, mut copy_mode, mut shortcuts)) = terminals.get_mut(entity) else {
+    let Ok((_, pid, mut mode, mut copy_mode, mut shortcuts, _)) = terminals.get_mut(entity) else {
         return;
     };
     let ShortcutResolution { consumed, command } =
@@ -252,20 +303,18 @@ fn term_key(
     if super_key {
         match event.code.as_str() {
             "KeyV" => {
-                if !CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode)
-                    && let Some(data) = TerminalInput::paste()
-                {
-                    service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
-                        process_id,
-                        data,
-                    }));
+                let can_paste = !CopyModeKeyMapper(&mut copy_mode).is_active_with(&mode);
+                if can_paste && let Some(data) = TerminalInput::paste() {
+                    input.write_bytes(entity, process_id, data, &terminals);
                 }
                 return;
             }
             "KeyC" => {
-                service_requests.write(ServiceRequest(ClientMessage::GetSelectionText {
-                    process_id,
-                }));
+                input
+                    .service_requests
+                    .write(ServiceRequest(ClientMessage::GetSelectionText {
+                        process_id,
+                    }));
                 return;
             }
             _ => return,
@@ -285,20 +334,19 @@ fn term_key(
                 CopyModeState(&mut copy_mode).set(false);
                 mode.copy_mode = false;
             }
-            service_requests.write(ServiceRequest(ClientMessage::CopyModeKey {
-                process_id,
-                key: k,
-            }));
+            input
+                .service_requests
+                .write(ServiceRequest(ClientMessage::CopyModeKey {
+                    process_id,
+                    key: k,
+                }));
         }
         return;
     }
 
     let data = TerminalInput::bytes(event);
     if !data.is_empty() {
-        service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
-            process_id,
-            data,
-        }));
+        input.write_bytes(entity, process_id, data, &terminals);
     }
 }
 
@@ -486,5 +534,100 @@ mod tests {
         let state = app.world().get::<TerminalShortcutState>(terminal).unwrap();
         assert!(state.pending_prefix.is_none());
         assert!(!state.repeating);
+    }
+
+    #[test]
+    fn synchronized_tab_broadcasts_input_to_all_live_terminals_in_tab() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<CommandInvocation>()
+            .add_message::<ServiceRequest>()
+            .add_observer(term_key);
+        app.world_mut().spawn(Keymap::default());
+        let tab = app
+            .world_mut()
+            .spawn((vmux_layout::tab::Tab::default(), SynchronizePanes))
+            .id();
+        let pane_a = app
+            .world_mut()
+            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .id();
+        let pane_b = app
+            .world_mut()
+            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .id();
+        let pane_exited = app
+            .world_mut()
+            .spawn((vmux_layout::pane::Pane, ChildOf(tab)))
+            .id();
+        let stack_a = app
+            .world_mut()
+            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_a)))
+            .id();
+        let stack_b = app
+            .world_mut()
+            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_b)))
+            .id();
+        let stack_exited = app
+            .world_mut()
+            .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane_exited)))
+            .id();
+        let pid_a = ProcessId::new();
+        let pid_b = ProcessId::new();
+        let pid_exited = ProcessId::new();
+        let term_a = app
+            .world_mut()
+            .spawn((
+                Terminal,
+                pid_a,
+                TerminalMode::default(),
+                TerminalCopyMode::default(),
+                TerminalShortcutState::default(),
+                ChildOf(stack_a),
+            ))
+            .id();
+        app.world_mut().spawn((
+            Terminal,
+            pid_b,
+            TerminalMode::default(),
+            TerminalCopyMode::default(),
+            TerminalShortcutState::default(),
+            ChildOf(stack_b),
+        ));
+        app.world_mut().spawn((
+            Terminal,
+            pid_exited,
+            ProcessExited,
+            TerminalMode::default(),
+            TerminalCopyMode::default(),
+            TerminalShortcutState::default(),
+            ChildOf(stack_exited),
+        ));
+
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page: term_a,
+            payload: KeyStroke {
+                key: "a".to_string(),
+                code: "KeyA".to_string(),
+                text: Some("a".to_string()),
+                ..Default::default()
+            },
+        });
+
+        let sent: Vec<ProcessId> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .filter_map(|req| match req.0 {
+                ClientMessage::ProcessInput { process_id, data } if data == b"a" => {
+                    Some(process_id)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.contains(&pid_a));
+        assert!(sent.contains(&pid_b));
+        assert!(!sent.contains(&pid_exited));
     }
 }

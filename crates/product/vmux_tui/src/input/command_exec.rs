@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use bevy::prelude::{Entity, MessageWriter};
+use bevy::prelude::MessageWriter;
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
 use vmux_command::CommandInvocation;
 use vmux_ecs::service::ServiceRequest;
@@ -63,13 +63,11 @@ impl TuiModals<'_, '_> {
                             || p.display_path == target
                     })
                     .ok_or_else(|| format!("Project not found: {target}"))?;
-                if let Some(webview) = webview {
-                    self.commands.trigger(vmux_ecs::UiEvent {
-                        page: webview,
-                        payload: ProjectForgetRequest {
-                            path: found.path.clone(),
-                        },
-                    });
+                if let Some(page) = webview {
+                    let payload = ProjectForgetRequest {
+                        path: found.path.clone(),
+                    };
+                    self.commands.trigger(vmux_ecs::UiEvent { page, payload });
                 }
             }
             TuiPromptCommand::ChangeDir { path } => {
@@ -77,11 +75,8 @@ impl TuiModals<'_, '_> {
                 if !target.is_dir() {
                     return Err(format!("Directory not found: {}", target.display()));
                 }
-                let path_str = target.to_string_lossy().into_owned();
-                self.cd_focused(projection, path_str, service_requests);
-            }
-            TuiPromptCommand::InvokeCommand(id) => {
-                command_invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, id));
+                let p = target.to_string_lossy().into_owned();
+                self.cd_focused(projection, p, service_requests);
             }
             TuiPromptCommand::Theme(preset) => {
                 display.theme = preset;
@@ -89,7 +84,11 @@ impl TuiModals<'_, '_> {
                 let _ = ThemeStore::save(preset);
             }
             TuiPromptCommand::Detach => display.exit = Some(Ok(())),
-            _ => {}
+            other => {
+                if let Some(inv) = other.into_invocation() {
+                    command_invocations.write(inv);
+                }
+            }
         }
         Ok(())
     }

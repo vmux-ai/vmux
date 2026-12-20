@@ -110,6 +110,7 @@ pub struct TerminalSettings {
     pub themes: Vec<TerminalTheme>,
     pub custom_themes: Vec<TerminalColorScheme>,
     pub confirm_close: bool,
+    pub remain_on_exit: bool,
     pub startup_dir: Option<String>,
 }
 
@@ -127,6 +128,7 @@ impl Default for TerminalSettings {
             themes: Vec::new(),
             custom_themes: Vec::new(),
             confirm_close: true,
+            remain_on_exit: false,
             startup_dir: None,
         }
     }
@@ -157,7 +159,7 @@ impl SettingsSection for TerminalSettings {
             return Ok(Vec::new());
         }
         let mut fields = Vec::new();
-        let pairs: [(&str, Result<String, ron::Error>); 11] = [
+        let pairs: [(&str, Result<String, ron::Error>); 12] = [
             ("shell", ron::ser::to_string(&self.shell)),
             ("font_family", ron::ser::to_string(&self.font_family)),
             ("font_size", ron::ser::to_string(&self.font_size)),
@@ -171,6 +173,7 @@ impl SettingsSection for TerminalSettings {
             ("default_theme", ron::ser::to_string(&self.default_theme)),
             ("custom_themes", ron::ser::to_string(&self.custom_themes)),
             ("confirm_close", ron::ser::to_string(&self.confirm_close)),
+            ("remain_on_exit", ron::ser::to_string(&self.remain_on_exit)),
             ("startup_dir", ron::ser::to_string(&self.startup_dir)),
         ];
         for (key, encoded) in pairs {

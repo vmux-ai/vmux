@@ -67,6 +67,8 @@ impl Plugin for TerminalPlugin {
         .add_message::<super::command::TerminalClearRequest>()
         .add_message::<super::command::CopyModeRequest>()
         .add_message::<super::command::SendPrefixRequest>()
+        .add_message::<super::command::RespawnPaneRequest>()
+        .add_message::<super::command::PipePaneRequest>()
         .add_plugins((
             vmux_ecs::UiStatePlugin::<TerminalUiState>::default(),
             super::agent::AgentTerminalPlugin,
@@ -85,6 +87,7 @@ impl Plugin for TerminalPlugin {
             crate::host::request::TerminalRequestPlugin,
             TerminalServicePlugin,
             TerminalInputPlugin,
+            super::pipe_pane::PipePanePlugin,
             crate::process_monitor::ProcessMonitorPlugin,
             super::loading::LoadingPlugin,
             super::highlight::HighlightPlugin,

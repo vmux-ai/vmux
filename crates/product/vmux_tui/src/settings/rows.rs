@@ -4,6 +4,27 @@ use vmux_setting::state::{
 
 use super::{SettingsRenderer, SettingsRow};
 
+const TUI_SHORTCUT_ENTRIES: &[(&str, &str)] = &[
+    ("Command Prompt (:new, :project, ...)", "Ctrl+b → :"),
+    ("Copy / View Mode (v select, y copy)", "Ctrl+b → ["),
+    ("Switch / Manage Spaces (n/r/x)", "Ctrl+b → s"),
+    ("Open Settings", "Ctrl+b → ,"),
+    ("File Navigator (lf)", "Ctrl+b → e"),
+    ("Split Right", "Ctrl+b → %"),
+    ("Split Down", "Ctrl+b → \""),
+    ("Break Pane to Tab", "Ctrl+b → !"),
+    ("Next Preset Layout", "Ctrl+b → Space"),
+    ("Display Pane Numbers", "Ctrl+b → q"),
+    ("Choose Tree (Space/Tab/Pane)", "Ctrl+b → w"),
+    ("Find Window / Pane", "Ctrl+b → f"),
+    ("Zoom Pane", "Ctrl+b → z"),
+    ("Toggle Sidebar", "Ctrl+b → b"),
+    ("Move Tab Bar (Top/Bottom)", "Ctrl+b → u"),
+    ("Toggle Pane Gap", "Ctrl+b → g"),
+    ("Next Color Theme", "Ctrl+b → t"),
+    ("Close Pane / Detach", "Ctrl+b → x / d"),
+];
+
 impl SettingsRenderer<'_> {
     pub(super) fn push_field_rows(
         state: &SettingsUiState,
@@ -47,22 +68,7 @@ impl SettingsRenderer<'_> {
         rows.push(SettingsRow::Heading {
             label: "TUI Controls".to_owned(),
         });
-        let entries = [
-            ("Command Prompt (:new, :project, ...)", "Ctrl+b → :"),
-            ("Copy / View Mode (v select, y copy)", "Ctrl+b → ["),
-            ("Switch / Manage Spaces (n/r/x)", "Ctrl+b → s"),
-            ("Open Settings", "Ctrl+b → ,"),
-            ("File Navigator (lf)", "Ctrl+b → e"),
-            ("Split Right", "Ctrl+b → %"),
-            ("Split Down", "Ctrl+b → \""),
-            ("Zoom Pane", "Ctrl+b → z"),
-            ("Toggle Sidebar", "Ctrl+b → b"),
-            ("Move Tab Bar (Top/Bottom)", "Ctrl+b → u"),
-            ("Toggle Pane Gap", "Ctrl+b → g"),
-            ("Next Color Theme", "Ctrl+b → t"),
-            ("Close Pane / Exit", "Ctrl+b → x / q"),
-        ];
-        for (command, chord) in entries {
+        for &(command, chord) in TUI_SHORTCUT_ENTRIES {
             rows.push(SettingsRow::Binding {
                 command: command.to_owned(),
                 chord: chord.to_owned(),

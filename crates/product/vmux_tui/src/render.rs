@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 #[cfg(test)]
@@ -20,15 +21,20 @@ use crate::navigator::FileNavigator;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
-    CommandPromptModal, PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay,
-    TuiDisplayLayout,
+    CommandPromptModal, FindWindowModal, PaneResizeDrag, RenameTabModal, SidebarResizeDrag,
+    SpacePickerModal, TreePickerModal, TuiDisplay, TuiDisplayLayout,
 };
 use crate::settings::SettingsModal;
 #[cfg(test)]
 use crate::theme::{BarPosition, Theme, ThemePreset};
 #[cfg(test)]
 use crate::world::SplitAxis;
-use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
+use crate::world::{
+    Divider, LayoutProjection, PaneRect, PowerOverlayState, Rect, TerminalPtySize,
+    WorkspaceTreeQuery, WorkspaceWindowQuery,
+};
+
+use frame::FramePowerOverlays;
 
 #[cfg(test)]
 use layout::SIDEBAR_MIN_WIDTH;
@@ -51,6 +57,7 @@ mod space_switcher;
 mod split_layout;
 mod status_bar;
 mod term_line;
+mod tree_picker;
 
 pub(crate) struct TuiRenderPlugin;
 
@@ -106,11 +113,48 @@ type SurfaceWindow<'w, 's> = Query<
     With<PrimaryWindow>,
 >;
 
+#[derive(SystemParam)]
+struct RenderPowerOverlays<'w, 's> {
+    state: PowerOverlayState<'w, 's>,
+    tree: WorkspaceTreeQuery<'w, 's>,
+    windows: WorkspaceWindowQuery<'w, 's>,
+    tree_pickers: Query<'w, 's, &'static TreePickerModal>,
+    find_windows: Query<'w, 's, &'static FindWindowModal>,
+    rename_tabs: Query<'w, 's, &'static RenameTabModal>,
+}
+
+impl RenderPowerOverlays<'_, '_> {
+    fn snapshot(&self) -> FramePowerOverlays {
+        FramePowerOverlays {
+            synchronized: self.state.is_synchronized(),
+            display_panes: self.state.active_display_panes(),
+            tree_picker: self
+                .tree_pickers
+                .iter()
+                .next()
+                .map(|modal| (modal.selected, self.tree.entries(&modal.collapsed))),
+            find_window: self.find_windows.iter().next().map(|modal| {
+                (
+                    modal.query.clone(),
+                    modal.selected,
+                    self.windows.entries(&modal.query),
+                )
+            }),
+            rename_tab: self
+                .rename_tabs
+                .iter()
+                .next()
+                .map(|modal| modal.draft.clone()),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compose(
     mut windows: SurfaceWindow,
     layout_settings: Res<LayoutSettings>,
     projection: LayoutProjection,
+    power_overlays: RenderPowerOverlays,
     pty_sizes: Query<&TerminalPtySize>,
     existing_rects: Query<Entity, With<PaneRect>>,
     prefixes: Query<&PendingPrefix>,
@@ -179,6 +223,7 @@ fn compose(
             .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())
     });
     let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
+    let power = power_overlays.snapshot();
     let (frame, hits) = FrameRenderer::build(
         &ui,
         &panes,
@@ -199,6 +244,7 @@ fn compose(
         command_prompts.iter().next(),
         settings_modal,
         navigators.iter().next(),
+        &power,
     );
     *hit_map = hits;
     FrameRenderer(&mut rendered).commit(&mut display, frame);
@@ -257,6 +303,7 @@ mod tests {
             None,
             None,
             None,
+            &FramePowerOverlays::default(),
         );
         assert!(frame.contains("Resize terminal"));
     }
@@ -423,6 +470,7 @@ mod tests {
             None,
             None,
             None,
+            &FramePowerOverlays::default(),
         );
         assert_eq!(hits.sidebar_x_end, 32);
         let expected_edge = format!("\x1b[1;32H{}", theme.fg_bg(p.gold, p.header, "│"));
@@ -462,6 +510,7 @@ mod tests {
             None,
             None,
             None,
+            &FramePowerOverlays::default(),
         );
         let files_row = hits.sidebar_files_row.expect("files footer row must exist");
         let settings_row = hits

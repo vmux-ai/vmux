@@ -13,6 +13,7 @@ impl FrameRenderer<'_> {
         rect: Rect,
         ui: &LayoutUiState,
         zoomed: bool,
+        synchronized: bool,
         theme: Theme,
         hits: &mut HitMap,
     ) {
@@ -43,11 +44,12 @@ impl FrameRenderer<'_> {
             }
         }
         hits.new_tab_range = Some((cursor_x, cursor_x.saturating_add(3)));
-        let zoom = if zoomed {
-            format!(" {}", theme.fg_bg_bold(p.bg, p.gold, " ZOOM "))
-        } else {
-            String::new()
-        };
+        let zoom = super::tree_picker::TabBarBadges {
+            zoomed,
+            synchronized,
+            theme,
+        }
+        .tab_suffix();
         let line = theme.header_row(
             &format!("{}{}{zoom}", parts.join(""), theme.muted(" + ")),
             width,
@@ -59,7 +61,7 @@ impl FrameRenderer<'_> {
         let text = format!(
             " {}  {}",
             theme.fg_bold(theme.palette().gold, "leader"),
-            theme.text(", settings · e files · % vsplit · \" hsplit · s spaces · z zoom · b zen · u bar · g gap · t theme · x close · q quit")
+            theme.text(", settings · e files · %/\" split · ! break · Space layout · q panes · w tree · f find · s spaces · z zoom · d detach")
         );
         let line = theme.header_row(&text, usize::from(cols));
         let _ = write!(out, "\x1b[{rows};1H{line}");

@@ -5,33 +5,53 @@ use arrangement::ArrangementPlugin;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
+use break_pane::BreakPanePlugin;
+pub use break_pane::BreakPaneRequest;
 use close::ClosePlugin;
 pub use close::{ForcePaneClose, PendingPaneClose};
 pub use command::{
     ArrangeRequest, CloseRequest, FocusRequest, OpenRequest, PaneArrangement, PaneCommandPlugin,
     ResizeRequest, ToggleZoomRequest,
 };
+use display_panes::DisplayPanesPlugin;
+pub use display_panes::{
+    DISPLAY_PANES_DURATION, DismissDisplayPanesRequest, DisplayPanesOverlay, DisplayPanesRequest,
+    SelectPaneIndexRequest,
+};
 use focus::FocusPlugin;
 pub use focus::{LastFocusedPane, PaneHoverCooldown, PendingCursorWarp};
 use identity::IdentityPlugin;
 pub use identity::{PaneId, SpawnCounter, SpawnSeq};
+use join_pane::JoinPanePlugin;
+pub use join_pane::{JoinPaneRequest, MovePaneRequest};
 use moonshine_save::prelude::*;
 pub use open::OpenBesideRequest;
 use open::OpenPlugin;
+use preset::PresetPlugin;
+pub use preset::{
+    ApplyLayoutPresetRequest, NextLayoutPresetRequest, PaneLayoutPreset, TabLayoutPreset,
+};
 use resize::ResizePlugin;
 pub use resize::{PaneDrag, PaneSize, PaneSplitGaps, ResizeGrip, ResizeGripMasks, ResizeGripOps};
+use sync::SynchronizePanesPlugin;
+pub use sync::{SynchronizePanes, ToggleSynchronizePanesRequest};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
 pub use tree::{Pane, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
 use vmux_flex::{Display, Node, Visibility};
 
 mod arrangement;
+mod break_pane;
 mod close;
 mod command;
+mod display_panes;
 mod focus;
 mod identity;
+mod join_pane;
 mod open;
+mod preset;
 mod resize;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -86,6 +106,11 @@ impl Plugin for PanePlugin {
                 TreePlugin,
                 IdentityPlugin,
                 ArrangementPlugin,
+                BreakPanePlugin,
+                JoinPanePlugin,
+                PresetPlugin,
+                DisplayPanesPlugin,
+                SynchronizePanesPlugin,
                 OpenPlugin,
                 PaneZoomPlugin,
                 FocusPlugin,

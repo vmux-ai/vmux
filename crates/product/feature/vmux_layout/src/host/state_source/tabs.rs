@@ -13,7 +13,7 @@ use crate::presentation::Retiring;
 use crate::projection::LayoutUiProjectionSet;
 use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 use crate::state::LayoutUiState;
-use crate::tab::{Tab, TabHierarchy};
+use crate::tab::{Tab, TabCustomName, TabHierarchy};
 
 use super::{LayoutProjection, PagePresentation};
 
@@ -27,7 +27,17 @@ impl Plugin for TabsPlugin {
 
 #[derive(SystemParam)]
 pub struct TabProjectionData<'w, 's> {
-    tabs: Query<'w, 's, (Entity, &'static Tab, &'static LastActivatedAt), Without<Retiring>>,
+    tabs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Tab,
+            &'static LastActivatedAt,
+            Has<TabCustomName>,
+        ),
+        Without<Retiring>,
+    >,
     hierarchy: TabHierarchy<'w, 's>,
     active_tab: ActiveTabParam<'w, 's>,
     focus: LayoutFocus<'w, 's>,
@@ -95,11 +105,11 @@ impl TabProjectionData<'_, '_> {
         };
         let mut rows = Vec::new();
         for entity in ordered {
-            let Ok((entity, tab, _)) = self.tabs.get(entity) else {
+            let Ok((entity, tab, _, custom_name)) = self.tabs.get(entity) else {
                 continue;
             };
             let page = self.active_stack(entity).and_then(|stack| self.page(stack));
-            let (title, url, icon, bg_color) = match page {
+            let (page_title, url, icon, bg_color) = match page {
                 Some((metadata, identity)) => (
                     PagePresentation::title(&metadata, identity),
                     metadata.url,
@@ -107,6 +117,11 @@ impl TabProjectionData<'_, '_> {
                     metadata.bg_color,
                 ),
                 None => Default::default(),
+            };
+            let title = if custom_name && !tab.name.is_empty() {
+                tab.name.clone()
+            } else {
+                page_title
             };
             rows.push(TabRow {
                 id: entity.to_bits().to_string(),
