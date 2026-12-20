@@ -86,7 +86,7 @@ async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
         .with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((QuicServerPlugin, QuicServerPlugin))
+    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .insert_resource(PeerEvents {
@@ -163,7 +163,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins(QuicServerPlugin)
+    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<PeerEvents>()
@@ -242,7 +242,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
 
     let mut app = App::new();
     app.insert_resource(clock.clone())
-        .add_plugins(QuicServerPlugin)
+        .add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
@@ -292,7 +292,7 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
         .with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins((ShutdownPlugin, QuicServerPlugin))
+    app.add_plugins((vmux_time::TimePlugin, ShutdownPlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<PeerEvents>()
@@ -349,7 +349,7 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
 
     let mut app = App::new();
     app.insert_resource(ShutdownTimeout::new(Duration::from_millis(80)))
-        .add_plugins((ShutdownPlugin, QuicServerPlugin))
+        .add_plugins((vmux_time::TimePlugin, ShutdownPlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
@@ -419,7 +419,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins(QuicServerPlugin)
+    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive))
@@ -469,7 +469,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
 fn missing_runtime_records_server_error() {
     let identity = test_identity();
     let mut app = App::new();
-    app.add_plugins(QuicServerPlugin);
+    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin));
     let server = app
         .world_mut()
         .spawn(QuicServer::bind(
@@ -528,7 +528,7 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
 
     let mut app = App::new();
-    app.add_plugins(QuicServerPlugin)
+    app.add_plugins((vmux_time::TimePlugin, QuicServerPlugin))
         .insert_resource(QuicRuntime::new(Handle::current()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .init_resource::<OversizedSendChecks>()

@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
-    HeaderMap, HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, Method, WebPlugin,
-    WebSessionOps, WebSessionOutbox,
+    HeaderMap, HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, HttpServerPlugin,
+    Method, TokioRuntimePlugin, WebPlugin, WebSessionOps, WebSessionOutbox,
 };
 
 use crate::TestApp;
@@ -21,6 +21,12 @@ impl TestHttpApp<'_> {
         url: &'static str,
         permissions: &'static [&'static str],
     ) -> TestHttpBridge {
+        if !self.0.app.is_plugin_added::<TokioRuntimePlugin>() {
+            self.0.app.add_plugins(TokioRuntimePlugin::default());
+        }
+        if !self.0.app.is_plugin_added::<HttpServerPlugin>() {
+            self.0.app.add_plugins(HttpServerPlugin);
+        }
         if !self.0.app.is_plugin_added::<WebPlugin>() {
             self.0.app.add_plugins(WebPlugin::default());
         }

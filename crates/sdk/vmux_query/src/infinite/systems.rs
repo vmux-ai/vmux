@@ -25,9 +25,6 @@ pub struct InfiniteQueryPlugin<Q: InfiniteQueryFetch>(PhantomData<fn() -> Q>);
 
 impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<QueryRuntimePlugin>() {
-            app.add_plugins(QueryRuntimePlugin);
-        }
         if app
             .world()
             .contains_resource::<RegisteredInfiniteQuery<Q>>()
@@ -51,6 +48,13 @@ impl<Q: InfiniteQueryFetch> Plugin for InfiniteQueryPlugin<Q> {
             )
             .add_systems(Update, collect::<Q>.in_set(QuerySet::Collect))
             .add_systems(Update, evict::<Q>.in_set(QuerySet::Evict));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<QueryRuntimePlugin>(),
+            "InfiniteQueryPlugin requires QueryRuntimePlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {

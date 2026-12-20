@@ -3,7 +3,6 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 
 pub trait FileStoreCodec: Send + Sync + 'static {
@@ -163,16 +162,7 @@ pub(super) struct InFlightStoreIo;
 #[derive(Resource, Default)]
 pub(super) struct ActiveStorePaths(pub(super) HashSet<PathBuf>);
 
-pub(super) struct ActiveStorePathsPlugin;
-
-impl Plugin for ActiveStorePathsPlugin {
-    fn build(&self, app: &mut App) {
-        app.init_resource::<ActiveStorePaths>()
-            .add_observer(release_active_path);
-    }
-}
-
-fn release_active_path(
+pub(super) fn release_active_path(
     trigger: On<Remove<InFlightStoreIo>>,
     paths: Query<&CanonicalStorePath>,
     mut active: ResMut<ActiveStorePaths>,
