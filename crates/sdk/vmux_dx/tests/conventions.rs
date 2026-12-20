@@ -45,6 +45,8 @@ mod safety_guards;
 mod sdk_publish;
 #[path = "conventions/storage_layout.rs"]
 mod storage_layout;
+#[path = "conventions/system_set_boundaries.rs"]
+mod system_set_boundaries;
 #[path = "conventions/ui_state.rs"]
 mod ui_state;
 #[path = "conventions/ui_tokens.rs"]
