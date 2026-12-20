@@ -105,18 +105,33 @@ fn cargo_test_isolates_current_profile_paths_under_temp_dir_away_from_personal()
 }
 
 #[test]
-fn explicit_vmux_profile_is_preserved_inside_isolated_test_root() {
-    let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("work")))]);
+fn explicit_personal_vmux_profile_stays_isolated_while_named_profile_preserves_native_paths() {
     let expected_root = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
-    let paths = ProfilePaths::current();
+    {
+        let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("personal")))]);
+        let paths = ProfilePaths::current();
+        assert!(paths.isolated());
+        assert!(paths.shared_data().starts_with(&expected_root));
+        assert!(
+            paths
+                .profile()
+                .ends_with(Path::new("profiles").join("test"))
+        );
+    }
 
-    assert!(paths.isolated());
-    assert!(paths.shared_data().starts_with(&expected_root));
-    assert!(
-        paths
-            .profile()
-            .ends_with(Path::new("profiles").join("work"))
-    );
+    let _env = EnvGuard::isolate(&[("VMUX_PROFILE", Some(Path::new("host-probe")))]);
+    let paths = ProfilePaths::current();
+    assert!(!paths.isolated());
+    if let Some(real_data) = native_user_data_root() {
+        assert_eq!(paths.application_data(), real_data);
+        assert_eq!(paths.profile(), real_data.join("profiles/host-probe"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        assert_eq!(
+            paths.config(),
+            PathBuf::from(home).join(Product::config_name())
+        );
+    }
 }
 
 #[test]

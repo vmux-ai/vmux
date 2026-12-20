@@ -27,7 +27,7 @@ impl ResolvedProfileData {
                 cargo_test_isolated: false,
             };
         }
-        if Self::is_cargo_test_process() {
+        if Self::is_cargo_test_process() && !Self::has_explicit_non_personal_profile() {
             let mut data = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
             if env_test {
                 data = data.join("test");
@@ -64,13 +64,17 @@ impl ResolvedProfileData {
 
     fn current_profile(&self) -> Profile {
         if self.cargo_test_isolated {
-            let explicit = std::env::var("VMUX_PROFILE").unwrap_or_default();
-            if explicit.trim().is_empty() {
-                return Profile::named("test");
-            }
-            return Profile::named(&explicit);
+            Profile::named("test")
+        } else {
+            Profile::current()
         }
-        Profile::current()
+    }
+
+    fn has_explicit_non_personal_profile() -> bool {
+        let Ok(raw) = std::env::var("VMUX_PROFILE") else {
+            return false;
+        };
+        !raw.trim().is_empty() && Profile::named(&raw).id() != "personal"
     }
 
     fn is_cargo_test_process() -> bool {
