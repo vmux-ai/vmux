@@ -51,23 +51,6 @@ struct RecordingTrayState {
     last_status: Option<RecordingStatus>,
 }
 
-fn recording_tray_icon() -> TrayIconData {
-    let mut rgba = Vec::with_capacity(16 * 16 * 4);
-    let (cx, cy, r) = (7.5_f32, 7.5_f32, 5.5_f32);
-    for y in 0..16 {
-        for x in 0..16 {
-            let (dx, dy) = (x as f32 - cx, y as f32 - cy);
-            let px = if dx * dx + dy * dy <= r * r {
-                [224, 38, 38, 255]
-            } else {
-                [0, 0, 0, 0]
-            };
-            rgba.extend_from_slice(&px);
-        }
-    }
-    TrayIconData::from_rgba(rgba, 16, 16)
-}
-
 fn contribute_items(locale: Option<Res<ResolvedLocale>>, mut commands: Commands) {
     let locale = locale
         .as_deref()
@@ -149,7 +132,23 @@ fn sync_recording(
 
     let recording = !matches!(*status, RecordingStatus::Idle);
     if recording {
-        icon_updates.write(TrayIconUpdate::new(recording_tray_icon(), false));
+        let mut rgba = Vec::with_capacity(16 * 16 * 4);
+        let (cx, cy, r) = (7.5_f32, 7.5_f32, 5.5_f32);
+        for y in 0..16 {
+            for x in 0..16 {
+                let (dx, dy) = (x as f32 - cx, y as f32 - cy);
+                let px = if dx * dx + dy * dy <= r * r {
+                    [224, 38, 38, 255]
+                } else {
+                    [0, 0, 0, 0]
+                };
+                rgba.extend_from_slice(&px);
+            }
+        }
+        icon_updates.write(TrayIconUpdate::new(
+            TrayIconData::from_rgba(rgba, 16, 16),
+            false,
+        ));
     } else if let Some(default_icon) = default_icon {
         icon_updates.write(TrayIconUpdate::new(
             default_icon.data.clone(),
