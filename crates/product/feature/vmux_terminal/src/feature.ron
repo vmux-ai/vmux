@@ -614,6 +614,12 @@
                 mcp: Some((description: "Visual Mode", allow_agent: true)),
             ),
             (
+                id: "send_prefix",
+                label: "Send Prefix Key",
+                group: "Terminal",
+                shortcuts: [(shortcut: Chord("Ctrl+b, Ctrl+b"), when: None)],
+            ),
+            (
                 id: "service_open",
                 label: "Open Service Monitor",
                 group: "Service",

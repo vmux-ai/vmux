@@ -37,11 +37,13 @@ impl Keyboard {
                     ),
                     command: "left".into(),
                     when: None,
+                    repeatable: false,
                 },
                 Binding {
                     shortcut: Shortcut::Direct(Self::combo(KeyCode::KeyK, false, true)),
                     command: "bar".into(),
                     when: None,
+                    repeatable: false,
                 },
             ],
         );
@@ -512,4 +514,47 @@ fn fullscreen_escape_and_hide_double_tap_use_registered_feature_receivers() {
             .count(),
         1
     );
+}
+
+#[test]
+fn native_chord_and_repeat_prefix_clear_when_active_window_loses_focus() {
+    let mut keyboard = Keyboard::new();
+    let mut map = keyboard
+        .app
+        .world()
+        .get::<Keymap>(keyboard.keymap)
+        .unwrap()
+        .clone();
+    map.bindings[0].1.repeatable = true;
+    keyboard
+        .app
+        .world_mut()
+        .entity_mut(keyboard.keymap)
+        .insert(map);
+    keyboard.update();
+
+    keyboard.press(Keyboard::combo(KeyCode::KeyB, true, false), 0);
+    keyboard.press(Keyboard::combo(KeyCode::KeyH, false, false), 10);
+    let (commands, effects, _) = keyboard.update();
+    assert_eq!(commands, ["left"]);
+    assert_eq!(effects, [false, false]);
+
+    keyboard
+        .app
+        .world_mut()
+        .get_mut::<Window>(keyboard.window)
+        .unwrap()
+        .focused = false;
+    keyboard.update();
+    keyboard
+        .app
+        .world_mut()
+        .get_mut::<Window>(keyboard.window)
+        .unwrap()
+        .focused = true;
+
+    keyboard.press(Keyboard::combo(KeyCode::KeyH, false, false), 20);
+    let (commands, effects, _) = keyboard.update();
+    assert!(commands.is_empty());
+    assert_eq!(effects, [true]);
 }

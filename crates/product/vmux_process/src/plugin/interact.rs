@@ -18,7 +18,9 @@ use crate::pty::ProcessPty;
 use crate::selection::{
     CopyModeLifecycle, CopyModeScroll, ProcessCopyMode, ProcessSelection, SelectionControl,
 };
-use crate::viewport::{ProcessTerminalMode, ProcessViewport, ViewportControl};
+use crate::viewport::{
+    ProcessMode, ProcessTerminalMode, ProcessUpdate, ProcessViewport, ViewportControl,
+};
 
 pub(super) struct InteractPlugin;
 
@@ -47,21 +49,31 @@ impl Plugin for InteractPlugin {
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn subscribe(
     mut requests: Single<&mut RuntimeInbox<runtime::SubscribeRequest>>,
-    processes: Query<(
+    mut processes: Query<(
         &ProcessId,
         &ProcessDirectory,
         &ProcessInput,
         &ProcessUpdates,
+        &mut ProcessEmulator,
+        &ProcessCopyMode,
+        &mut ProcessTerminalMode,
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes.iter().find(|(id, ..)| **id == request.process_id);
-        let result = match found {
-            Some((_, directory, input, updates)) => {
+        let result = match processes
+            .iter_mut()
+            .find(|(id, ..)| **id == request.process_id)
+        {
+            Some((_, directory, input, updates, mut emulator, copy_mode, mut terminal_mode)) => {
                 let receiver = updates.0.subscribe();
                 ProcessDirectoryControl(directory).publish(input, updates);
+                let current =
+                    ProcessMode::from((emulator.0.get().mode(), copy_mode.state.is_some()));
+                terminal_mode.0 = Some(current);
+                let _ = updates.0.send(ProcessUpdate::Mode(current));
                 Ok(receiver)
             }
             None => Err(format!("process not found: {}", request.process_id)),
@@ -81,8 +93,7 @@ fn input(
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes.iter().find(|(id, ..)| **id == request.process_id);
-        let result = match found {
+        let result = match processes.iter().find(|(id, ..)| **id == request.process_id) {
             Some((_, copy_mode, input, directory, updates)) => {
                 if copy_mode.state.is_none() {
                     input.0.write_bytes(&request.data);
@@ -124,10 +135,10 @@ fn change_directory(
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|((id, _, _, _, _, _), _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|((id, ..), ..)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
                 (_, shell, size, input, updates, exited),
@@ -189,10 +200,10 @@ fn mouse_wheel(
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, ..)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
                 _,
@@ -251,23 +262,15 @@ fn mouse_wheel(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn scroll_window(
     mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
-    mut processes: Query<(
-        &ProcessId,
-        &ProcessUpdates,
-        &mut ProcessEmulator,
-        &mut ProcessSelection,
-        &ProcessCopyMode,
-        &mut ProcessViewport,
-    )>,
+    mut processes: SelectionProcesses,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, ..)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
                 let mut viewport = ViewportControl(&mut viewport);
@@ -295,10 +298,10 @@ fn resize(
     )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, ..)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((
                 _,
@@ -364,10 +367,10 @@ fn kill(
     mut processes: Query<(&ProcessId, &mut ProcessPty, &mut ProcessExit)>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
-        let found = processes
+        let result = match processes
             .iter_mut()
-            .find(|(id, _, _)| **id == request.process_id);
-        let result = match found {
+            .find(|(id, ..)| **id == request.process_id)
+        {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, mut pty, mut exit)) => {
                 let code = pty.0.get().kill().unwrap_or(-1);
@@ -429,7 +432,7 @@ fn set_selection(
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id)
+            .find(|(id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
@@ -450,7 +453,7 @@ fn extend_selection(
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _, _)| **id == request.process_id)
+            .find(|(id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, size, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
@@ -472,7 +475,7 @@ fn select_word(
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _)| **id == request.process_id)
+            .find(|(id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {
@@ -494,7 +497,7 @@ fn select_line(
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
             .iter_mut()
-            .find(|(id, _, _, _, _, _)| **id == request.process_id)
+            .find(|(id, ..)| **id == request.process_id)
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, updates, mut emulator, mut selection, copy_mode, mut viewport)) => {

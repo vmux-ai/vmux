@@ -493,3 +493,81 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
 
     assert_eq!(observed_exit, Some(Some(7)));
 }
+
+#[test]
+fn subscribe_replays_current_terminal_mode_immediately() {
+    let mut fixture = ProcessFixture::new();
+    let id = ProcessId::new();
+    fixture
+        .spawn(ProcessLaunch {
+            id,
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                "printf '\\033[?1049h\\033[?1000h\\033[?1004h'; sleep 5".into(),
+            ],
+            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            env: Vec::new(),
+            cols: 80,
+            rows: 24,
+            keep_after_exit: false,
+        })
+        .expect("process should spawn");
+    let mut initial = fixture
+        .run({
+            let runtime = fixture.runtime.clone();
+            async move { runtime.subscribe(id).await }
+        })
+        .expect("initial subscribe");
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut active_mode = None;
+    while Instant::now() < deadline {
+        fixture.app.update();
+        while let Ok(update) = initial.try_recv() {
+            if let ProcessUpdate::Mode(mode) = update
+                && mode.mouse_capture
+                && mode.alt_screen
+                && mode.focus_reporting
+            {
+                active_mode = Some(mode);
+            }
+        }
+        if active_mode.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        active_mode.is_some(),
+        "process should enter alt/mouse/focus mode"
+    );
+
+    fixture
+        .run({
+            let runtime = fixture.runtime.clone();
+            async move { runtime.enter_copy_mode(id).await }
+        })
+        .expect("enter copy mode");
+
+    let mut reattached = fixture
+        .run({
+            let runtime = fixture.runtime.clone();
+            async move { runtime.subscribe(id).await }
+        })
+        .expect("reattach subscribe");
+
+    let mut replayed = None;
+    while let Ok(update) = reattached.try_recv() {
+        if let ProcessUpdate::Mode(mode) = update {
+            replayed = Some(mode);
+        }
+    }
+    fixture.shutdown();
+
+    let mode = replayed.expect("subscribe must immediately replay ProcessUpdate::Mode");
+    assert!(mode.mouse_capture);
+    assert!(mode.copy_mode);
+    assert!(mode.alt_screen);
+    assert!(mode.focus_reporting);
+}

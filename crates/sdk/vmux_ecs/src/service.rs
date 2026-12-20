@@ -110,5 +110,11 @@ fn route_message<M: ServiceMessageVariant>(
 #[derive(Component)]
 pub struct ServiceConnected;
 
+#[derive(Component)]
+pub struct ServicePersistent;
+
+#[derive(Resource, Default)]
+pub struct ServiceDetaching;
+
 #[derive(Component, Clone, Debug)]
 pub struct ServiceUnavailable(pub String);

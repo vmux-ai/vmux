@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::service::{
-    ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServiceRequest, ServiceUnavailable,
+    ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent, ServiceRequest,
+    ServiceUnavailable,
 };
 
 use crate::driver::service::ServiceDriver;
@@ -34,8 +35,11 @@ impl Plugin for ServiceBridgePlugin {
 #[derive(Resource)]
 struct ServiceBridge(ServiceDriver);
 
-fn connect(mut commands: Commands) {
-    commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
+fn connect(bridge: Res<ServiceBridge>, mut commands: Commands) {
+    let mut entity = commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
+    if bridge.0.is_daemon() {
+        entity.insert(ServicePersistent);
+    }
 }
 
 fn ingress(

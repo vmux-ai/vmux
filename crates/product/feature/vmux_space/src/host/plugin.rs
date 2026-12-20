@@ -44,12 +44,15 @@ use crate::event::{
     SpaceOpenPageRequest, SpaceRenameRequest, SpacesUiState,
 };
 use lifecycle::SpaceLifecyclePlugin;
+pub use navigation::LastActiveSpace;
+use navigation::SpaceNavigationPlugin;
 use palette::SpacePalettePlugin;
 pub(crate) use surface::SpaceForm;
 use surface::SpaceSurfacePlugin;
 use sync::SpaceSyncPlugin;
 
 mod lifecycle;
+mod navigation;
 mod palette;
 mod surface;
 mod sync;
@@ -79,6 +82,7 @@ impl Plugin for SpacePlugin {
             SpacePalettePlugin,
             SpaceSurfacePlugin,
             SpaceLifecyclePlugin,
+            SpaceNavigationPlugin,
             SpaceSyncPlugin,
         ))
         .add_plugins((

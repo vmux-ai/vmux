@@ -130,6 +130,7 @@ impl LayoutCommandFixture {
                 shortcut: Shortcut::Chord(prefix, second),
                 command: "stack_close".into(),
                 when: None,
+                repeatable: false,
             }],
         );
         let definitions = vec![CommandDefinition::new(
@@ -212,6 +213,7 @@ fn probe_restarts_from_a_failed_chord_second_key() {
                 ),
                 command: "stack_close".into(),
                 when: None,
+                repeatable: false,
             },
             Binding {
                 shortcut: Shortcut::Direct(KeyCombo {
@@ -220,6 +222,7 @@ fn probe_restarts_from_a_failed_chord_second_key() {
                 }),
                 command: "new".into(),
                 when: None,
+                repeatable: false,
             },
         ],
     );
@@ -281,11 +284,13 @@ fn chord_prefix_wins_over_a_direct_binding() {
                 ),
                 command: "stack_close".into(),
                 when: None,
+                repeatable: false,
             },
             Binding {
                 shortcut: Shortcut::Direct(ctrl_b),
                 command: "leader".into(),
                 when: None,
+                repeatable: false,
             },
         ],
     );
@@ -476,11 +481,13 @@ fn projection_marks_the_binding_selected_by_runtime_context() {
                 shortcut: Shortcut::Direct(combo),
                 command: "close_pane".into(),
                 when: When::parse("!chat.selector"),
+                repeatable: false,
             },
             Binding {
                 shortcut: Shortcut::Direct(combo),
                 command: "stack_close".into(),
                 when: None,
+                repeatable: false,
             },
         ],
     );

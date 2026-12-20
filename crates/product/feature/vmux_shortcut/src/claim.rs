@@ -147,6 +147,7 @@ mod tests {
                         }),
                         command: "stack_close".to_string(),
                         when: None,
+                        repeatable: false,
                     },
                     Binding {
                         shortcut: Shortcut::Direct(KeyCombo {
@@ -155,6 +156,7 @@ mod tests {
                         }),
                         command: "close_pane".to_string(),
                         when: When::parse("chat.selector"),
+                        repeatable: false,
                     },
                 ],
             );

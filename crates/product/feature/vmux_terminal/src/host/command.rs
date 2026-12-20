@@ -18,6 +18,10 @@ pub(super) struct TerminalClearRequest;
 #[derive(bevy::prelude::Message)]
 pub(super) struct CopyModeRequest;
 
+#[vmux_command::command("send_prefix")]
+#[derive(bevy::prelude::Message)]
+pub(super) struct SendPrefixRequest;
+
 #[cfg(test)]
 mod tests {
     use super::*;

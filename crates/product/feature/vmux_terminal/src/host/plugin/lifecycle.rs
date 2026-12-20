@@ -3,7 +3,9 @@ use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_command::ReadCommandRequests;
-use vmux_ecs::service::{ServiceConnected, ServiceMessageSet, ServiceRequest};
+use vmux_ecs::service::{
+    ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
+};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{KeyboardOwner, PageMetadata};
 use vmux_history::LastActivatedAt;
@@ -12,8 +14,9 @@ use vmux_layout::stack::Stack;
 
 use super::TerminalPlugin;
 use super::bundles::{
-    AwaitingProcessCreated, PendingServiceCreate, RestartPty, ShellOutputSeen, SpawnPlacedTerminal,
-    TerminalBundle, TerminalRestartRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
+    AwaitingProcessCreated, DetachOnRemove, PendingServiceCreate, RestartPty, SavedTerminalProcess,
+    ShellOutputSeen, SpawnPlacedTerminal, TerminalBundle, TerminalRestartRequest,
+    TerminalStackSpawnRequest, TerminalStackSpawnSet,
 };
 use super::update::TerminalUpdatePlugin;
 use crate::Terminal;
@@ -36,7 +39,7 @@ impl Plugin for TerminalServicePlugin {
             )
             .add_systems(Update, respond_spawn.in_set(ReadCommandRequests))
             .add_systems(Update, prewarm.run_if(resource_added::<TerminalSettings>))
-            .add_systems(Update, sync_launch_to_stack)
+            .add_systems(Update, (sync_launch_to_stack, sync_process_to_stack))
             .add_observer(seed_renderer)
             .add_observer(spawn_placed)
             .add_observer(restart)
@@ -79,6 +82,35 @@ fn sync_launch_to_stack(
     }
 }
 
+fn sync_process_to_stack(
+    terminals: Query<
+        (&ChildOf, &ProcessId),
+        (
+            With<Terminal>,
+            Without<crate::ProcessExited>,
+            Changed<ProcessId>,
+        ),
+    >,
+    exited: Query<&ChildOf, (With<Terminal>, Added<crate::ProcessExited>)>,
+    stacks: Query<(), With<Stack>>,
+    mut commands: Commands,
+) {
+    for (parent, process_id) in &terminals {
+        if stacks.contains(parent.get()) {
+            commands.entity(parent.get()).insert(SavedTerminalProcess {
+                process_id: process_id.to_string(),
+            });
+        }
+    }
+    for parent in &exited {
+        if stacks.contains(parent.get()) {
+            commands
+                .entity(parent.get())
+                .remove::<SavedTerminalProcess>();
+        }
+    }
+}
+
 fn spawn_placed(
     event: On<SpawnPlacedTerminal>,
     stacks: Query<&ChildOf, With<Stack>>,
@@ -99,16 +131,24 @@ fn spawn_placed(
 
 fn removed(
     trigger: On<Remove<ProcessId>>,
-    pids: Query<&ProcessId>,
+    pids: Query<(&ProcessId, Has<DetachOnRemove>)>,
+    detaching: Option<Res<ServiceDetaching>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let entity = trigger.event_target();
-    let Ok(process_id) = pids.get(entity) else {
+    let Ok((process_id, detach_on_remove)) = pids.get(entity) else {
         return;
     };
-    service_requests.write(ServiceRequest(ClientMessage::KillProcess {
-        process_id: *process_id,
-    }));
+    let message = if detach_on_remove || detaching.is_some() {
+        ClientMessage::DetachProcess {
+            process_id: *process_id,
+        }
+    } else {
+        ClientMessage::KillProcess {
+            process_id: *process_id,
+        }
+    };
+    service_requests.write(ServiceRequest(message));
 }
 
 fn respond_spawn(
@@ -254,6 +294,7 @@ fn restart_pty(
         Has<crate::AgentRunTerminal>,
     )>,
     connected: Option<Single<(), With<ServiceConnected>>>,
+    persistent_service: Query<(), With<ServicePersistent>>,
     settings: Res<TerminalSettings>,
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -300,6 +341,7 @@ fn restart_pty(
             env: process_env,
             cols,
             rows,
+            persistent: !persistent_service.is_empty(),
         }));
     }
 
@@ -422,5 +464,52 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    #[test]
+    fn removed_sends_kill_on_explicit_close_and_detach_when_detaching() {
+        let mut app = App::new();
+        app.add_message::<ServiceRequest>().add_observer(removed);
+
+        let closed_pid = ProcessId::new();
+        let closed = app.world_mut().spawn((Terminal, closed_pid)).id();
+        let detached_pid = ProcessId::new();
+        let detached = app
+            .world_mut()
+            .spawn((Terminal, detached_pid, DetachOnRemove))
+            .id();
+
+        app.world_mut().entity_mut(closed).despawn();
+        app.world_mut().entity_mut(detached).despawn();
+
+        let requests: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .map(|req| req.0)
+            .collect();
+        assert!(matches!(
+            requests.as_slice(),
+            [
+                ClientMessage::KillProcess { process_id: p1 },
+                ClientMessage::DetachProcess { process_id: p2 },
+            ] if *p1 == closed_pid && *p2 == detached_pid
+        ));
+
+        let global_detach_pid = ProcessId::new();
+        let global_detached = app.world_mut().spawn((Terminal, global_detach_pid)).id();
+        app.insert_resource(ServiceDetaching);
+        app.world_mut().entity_mut(global_detached).despawn();
+
+        let requests: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ServiceRequest>>()
+            .drain()
+            .map(|req| req.0)
+            .collect();
+        assert!(matches!(
+            requests.as_slice(),
+            [ClientMessage::DetachProcess { process_id }] if *process_id == global_detach_pid
+        ));
     }
 }

@@ -23,6 +23,7 @@ impl From<manifest::Shortcut> for CommandShortcut {
             chord,
             key,
             when: shortcut.when,
+            repeatable: shortcut.repeatable,
         }
     }
 }
@@ -157,6 +158,7 @@ impl CommandDefinition {
             chord: false,
             key: shortcut.into(),
             when: when.map(Into::into),
+            repeatable: false,
         });
         self
     }
@@ -174,6 +176,7 @@ impl CommandDefinition {
             chord: true,
             key: shortcut.into(),
             when: when.map(Into::into),
+            repeatable: false,
         });
         self
     }
@@ -275,6 +278,53 @@ impl CommandDefinitionOps<'_> {
     }
 }
 
+struct CommandBindings(Vec<Binding>);
+
+impl From<&CommandDefinition> for CommandBindings {
+    fn from(definition: &CommandDefinition) -> Self {
+        let mut bindings = Vec::new();
+        for shortcut_def in &definition.shortcuts {
+            let shortcut = if shortcut_def.chord {
+                let Some((prefix, second)) = shortcut_def.key.split_once(',') else {
+                    continue;
+                };
+                let (Some(prefix), Some(second)) = (
+                    KeyCombo::parse(prefix.trim()),
+                    KeyCombo::parse(second.trim()),
+                ) else {
+                    continue;
+                };
+                Shortcut::Chord(prefix, second)
+            } else {
+                let Some(combo) = KeyCombo::parse(&shortcut_def.key) else {
+                    continue;
+                };
+                Shortcut::Direct(combo)
+            };
+            bindings.push(Binding {
+                shortcut,
+                command: definition.id.to_string(),
+                when: shortcut_def.when.as_deref().and_then(When::parse),
+                repeatable: shortcut_def.repeatable,
+            });
+        }
+        if let Some(accelerator) = &definition.accelerator
+            && let Some(combo) = KeyCombo::parse(accelerator)
+        {
+            let shortcut = Shortcut::Direct(combo);
+            if !bindings.iter().any(|binding| binding.shortcut == shortcut) {
+                bindings.push(Binding {
+                    shortcut,
+                    command: definition.id.to_string(),
+                    when: None,
+                    repeatable: false,
+                });
+            }
+        }
+        Self(bindings)
+    }
+}
+
 pub struct CommandShortcutsOps<'a>(pub &'a CommandDefinition);
 
 impl CommandShortcutsOps<'_> {
@@ -300,44 +350,7 @@ impl CommandShortcutsOps<'_> {
     }
 
     pub fn bindings(&self) -> Vec<Binding> {
-        let mut bindings = Vec::new();
-        for definition in &self.0.shortcuts {
-            let shortcut = if definition.chord {
-                let Some((prefix, second)) = definition.key.split_once(',') else {
-                    continue;
-                };
-                let (Some(prefix), Some(second)) = (
-                    KeyCombo::parse(prefix.trim()),
-                    KeyCombo::parse(second.trim()),
-                ) else {
-                    continue;
-                };
-                Shortcut::Chord(prefix, second)
-            } else {
-                let Some(combo) = KeyCombo::parse(&definition.key) else {
-                    continue;
-                };
-                Shortcut::Direct(combo)
-            };
-            bindings.push(Binding {
-                shortcut,
-                command: self.0.id.to_string(),
-                when: definition.when.as_deref().and_then(When::parse),
-            });
-        }
-        if let Some(accelerator) = &self.0.accelerator
-            && let Some(combo) = KeyCombo::parse(accelerator)
-        {
-            let shortcut = Shortcut::Direct(combo);
-            if !bindings.iter().any(|binding| binding.shortcut == shortcut) {
-                bindings.push(Binding {
-                    shortcut,
-                    command: self.0.id.to_string(),
-                    when: None,
-                });
-            }
-        }
-        bindings
+        CommandBindings::from(self.0).0
     }
 
     pub fn default_shortcuts(definitions: &[CommandDefinition]) -> Vec<Binding> {

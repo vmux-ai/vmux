@@ -112,6 +112,7 @@ impl Plugin for TuiRuntimePlugin {
             .add_message::<PageOpenRequest>()
             .add_message::<TuiQuitRequest>()
             .add_message::<TuiOpenSettingsRequest>()
+            .add_message::<TuiDetachRequest>()
             .configure_sets(
                 Update,
                 (
@@ -149,6 +150,7 @@ impl Plugin for TuiRuntimePlugin {
                     track_command_bar.after(ReadCommandRequests),
                     resolve_page_opens.in_set(PageOpenSet::ResolveTarget),
                     finish_page_opens.in_set(PageOpenSet::Respond),
+                    detach_terminals,
                 ),
             );
     }
@@ -457,5 +459,28 @@ fn track_command_bar(
 ) {
     for _ in requests.read() {
         tracker.space_picker_requested = true;
+    }
+}
+
+#[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TuiDetachRequest;
+
+fn detach_terminals(
+    mut requests: MessageReader<TuiDetachRequest>,
+    persistent: Query<(), With<vmux_ecs::service::ServicePersistent>>,
+    terminals: Query<&vmux_api::ProcessId, (With<Terminal>, Without<vmux_terminal::ProcessExited>)>,
+    mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
+    mut commands: Commands,
+) {
+    if requests.read().count() == 0 || persistent.is_empty() {
+        return;
+    }
+    commands.insert_resource(vmux_ecs::service::ServiceDetaching);
+    for process_id in &terminals {
+        service_requests.write(vmux_ecs::service::ServiceRequest(
+            vmux_api::protocol::ClientMessage::DetachProcess {
+                process_id: *process_id,
+            },
+        ));
     }
 }

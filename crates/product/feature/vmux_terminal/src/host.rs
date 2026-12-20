@@ -6,10 +6,10 @@ pub use component::{
 };
 pub use contract::TerminalContractPlugin;
 pub use plugin::{
-    AwaitingProcessCreated, CommandLifecycleEvent, OscTitleChanged, PendingServiceCreate,
-    ProcessExitedEvent, ReattachedTerminalBundle, RestartPty, TerminalBundle, TerminalPlugin,
-    TerminalReinputRequest, TerminalRestartRequest, TerminalStackSpawnRequest,
-    TerminalStackSpawnSet,
+    AwaitingProcessCreated, CommandLifecycleEvent, DetachOnRemove, OscTitleChanged,
+    PendingServiceCreate, ProcessExitedEvent, ReattachedTerminalBundle, RestartPty,
+    SavedTerminalProcess, TerminalBundle, TerminalPlugin, TerminalReinputRequest,
+    TerminalRestartRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
 };
 pub use process_control::TerminalGridSize;
 pub use request::{RunShellRequest, ShellMode, TerminalRequestPlugin, TerminalSendRequest};

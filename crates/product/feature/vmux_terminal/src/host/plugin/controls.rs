@@ -3,7 +3,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::ReadCommandRequests;
+use vmux_command::{KeyCombo, Keymap, Modifiers, ReadCommandRequests};
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{KeyboardOwner, PageIdentity, UiStateWrite};
@@ -13,8 +13,8 @@ use super::bundles::{OscTitleChanged, ProcessExitedEvent};
 use super::update::ServiceSyncSet;
 use crate::event::TermTitleEvent;
 use crate::host::command::{
-    CopyModeRequest, TerminalClearRequest, TerminalCloseRequest, TerminalNextRequest,
-    TerminalPrevRequest,
+    CopyModeRequest, SendPrefixRequest, TerminalClearRequest, TerminalCloseRequest,
+    TerminalNextRequest, TerminalPrevRequest,
 };
 use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::state::{CopyModeState, TerminalCopyMode};
@@ -28,7 +28,7 @@ impl Plugin for TerminalControlsPlugin {
             .add_systems(Update, clear_osc_title_on_exit.after(ServiceMessageSet))
             .add_systems(
                 Update,
-                (navigate_terminals, clear, enter_copy_mode)
+                (navigate_terminals, clear, enter_copy_mode, send_prefix)
                     .chain()
                     .in_set(ReadCommandRequests)
                     .after(ServiceSyncSet),
@@ -187,6 +187,86 @@ fn clear(
         terminal_inputs.write(QueueTerminalInput {
             terminal,
             data: vec![0x0c],
+        });
+    }
+}
+
+fn send_prefix(
+    mut requests: MessageReader<SendPrefixRequest>,
+    targets: TerminalInputTargets,
+    focus: FocusedStack,
+    process_index: Single<&TerminalProcessIndex>,
+    keymap: Option<Single<&Keymap>>,
+    mut terminal_inputs: MessageWriter<QueueTerminalInput>,
+) {
+    let target_processes = targets.resolve(focus.stack);
+    let active_terminal = target_processes
+        .first()
+        .and_then(|pid| ProcessIndexLookup(&process_index).get(pid));
+    let leader = keymap
+        .as_deref()
+        .and_then(|keymap| keymap.leader)
+        .unwrap_or(KeyCombo {
+            key: KeyCode::KeyB,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+        });
+    let label = leader.key_label();
+    let base = if leader.modifiers.ctrl {
+        match label.as_bytes() {
+            [b @ b'A'..=b'Z'] => Some(b - b'A' + 1),
+            b"Space" | b"2" => Some(0x00),
+            b"[" => Some(0x1b),
+            b"\\" => Some(0x1c),
+            b"]" => Some(0x1d),
+            b"6" => Some(0x1e),
+            b"-" => Some(0x1f),
+            _ => None,
+        }
+    } else if !leader.modifiers.super_key {
+        let shift = leader.modifiers.shift;
+        match label.as_bytes() {
+            [b @ b'A'..=b'Z'] => Some(if shift { *b } else { b.to_ascii_lowercase() }),
+            [b @ b'0'..=b'9'] => Some(if shift {
+                b")!@#$%^&*("[usize::from(b - b'0')]
+            } else {
+                *b
+            }),
+            b"Space" => Some(b' '),
+            b"`" => Some(if shift { b'~' } else { b'`' }),
+            b"-" => Some(if shift { b'_' } else { b'-' }),
+            b"=" => Some(if shift { b'+' } else { b'=' }),
+            b"[" => Some(if shift { b'{' } else { b'[' }),
+            b"]" => Some(if shift { b'}' } else { b']' }),
+            b"\\" => Some(if shift { b'|' } else { b'\\' }),
+            b";" => Some(if shift { b':' } else { b';' }),
+            b"'" => Some(if shift { b'"' } else { b'\'' }),
+            b"," => Some(if shift { b'<' } else { b',' }),
+            b"." => Some(if shift { b'>' } else { b'.' }),
+            b"/" => Some(if shift { b'?' } else { b'/' }),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let data = match base {
+        Some(byte) if leader.modifiers.alt => vec![0x1b, byte],
+        Some(byte) => vec![byte],
+        None => Vec::new(),
+    };
+    if data.is_empty() {
+        requests.clear();
+        return;
+    }
+    for _ in requests.read() {
+        let Some(terminal) = active_terminal else {
+            continue;
+        };
+        terminal_inputs.write(QueueTerminalInput {
+            terminal,
+            data: data.clone(),
         });
     }
 }
@@ -386,5 +466,52 @@ mod tests {
             .write(ProcessExitedEvent { process_id: pid });
         app.update();
         assert!(app.world().get::<PageIdentity>(e).is_none());
+    }
+
+    #[test]
+    fn send_prefix_queues_literal_leader_byte_to_focused_terminal() {
+        for (leader_spec, expected) in [
+            ("Ctrl+b", vec![0x02]),
+            ("Ctrl+a", vec![0x01]),
+            ("Ctrl+Space", vec![0x00]),
+            ("Alt+a", vec![0x1b, b'a']),
+            ("Alt+Shift+a", vec![0x1b, b'A']),
+            ("Alt+;", vec![0x1b, b';']),
+            ("`", vec![b'`']),
+            ("Shift+`", vec![b'~']),
+            ("Space", vec![b' ']),
+            ("Shift+1", vec![b'!']),
+        ] {
+            let mut keymap = Keymap::defaults();
+            keymap.leader = KeyCombo::parse(leader_spec);
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, InputQueuePlugin))
+                .add_message::<SendPrefixRequest>()
+                .add_systems(Update, send_prefix);
+            app.world_mut().spawn(keymap);
+            let stack = app.world_mut().spawn_empty().id();
+            let pid = ProcessId::new();
+            let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
+            app.world_mut().spawn(
+                vmux_layout::active_pane::ActiveStack {
+                    tab: None,
+                    pane: None,
+                    stack: Some(stack),
+                }
+                .local_bundle(),
+            );
+            app.update();
+
+            app.world_mut().write_message(SendPrefixRequest);
+            app.update();
+
+            assert_eq!(
+                crate::host::input_queue::PendingInputProbe::pending_input(
+                    app.world_mut(),
+                    terminal
+                ),
+                [expected]
+            );
+        }
     }
 }

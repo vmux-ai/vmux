@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy::{input::keyboard::Key, prelude::*};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_command::{CommandInvocation, Keymap, KeymapOps};
+use vmux_command::{ChordLookup, CommandInvocation, Keymap, KeymapOps};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{JobWake, PageMetadata};
 
@@ -19,7 +19,7 @@ pub(super) struct TerminalInputPlugin;
 
 impl Plugin for TerminalInputPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, initialize_state)
+        app.add_systems(PreUpdate, (initialize_state, clear_shortcuts_on_blur))
             .add_systems(Update, format_url.after(PidIndexSet))
             .add_plugins((MousePlugin, LinkPlugin, ProcessControlPlugin))
             .add_observer(term_key);
@@ -64,6 +64,35 @@ fn initialize_state(terminals: Query<Entity, Added<Terminal>>, mut commands: Com
     }
 }
 
+fn clear_shortcuts_on_blur(
+    windows: Query<(&Window, Has<vmux_ecs::Active>, Has<vmux_ecs::TuiWindow>)>,
+    mut terminals: Query<&mut TerminalShortcutState, With<Terminal>>,
+) {
+    let mut active_blurred = false;
+    let mut has_non_tui = false;
+    let mut any_focused = false;
+    for (window, active, is_tui) in &windows {
+        if is_tui {
+            continue;
+        }
+        has_non_tui = true;
+        if window.focused {
+            any_focused = true;
+        } else if active {
+            active_blurred = true;
+        }
+    }
+    if !active_blurred && (!has_non_tui || any_focused) {
+        return;
+    }
+    for mut state in &mut terminals {
+        if state.pending_prefix.is_some() || state.repeating {
+            state.pending_prefix = None;
+            state.repeating = false;
+        }
+    }
+}
+
 fn format_url(
     mut q: Query<
         (Option<&Pid>, &mut PageMetadata),
@@ -81,40 +110,104 @@ fn format_url(
     }
 }
 
-struct ShortcutResolver<'a>(&'a mut TerminalShortcutState);
+#[derive(Debug, PartialEq, Eq)]
+struct ShortcutResolution {
+    consumed: bool,
+    command: Option<String>,
+}
 
-impl ShortcutResolver<'_> {
-    fn resolve(&mut self, event: &KeyStroke, map: &Keymap) -> (bool, Option<String>) {
+impl From<(&mut TerminalShortcutState, &KeyStroke, &Keymap)> for ShortcutResolution {
+    fn from((state, event, map): (&mut TerminalShortcutState, &KeyStroke, &Keymap)) -> Self {
         let Some(combo) = TerminalInput::shortcut(event) else {
-            return (false, None);
+            return Self {
+                consumed: false,
+                command: None,
+            };
         };
         let now = Instant::now();
-        if let Some((_, started)) = self.0.pending_prefix.as_ref()
-            && now.duration_since(*started) > Duration::from_millis(map.chord_timeout_ms)
+        let timeout_ms = if state.repeating {
+            map.repeat_timeout_ms
+        } else {
+            map.chord_timeout_ms
+        };
+        if let Some((_, started)) = state.pending_prefix.as_ref()
+            && now.duration_since(*started) > Duration::from_millis(timeout_ms)
         {
-            self.0.pending_prefix = None;
+            state.pending_prefix = None;
+            state.repeating = false;
         }
 
-        if let Some((prefix, _)) = self.0.pending_prefix {
-            if let Some(cmd) = KeymapOps(map).chord(&prefix, &combo) {
-                self.0.pending_prefix = None;
-                return (true, Some(cmd));
+        if let Some((prefix, _)) = state.pending_prefix {
+            if combo.is_bare_escape() {
+                state.pending_prefix = None;
+                state.repeating = false;
+                return Self {
+                    consumed: true,
+                    command: None,
+                };
             }
-            self.0.pending_prefix = None;
+            if state.repeating {
+                if combo == prefix {
+                    state.pending_prefix = Some((prefix, now));
+                    state.repeating = false;
+                    return Self {
+                        consumed: true,
+                        command: None,
+                    };
+                }
+                if let Some(matched) = ChordLookup::from((map, prefix, combo)).0
+                    && matched.repeatable
+                    && map.repeat_timeout_ms > 0
+                {
+                    state.pending_prefix = Some((prefix, now));
+                    state.repeating = true;
+                    return Self {
+                        consumed: true,
+                        command: Some(matched.command),
+                    };
+                }
+                state.pending_prefix = None;
+                state.repeating = false;
+            } else if let Some(matched) = ChordLookup::from((map, prefix, combo)).0 {
+                if matched.repeatable && map.repeat_timeout_ms > 0 {
+                    state.pending_prefix = Some((prefix, now));
+                    state.repeating = true;
+                } else {
+                    state.pending_prefix = None;
+                    state.repeating = false;
+                }
+                return Self {
+                    consumed: true,
+                    command: Some(matched.command),
+                };
+            } else {
+                state.pending_prefix = None;
+                state.repeating = false;
+            }
         }
 
         if let Some(cmd) = KeymapOps(map).direct(&combo)
             && (combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key)
         {
-            return (true, Some(cmd));
+            return Self {
+                consumed: true,
+                command: Some(cmd),
+            };
         }
 
         if KeymapOps(map).has_chord_prefix(&combo) {
-            self.0.pending_prefix = Some((combo, now));
-            return (true, None);
+            state.pending_prefix = Some((combo, now));
+            state.repeating = false;
+            return Self {
+                consumed: true,
+                command: None,
+            };
         }
 
-        (false, None)
+        Self {
+            consumed: false,
+            command: None,
+        }
     }
 }
 
@@ -140,7 +233,8 @@ fn term_key(
     let Ok((pid, mut mode, mut copy_mode, mut shortcuts)) = terminals.get_mut(entity) else {
         return;
     };
-    let (consumed, command) = ShortcutResolver(&mut shortcuts).resolve(event, &keymap);
+    let ShortcutResolution { consumed, command } =
+        ShortcutResolution::from((&mut *shortcuts, event, *keymap));
     if let Some(id) = command {
         let caller = user_q.single().unwrap_or(Entity::PLACEHOLDER);
         command_invocations.write(CommandInvocation::new(caller, id));
@@ -235,8 +329,11 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            ShortcutResolver(&mut state).resolve(&event, &keymap),
-            (true, Some("command_bar_edit_page".to_string()))
+            ShortcutResolution::from((&mut state, &event, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: Some("command_bar_edit_page".to_string()),
+            }
         );
     }
 
@@ -262,8 +359,132 @@ mod tests {
         let keymap = Keymap::defaults_with(&definitions);
 
         assert_eq!(
-            ShortcutResolver(&mut state).resolve(&event, &keymap),
-            (true, Some("toggle_layout".to_string()))
+            ShortcutResolution::from((&mut state, &event, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: Some("toggle_layout".to_string()),
+            }
         );
+    }
+
+    #[test]
+    fn web_terminal_repeatable_chord_stays_armed_and_cancels_on_escape() {
+        let mut keymap = Keymap::defaults();
+        vmux_command::KeymapMut(&mut keymap).register(["select_pane_left", "close_pane"]);
+        let leader = vmux_command::KeyCombo::parse("Ctrl+b").unwrap();
+        vmux_command::KeymapMut(&mut keymap).extend(
+            vmux_command::Source::Default,
+            [
+                vmux_command::Binding {
+                    shortcut: vmux_command::Shortcut::Chord(
+                        leader,
+                        vmux_command::KeyCombo::parse("h").unwrap(),
+                    ),
+                    command: "select_pane_left".into(),
+                    when: None,
+                    repeatable: true,
+                },
+                vmux_command::Binding {
+                    shortcut: vmux_command::Shortcut::Chord(
+                        leader,
+                        vmux_command::KeyCombo::parse("x").unwrap(),
+                    ),
+                    command: "close_pane".into(),
+                    when: None,
+                    repeatable: false,
+                },
+            ],
+        );
+        let ctrl_b = KeyStroke {
+            key: "b".into(),
+            code: "KeyB".into(),
+            mods: KeyModifiers {
+                ctrl: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let key_h = KeyStroke {
+            key: "h".into(),
+            code: "KeyH".into(),
+            ..Default::default()
+        };
+        let key_esc = KeyStroke {
+            key: "Escape".into(),
+            code: "Escape".into(),
+            ..Default::default()
+        };
+
+        let mut state = TerminalShortcutState::default();
+        assert_eq!(
+            ShortcutResolution::from((&mut state, &ctrl_b, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: None,
+            }
+        );
+        assert_eq!(
+            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: Some("select_pane_left".into()),
+            }
+        );
+        assert!(state.repeating);
+        assert_eq!(
+            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: Some("select_pane_left".into()),
+            }
+        );
+        assert_eq!(
+            ShortcutResolution::from((&mut state, &key_esc, &keymap)),
+            ShortcutResolution {
+                consumed: true,
+                command: None,
+            }
+        );
+        assert!(!state.repeating);
+        assert_eq!(
+            ShortcutResolution::from((&mut state, &key_h, &keymap)),
+            ShortcutResolution {
+                consumed: false,
+                command: None,
+            }
+        );
+    }
+
+    #[test]
+    fn web_terminal_shortcuts_clear_on_window_blur() {
+        let mut app = App::new();
+        app.add_systems(PreUpdate, clear_shortcuts_on_blur);
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), vmux_ecs::Active))
+            .id();
+        let terminal = app
+            .world_mut()
+            .spawn((
+                Terminal,
+                TerminalShortcutState {
+                    pending_prefix: Some((
+                        vmux_command::KeyCombo::parse("Ctrl+b").unwrap(),
+                        Instant::now(),
+                    )),
+                    repeating: true,
+                },
+            ))
+            .id();
+        app.update();
+        let state = app.world().get::<TerminalShortcutState>(terminal).unwrap();
+        assert!(state.pending_prefix.is_some());
+        assert!(state.repeating);
+
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = false;
+        app.update();
+        let state = app.world().get::<TerminalShortcutState>(terminal).unwrap();
+        assert!(state.pending_prefix.is_none());
+        assert!(!state.repeating);
     }
 }

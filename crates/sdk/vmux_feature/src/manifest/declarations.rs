@@ -11,6 +11,8 @@ pub enum ShortcutKind {
 pub struct Shortcut {
     pub shortcut: ShortcutKind,
     pub when: Option<String>,
+    #[serde(default)]
+    pub repeatable: bool,
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]

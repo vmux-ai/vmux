@@ -47,7 +47,10 @@ pub struct CloseRequest;
     "tab_select_6" => Self::index(5),
     "tab_select_7" => Self::index(6),
     "tab_select_8" => Self::index(7),
+    "tab_select_9" => Self { kind: TabFocus::Index, index: Some(8) },
+    "tab_select_10" => Self { kind: TabFocus::Index, index: Some(9) },
     "tab_select_last" => Self::last(),
+    "tab_select_mru" => Self { kind: TabFocus::Mru, index: None },
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FocusRequest {
@@ -94,4 +97,5 @@ pub enum TabFocus {
     Next,
     Index,
     Last,
+    Mru,
 }

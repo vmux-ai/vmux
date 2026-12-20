@@ -8,12 +8,13 @@
 pub use host::{
     AgentNewTerminalTab, AgentRun, AgentRunShell, AgentRunTerminal, AgentRunWithPlacementOverride,
     AgentShellMode, AgentTerminalSend, AwaitingProcessCreated, CommandLifecycleEvent,
-    OscTitleChanged, PendingServiceCreate, PlacementMode, ProcessExited, ProcessExitedEvent,
-    PtyExited, ReattachedTerminalBundle, RestartPty, RetainOnProcessExit, RunShellRequest,
-    ShellMode, Terminal, TerminalBundle, TerminalContractPlugin, TerminalFontSizeChange,
-    TerminalFontSizeCommand, TerminalGridSize, TerminalPlugin, TerminalReinputRequest,
-    TerminalRequestPlugin, TerminalRestartRequest, TerminalSendRequest, TerminalStackSpawnRequest,
-    TerminalStackSpawnSet, TerminalThemePlugin, TerminalToolPlugin, TerminalUiStateUpdates,
+    DetachOnRemove, OscTitleChanged, PendingServiceCreate, PlacementMode, ProcessExited,
+    ProcessExitedEvent, PtyExited, ReattachedTerminalBundle, RestartPty, RetainOnProcessExit,
+    RunShellRequest, SavedTerminalProcess, ShellMode, Terminal, TerminalBundle,
+    TerminalContractPlugin, TerminalFontSizeChange, TerminalFontSizeCommand, TerminalGridSize,
+    TerminalPlugin, TerminalReinputRequest, TerminalRequestPlugin, TerminalRestartRequest,
+    TerminalSendRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet, TerminalThemePlugin,
+    TerminalToolPlugin, TerminalUiStateUpdates,
 };
 #[cfg(host)]
 pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};

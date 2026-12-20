@@ -4,6 +4,7 @@
             shortcuts: Some((
                 leader: (key: "b", ctrl: true),
                 chord_timeout_ms: 1000,
+                repeat_timeout_ms: 500,
             )),
         ),
         sections: [(
@@ -20,7 +21,7 @@
         fields: [
             (
                 path: "shortcuts",
-                order: ["chord_timeout_ms", "leader", "bindings"],
+                order: ["chord_timeout_ms", "repeat_timeout_ms", "leader", "bindings"],
             ),
             (
                 path: "shortcuts.leader",
@@ -32,6 +33,11 @@
                 path: "shortcuts.chord_timeout_ms",
                 label: Some("schema-chord-timeout"),
                 hint: Some("schema-chord-timeout-detail"),
+            ),
+            (
+                path: "shortcuts.repeat_timeout_ms",
+                label: Some("schema-repeat-timeout"),
+                hint: Some("schema-repeat-timeout-detail"),
             ),
             (
                 path: "shortcuts.bindings",

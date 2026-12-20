@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 use vmux_api::input::KeyModifiers;
 use vmux_command::{
-    CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
+    ChordLookup, CommandInvocation, KeyCombo, Keymap, KeymapOps, Shortcut, WriteCommandRequests,
 };
 use vmux_ecs::Active;
 use vmux_ecs::team::User;
@@ -44,52 +44,7 @@ pub(super) struct NativeChord {
 struct NativePrefix {
     key: NativeKey,
     accepted_at: Instant,
-}
-
-struct NativeChordMatcher<'a>(&'a mut NativeChord);
-
-impl NativeChordMatcher<'_> {
-    fn command(
-        &mut self,
-        map: &Keymap,
-        combo: KeyCombo,
-        now: Instant,
-        text_entry: bool,
-    ) -> (bool, Option<String>) {
-        if self.0.prefix.as_ref().is_some_and(|prefix| {
-            now.saturating_duration_since(prefix.accepted_at)
-                > Duration::from_millis(map.chord_timeout_ms)
-        }) {
-            self.0.prefix = None;
-        }
-        if let Some(prefix) = self.0.prefix.take()
-            && let Some(command) = KeymapOps(map).chord(&KeyCombo::from(prefix.key), &combo)
-        {
-            return (true, Some(command));
-        }
-        if let Some(command) = KeymapOps(map).direct(&combo) {
-            if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
-                return (true, Some(command));
-            }
-            return (false, None);
-        }
-        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
-            self.0.prefix = Some(NativePrefix {
-                key: NativeKey {
-                    key: combo.key,
-                    modifiers: KeyModifiers {
-                        ctrl: combo.modifiers.ctrl,
-                        alt: combo.modifiers.alt,
-                        shift: combo.modifiers.shift,
-                        super_key: combo.modifiers.super_key,
-                    },
-                },
-                accepted_at: now,
-            });
-            return (true, None);
-        }
-        (false, None)
-    }
+    repeating: bool,
 }
 
 type NativeStreams<'w, 's> =
@@ -112,6 +67,98 @@ struct Sequences<'w, 's> {
     maps: Query<'w, 's, Ref<'static, Keymap>>,
 }
 
+impl Sequences<'_, '_> {
+    fn reset_stale(&mut self, focused: Option<Entity>, force_clear: bool) {
+        for (_, parent, mut chord) in &mut self.streams {
+            let Ok(map) = self.maps.get(parent.parent()) else {
+                continue;
+            };
+            if map.is_changed() || chord.focused_window != focused || force_clear {
+                chord.prefix = None;
+            }
+            chord.focused_window = focused;
+        }
+    }
+
+    fn match_command(
+        chord: &mut NativeChord,
+        map: &Keymap,
+        combo: KeyCombo,
+        now: Instant,
+        text_entry: bool,
+    ) -> (bool, Option<String>) {
+        if chord.prefix.as_ref().is_some_and(|prefix| {
+            let timeout = if prefix.repeating {
+                map.repeat_timeout_ms
+            } else {
+                map.chord_timeout_ms
+            };
+            now.saturating_duration_since(prefix.accepted_at) > Duration::from_millis(timeout)
+        }) {
+            chord.prefix = None;
+        }
+        if let Some(prefix) = chord.prefix.take() {
+            if combo.is_bare_escape() {
+                return (true, None);
+            }
+            let prefix_combo = KeyCombo::from(prefix.key);
+            if prefix.repeating {
+                if combo == prefix_combo {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: false,
+                    });
+                    return (true, None);
+                }
+                if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0
+                    && matched.repeatable
+                    && map.repeat_timeout_ms > 0
+                {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: true,
+                    });
+                    return (true, Some(matched.command));
+                }
+            } else if let Some(matched) = ChordLookup::from((map, prefix_combo, combo)).0 {
+                if matched.repeatable && map.repeat_timeout_ms > 0 {
+                    chord.prefix = Some(NativePrefix {
+                        key: prefix.key,
+                        accepted_at: now,
+                        repeating: true,
+                    });
+                }
+                return (true, Some(matched.command));
+            }
+        }
+        if let Some(command) = KeymapOps(map).direct(&combo) {
+            if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
+                return (true, Some(command));
+            }
+            return (false, None);
+        }
+        if !text_entry && KeymapOps(map).has_chord_prefix(&combo) {
+            chord.prefix = Some(NativePrefix {
+                key: NativeKey {
+                    key: combo.key,
+                    modifiers: KeyModifiers {
+                        ctrl: combo.modifiers.ctrl,
+                        alt: combo.modifiers.alt,
+                        shift: combo.modifiers.shift,
+                        super_key: combo.modifiers.super_key,
+                    },
+                },
+                accepted_at: now,
+                repeating: false,
+            });
+            return (true, None);
+        }
+        (false, None)
+    }
+}
+
 #[derive(SystemParam)]
 struct RoutingOutput<'w, 's> {
     inputs: MessageWriter<'w, NativeKeyInput>,
@@ -132,7 +179,7 @@ impl RoutingOutput<'_, '_> {
 
 #[derive(SystemParam)]
 struct Routing<'w, 's> {
-    windows: Query<'w, 's, Entity, (With<Window>, With<Active>)>,
+    windows: Query<'w, 's, (Entity, &'static Window), With<Active>>,
     tui_windows: Query<'w, 's, &'static Window, With<vmux_ecs::TuiWindow>>,
     contexts: Query<'w, 's, &'static KeyboardContext>,
     captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
@@ -141,6 +188,15 @@ struct Routing<'w, 's> {
 }
 
 impl Routing<'_, '_> {
+    fn active_window(&self) -> (Option<Entity>, bool) {
+        self.windows
+            .iter()
+            .next()
+            .map_or((None, false), |(entity, window)| {
+                (Some(entity), !window.focused)
+            })
+    }
+
     fn claim(&self, input: &NativeKeyInput) -> (bool, Option<Entity>) {
         let mut passed = false;
         let mut feature = None;
@@ -163,22 +219,14 @@ fn route(
     routing: Routing,
     mut output: RoutingOutput,
 ) {
-    let focused = routing.windows.iter().next();
+    let (focused, blurred) = routing.active_window();
     let text_entry = routing
         .contexts
         .single()
         .is_ok_and(|context| context.text_entry_owns_keys);
     let caller = routing.user.single().unwrap_or(Entity::PLACEHOLDER);
     let mut capture_active = !routing.captures.is_empty();
-    for (_, parent, mut chord) in &mut sequences.streams {
-        let Ok(map) = sequences.maps.get(parent.parent()) else {
-            continue;
-        };
-        if map.is_changed() || chord.focused_window != focused || text_entry || capture_active {
-            chord.prefix = None;
-        }
-        chord.focused_window = focused;
-    }
+    sequences.reset_stale(focused, blurred || text_entry || capture_active);
     let Sequences { streams, maps } = &mut sequences;
     for packet in packets.read() {
         let mut forward = !packet.key_down || packet.stream == Entity::PLACEHOLDER;
@@ -241,7 +289,8 @@ fn route(
                         key,
                         modifiers: packet.input.modifiers,
                     });
-                    let (consumed, command) = NativeChordMatcher(&mut chord).command(
+                    let (consumed, command) = Sequences::match_command(
+                        &mut chord,
                         &map,
                         combo,
                         packet.observed_at,

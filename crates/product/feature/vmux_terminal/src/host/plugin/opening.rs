@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
+use vmux_api::protocol::ProcessId;
+use vmux_ecs::service::ServicePersistent;
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
@@ -16,7 +18,7 @@ use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use crate::settings::TerminalSettings;
 
 use super::TerminalPlugin;
-use super::bundles::TerminalBundle;
+use super::bundles::{ReattachedTerminalBundle, SavedTerminalProcess, TerminalBundle};
 use crate::launch::TerminalLaunch;
 use crate::pid;
 
@@ -71,6 +73,9 @@ type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 #[derive(bevy::ecs::system::SystemParam)]
 struct PageOpenDirectory<'w, 's> {
     saved_launches: Query<'w, 's, &'static TerminalLaunch, With<Stack>>,
+    saved_processes: Query<'w, 's, &'static SavedTerminalProcess, With<Stack>>,
+    persistent_service: Query<'w, 's, (), With<ServicePersistent>>,
+    pid_indexes: Query<'w, 's, &'static pid::PidToEntity>,
     tabs: TabHierarchy<'w, 's>,
     settings: Res<'w, TerminalSettings>,
     spaces: SpaceConfigRead<'w>,
@@ -79,12 +84,47 @@ struct PageOpenDirectory<'w, 's> {
 }
 
 impl PageOpenDirectory<'_, '_> {
+    fn find_by_pid(&self, target: u32) -> Option<Entity> {
+        for index in &self.pid_indexes {
+            if let Some(terminal) = pid::PidLookup(index).get(target) {
+                return Some(terminal);
+            }
+        }
+        None
+    }
+
+    fn saved_process(&self, stack: Entity, restoring: bool) -> Option<ProcessId> {
+        if !restoring || self.persistent_service.is_empty() {
+            return None;
+        }
+        self.saved_processes
+            .get(stack)
+            .ok()
+            .and_then(|saved| saved.process_id.parse().ok())
+    }
+
+    fn reattach_launch(
+        &self,
+        saved_launch: Option<TerminalLaunch>,
+        cwd: Option<&std::path::Path>,
+    ) -> TerminalLaunch {
+        saved_launch.unwrap_or_else(|| TerminalLaunch {
+            command: TerminalBundle::default_shell(&self.settings),
+            args: Vec::new(),
+            cwd: cwd
+                .filter(|dir| !dir.to_string_lossy().contains("://"))
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            env: Vec::new(),
+        })
+    }
+
     fn select(
         &self,
         task: &PageOpenTask,
         restoring: bool,
         parsed: &url::Url,
-    ) -> Result<(Option<TerminalLaunch>, Option<PathBuf>), String> {
+    ) -> Result<(Option<TerminalLaunch>, Option<PathBuf>, String), String> {
         let space_id = self
             .space_hierarchy
             .id(task.stack)
@@ -106,14 +146,24 @@ impl PageOpenDirectory<'_, '_> {
             let tab_dir = self.tabs.startup_dir(task.stack);
             self.spaces.workspace_dir(&space_id, tab_dir.as_deref())?
         };
-        Ok((saved_launch, cwd))
+        let title = match cwd.as_deref() {
+            Some(dir) => match dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+            {
+                Some(name) => format!("Terminal ({name})"),
+                None => format!("Terminal ({})", vmux_path::DisplayPath::project(dir)),
+            },
+            None => "Terminal".to_string(),
+        };
+        Ok((saved_launch, cwd, title))
     }
 }
 
 fn handle_page_open(
     tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
     navigations: Query<&vmux_ecs::PageNavigation>,
-    pid_indexes: Query<&pid::PidToEntity>,
     restored_stacks: Query<(), (With<Stack>, With<PageRestore>)>,
     children: Query<&Children>,
     directories: PageOpenDirectory,
@@ -151,37 +201,19 @@ fn handle_page_open(
                 });
                 continue;
             };
-            let mut existing = None;
-            for index in &pid_indexes {
-                if let Some(terminal) = pid::PidLookup(index).get(pid) {
-                    existing = Some(terminal);
-                    break;
-                }
-            }
-            if let Some(terminal) = existing {
+            if let Some(terminal) = directories.find_by_pid(pid) {
                 commands.trigger(vmux_ecs::ActivateRequest { entity: terminal });
                 commands.entity(entity).insert(PageOpenHandled);
                 continue;
             }
             warn!("no terminal pane for pid {pid}; spawning new");
         }
-        let (saved_launch, cwd) = match directories.select(task, restoring, &parsed) {
+        let (saved_launch, cwd, title) = match directories.select(task, restoring, &parsed) {
             Ok(selected) => selected,
             Err(message) => {
                 commands.entity(entity).insert(PageOpenError { message });
                 continue;
             }
-        };
-        let title = match cwd.as_deref() {
-            Some(dir) => match dir
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|n| !n.is_empty())
-            {
-                Some(name) => format!("Terminal ({name})"),
-                None => format!("Terminal ({})", vmux_path::DisplayPath::project(dir)),
-            },
-            None => "Terminal".to_string(),
         };
         let previous = children
             .get(task.stack)
@@ -192,20 +224,29 @@ fn handle_page_open(
                 .entity(*surface)
                 .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
         }
-        let bundle = (
-            TerminalBundle::with_cwd(&directories.settings, cwd.as_deref()),
-            vmux_layout::hosted_page::SurfaceHandoff::new(previous, task.id, 0, time.elapsed()),
-            ChildOf(task.stack),
-        );
+        let handoff =
+            vmux_layout::hosted_page::SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
         let terminal = match renderers.take(TerminalPlugin::url(), entity) {
-            Some(terminal) => {
-                commands.entity(terminal).insert(bundle);
-                terminal
-            }
-            None => commands.spawn(bundle).id(),
+            Some(terminal) => terminal,
+            None => commands.spawn_empty().id(),
         };
-        if let Some(launch) = saved_launch {
-            commands.entity(terminal).insert(launch);
+        if let Some(saved_pid) = directories.saved_process(task.stack, restoring) {
+            let launch = directories.reattach_launch(saved_launch, cwd.as_deref());
+            commands.entity(terminal).insert((
+                ReattachedTerminalBundle::new(saved_pid),
+                handoff,
+                ChildOf(task.stack),
+                launch,
+            ));
+        } else {
+            commands.entity(terminal).insert((
+                TerminalBundle::with_cwd(&directories.settings, cwd.as_deref()),
+                handoff,
+                ChildOf(task.stack),
+            ));
+            if let Some(launch) = saved_launch {
+                commands.entity(terminal).insert(launch);
+            }
         }
         commands.entity(terminal).insert((
             KeyboardOwner,

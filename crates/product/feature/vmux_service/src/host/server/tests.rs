@@ -1,8 +1,6 @@
 use super::*;
 
-#[cfg(target_os = "macos")]
-use vmux_api::protocol::ServiceMessage;
-use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_process::ProcessService;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolDriver};
 
@@ -308,6 +306,7 @@ async fn client_disconnect_reaps_created_processes() {
         env: vec![],
         cols: 80,
         rows: 24,
+        persistent: false,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
     ServiceCodec::write_raw(&mut w, &bytes)
@@ -374,6 +373,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         env: vec![],
         cols: 80,
         rows: 24,
+        persistent: false,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
     ServiceCodec::write_raw(&mut w, &bytes)
@@ -423,4 +423,95 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
         ServiceDaemonPlugin,
     ));
     app.update();
+}
+
+#[tokio::test]
+async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill() {
+    let dir = std::env::temp_dir().join(format!("vmux-persist-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("persist.sock");
+    let pidfile = dir.join("child.pid");
+    let _ = std::fs::remove_file(&sock);
+    let _ = std::fs::remove_file(&pidfile);
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+
+    let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
+    let server = tokio::spawn(run_test_server(listener, wake_tx));
+
+    let process_id = ProcessId::new();
+    {
+        let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+        let (mut r, mut w) = stream.into_split();
+        let create = ClientMessage::CreateProcess {
+            process_id,
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                format!("echo $$ > {}; exec sleep 30", pidfile.display()),
+            ],
+            cwd: dir.display().to_string(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+            persistent: true,
+        };
+        ServiceCodec::write_client(&mut w, &create)
+            .await
+            .expect("write create");
+        let _ = ServiceCodec::read_service(&mut r).await.expect("created");
+        ServiceCodec::write_client(&mut w, &ClientMessage::DetachProcess { process_id })
+            .await
+            .expect("write detach");
+    }
+
+    let pid = await_child_pid(&pidfile)
+        .await
+        .expect("child process should report its pid");
+    let identity = proc_identity(pid);
+
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(
+        process_alive(pid, &identity),
+        "persistent child pid {pid} must survive client disconnect"
+    );
+
+    let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let (mut r, mut w) = stream.into_split();
+    ServiceCodec::write_client(&mut w, &ClientMessage::ListProcesses)
+        .await
+        .expect("write list");
+    let list = ServiceCodec::read_service(&mut r)
+        .await
+        .expect("read list")
+        .expect("list response");
+    match list {
+        ServiceMessage::ProcessList { processes } => {
+            assert!(
+                processes.iter().any(|info| info.id == process_id),
+                "detached persistent process must appear in ProcessList"
+            );
+        }
+        other => panic!("expected ProcessList, got {other:?}"),
+    }
+
+    ServiceCodec::write_client(&mut w, &ClientMessage::KillProcess { process_id })
+        .await
+        .expect("write kill");
+    let reaped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while process_alive(pid, &identity) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
+    }
+    server.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        reaped.is_ok(),
+        "explicit KillProcess must terminate persistent child pid {pid}"
+    );
 }

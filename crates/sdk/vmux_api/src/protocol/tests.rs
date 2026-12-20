@@ -690,3 +690,33 @@ fn page_agent_service_messages_roundtrip() {
         rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
     }
 }
+
+#[test]
+fn create_process_persistent_flag_roundtrips() {
+    for persistent in [false, true] {
+        let id = ProcessId::new();
+        let message = ClientMessage::CreateProcess {
+            process_id: id,
+            command: "/bin/sh".into(),
+            args: vec!["-l".into()],
+            cwd: "/tmp".into(),
+            env: vec![],
+            cols: 80,
+            rows: 24,
+            persistent,
+        };
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&message).unwrap();
+        let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        match decoded {
+            ClientMessage::CreateProcess {
+                process_id,
+                persistent: decoded_persistent,
+                ..
+            } => {
+                assert_eq!(process_id, id);
+                assert_eq!(decoded_persistent, persistent);
+            }
+            other => panic!("expected CreateProcess, got {other:?}"),
+        }
+    }
+}

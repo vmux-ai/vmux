@@ -931,3 +931,57 @@ fn tab_next_activates_and_reveals_target_in_a_single_update() {
         "previously active tab must hide in the same update"
     );
 }
+
+#[test]
+fn tab_select_mru_toggles_previous_active_tab_and_index_nine_ten_select_tabs() {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        crate::active::ActivePlugin,
+        crate::tab::TabPlugin,
+    ))
+    .add_message::<TabLayoutSpawnRequest>();
+    let space = app
+        .world_mut()
+        .spawn((crate::space::Space::bundle(), crate::space::CurrentSpace))
+        .id();
+    let tabs: Vec<Entity> = (0..10)
+        .map(|idx| {
+            app.world_mut()
+                .spawn((
+                    Tab::bundle(),
+                    LastActivatedAt(if idx == 0 { 10 } else { 1 }),
+                    ChildOf(space),
+                ))
+                .id()
+        })
+        .collect();
+    app.update();
+
+    app.world_mut()
+        .resource_mut::<Messages<FocusRequest>>()
+        .write(FocusRequest {
+            kind: TabFocus::Index,
+            index: Some(8),
+        });
+    app.update();
+    assert!(app.world().entity(tabs[8]).contains::<vmux_ecs::Active>());
+
+    app.world_mut()
+        .resource_mut::<Messages<FocusRequest>>()
+        .write(FocusRequest {
+            kind: TabFocus::Index,
+            index: Some(9),
+        });
+    app.update();
+    assert!(app.world().entity(tabs[9]).contains::<vmux_ecs::Active>());
+
+    app.world_mut()
+        .resource_mut::<Messages<FocusRequest>>()
+        .write(FocusRequest {
+            kind: TabFocus::Mru,
+            index: None,
+        });
+    app.update();
+    assert!(app.world().entity(tabs[8]).contains::<vmux_ecs::Active>());
+}

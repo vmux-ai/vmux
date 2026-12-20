@@ -60,7 +60,7 @@ impl Plugin for TabPlugin {
                     .chain()
                     .in_set(TabHandleSet::Manage),
             )
-            .add_systems(PostUpdate, order)
+            .add_systems(PostUpdate, (order, track_last_active))
             .add_systems(Update, dismiss_launcher);
     }
 }
@@ -201,6 +201,12 @@ impl TabHierarchy<'_, '_> {
     }
 }
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastActiveTab {
+    pub current: Option<Entity>,
+    pub previous: Option<Entity>,
+}
+
 #[derive(Event, Clone, Copy, Debug)]
 pub struct TabClosed;
 
@@ -284,6 +290,9 @@ fn focus(
     mut requests: MessageReader<FocusRequest>,
     active_tab: crate::stack::ActiveTabParam,
     hierarchy: TabHierarchy,
+    parents: Query<&ChildOf>,
+    last_tabs: Query<&LastActiveTab>,
+    activated: Query<&LastActivatedAt>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -294,7 +303,21 @@ fn focus(
         if siblings.is_empty() {
             continue;
         }
-        let target_index = match request.kind {
+        let target = match request.kind {
+            TabFocus::Mru => {
+                let Ok(parent) = parents.get(active) else {
+                    continue;
+                };
+                let Some(previous) = last_tabs
+                    .get(parent.get())
+                    .ok()
+                    .and_then(|history| history.previous)
+                    .filter(|prev| *prev != active && siblings.contains(prev))
+                else {
+                    continue;
+                };
+                previous
+            }
             TabFocus::Previous | TabFocus::Next => {
                 if siblings.len() <= 1 {
                     continue;
@@ -302,26 +325,59 @@ fn focus(
                 let Some(index) = siblings.iter().position(|entity| *entity == active) else {
                     continue;
                 };
-                if request.kind == TabFocus::Next {
+                let target_index = if request.kind == TabFocus::Next {
                     (index + 1) % siblings.len()
                 } else {
                     (index + siblings.len() - 1) % siblings.len()
-                }
+                };
+                siblings[target_index]
             }
             TabFocus::Index => {
-                let Some(index) = request.index else {
+                let Some(index) = request.index.filter(|index| *index < siblings.len()) else {
                     continue;
                 };
-                index
+                siblings[index]
             }
-            TabFocus::Last => siblings.len() - 1,
+            TabFocus::Last => siblings[siblings.len() - 1],
         };
-        if target_index >= siblings.len() {
-            continue;
-        }
-        let target = siblings[target_index];
         if target != active {
-            commands.entity(target).insert(LastActivatedAt::now());
+            let floor = activated.get(active).map_or(0, |ts| ts.0).saturating_add(1);
+            let ts = LastActivatedAt(LastActivatedAt::now().0.max(floor));
+            commands.entity(target).insert(ts);
+        }
+    }
+}
+
+fn track_last_active(
+    mut spaces: Query<(Entity, Option<&mut LastActiveTab>), With<crate::space::Space>>,
+    tabs: Query<
+        (Entity, &ChildOf, Option<&LastActivatedAt>),
+        (With<Tab>, Without<crate::presentation::Retiring>),
+    >,
+    mut commands: Commands,
+) {
+    for (space, history) in &mut spaces {
+        let active = vmux_ecs::LastActivatedAtOps::latest(
+            tabs.iter()
+                .filter(|(_, parent, _)| parent.get() == space)
+                .map(|(entity, _, activated)| (entity, activated.copied().unwrap_or_default())),
+        );
+        let Some(active) = active else {
+            continue;
+        };
+        match history {
+            Some(mut history) => {
+                if history.current != Some(active) {
+                    history.previous = history.current;
+                    history.current = Some(active);
+                }
+            }
+            None => {
+                commands.entity(space).insert(LastActiveTab {
+                    current: Some(active),
+                    previous: None,
+                });
+            }
         }
     }
 }

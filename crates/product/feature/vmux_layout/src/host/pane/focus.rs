@@ -33,7 +33,7 @@ impl Plugin for FocusPlugin {
                     .in_set(LayoutRequestSet::Handle)
                     .before(crate::PaneSet::Select),
             )
-            .add_systems(PostUpdate, warp_cursor_to_active);
+            .add_systems(PostUpdate, (track_last, warp_cursor_to_active));
         app.add_systems(
             Update,
             (initialize_pointer, ApplyDeferred, from_pointer)
@@ -68,13 +68,112 @@ impl PaneHoverCooldownOps<'_> {
 #[derive(Component)]
 pub struct PendingCursorWarp;
 
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LastFocusedPane {
+    pub current: Option<Entity>,
+    pub previous: Option<Entity>,
+}
+
+fn track_last(
+    mut tabs: Query<
+        (Entity, Option<&mut LastFocusedPane>),
+        (
+            With<crate::tab::Tab>,
+            Without<crate::presentation::Retiring>,
+        ),
+    >,
+    focus_query: LayoutFocus,
+    mut commands: Commands,
+) {
+    for (tab, history) in &mut tabs {
+        let Some(pane) = focus_query.pane(tab) else {
+            continue;
+        };
+        match history {
+            Some(mut history) => {
+                if history.current != Some(pane) {
+                    history.previous = history.current;
+                    history.current = Some(pane);
+                }
+            }
+            None => {
+                commands.entity(tab).insert(LastFocusedPane {
+                    current: Some(pane),
+                    previous: None,
+                });
+            }
+        }
+    }
+}
+
+#[derive(bevy::ecs::system::SystemParam)]
+struct DirectionalFocus<'w, 's> {
+    pane_hierarchy: crate::pane::PaneHierarchy<'w, 's>,
+    pane_activity: Query<'w, 's, (Entity, &'static LastActivatedAt), With<Pane>>,
+    pane_layout: Query<'w, 's, &'static ComputedNode, With<Pane>>,
+}
+
+impl DirectionalFocus<'_, '_> {
+    fn target(
+        &self,
+        current: Entity,
+        panes: &[Entity],
+        pane_dir: vmux_api::open_target::PaneDirection,
+    ) -> Option<Entity> {
+        let direction = match pane_dir {
+            vmux_api::open_target::PaneDirection::Left => Vec2::new(-1.0, 0.0),
+            vmux_api::open_target::PaneDirection::Right => Vec2::new(1.0, 0.0),
+            vmux_api::open_target::PaneDirection::Top => Vec2::new(0.0, -1.0),
+            vmux_api::open_target::PaneDirection::Bottom => Vec2::new(0.0, 1.0),
+        };
+        let mut candidates = Vec::new();
+        if let Ok(&current_layout) = self.pane_layout.get(current) {
+            for pane in panes {
+                if *pane == current {
+                    continue;
+                }
+                let Ok(&candidate_layout) = self.pane_layout.get(*pane) else {
+                    continue;
+                };
+                let delta = (candidate_layout.center - current_layout.center).dot(direction);
+                if delta <= 0.0 {
+                    continue;
+                }
+                let overlaps = if direction.x.abs() > 0.5 {
+                    vmux_flex::ComputedNodeOps(&current_layout).overlaps_rows(candidate_layout)
+                } else {
+                    vmux_flex::ComputedNodeOps(&current_layout).overlaps_columns(candidate_layout)
+                };
+                if overlaps {
+                    let gap = (delta
+                        - 0.5 * (candidate_layout.size + current_layout.size).dot(direction.abs()))
+                    .max(0.0);
+                    candidates.push((*pane, gap));
+                }
+            }
+        }
+        let min_gap = candidates
+            .iter()
+            .map(|(_, gap)| *gap)
+            .fold(f32::INFINITY, f32::min);
+        vmux_ecs::LastActivatedAtOps::latest(
+            candidates
+                .iter()
+                .filter(|(_, gap)| *gap <= min_gap + 1.0)
+                .filter_map(|&(entity, _)| self.pane_activity.get(entity).ok())
+                .map(|(entity, activated_at)| (entity, *activated_at)),
+        )
+        .or_else(|| self.pane_hierarchy.sibling(current, pane_dir))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn select(
     mut reader: MessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,
     focus_query: LayoutFocus,
-    pane_hierarchy: crate::pane::PaneHierarchy,
-    pane_activity: Query<(Entity, &LastActivatedAt), With<Pane>>,
-    pane_layout: Query<&ComputedNode, With<Pane>>,
+    last_focused: Query<&LastFocusedPane>,
+    directional: DirectionalFocus,
     mut commands: Commands,
     mut selections: MessageWriter<crate::SelectRequest>,
 ) {
@@ -89,67 +188,26 @@ fn select(
         let Some(current) = focus_query.pane(tab) else {
             continue;
         };
-        let target = match request.direction {
-            None => {
-                let Some(index) = panes.iter().position(|pane| *pane == current) else {
-                    continue;
-                };
-                panes[(index + 1) % panes.len()]
-            }
-            Some(pane_dir) => {
-                let direction = match pane_dir {
-                    vmux_api::open_target::PaneDirection::Left => Vec2::new(-1.0, 0.0),
-                    vmux_api::open_target::PaneDirection::Right => Vec2::new(1.0, 0.0),
-                    vmux_api::open_target::PaneDirection::Top => Vec2::new(0.0, -1.0),
-                    vmux_api::open_target::PaneDirection::Bottom => Vec2::new(0.0, 1.0),
-                };
-                let mut candidates = Vec::new();
-                if let Ok(&current_layout) = pane_layout.get(current) {
-                    for pane in &panes {
-                        if *pane == current {
-                            continue;
-                        }
-                        let Ok(&candidate_layout) = pane_layout.get(*pane) else {
-                            continue;
-                        };
-                        let delta =
-                            (candidate_layout.center - current_layout.center).dot(direction);
-                        if delta <= 0.0 {
-                            continue;
-                        }
-                        let overlaps = if direction.x.abs() > 0.5 {
-                            vmux_flex::ComputedNodeOps(&current_layout)
-                                .overlaps_rows(candidate_layout)
-                        } else {
-                            vmux_flex::ComputedNodeOps(&current_layout)
-                                .overlaps_columns(candidate_layout)
-                        };
-                        if overlaps {
-                            let gap = (delta
-                                - 0.5
-                                    * (candidate_layout.size + current_layout.size)
-                                        .dot(direction.abs()))
-                            .max(0.0);
-                            candidates.push((*pane, gap));
-                        }
-                    }
-                }
-                let min_gap = candidates
-                    .iter()
-                    .map(|(_, gap)| *gap)
-                    .fold(f32::INFINITY, f32::min);
-                let Some(target) = vmux_ecs::LastActivatedAtOps::latest(
-                    candidates
-                        .iter()
-                        .filter(|(_, gap)| *gap <= min_gap + 1.0)
-                        .filter_map(|&(entity, _)| pane_activity.get(entity).ok())
-                        .map(|(entity, activated_at)| (entity, *activated_at)),
-                )
-                .or_else(|| pane_hierarchy.sibling(current, pane_dir)) else {
-                    continue;
-                };
-                target
-            }
+        let target = if request.last {
+            let Some(previous) = last_focused
+                .get(tab)
+                .ok()
+                .and_then(|history| history.previous)
+                .filter(|prev| *prev != current && panes.contains(prev))
+            else {
+                continue;
+            };
+            previous
+        } else if let Some(pane_dir) = request.direction {
+            let Some(target) = directional.target(current, &panes, pane_dir) else {
+                continue;
+            };
+            target
+        } else {
+            let Some(index) = panes.iter().position(|pane| *pane == current) else {
+                continue;
+            };
+            panes[(index + 1) % panes.len()]
         };
         selections.write(crate::SelectRequest {
             root: tab,

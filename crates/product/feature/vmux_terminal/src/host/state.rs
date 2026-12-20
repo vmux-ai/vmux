@@ -44,4 +44,5 @@ pub(crate) enum CopyModePendingKey {
 #[derive(Component, Default)]
 pub(crate) struct TerminalShortcutState {
     pub(crate) pending_prefix: Option<(KeyCombo, Instant)>,
+    pub(crate) repeating: bool,
 }
