@@ -14,8 +14,7 @@ use super::update::ServiceSyncSet;
 use crate::event::TermTitleEvent;
 use crate::host::command::{
     CopyModeRequest, RespawnPaneRequest, SendPrefixRequest, TerminalClearRequest,
-    TerminalCloseRequest,
-    TerminalNextRequest, TerminalPrevRequest,
+    TerminalCloseRequest, TerminalNextRequest, TerminalPrevRequest,
 };
 use crate::host::input_queue::{ProcessIndexLookup, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::state::{CopyModeState, TerminalCopyMode};

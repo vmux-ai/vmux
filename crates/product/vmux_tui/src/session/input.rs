@@ -13,7 +13,7 @@ use vmux_shortcut::PendingPrefix;
 use vmux_space::SpaceConfig;
 
 use crate::driver::terminal::{TerminalDriver, TerminalDriverMut};
-use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent, PowerModalInput};
+use crate::input::{CopyModeInput, CsiInput, DecodedKey, MouseEvent, PowerModalInput, RawKeyInput};
 use crate::navigator::NavigatorMode;
 use crate::render::HitMap;
 use crate::theme::ThemeStore;
@@ -22,7 +22,7 @@ use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlaySta
 use super::SessionSet;
 use super::types::{
     PaneResizeDrag, PaneWeightResize, PendingKey, PowerModalSpawner, SidebarResizeDrag, TuiDisplay,
-    TuiInputQueue, TuiModals, TuiPendingKey,
+    TuiInputQueue, TuiModalCloseFlush, TuiModals, TuiPendingKey,
 };
 
 pub(super) struct TuiSessionInputPlugin;
@@ -48,6 +48,7 @@ struct TuiInputWriters<'w, 's> {
     pane_resizes: MessageWriter<'w, PaneWeightResize>,
     command_invocations: MessageWriter<'w, CommandInvocation>,
     settings_saves: MessageWriter<'w, SettingsSaveRequest>,
+    tracker: ResMut<'w, CommandTracker>,
     power: PowerOverlayState<'w, 's>,
 }
 
@@ -109,11 +110,10 @@ impl TuiInputWriters<'_, '_> {
         pty_batch: &mut Vec<u8>,
         projection: &LayoutProjection,
         modals: &mut TuiModals,
-        tracker: &mut CommandTracker,
         pending: &mut TuiPendingKey,
     ) {
         self.flush_pty(pty_batch, projection, modals);
-        tracker.dispatched = false;
+        self.tracker.dispatched = false;
         self.keyboard
             .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
         pending.0 = Some(PendingKey {
@@ -163,7 +163,6 @@ fn process_queued(
     layout_settings: Res<LayoutSettings>,
     mut space_config: ResMut<SpaceConfig>,
     projection: LayoutProjection,
-    mut tracker: ResMut<CommandTracker>,
     prefixes: Query<&PendingPrefix>,
     mut writers: TuiInputWriters,
     mut modals: TuiModals,
@@ -177,99 +176,94 @@ fn process_queued(
     if pending.0.is_some() {
         return;
     }
-    if let Some((bytes, flush)) = queue.chunks.pop_front() {
-        let was_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
-        let was_repeating = prefixes
-            .iter()
-            .any(|prefix| prefix.accepted.is_some() && prefix.repeating);
-        let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
-        let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
-        while idx < bytes.len() {
-            if super::types::TuiModalCloseFlush(&mut display)
-                .requeue_tail(&mut queue, &bytes, idx, flush)
-            {
-                break;
-            }
-            let rest = &bytes[idx..];
-            if !flush
-                && (CsiInput(rest).is_incomplete_escape()
-                    || crate::input::RawKeyInput(rest).is_incomplete_utf8())
-            {
-                if let Some(driver) = driver.as_mut() {
-                    TerminalDriverMut(driver).retain_tail(rest);
-                }
-                break;
-            }
-            if let Some(mouse) = MouseEvent::parse(rest) {
-                modals.handle_mouse(
-                    &mouse,
-                    &mut display,
-                    hits,
-                    &mut sidebar_drag,
-                    &mut pane_drag,
-                    &boot,
-                    &layout_settings,
-                    &projection,
-                    &mut writers.select_requests,
-                    &mut writers.service_requests,
-                    &mut writers.pane_resizes,
-                );
-                idx += mouse.consumed;
-                continue;
-            }
-            if let Some(consumed) = power_modals.handle(rest, &mut display) {
-                idx += consumed;
-                continue;
-            }
-            if let Some(consumed) = modals.handle_modal_key(
-                rest,
-                &mut display,
-                &boot,
-                &projection,
-                &mut space_config,
-                &mut writers.settings_saves,
-                &mut writers.command_invocations,
-                &mut writers.service_requests,
-            ) {
-                idx += consumed;
-                continue;
-            }
-            if in_copy_mode && let Some(consumed) = writers.copy_mode_key(rest, &projection) {
-                idx += consumed;
-                continue;
-            }
-            if let Some(decoded) = DecodedKey::parse(rest) {
-                let slice = &rest[..decoded.consumed];
-                if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
-                    idx += decoded.consumed;
-                    writers.enqueue_pending_key(
-                        window,
-                        decoded,
-                        slice,
-                        was_pending,
-                        was_repeating,
-                        &mut pty_batch,
-                        &projection,
-                        &mut modals,
-                        &mut tracker,
-                        &mut pending,
-                    );
-                    if idx < bytes.len() {
-                        queue.chunks.push_front((bytes[idx..].to_vec(), flush));
-                    }
-                    break;
-                }
-                if !in_copy_mode {
-                    pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
-                }
-                idx += decoded.consumed;
-                continue;
-            }
-            idx += TuiInputWriters::fallback_step(rest, in_copy_mode, &mut pty_batch);
+    let Some((bytes, flush)) = queue.chunks.pop_front() else {
+        return;
+    };
+    let was_pending = prefixes.iter().any(|p| p.accepted.is_some());
+    let was_repeating = prefixes.iter().any(|p| p.accepted.is_some() && p.repeating);
+    let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
+    let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
+    while idx < bytes.len() {
+        if TuiModalCloseFlush(&mut display).requeue_tail(&mut queue, &bytes, idx, flush) {
+            break;
         }
-        display.modal_closed = false;
-        writers.flush_pty(&mut pty_batch, &projection, &mut modals);
+        let rest = &bytes[idx..];
+        if !flush
+            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
+        {
+            if let Some(driver) = driver.as_mut() {
+                TerminalDriverMut(driver).retain_tail(rest);
+            }
+            break;
+        }
+        if let Some(mouse) = MouseEvent::parse(rest) {
+            modals.handle_mouse(
+                &mouse,
+                &mut display,
+                hits,
+                &mut sidebar_drag,
+                &mut pane_drag,
+                &boot,
+                &layout_settings,
+                &projection,
+                &mut writers.select_requests,
+                &mut writers.service_requests,
+                &mut writers.pane_resizes,
+            );
+            idx += mouse.consumed;
+            continue;
+        }
+        if let Some(consumed) = power_modals.handle(rest, &mut display) {
+            idx += consumed;
+            continue;
+        }
+        if let Some(consumed) = modals.handle_modal_key(
+            rest,
+            &mut display,
+            &boot,
+            &projection,
+            &mut space_config,
+            &mut writers.settings_saves,
+            &mut writers.command_invocations,
+            &mut writers.service_requests,
+        ) {
+            idx += consumed;
+            continue;
+        }
+        if in_copy_mode && let Some(consumed) = writers.copy_mode_key(rest, &projection) {
+            idx += consumed;
+            continue;
+        }
+        if let Some(decoded) = DecodedKey::parse(rest) {
+            let slice = &rest[..decoded.consumed];
+            if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
+                idx += decoded.consumed;
+                writers.enqueue_pending_key(
+                    window,
+                    decoded,
+                    slice,
+                    was_pending,
+                    was_repeating,
+                    &mut pty_batch,
+                    &projection,
+                    &mut modals,
+                    &mut pending,
+                );
+                if idx < bytes.len() {
+                    queue.chunks.push_front((bytes[idx..].to_vec(), flush));
+                }
+                break;
+            }
+            if !in_copy_mode {
+                pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+            }
+            idx += decoded.consumed;
+            continue;
+        }
+        idx += TuiInputWriters::fallback_step(rest, in_copy_mode, &mut pty_batch);
     }
+    display.modal_closed = false;
+    writers.flush_pty(&mut pty_batch, &projection, &mut modals);
 }
 
 #[allow(clippy::too_many_arguments)]

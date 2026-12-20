@@ -11,11 +11,10 @@ pub use host::{
     DetachOnRemove, OscTitleChanged, PendingServiceCreate, PipePaneRequest, PipePaneState,
     PlacementMode, ProcessExited, ProcessExitedEvent, PtyExited, ReattachedTerminalBundle,
     RestartPty, RetainOnProcessExit, RunShellRequest, SavedTerminalProcess, ShellMode, Terminal,
-    TerminalBundle,
-    TerminalContractPlugin, TerminalFontSizeChange, TerminalFontSizeCommand, TerminalGridSize,
-    TerminalPlugin, TerminalReinputRequest, TerminalRequestPlugin, TerminalRestartRequest,
-    TerminalSendRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet, TerminalThemePlugin,
-    TerminalToolPlugin, TerminalUiStateUpdates,
+    TerminalBundle, TerminalContractPlugin, TerminalFontSizeChange, TerminalFontSizeCommand,
+    TerminalGridSize, TerminalPlugin, TerminalReinputRequest, TerminalRequestPlugin,
+    TerminalRestartRequest, TerminalSendRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
+    TerminalThemePlugin, TerminalToolPlugin, TerminalUiStateUpdates,
 };
 #[cfg(host)]
 pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, theme};

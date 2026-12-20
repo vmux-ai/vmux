@@ -170,11 +170,7 @@ fn respond_spawn(
             .spawn(TerminalBundle::with_cwd(&settings, req.cwd.as_deref()))
             .id();
         commands.entity(term_e).insert(KeyboardOwner);
-        if settings
-            .terminal
-            .as_ref()
-            .is_some_and(|terminal| terminal.remain_on_exit)
-        {
+        if settings.remain_on_exit {
             commands.entity(term_e).insert(crate::RetainOnProcessExit);
         }
         let (stack_e, requested_pane) = match req.target {
@@ -263,12 +259,7 @@ impl SpawnTerminals<'_, '_> {
             ))
             .id();
         self.commands.entity(terminal).insert(KeyboardOwner);
-        if self
-            .settings
-            .terminal
-            .as_ref()
-            .is_some_and(|terminal| terminal.remain_on_exit)
-        {
+        if self.settings.remain_on_exit {
             self.commands
                 .entity(terminal)
                 .insert(crate::RetainOnProcessExit);

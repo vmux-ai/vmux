@@ -379,14 +379,11 @@ fn apply_process_exits(
         With<Terminal>,
     >,
     process_index: Single<&TerminalProcessIndex>,
-    settings: Option<Res<AppSettings>>,
+    settings: Option<Res<TerminalSettings>>,
     mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut commands: Commands,
 ) {
-    let remain_setting = settings
-        .as_deref()
-        .and_then(|s| s.terminal.as_ref())
-        .is_some_and(|t| t.remain_on_exit);
+    let remain_setting = settings.as_deref().is_some_and(|t| t.remain_on_exit);
     for exited in exited.read() {
         let Some(entity) = ProcessIndexLookup(&process_index).get(&exited.process_id) else {
             continue;
@@ -678,7 +675,7 @@ mod tests {
     fn remain_on_exit_setting_retains_terminal_without_closing_stack() {
         let mut app = App::new();
         let mut settings = test_settings();
-        settings.terminal.get_or_insert_default().remain_on_exit = true;
+        settings.remain_on_exit = true;
         app.add_plugins((MinimalPlugins, InputQueuePlugin))
             .insert_resource(settings)
             .add_message::<ProcessExitedEvent>()
