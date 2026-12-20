@@ -15,15 +15,15 @@ use super::tree_picker::{FindWindowCanvas, OverlayChromeCanvas, TreePickerCanvas
 use super::{FrameRenderer, HitMap};
 
 #[derive(Default)]
-pub(crate) struct FramePowerOverlays<'a> {
+pub(crate) struct FramePowerOverlays {
     pub synchronized: bool,
-    pub display_panes: Option<&'a [Entity]>,
-    pub tree_picker: Option<(usize, &'a [TreeEntry])>,
-    pub find_window: Option<(&'a str, usize, &'a [FindWindowEntry])>,
-    pub rename_tab: Option<&'a str>,
+    pub display_panes: Option<Vec<Entity>>,
+    pub tree_picker: Option<(usize, Vec<TreeEntry>)>,
+    pub find_window: Option<(String, usize, Vec<FindWindowEntry>)>,
+    pub rename_tab: Option<String>,
 }
 
-impl FramePowerOverlays<'_> {
+impl FramePowerOverlays {
     pub(super) fn has_modal(&self) -> bool {
         self.tree_picker.is_some() || self.find_window.is_some() || self.rename_tab.is_some()
     }
@@ -45,16 +45,16 @@ impl FramePowerOverlays<'_> {
     ) {
         let (cols, rows) = dims;
         let (settings_modal, navigator, command_prompt) = modals;
-        if let Some(pane_ids) = self.display_panes {
+        if let Some(pane_ids) = self.display_panes.as_deref() {
             OverlayChromeCanvas { out, theme }.draw_display_panes(pane_ids, panes);
         }
-        if let Some((selected, entries)) = self.tree_picker {
-            TreePickerCanvas { out, ws, theme }.draw(selected, entries);
+        if let Some((selected, entries)) = self.tree_picker.as_ref() {
+            TreePickerCanvas { out, ws, theme }.draw(*selected, entries);
         }
-        if let Some((query, selected, entries)) = self.find_window {
-            FindWindowCanvas { out, ws, theme }.draw(query, selected, entries);
+        if let Some((query, selected, entries)) = self.find_window.as_ref() {
+            FindWindowCanvas { out, ws, theme }.draw(query, *selected, entries);
         }
-        if let Some(draft) = self.rename_tab {
+        if let Some(draft) = self.rename_tab.as_deref() {
             OverlayChromeCanvas { out, theme }.draw_rename_tab(ws, draft);
         }
         if let Some((modal, settings_ui)) = settings_modal {
@@ -91,7 +91,7 @@ impl FrameRenderer<'_> {
         command_prompt: Option<&CommandPromptModal>,
         settings_modal: Option<(&SettingsModal, &SettingsUiState)>,
         navigator: Option<&FileNavigator>,
-        power: &FramePowerOverlays<'_>,
+        power: &FramePowerOverlays,
     ) -> (String, HitMap) {
         let theme = palette.map_or_else(
             || Theme::new(theme_preset, color),

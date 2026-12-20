@@ -389,10 +389,9 @@ mod tests {
                 scroll_top: None,
             },
         ];
-        let overlay = [pane_a, pane_b];
         let power = FramePowerOverlays {
             synchronized: true,
-            display_panes: Some(&overlay),
+            display_panes: Some(vec![pane_a, pane_b]),
             ..Default::default()
         };
         let (frame, _) = FrameRenderer::build(

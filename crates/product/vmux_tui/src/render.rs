@@ -123,6 +123,32 @@ struct RenderPowerOverlays<'w, 's> {
     rename_tabs: Query<'w, 's, &'static RenameTabModal>,
 }
 
+impl RenderPowerOverlays<'_, '_> {
+    fn snapshot(&self) -> FramePowerOverlays {
+        FramePowerOverlays {
+            synchronized: self.state.is_synchronized(),
+            display_panes: self.state.active_display_panes(),
+            tree_picker: self
+                .tree_pickers
+                .iter()
+                .next()
+                .map(|modal| (modal.selected, self.tree.entries(&modal.collapsed))),
+            find_window: self.find_windows.iter().next().map(|modal| {
+                (
+                    modal.query.clone(),
+                    modal.selected,
+                    self.windows.entries(&modal.query),
+                )
+            }),
+            rename_tab: self
+                .rename_tabs
+                .iter()
+                .next()
+                .map(|modal| modal.draft.clone()),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compose(
     mut windows: SurfaceWindow,
@@ -197,27 +223,7 @@ fn compose(
             .find_map(|s| vmux_ecs::UiStateOps(s).current().cloned())
     });
     let settings_modal = settings_modals.iter().next().zip(settings_ui.as_ref());
-    let tree_modal = power_overlays.tree_pickers.iter().next();
-    let tree_rows = tree_modal
-        .map(|modal| power_overlays.tree.entries(&modal.collapsed))
-        .unwrap_or_default();
-    let find_modal = power_overlays.find_windows.iter().next();
-    let find_rows = find_modal
-        .map(|modal| power_overlays.windows.entries(&modal.query))
-        .unwrap_or_default();
-    let display_panes = power_overlays.state.active_display_panes();
-    let power = FramePowerOverlays {
-        synchronized: power_overlays.state.is_synchronized(),
-        display_panes: display_panes.as_deref(),
-        tree_picker: tree_modal.map(|modal| (modal.selected, tree_rows.as_slice())),
-        find_window: find_modal
-            .map(|modal| (modal.query.as_str(), modal.selected, find_rows.as_slice())),
-        rename_tab: power_overlays
-            .rename_tabs
-            .iter()
-            .next()
-            .map(|modal| modal.draft.as_str()),
-    };
+    let power = power_overlays.snapshot();
     let (frame, hits) = FrameRenderer::build(
         &ui,
         &panes,
