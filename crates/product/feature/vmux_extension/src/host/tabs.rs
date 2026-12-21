@@ -6,7 +6,10 @@ use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::bridge::BridgeAuthorization;
-use super::method::{ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse};
+use super::method::{
+    ExtensionApiSet, ExtensionMethodAppExt, ExtensionMethodPlugin, ExtensionRequest,
+    ExtensionResponse,
+};
 use super::model::{ExtensionModel, ExtensionTabSnapshot};
 use super::windows::WINDOW_ID_CURRENT;
 
@@ -17,7 +20,10 @@ impl Plugin for ExtensionTabsPlugin {
         if !app.is_plugin_added::<ExtensionMethodPlugin>() {
             app.add_plugins(ExtensionMethodPlugin);
         }
-        app.add_systems(Update, (query, get, create).in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<QueryMethod>()
+            .register_extension_method::<GetMethod>()
+            .register_extension_method::<CreateMethod>()
+            .add_systems(Update, (query, get, create).in_set(ExtensionApiSet::Handle));
     }
 }
 

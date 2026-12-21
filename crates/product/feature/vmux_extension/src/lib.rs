@@ -7,7 +7,7 @@ pub use crx::ChromeExtensionId;
 #[cfg(all(host, feature = "host"))]
 pub use host::ExtensionPlugin as ExtensionHostPlugin;
 #[cfg(all(host, feature = "host"))]
-pub use host::method::{ExtensionMethod, ExtensionMethodRegistration};
+pub use host::method::{ExtensionMethod, ExtensionMethodAppExt, ExtensionMethodRegistration};
 #[cfg(all(host, feature = "host"))]
 pub use install::{ExtensionInstallCompleted, ExtensionInstallRequest};
 #[cfg(all(host, any(feature = "tool", feature = "host")))]
@@ -25,12 +25,6 @@ pub use core::{
     PreparedEvidence, ProfileId, PublicKey, Root, Save, Seed, SourceHash, State, Ticket, Toggle,
     Uninstall, Version, WriteCompleted, WriteError, WriteTaskRequest,
 };
-
-#[cfg(all(host, feature = "host"))]
-#[doc(hidden)]
-pub mod __private {
-    pub use inventory;
-}
 
 extern crate self as vmux_extension;
 
