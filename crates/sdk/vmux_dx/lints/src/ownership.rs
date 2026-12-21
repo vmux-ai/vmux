@@ -163,17 +163,13 @@ impl<'tcx> Ownership<'tcx> {
             let krate_str = krate.as_str();
             let from_expansion = expression.span.from_expansion();
             let direct_io = !from_expansion && Self::is_direct_blocking_io(cx, function, krate_str);
-            let free_fn_io = !from_expansion && Self::is_free_fn_direct_io(cx, function, krate_str);
             if direct_io
-                || free_fn_io
                 || Self::is_external_io_crate(krate_str)
                 || Self::is_external_io_call(cx, function, krate_str)
             {
                 self.record_io_caller(cx, caller);
                 if direct_io {
                     self.record_state_io_method(cx, caller);
-                }
-                if free_fn_io {
                     self.record_free_io_fn(cx, caller);
                 }
             } else if krate_str == "dioxus" || krate_str.starts_with("dioxus_") {
@@ -335,14 +331,6 @@ impl<'tcx> Ownership<'tcx> {
     fn is_expanded_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
         let pretty = cx.tcx.def_path_str(function);
         Self::matches_expanded_io_path(krate, &pretty)
-    }
-
-    fn is_free_fn_direct_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
-        if Self::is_expanded_direct_io(cx, function, krate) {
-            return true;
-        }
-        let pretty = cx.tcx.def_path_str(function);
-        Self::matches_direct_socket_path(krate, &pretty)
     }
 
     fn is_direct_blocking_io(cx: &LateContext<'tcx>, function: DefId, krate: &str) -> bool {
@@ -684,7 +672,7 @@ impl<'tcx> Ownership<'tcx> {
         }
     }
 
-    pub fn finish(&mut self, cx: &LateContext<'tcx>) {
+    pub fn finish(&mut self, cx: &LateContext<'tcx>, registered_systems: &HashSet<DefId>) {
         let package = std::env::var("CARGO_PKG_NAME").unwrap_or_else(|_| {
             cx.tcx
                 .crate_name(rustc_hir::def_id::LOCAL_CRATE)
@@ -755,14 +743,15 @@ impl<'tcx> Ownership<'tcx> {
                 "declaration has no unique resolved registered ECS owner",
             );
         }
-        self.report_direct_io(cx);
+        self.report_direct_io(cx, registered_systems);
     }
 
-    fn report_direct_io(&mut self, cx: &LateContext<'tcx>) {
+    fn report_direct_io(&mut self, cx: &LateContext<'tcx>, registered_systems: &HashSet<DefId>) {
         let state_io_methods: Vec<(DefId, DefId)> = self.state_io_methods.iter().copied().collect();
         for (owner, method) in state_io_methods {
             if cx.tcx.def_span(method).from_expansion()
                 || self.has_role(owner, "job")
+                || self.has_role(owner, "parameter")
                 || (cx.tcx.crate_name(owner.krate).as_str() == "vmux_task"
                     && cx.tcx.item_name(owner).as_str() == "TokioRuntime")
             {
@@ -772,19 +761,19 @@ impl<'tcx> Ownership<'tcx> {
                 self.report(
                     cx,
                     method,
-                    "canonical ECS state performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
+                    "canonical ECS state performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/",
                 );
             } else if self.has_role(owner, "component") {
                 self.report_driver_io(
                     cx,
                     method,
-                    "canonical ECS component performs direct filesystem, process, or network IO; move IO into src/driver.rs or src/driver/",
+                    "canonical ECS component performs direct filesystem, process, or network IO; move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/",
                 );
-            } else if !Self::is_driver_file(cx, method) {
+            } else if !Self::is_driver_file(cx, method) && !Self::is_platform_file(cx, method) {
                 self.report_driver_io(
                     cx,
                     method,
-                    "direct filesystem, process, or network IO impl must live in src/driver.rs or src/driver/",
+                    "direct filesystem, process, or network IO impl must be a SystemParam, Job::run, or live in src/platform/",
                 );
             }
         }
@@ -795,22 +784,22 @@ impl<'tcx> Ownership<'tcx> {
                     .tcx
                     .entry_fn(())
                     .is_some_and(|(entry, _)| entry == function)
+                || registered_systems.contains(&function)
             {
                 continue;
             }
-            if !Self::is_driver_file(cx, function) {
+            if !Self::is_driver_file(cx, function) && !Self::is_platform_file(cx, function) {
                 self.report_driver_io(
                     cx,
                     function,
-                    "direct filesystem, process, or network IO function must live in src/driver.rs or src/driver/",
+                    "direct filesystem, process, or network IO function must be a registered Bevy system/observer or live in src/platform/",
                 );
             }
         }
     }
 
     pub(super) fn is_exempt_package(package: &str) -> bool {
-        !package.starts_with("vmux_")
-            || matches!(package, "vmux_macro" | "vmux_cef")
+        !package.starts_with("vmux_") || matches!(package, "vmux_macro" | "vmux_cef")
     }
 
     pub(super) fn calls_dioxus(&self, target: DefId) -> bool {
@@ -854,6 +843,30 @@ impl<'tcx> Ownership<'tcx> {
                 };
                 matches!(name, "driver" | "storage")
             })
+        })
+    }
+
+    pub(super) fn is_platform_file(cx: &LateContext<'_>, def_id: DefId) -> bool {
+        let span = cx.tcx.def_span(def_id);
+        let file_name = cx.tcx.sess.source_map().span_to_filename(span);
+        let rustc_span::FileName::Real(real) = file_name else {
+            return false;
+        };
+        let Some(path) = real.local_path() else {
+            return false;
+        };
+        Self::is_platform_path(path)
+    }
+
+    fn is_platform_path(path: &std::path::Path) -> bool {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stem == "platform" {
+            return true;
+        }
+        path.parent().is_some_and(|parent| {
+            parent
+                .components()
+                .any(|component| component.as_os_str().to_str() == Some("platform"))
         })
     }
 
@@ -1488,7 +1501,7 @@ impl<'tcx> Ownership<'tcx> {
             DiagDecorator(|diagnostic| {
                 diagnostic.primary_message(message);
                 diagnostic.help(
-                    "isolate direct filesystem, process, or network IO in src/driver.rs or src/driver/",
+                    "move direct IO into a registered Bevy system, SystemParam, Job::run, or src/platform/",
                 );
             }),
         );
@@ -1804,5 +1817,34 @@ mod tests {
             "std",
             "std::net::SocketAddr::new"
         ));
+    }
+
+    #[test]
+    fn platform_path_matcher_covers_platform_module_and_all_children() {
+        for path in [
+            "src/platform.rs",
+            "src/platform/fallback.rs",
+            "src/platform/other.rs",
+            "src/platform/posix.rs",
+            "src/platform/ios.rs",
+            "src/platform/android.rs",
+            "src/platform/macos/clipboard.rs",
+        ] {
+            assert!(
+                Ownership::is_platform_path(std::path::Path::new(path)),
+                "expected platform path match for {path}"
+            );
+        }
+        for path in [
+            "src/lib.rs",
+            "src/host/io.rs",
+            "src/platform_helper.rs",
+            "src/domain/store.rs",
+        ] {
+            assert!(
+                !Ownership::is_platform_path(std::path::Path::new(path)),
+                "unexpected platform path match for {path}"
+            );
+        }
     }
 }

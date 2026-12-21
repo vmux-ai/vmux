@@ -65,7 +65,7 @@ rustc_session::declare_lint! {
 rustc_session::declare_lint! {
     pub VMUX_ECS_DRIVER_IO,
     Deny,
-    "direct filesystem, process, or network IO must live in src/driver.rs or src/driver/, not on ECS components or domain modules"
+    "direct filesystem, process, or network IO must live in a registered Bevy system, SystemParam, Job::run, or src/platform/, not on ECS data types or domain helpers"
 }
 
 rustc_session::declare_lint! {
@@ -139,7 +139,7 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
         if self.owned && !cx.tcx.sess.opts.test {
             self.check_runtime(cx);
         }
-        self.ownership.finish(cx);
+        self.ownership.finish(cx, &self.systems);
         if self.owned {
             self.pure_data.finish(cx, &self.ownership);
             self.conversion_impl.finish(cx, &self.ownership);
