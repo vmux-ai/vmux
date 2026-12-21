@@ -1,12 +1,22 @@
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 
-pub(crate) struct SpaceFsIo;
+#[cfg(not(unix))]
+pub(crate) use fallback::Host;
+#[cfg(unix)]
+pub(crate) use unix::Host;
 
-impl SpaceFsIo {
+#[cfg(not(unix))]
+mod fallback;
+#[cfg(unix)]
+mod unix;
+
+pub(crate) trait SpacePlatform {
     const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 
-    pub(crate) fn read_dir_entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
+    fn sync_dir(dir: &Path) -> std::io::Result<()>;
+
+    fn read_dir_entries(dir: &Path) -> Vec<(String, PathBuf, bool)> {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
@@ -21,15 +31,15 @@ impl SpaceFsIo {
         out
     }
 
-    pub(crate) fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    fn read(path: &Path) -> std::io::Result<Vec<u8>> {
         vmux_path::BoundedFile::read_following_symlinks(path, Self::MAX_STORE_BYTES)
     }
 
-    pub(crate) fn read_to_string(path: &Path) -> std::io::Result<String> {
+    fn read_to_string(path: &Path) -> std::io::Result<String> {
         vmux_path::BoundedFile::read_following_symlinks_to_string(path, Self::MAX_STORE_BYTES)
     }
 
-    pub(crate) fn copy_backup_if_missing(source: &Path, backup: &Path) -> std::io::Result<()> {
+    fn copy_backup_if_missing(source: &Path, backup: &Path) -> std::io::Result<()> {
         if !std::fs::symlink_metadata(source).is_ok_and(|meta| meta.file_type().is_file())
             || std::fs::symlink_metadata(backup).is_ok()
         {
@@ -39,15 +49,15 @@ impl SpaceFsIo {
         vmux_path::AtomicFile::write(backup, &bytes)
     }
 
-    pub(crate) fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
+    fn write(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
         vmux_path::AtomicFile::write(path, contents.as_ref())
     }
 
-    pub(crate) fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
+    fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
         vmux_path::AtomicFile::write(path, data.as_bytes())
     }
 
-    pub(crate) fn backup_for_reset(
+    fn backup_for_reset(
         path: &Path,
         store_version_path: &Path,
         schema_version: u32,
@@ -85,9 +95,8 @@ impl SpaceFsIo {
                     std::io::Write::write_all(&mut version_dest, version_bytes)?;
                     version_dest.sync_all()?;
                 }
-                #[cfg(unix)]
                 if let Some(parent) = backup.parent() {
-                    std::fs::File::open(parent)?.sync_all()?;
+                    Self::sync_dir(parent)?;
                 }
                 std::fs::remove_file(path)?;
                 Ok(())

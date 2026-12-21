@@ -21,7 +21,7 @@ use vmux_path::AtomicFile;
 use super::super::restored::Snapshot;
 use super::recovery::{Warning, WorkspaceLoadRefused};
 use super::schema::STORE_SCHEMA_VERSION;
-use crate::driver::SpaceFsIo;
+use crate::platform::{Host, SpacePlatform};
 
 pub(super) struct WorkspaceHydrationPlugin;
 
@@ -69,7 +69,7 @@ impl DecodeSnapshot {
                 return Snapshot(snapshot).recover();
             }
             Some(LoadInput::File(path)) => {
-                bytes = SpaceFsIo::read(&path).map_err(|error| error.to_string())?;
+                bytes = Host::read(&path).map_err(|error| error.to_string())?;
             }
             Some(LoadInput::Stream(mut stream)) => {
                 stream
@@ -309,10 +309,10 @@ impl StoreFiles<'_> {
     }
 
     fn copy_restore_backup(&self, backup: &Path) -> std::io::Result<()> {
-        let body = SpaceFsIo::read(self.0)?;
+        let body = Host::read(self.0)?;
         AtomicFile::write(backup, &body)?;
         let version = self.version_path();
-        match SpaceFsIo::read(&version) {
+        match Host::read(&version) {
             Ok(version) => AtomicFile::write(StoreFiles(backup).backup_version_path(), &version),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
@@ -333,12 +333,12 @@ impl StoreFiles<'_> {
     }
 
     pub(super) fn schema_version(&self) -> Option<u32> {
-        SpaceFsIo::read_to_string(&self.version_path())
+        Host::read_to_string(&self.version_path())
             .ok()
             .and_then(|value| value.trim().parse::<u32>().ok())
     }
 
     pub(super) fn backup_for_reset(&self) -> std::io::Result<PathBuf> {
-        SpaceFsIo::backup_for_reset(self.0, &self.version_path(), STORE_SCHEMA_VERSION)
+        Host::backup_for_reset(self.0, &self.version_path(), STORE_SCHEMA_VERSION)
     }
 }

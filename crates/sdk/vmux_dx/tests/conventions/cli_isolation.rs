@@ -53,7 +53,7 @@ fn vmux_cli_production_sources_do_not_reference_agent_domain_protocol_types() {
             return;
         };
         let rel = rel_path.to_string_lossy().replace('\\', "/");
-        let is_driver = rel.ends_with("/src/driver.rs");
+        let is_driver = rel.ends_with("/src/agent.rs");
         for hit in collect_protocol_and_feature_violations(&file, is_driver) {
             violations.push(format!("{rel}: {hit}"));
         }

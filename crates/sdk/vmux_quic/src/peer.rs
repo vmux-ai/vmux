@@ -1,18 +1,21 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
+use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bytes::Bytes;
-use quinn::{Connection, Incoming};
-use tokio::sync::mpsc;
+use quinn::{Connection, Endpoint, Incoming};
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, watch};
 use vmux_channel::ChannelWake;
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
+use vmux_task::TokioTask;
 
-use crate::driver::{PeerDriver, ServerRuntime};
 use crate::{HandshakeSet, QuicServerBound, QuicServerSet};
 
 pub(crate) struct PeerLifecyclePlugin;
@@ -38,6 +41,31 @@ impl Plugin for PeerLifecyclePlugin {
 }
 
 #[derive(Component)]
+pub(crate) struct ServerRuntime {
+    pub(crate) endpoint: Endpoint,
+    pub(crate) runtime: Handle,
+    pub(crate) accept_task: Option<TokioTask>,
+    pub(crate) shutdown: watch::Sender<bool>,
+    pub(crate) active_tasks: Arc<AtomicUsize>,
+    pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,
+    pub(crate) max_peers: usize,
+    pub(crate) max_frame_bytes: usize,
+    pub(crate) handshake_timeout: Duration,
+    pub(crate) framed_streams: bool,
+}
+
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
+        let _ = self.shutdown.send(true);
+        if let Some(task) = self.accept_task.take() {
+            task.abort();
+        }
+        self.endpoint.set_server_config(None);
+        self.endpoint.close(0u32.into(), b"server stopped");
+    }
+}
+
+#[derive(Component)]
 pub struct QuicPeer {
     pub remote_addr: SocketAddr,
     pub alpn: Option<Vec<u8>>,
@@ -57,7 +85,7 @@ impl QuicPeerIo<'_, '_> {
         let Ok(peer) = self.peers.get(peer) else {
             return false;
         };
-        if PeerDriver::is_connection_closed(&peer.connection)
+        if peer.connection.close_reason().is_some()
             || payload.len() > peer.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
@@ -77,7 +105,7 @@ impl QuicPeerIo<'_, '_> {
         let Ok(peer) = self.peers.get(peer) else {
             return false;
         };
-        if PeerDriver::is_connection_closed(&peer.connection)
+        if peer.connection.close_reason().is_some()
             || payload.len() > peer.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
@@ -106,13 +134,13 @@ impl QuicPeerIo<'_, '_> {
         if let Ok(mut streams) = peer.streams.lock() {
             streams.clear();
         }
-        PeerDriver::close_connection(&peer.connection, code, reason);
+        peer.connection.close(code.into(), reason);
     }
 
     pub fn is_closed(&self, peer: Entity) -> bool {
-        self.peers.get(peer).map_or(true, |peer| {
-            PeerDriver::is_connection_closed(&peer.connection)
-        })
+        self.peers
+            .get(peer)
+            .map_or(true, |peer| peer.connection.close_reason().is_some())
     }
 }
 
@@ -121,8 +149,8 @@ impl Drop for QuicPeer {
         if let Ok(mut streams) = self.streams.lock() {
             streams.clear();
         }
-        if !PeerDriver::is_connection_closed(&self.connection) {
-            PeerDriver::close_connection(&self.connection, 0, b"peer removed");
+        if self.connection.close_reason().is_none() {
+            self.connection.close(0u32.into(), b"peer removed");
         }
     }
 }
@@ -287,7 +315,7 @@ fn begin_shutdown(
         if let Some(task) = runtime.accept_task.take() {
             task.abort();
         }
-        PeerDriver::stop_endpoint(&runtime.endpoint);
+        runtime.endpoint.set_server_config(None);
         commands.entity(entity).remove::<QuicServerBound>();
         let has_peers = peers.iter().any(|parent| parent.parent() == entity);
         if has_peers || runtime.active_tasks.load(Ordering::Acquire) > 0 {
@@ -326,8 +354,8 @@ fn finish_shutdown(
         if let Some(task) = runtime.accept_task.take() {
             task.abort();
         }
-        PeerDriver::stop_endpoint(&runtime.endpoint);
-        PeerDriver::close_endpoint(&runtime.endpoint);
+        runtime.endpoint.set_server_config(None);
+        runtime.endpoint.close(0u32.into(), b"server stopped");
         commands
             .entity(entity)
             .try_remove::<(ServerRuntime, QuicServerBound, ShutdownBarrier)>();

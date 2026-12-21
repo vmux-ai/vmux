@@ -10,12 +10,12 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use bytes::Bytes;
-use driver::{PeerDriver, RuntimeSpawner, ServerRuntime};
 use peer::{
     HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlots, PeerStreams,
-    PendingHandshake,
+    PendingHandshake, ServerRuntime,
 };
 pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo};
+use platform::{HandshakeTaskConfig, PeerTaskConfig, QuicHost, QuicPlatform};
 pub use quinn::{Connection, Endpoint, ServerConfig};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -28,8 +28,8 @@ use vmux_time::{RateLimitPlugin, RateLimiters};
 pub use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
 pub use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
 
-mod driver;
 mod peer;
+mod platform;
 #[cfg(test)]
 mod tests;
 
@@ -135,7 +135,7 @@ impl QuicServer {
     }
 
     pub fn from_endpoint(endpoint: Endpoint) -> Self {
-        let addr = PeerDriver::endpoint_local_addr(&endpoint);
+        let addr = endpoint.local_addr().ok();
         Self {
             addr,
             server_config: None,
@@ -253,7 +253,7 @@ fn start_servers(
                 continue;
             }
         };
-        let (endpoint, local_addr) = match PeerDriver::bind_endpoint(
+        let (endpoint, local_addr) = match QuicHost::bind_endpoint(
             server.endpoint.take(),
             server.addr,
             server.server_config.take(),
@@ -271,7 +271,7 @@ fn start_servers(
         let drain_waker = Arc::new(Mutex::new(wake.as_ref().map(|wake| wake.0.clone())));
         let accept_task = TokioTask::spawn(
             &handle,
-            PeerDriver::accept_loop(entity, endpoint.clone(), incoming_tx.clone(), shutdown_rx),
+            QuicHost::accept_loop(entity, endpoint.clone(), incoming_tx.clone(), shutdown_rx),
         );
         let mut target = commands.entity(entity);
         target.insert((
@@ -317,31 +317,37 @@ fn accept_incoming(
             continue;
         };
         if draining {
-            PeerDriver::refuse_incoming(incoming);
+            incoming.refuse();
             continue;
         }
         let Ok(runtime) = servers.get(attempt.server) else {
-            PeerDriver::refuse_incoming(incoming);
+            incoming.refuse();
             continue;
         };
-        let remote_ip = PeerDriver::incoming_remote_ip(&incoming);
+        let remote_ip = incoming.remote_address().ip();
         if rate_limiters.check(attempt.server, remote_ip).is_limited() {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
-            PeerDriver::refuse_incoming(incoming);
+            incoming.refuse();
             continue;
         }
         let count = counts.entry(attempt.server).or_insert(0);
         if *count >= runtime.max_peers {
             tracing::debug!(%remote_ip, "QUIC connection refused: max peers reached");
-            PeerDriver::refuse_incoming(incoming);
+            incoming.refuse();
             continue;
         }
         let peer = commands
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
-        let task = RuntimeSpawner(runtime).spawn_handshake(
-            attempt.server,
-            peer,
+        let task = QuicHost::spawn_handshake(
+            HandshakeTaskConfig {
+                server: attempt.server,
+                peer,
+                runtime: runtime.runtime.clone(),
+                timeout: runtime.handshake_timeout,
+                active_tasks: Arc::clone(&runtime.active_tasks),
+                drain_waker: Arc::clone(&runtime.drain_waker),
+            },
             incoming,
             handshake_tx.clone(),
         );
@@ -369,33 +375,40 @@ fn complete_handshakes(
         };
         if !pending.contains(outcome.peer) {
             if let Ok(connection) = result {
-                PeerDriver::close_connection(&connection, 0, b"cancelled");
+                connection.close(0u32.into(), b"cancelled");
             }
             continue;
         }
         let Ok(runtime) = servers.get(outcome.server) else {
             if let Ok(connection) = result {
-                PeerDriver::close_connection(&connection, 0, b"server closed");
+                connection.close(0u32.into(), b"server closed");
             }
             commands.entity(outcome.peer).try_despawn();
             continue;
         };
         if draining {
             if let Ok(connection) = result {
-                PeerDriver::close_connection(&connection, 0, b"shutdown");
+                connection.close(0u32.into(), b"shutdown");
             }
             commands.entity(outcome.peer).try_despawn();
             continue;
         }
         match result {
             Ok(connection) => {
-                let remote_addr = PeerDriver::connection_remote_addr(&connection);
-                let alpn = PeerDriver::alpn_of(&connection);
+                let remote_addr = connection.remote_address();
+                let alpn = QuicHost::alpn_of(&connection);
                 let streams = Arc::new(Mutex::new(PeerStreams::default()));
                 let (open_bi_tx, open_bi_rx) = tokio::sync::mpsc::channel(64);
-                let driver_task = RuntimeSpawner(runtime).spawn_peer_driver(
-                    outcome.server,
-                    outcome.peer,
+                let peer_task = QuicHost::spawn_peer(
+                    PeerTaskConfig {
+                        server: outcome.server,
+                        peer: outcome.peer,
+                        runtime: runtime.runtime.clone(),
+                        active_tasks: Arc::clone(&runtime.active_tasks),
+                        drain_waker: Arc::clone(&runtime.drain_waker),
+                        framed_streams: runtime.framed_streams,
+                        max_frame_bytes: runtime.max_frame_bytes,
+                    },
                     connection.clone(),
                     Arc::clone(&streams),
                     open_bi_rx,
@@ -414,7 +427,7 @@ fn complete_handshakes(
                             open_bi_tx,
                             max_frame_bytes: runtime.max_frame_bytes,
                         },
-                        driver_task,
+                        peer_task,
                     ));
                 connected.write(QuicPeerConnected {
                     server: outcome.server,

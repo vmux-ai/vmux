@@ -6,7 +6,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
-use crate::driver::{ClientSocket, ClientStream};
+use crate::platform::{ClientStream, HttpHost, HttpPlatform};
 
 use super::codec::{HeaderReader, RequestWriter};
 use super::{HttpClientConfig, HttpClientResponse};
@@ -119,7 +119,7 @@ impl ClientWire<'_> {
         let port = url
             .port_or_known_default()
             .ok_or_else(|| "HTTP request URL unsupported scheme".to_string())?;
-        let mut stream = ClientSocket::open(
+        let mut stream = HttpHost::open_client_stream(
             url.scheme(),
             host,
             port,
@@ -127,7 +127,13 @@ impl ClientWire<'_> {
             self.0.timeout,
             tls,
         )?;
-        RequestWriter(self.0).write(&mut stream, method, url, headers, body)?;
+        RequestWriter(self.0.user_agent.as_deref()).write(
+            &mut stream,
+            method,
+            url,
+            headers,
+            body,
+        )?;
         let mut reader = BufReader::new(stream);
         let (status, response_headers) = HeaderReader(&mut reader).read_head()?;
         let content_length = response_headers

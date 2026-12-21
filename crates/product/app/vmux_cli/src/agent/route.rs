@@ -13,7 +13,7 @@ use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{CliResponder, CliToolRequest, CliToolSet, ToolCommandFallback};
 
-use crate::driver::CliIo;
+use crate::platform::{CliPlatform, Platform};
 
 #[cfg(test)]
 mod tests;
@@ -80,13 +80,13 @@ impl DeclarativeRouter<'_, '_> {
             .find(|item| item.transform == CliArgTransform::InputFile)
             .and_then(|item| ops.value(&item.id));
         if let Some(file) = input_file {
-            CliIo::read_file(file)
+            Platform::read_file(file)
         } else if let Some(value) = ops.value(arg_id)
             && value != "-"
         {
             Ok(value.to_string())
         } else {
-            CliIo::read_stdin()
+            Platform::read_stdin()
         }
     }
 
@@ -256,7 +256,7 @@ fn forward(
                 CliArgTransform::AbsPath => match ops.value(&argument.id) {
                     Some(raw) if argument.required || !raw.trim().is_empty() => {
                         let target = if argument.required { raw } else { raw.trim() };
-                        CliIo::absolute_path(target).map(|resolved| {
+                        Platform::absolute_path(target).map(|resolved| {
                             args.insert(key.to_string(), resolved.into());
                         })
                     }
@@ -362,7 +362,7 @@ fn configure_request(
                     run_block_timeout: Duration::from_secs(secs),
                     profile: request.profile.clone(),
                 },
-                HostShell(CliIo::env_var("SHELL").unwrap_or_default()),
+                HostShell(Platform::env_var("SHELL").unwrap_or_default()),
             ));
         }
         if route.command_fallback {

@@ -16,7 +16,7 @@ use vmux_layout::window::WindowScope;
 
 use super::SpaceProjects;
 use super::discovery::ProjectScanSet;
-use crate::driver::SpaceFsIo;
+use crate::platform::{Host, SpacePlatform};
 
 pub(super) struct ProjectOutlinePlugin;
 
@@ -246,7 +246,7 @@ impl ProjectOutline<'_> {
 
     fn dir_children(&self, dir: &Path, depth: u32) -> Vec<ProjectRow> {
         let mut rows = Vec::new();
-        for (name, entry_path, is_dir) in SpaceFsIo::read_dir_entries(dir) {
+        for (name, entry_path, is_dir) in Host::read_dir_entries(dir) {
             if UNLISTED_DIRS.contains(&name.as_str()) {
                 continue;
             }

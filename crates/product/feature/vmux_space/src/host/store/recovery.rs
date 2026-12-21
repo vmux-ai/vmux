@@ -22,6 +22,7 @@ use vmux_window::dialog::{DialogLevel, MessageDialogRequest};
 use super::LoadStoreSet;
 use super::hydration::DecodeSnapshot;
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
+use crate::platform::{Host, SpacePlatform};
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -123,7 +124,7 @@ fn restore_children(
     let backup = request
         .store
         .with_extension("ron.before-empty-session-children");
-    if let Err(error) = crate::driver::SpaceFsIo::copy_backup_if_missing(&request.store, &backup) {
+    if let Err(error) = Host::copy_backup_if_missing(&request.store, &backup) {
         tracing::warn!("Unable to back up workspace before restoring session children: {error}");
         return;
     }
@@ -234,7 +235,7 @@ fn load_on_startup(
         });
         return;
     }
-    if let Ok(body) = crate::driver::SpaceFsIo::read_to_string(path) {
+    if let Ok(body) = Host::read_to_string(path) {
         let normalized_body = WorkspaceStoreSource(&body).without_resources();
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
@@ -271,7 +272,7 @@ fn load_on_startup(
     restore.store_present = exists;
     if exists {
         tracing::info!("Loading space from {:?}", path);
-        let load = match crate::driver::SpaceFsIo::read_to_string(path)
+        let load = match Host::read_to_string(path)
             .ok()
             .and_then(|body| PageIcon::normalize_persisted(&body))
         {

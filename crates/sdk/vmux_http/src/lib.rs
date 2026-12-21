@@ -2,15 +2,16 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use driver::{AcceptConfig, ServerRuntime};
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
+use platform::{AcceptConfig, HttpAccept, HttpHost, HttpPlatform};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 #[cfg(feature = "ui-bridge")]
@@ -27,8 +28,8 @@ pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebSe
 
 #[cfg(feature = "client")]
 pub mod client;
-mod driver;
 mod message;
+mod platform;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "ui-bridge")]
@@ -130,7 +131,7 @@ impl HttpServer {
     }
 
     pub fn from_listener(listener: std::net::TcpListener) -> Self {
-        let addr = AcceptConfig::listener_local_addr(&listener);
+        let addr = HttpHost::listener_local_addr(&listener);
         Self {
             addr,
             listener: Some(listener),
@@ -186,6 +187,23 @@ impl fmt::Display for HttpServerError {
     }
 }
 
+#[derive(Component)]
+struct ServerRuntime {
+    accept_task: Option<TokioTask>,
+    shutdown: watch::Sender<bool>,
+    active_connections: Arc<AtomicUsize>,
+    drain_waker: Arc<Mutex<Option<Waker>>>,
+}
+
+impl Drop for ServerRuntime {
+    fn drop(&mut self) {
+        let _ = self.shutdown.send(true);
+        if let Some(task) = self.accept_task.take() {
+            task.abort();
+        }
+    }
+}
+
 fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     world.commands().entity(context.entity).try_remove::<(
         ServerRuntime,
@@ -237,7 +255,7 @@ fn start_servers(
             }
         };
         let (listener, local_addr) =
-            match AcceptConfig::bind_listener(server.listener.take(), server.addr, &handle) {
+            match HttpHost::bind_listener(server.listener.take(), server.addr, &handle) {
                 Ok(bound) => bound,
                 Err(message) => {
                     commands

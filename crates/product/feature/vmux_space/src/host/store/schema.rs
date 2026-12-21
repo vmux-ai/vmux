@@ -8,7 +8,7 @@ use moonshine_save::prelude::Save;
 use vmux_ecs::store::{StoreAppExt, WorkspaceStore};
 use vmux_ecs::{CreatedAt, PageMetadata};
 
-use crate::driver::SpaceFsIo;
+use crate::platform::{Host, SpacePlatform};
 
 pub(super) const STORE_SCHEMA_VERSION: u32 = 4;
 
@@ -43,13 +43,13 @@ pub(super) struct WorkspaceStoreSource<'a>(pub(super) &'a str);
 
 impl WorkspaceStoreSource<'_> {
     pub(super) fn normalize_if_needed(path: &Path) {
-        let Ok(body) = SpaceFsIo::read_to_string(path) else {
+        let Ok(body) = Host::read_to_string(path) else {
             return;
         };
         let Some(normalized) = WorkspaceStoreSource(&body).without_resources() else {
             return;
         };
-        if let Err(error) = SpaceFsIo::write(path, normalized) {
+        if let Err(error) = Host::write(path, normalized) {
             tracing::warn!(
                 "Failed to remove legacy workspace resources from {:?}: {error}",
                 path

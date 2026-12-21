@@ -1,7 +1,11 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
+use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentQueryResult};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliResult, CliWake, CliWakeOps};
 use vmux_mcp::protocol::McpExecution;
@@ -10,8 +14,9 @@ use vmux_tool::{
     ToolCall, ToolCommand, ToolDispatchError, ToolDispatchFlush, ToolInvocation, ToolQuery,
     ToolResolveSet,
 };
+use vmux_transport::service::ServiceRpc;
 
-use crate::driver::{CliIo, CliOutcome};
+use crate::platform::{CliPlatform, Platform};
 
 mod format;
 mod route;
@@ -79,6 +84,52 @@ impl Plugin for AgentCliPlugin {
     }
 }
 
+struct CliOutcome {
+    text: String,
+    image: Option<AgentImage>,
+    command_ok: bool,
+}
+
+impl TryFrom<AgentCommandResult> for CliOutcome {
+    type Error = String;
+
+    fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
+        match result {
+            AgentCommandResult::Ok => Ok(Self {
+                text: String::new(),
+                image: None,
+                command_ok: true,
+            }),
+            AgentCommandResult::Text(text) => Ok(Self {
+                text,
+                image: None,
+                command_ok: false,
+            }),
+            AgentCommandResult::Error(message) => Err(message),
+        }
+    }
+}
+
+impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliOutcome {
+    type Error = String;
+
+    fn try_from(
+        (mut result, out_path): (AgentQueryResult, Option<PathBuf>),
+    ) -> Result<Self, Self::Error> {
+        if result.is_error {
+            return Err(result.content);
+        }
+        if let (Some(target), Some(image)) = (out_path, result.image.as_mut()) {
+            image.path = Platform::save_image(&target, &image.png)?;
+        }
+        Ok(Self {
+            text: result.content,
+            image: result.image,
+            command_ok: false,
+        })
+    }
+}
+
 #[derive(Component, Clone)]
 struct CliToolRuntime(tokio::runtime::Handle);
 
@@ -86,7 +137,7 @@ struct CliToolRuntime(tokio::runtime::Handle);
 struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
 
 fn spawn_runtime(world: &mut World) {
-    world.insert_resource(CliEnvAnchor(CliIo::env_var("VMUX_ANCHOR")));
+    world.insert_resource(CliEnvAnchor(Platform::env_var("VMUX_ANCHOR")));
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
@@ -137,7 +188,15 @@ fn start_commands(
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
-            let _ = sender.send(CliIo::send_command(command, anchor, profile).await);
+            let timeout = Duration::from_secs(65);
+            let outcome = tokio::time::timeout(
+                timeout,
+                ServiceRpc::new(profile, timeout).command(command, anchor),
+            )
+            .await
+            .map_err(|_| "vmux_service timed out waiting for command response".to_string())
+            .and_then(|result| result.and_then(CliOutcome::try_from));
+            let _ = sender.send(outcome);
             CliWakeOps(&wake).wake();
         }));
         responder
@@ -174,7 +233,15 @@ fn start_queries(
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
-            let _ = sender.send(CliIo::send_query(query, out_path, profile).await);
+            let timeout = Duration::from_secs(65);
+            let outcome =
+                tokio::time::timeout(timeout, ServiceRpc::new(profile, timeout).query(query))
+                    .await
+                    .map_err(|_| "vmux_service timed out waiting for query response".to_string())
+                    .and_then(|result| {
+                        result.and_then(|response| CliOutcome::try_from((response, out_path)))
+                    });
+            let _ = sender.send(outcome);
             CliWakeOps(&wake).wake();
         }));
         responder
@@ -210,7 +277,34 @@ fn start_executions(
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
-            let _ = sender.send(CliIo::run_mcp_execution(future).await);
+            let outcome = match future.await {
+                Ok(value) => {
+                    let text = value
+                        .get("content")
+                        .and_then(|content| content.as_array())
+                        .and_then(|items| items.first())
+                        .and_then(|item| item.get("text"))
+                        .and_then(|text| text.as_str())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| value.to_string());
+                    if value
+                        .get("isError")
+                        .and_then(|flag| flag.as_bool())
+                        .unwrap_or(false)
+                    {
+                        Err(text)
+                    } else {
+                        let command_ok = text == "ok";
+                        Ok(CliOutcome {
+                            text,
+                            image: None,
+                            command_ok,
+                        })
+                    }
+                }
+                Err(error) => Err(error),
+            };
+            let _ = sender.send(outcome);
             CliWakeOps(&wake).wake();
         }));
         responder
