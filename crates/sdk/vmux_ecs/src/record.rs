@@ -71,7 +71,7 @@ impl Record {
             .data::<ReflectStored>()
             .ok_or("component is not stored")?;
         ReflectStored::registration(registry, metadata.key)?;
-        let encoded = metadata.encode(registration, value)?;
+        let encoded = StoredComponent::try_from((metadata, registration, value as &dyn Reflect))?;
         for component in &mut self.components {
             if component.key == metadata.key {
                 *component = encoded;
@@ -149,24 +149,6 @@ impl ReflectStored {
         Ok(())
     }
 
-    fn encode(
-        &self,
-        registration: &TypeRegistration,
-        value: &dyn Reflect,
-    ) -> Result<StoredComponent, String> {
-        let serializer = registration
-            .data::<ReflectSerialize>()
-            .ok_or_else(|| format!("missing serde serialization for {}", self.key))?;
-        let value = serializer
-            .serialize(value, serde_json::value::Serializer)
-            .map_err(|error| error.to_string())?;
-        Ok(StoredComponent {
-            key: self.key.to_string(),
-            version: self.version,
-            value,
-        })
-    }
-
     fn registration<'a>(
         registry: &'a TypeRegistry,
         key: &str,
@@ -206,7 +188,7 @@ impl ReflectStored {
             let Some(value) = component.reflect(*entity) else {
                 continue;
             };
-            components.push(metadata.encode(registration, value)?);
+            components.push(StoredComponent::try_from((metadata, registration, value))?);
         }
         Ok(components)
     }
@@ -238,6 +220,26 @@ impl ReflectStored {
             (metadata.insert)(entity, value)?;
         }
         Ok(())
+    }
+}
+
+impl TryFrom<(&ReflectStored, &TypeRegistration, &dyn Reflect)> for StoredComponent {
+    type Error = String;
+
+    fn try_from(
+        (metadata, registration, value): (&ReflectStored, &TypeRegistration, &dyn Reflect),
+    ) -> Result<Self, Self::Error> {
+        let serializer = registration
+            .data::<ReflectSerialize>()
+            .ok_or_else(|| format!("missing serde serialization for {}", metadata.key))?;
+        let value = serializer
+            .serialize(value, serde_json::value::Serializer)
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            key: metadata.key.to_string(),
+            version: metadata.version,
+            value,
+        })
     }
 }
 

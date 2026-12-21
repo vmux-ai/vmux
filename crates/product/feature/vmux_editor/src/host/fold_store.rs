@@ -81,7 +81,7 @@ fn attach(
         return;
     };
     for (entity, file, buffer, binding) in &views {
-        let path = vmux_path::PathIdentity::resolve(&file.path).into_path_buf();
+        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
         if !buffer.is_added()
             && binding.is_some_and(|binding| binding.ticket == *ticket && binding.path == path)
         {

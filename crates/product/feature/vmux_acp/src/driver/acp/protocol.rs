@@ -150,7 +150,7 @@ impl AcpFsScope {
     pub(super) fn resolve(&self, path: &std::path::Path) -> Option<PathBuf> {
         vmux_path::ScopedPath::resolve(&self.cwd, path)
             .ok()
-            .map(vmux_path::ScopedPath::into_path_buf)
+            .map(PathBuf::from)
     }
 
     pub(super) fn read(&self, request: &ReadTextFileRequest) -> Result<String, String> {

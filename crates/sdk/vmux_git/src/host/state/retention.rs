@@ -59,7 +59,7 @@ impl CachedGitPage {
             &repository.repo_root,
         ] {
             if !path.is_empty() {
-                let lexical = PathIdentity::lexical(path).into_path_buf();
+                let lexical = PathBuf::from(PathIdentity::lexical(path));
                 let identity = match source {
                     Some(source) if lexical == source.requested => source.request.clone(),
                     Some(source) => source.root.clone(),
@@ -149,7 +149,7 @@ impl RetainedPages<'_, '_> {
         Option<GitDiffQuery>,
         Option<GitBranchFilesQuery>,
     )> {
-        let requested = PathIdentity::lexical(path).into_path_buf();
+        let requested = PathBuf::from(PathIdentity::lexical(path));
         for (entity, mut cached, mut touched, source, diff, branch_files) in &mut self.entries {
             let matches = source.is_none_or(|source| SourceMatch::from((source, path)).0)
                 && cached

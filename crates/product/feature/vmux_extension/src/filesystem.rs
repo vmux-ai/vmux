@@ -284,30 +284,26 @@ impl FileStore {
         let mut snapshot = Index::default();
         snapshot.entries.push(entry.clone());
         snapshot.validate()?;
-        let source = vmux_path::PathIdentity::resolve(&request.source).into_path_buf();
-        let staging = vmux_path::PathIdentity::resolve(directory.join("staging")).into_path_buf();
-        if !source.starts_with(&staging) || source == staging {
+        let source = vmux_path::PathIdentity::resolve(&request.source);
+        let staging = vmux_path::PathIdentity::resolve(directory.join("staging"));
+        if !source.as_path().starts_with(staging.as_path()) || source == staging {
             return Err("extension source is outside its staging directory".into());
         }
-        let hash = Self::source_hash(&source)?;
+        let hash = Self::source_hash(source.as_path())?;
         if hash != entry.source_hash {
             return Err("staged extension source hash mismatch".into());
         }
-        let destination = directory
-            .join("packages")
-            .join(&entry.id)
-            .join(&entry.version)
-            .join("source");
+        let destination = directory.join(format!("packages/{}/{}/source", entry.id, entry.version));
         if destination.exists() {
             if Self::source_hash(&destination)? != hash {
                 return Err("extension version already contains different source".into());
             }
-            crate::driver::fs::ExtensionFsIo::remove_dir_all(&source)
+            crate::driver::fs::ExtensionFsIo::remove_dir_all(source.as_path())
                 .map_err(|error| error.to_string())?;
         } else {
             crate::driver::fs::ExtensionFsIo::create_dir_all(destination.parent().unwrap())
                 .map_err(|error| error.to_string())?;
-            crate::driver::fs::ExtensionFsIo::rename(&source, &destination)
+            crate::driver::fs::ExtensionFsIo::rename(source.as_path(), &destination)
                 .map_err(|error| error.to_string())?;
         }
         Ok(entry.clone())

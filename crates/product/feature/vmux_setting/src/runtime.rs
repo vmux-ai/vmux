@@ -190,10 +190,10 @@ impl SettingsLoadOutcome {
         path: &std::path::Path,
         events: &[vmux_ecs::watch::FileWatchEvent],
     ) -> bool {
-        let file = vmux_path::PathIdentity::resolve(path).into_path_buf();
+        let file = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(path));
         let dir = path
             .parent()
-            .map(|p| vmux_path::PathIdentity::resolve(p).into_path_buf());
+            .map(|p| std::path::PathBuf::from(vmux_path::PathIdentity::resolve(p)));
         events.iter().any(|ev| {
             if ev.error.is_some() {
                 return false;

@@ -88,7 +88,7 @@ impl Registrations<'_, '_> {
     }
 
     pub(super) fn resolve(&self, url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
-        let root = vmux_path::PathIdentity::resolve(root).into_path_buf();
+        let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
         let root = root.as_path();
         if !ProjectRoute::is_page(url) {
             return None;

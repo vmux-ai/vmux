@@ -53,7 +53,7 @@ pub(in crate::host) struct SourceMatch(pub(in crate::host) bool);
 
 impl From<(&PageRepositorySource, &str)> for SourceMatch {
     fn from((source, path): (&PageRepositorySource, &str)) -> Self {
-        let requested = PathIdentity::lexical(path).into_path_buf();
+        let requested = PathBuf::from(PathIdentity::lexical(path));
         if requested != source.requested && requested != source.root.path.as_path() {
             return Self(false);
         }

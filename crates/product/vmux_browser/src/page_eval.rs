@@ -13,6 +13,7 @@ use crate::snapshot::BrowserTarget;
 struct PageEvalTimeoutDeadline;
 
 const EVAL_TIMEOUT: Duration = Duration::from_secs(10);
+const EVAL_REQUEST_PREFIX: &str = "eval-";
 
 pub(crate) struct PageEvalPlugin;
 
@@ -41,28 +42,31 @@ struct PageEvalOperation {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct PageEvalRequestId([u8; 16]);
 
-impl PageEvalRequestId {
-    const PREFIX: &'static str = "eval-";
-
-    fn encode(self) -> String {
-        let mut out = String::with_capacity(Self::PREFIX.len() + 32);
-        out.push_str(Self::PREFIX);
-        for byte in self.0 {
+impl From<PageEvalRequestId> for String {
+    fn from(id: PageEvalRequestId) -> Self {
+        let mut out = String::with_capacity(EVAL_REQUEST_PREFIX.len() + 32);
+        out.push_str(EVAL_REQUEST_PREFIX);
+        for byte in id.0 {
             let _ = write!(&mut out, "{byte:02x}");
         }
         out
     }
+}
 
-    fn decode(value: &str) -> Option<Self> {
-        let hex = value.strip_prefix(Self::PREFIX)?;
+impl TryFrom<&str> for PageEvalRequestId {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let hex = value.strip_prefix(EVAL_REQUEST_PREFIX).ok_or(())?;
         if hex.len() != 32 || !hex.is_ascii() {
-            return None;
+            return Err(());
         }
         let mut bytes = [0u8; 16];
         for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
+            let pair = hex.get(index * 2..index * 2 + 2).ok_or(())?;
+            *slot = u8::from_str_radix(pair, 16).map_err(|_| ())?;
         }
-        Some(Self(bytes))
+        Ok(Self(bytes))
     }
 }
 
@@ -105,7 +109,7 @@ fn start(
             ));
         }
         dispatch.write(PageEvalDispatch {
-            request_id: eval_id.encode(),
+            request_id: String::from(eval_id),
             webview,
             expression: request.expression.clone(),
         });
@@ -119,7 +123,7 @@ fn observe(
     mut commands: Commands,
 ) {
     for completed in reader.read() {
-        let Some(request_id) = PageEvalRequestId::decode(&completed.request_id) else {
+        let Ok(request_id) = PageEvalRequestId::try_from(completed.request_id.as_str()) else {
             continue;
         };
         let Some((entity, _)) = operations

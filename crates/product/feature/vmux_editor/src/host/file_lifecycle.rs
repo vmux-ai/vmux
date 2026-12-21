@@ -164,7 +164,7 @@ fn drain_file_changes(
             continue;
         }
         for path in &observation.paths {
-            changed.insert(vmux_path::PathIdentity::resolve(path).into_path_buf());
+            changed.insert(PathBuf::from(vmux_path::PathIdentity::resolve(path)));
         }
     }
     let mut reconciled_dirs = HashSet::new();
@@ -175,7 +175,7 @@ fn drain_file_changes(
         return;
     }
     for (entity, file, missing) in &views {
-        let path = vmux_path::PathIdentity::resolve(&file.path).into_path_buf();
+        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
         let self_written = self_writes.recent_for(entity, &path);
         let ancestor_changed = missing
             && (changed.iter().any(|changed| path.starts_with(changed))
@@ -189,7 +189,7 @@ fn drain_file_changes(
     let mut changed_dirs = reconciled_dirs;
     for path in &changed {
         if let Some(parent) = path.parent() {
-            changed_dirs.insert(vmux_path::PathIdentity::resolve(parent).into_path_buf());
+            changed_dirs.insert(PathBuf::from(vmux_path::PathIdentity::resolve(parent)));
         }
     }
     if !changed_dirs.is_empty() {

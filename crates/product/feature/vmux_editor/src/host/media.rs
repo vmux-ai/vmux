@@ -226,7 +226,7 @@ fn load_file_preview(
     let Ok(scoped) = vmux_path::ScopedPath::resolve(&root, Path::new(&request.path)) else {
         return;
     };
-    let path = scoped.into_path_buf();
+    let path = PathBuf::from(scoped);
     if !MediaKind::requires_native_video(&path.to_string_lossy()) {
         browsers.detach_media_overlay(&entity);
     }

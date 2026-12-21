@@ -60,7 +60,7 @@ fn open_context(
     let selected = project
         .as_ref()
         .or(directory.as_ref())
-        .map(|directory| vmux_path::PathIdentity::resolve(directory).into_path_buf());
+        .map(|directory| PathBuf::from(vmux_path::PathIdentity::resolve(directory)));
     let mut url = ProjectRoute::ROOT.to_string();
     if let (Ok(root), Some(directory)) = (source.projects.path(), selected.as_deref())
         && let Some(current) = source.registrations.url_for_directory(root, directory)

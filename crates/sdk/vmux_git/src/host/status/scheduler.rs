@@ -138,10 +138,9 @@ impl GitStatusResults {
             };
             match repository {
                 Ok(repository) => {
-                    let key = PathIdentity::resolve(
+                    let key = PathBuf::from(PathIdentity::resolve(
                         crate::core::repository::GitRepositoryOps(&repository).path(),
-                    )
-                    .into_path_buf();
+                    ));
                     repositories
                         .entry(key)
                         .or_insert_with(|| (repository, Vec::new()))
@@ -401,7 +400,7 @@ fn dispatch_requests(
         let key = request
             .repo_root
             .as_ref()
-            .map(|root| PathIdentity::lexical(root).into_path_buf());
+            .map(|root| PathBuf::from(PathIdentity::lexical(root)));
         if active.contains(&key) {
             continue;
         }

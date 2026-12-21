@@ -75,9 +75,7 @@ fn dispatch(world: &mut World) {
                     vmux_api::page::UiPermissionCheck(page).answers_for(&event.page_url)
                 })
             };
-            let decoded = surface::UiReceiveRawOps(&event)
-                .decode::<PageReady>()
-                .is_some();
+            let decoded = UiEvent::<PageReady>::try_from(&event).is_ok();
             if allowed && decoded {
                 world.trigger(UiPageReady { page: event.page });
                 world.flush();
@@ -150,10 +148,21 @@ mod tests {
         count.0 += 1;
     }
 
+    fn spawn_page(app: &mut App, generation: u64, revision: u64, epoch: u64) -> Entity {
+        app.world_mut()
+            .spawn((
+                UiIpcGeneration(generation),
+                UiIpcNavigationRevision(revision),
+                UiIpcEpoch(epoch),
+            ))
+            .id()
+    }
+
     #[test]
     fn ui_emit_event_round_trips_and_tracks_receipt() {
         let original = HostSample { value: 42 };
-        let event = UiEmitEvent::encode::<HostSample, _>(Entity::PLACEHOLDER, (3, 5, 7), &original);
+        let event =
+            UiEmitEvent::from_event::<HostSample, _>(Entity::PLACEHOLDER, (3, 5, 7), &original);
         let receipt = event.receipt.clone();
         assert!(!receipt.delivered());
         assert_eq!(event.id, HostSample::id());
@@ -173,7 +182,7 @@ mod tests {
     #[test]
     fn ui_emit_event_owned_exposes_typed_payload_and_lazily_serializes_bytes() {
         let original = HostSample { value: 99 };
-        let event = UiEmitEvent::encode_owned::<HostSample, _>(
+        let event = UiEmitEvent::from_owned::<HostSample, _>(
             Entity::PLACEHOLDER,
             (1, 2, 3),
             original.clone(),
@@ -198,14 +207,7 @@ mod tests {
             .init_resource::<ReadyCount>()
             .add_observer(on_increment)
             .add_observer(on_ready);
-        let page = app
-            .world_mut()
-            .spawn((
-                UiIpcGeneration(2),
-                UiIpcNavigationRevision(4),
-                UiIpcEpoch(1),
-            ))
-            .id();
+        let page = spawn_page(&mut app, 2, 4, 1);
         app.world_mut().spawn(UiEventPermissions {
             url: "app://counter",
             owns_subtree: false,
@@ -261,14 +263,7 @@ mod tests {
         .init_resource::<OrderedLog>()
         .add_observer(on_increment_log)
         .add_observer(on_label_log);
-        let page = app
-            .world_mut()
-            .spawn((
-                UiIpcGeneration(1),
-                UiIpcNavigationRevision(1),
-                UiIpcEpoch(1),
-            ))
-            .id();
+        let page = spawn_page(&mut app, 1, 1, 1);
         app.world_mut().spawn(UiEventPermissions {
             url: "app://ordered",
             owns_subtree: false,
@@ -308,14 +303,7 @@ mod tests {
             .init_resource::<ReadyCount>()
             .add_observer(on_increment_block_page)
             .add_observer(on_ready);
-        let page = app
-            .world_mut()
-            .spawn((
-                UiIpcGeneration(1),
-                UiIpcNavigationRevision(1),
-                UiIpcEpoch(1),
-            ))
-            .id();
+        let page = spawn_page(&mut app, 1, 1, 1);
         app.world_mut().spawn(UiEventPermissions {
             url: "app://batch",
             owns_subtree: false,
@@ -352,14 +340,7 @@ mod tests {
             .init_resource::<OrderedLog>()
             .add_observer(on_increment_log)
             .add_observer(on_label_log);
-        let page = app
-            .world_mut()
-            .spawn((
-                UiIpcGeneration(1),
-                UiIpcNavigationRevision(1),
-                UiIpcEpoch(1),
-            ))
-            .id();
+        let page = spawn_page(&mut app, 1, 1, 1);
         app.world_mut().spawn(UiEventPermissions {
             url: "app://tuple",
             owns_subtree: false,
@@ -395,14 +376,7 @@ mod tests {
             .world_mut()
             .spawn(UiSurface::new("app://registered/", "Registered", &[]))
             .id();
-        let unregistered = app
-            .world_mut()
-            .spawn((
-                UiIpcGeneration(1),
-                UiIpcNavigationRevision(1),
-                UiIpcEpoch(1),
-            ))
-            .id();
+        let unregistered = spawn_page(&mut app, 1, 1, 1);
 
         app.world_mut().write_message(UiReceiveRaw::from_event(
             registered,

@@ -93,7 +93,7 @@ impl LspManager<'_, '_> {
                 owner,
                 version: editor.core.content_version(),
                 document,
-                path: PathIdentity::resolve(&view.path).into_path_buf(),
+                path: PathIdentity::resolve(&view.path).into(),
                 source_known,
             });
         }
@@ -101,10 +101,7 @@ impl LspManager<'_, '_> {
     }
 
     pub(super) fn request_buffers(&self, kind: &ReqKind, source: Entity) -> Option<BufferSnapshot> {
-        if matches!(kind, ReqKind::Rename { .. } | ReqKind::CodeAction) {
-            Some(self.buffer_snapshot(source))
-        } else {
-            None
-        }
+        matches!(kind, ReqKind::Rename { .. } | ReqKind::CodeAction)
+            .then(|| self.buffer_snapshot(source))
     }
 }

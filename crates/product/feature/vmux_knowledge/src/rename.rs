@@ -106,8 +106,8 @@ fn prepare(trigger: On<PrepareKnowledgeRename>, graph: KnowledgeGraph, mut comma
     let Some(root) = graph.root(request.entity) else {
         return;
     };
-    let old = PathIdentity::resolve(&request.old).into_path_buf();
-    let new = PathIdentity::resolve(&request.new).into_path_buf();
+    let old = PathBuf::from(PathIdentity::resolve(&request.old));
+    let new = PathBuf::from(PathIdentity::resolve(&request.new));
     commands.entity(request.entity).remove::<RewriteFailed>();
     let mut post_paths = HashSet::new();
     for (entity, note, _, _, parent) in &graph.resolver.notes {
@@ -193,8 +193,8 @@ fn apply(
     mut commands: Commands,
 ) {
     let request = trigger.event();
-    let old = PathIdentity::resolve(&request.old).into_path_buf();
-    let new = PathIdentity::resolve(&request.new).into_path_buf();
+    let old = PathBuf::from(PathIdentity::resolve(&request.old));
+    let new = PathBuf::from(PathIdentity::resolve(&request.new));
     for (entity, patch, parent) in &patches {
         if parent.parent() != request.entity {
             continue;

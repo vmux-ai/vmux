@@ -40,7 +40,7 @@ impl GitWatchTarget {
     pub(super) fn for_repo_info(path: &Path, info: Option<&RepoInfo>) -> Vec<Self> {
         let Some(info) = info else {
             return vec![Self {
-                path: PathIdentity::lexical(path).into_path_buf(),
+                path: PathBuf::from(PathIdentity::lexical(path)),
                 recursive: true,
                 kind: GitWatchKind::Worktree,
             }];
@@ -89,7 +89,7 @@ impl GitWatchTarget {
         } else {
             root.join(path)
         };
-        PathIdentity::resolve(&path).into_path_buf()
+        PathBuf::from(PathIdentity::resolve(&path))
     }
 
     pub(super) fn is_lock_path(path: &Path) -> bool {
@@ -145,7 +145,7 @@ impl GitWatchSubscription {
         let common_dir = Self::read_path(root, "--git-common-dir")?;
         let mut targets = vec![
             GitWatchTarget {
-                path: PathIdentity::resolve(root).into_path_buf(),
+                path: PathBuf::from(PathIdentity::resolve(root)),
                 recursive: true,
                 kind: GitWatchKind::Worktree,
             },

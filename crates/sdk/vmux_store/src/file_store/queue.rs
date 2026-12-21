@@ -167,7 +167,7 @@ fn admit_loads<S: FileStoreCodec>(
         {
             continue;
         }
-        let canonical = PathIdentity::resolve(&ticket.path).into_path_buf();
+        let canonical = std::path::PathBuf::from(PathIdentity::resolve(&ticket.path));
         if roots.iter().any(|(owner, path, _)| {
             owner != ticket.owner && PathIdentity::resolve(&path.0).as_path() == canonical
         }) {
@@ -218,7 +218,7 @@ fn admit_saves<S: FileStoreCodec>(
             }
             continue;
         }
-        let canonical = PathIdentity::resolve(&ticket.path).into_path_buf();
+        let canonical = std::path::PathBuf::from(PathIdentity::resolve(&ticket.path));
         if roots.iter().any(|(owner, path, _)| {
             owner != ticket.owner && PathIdentity::resolve(&path.0).as_path() == canonical
         }) {

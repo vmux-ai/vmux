@@ -132,7 +132,7 @@ impl RepoEntryPath<'_> {
         let leaf = full.file_name()?;
         let parent = full.parent()?;
         let scoped_parent = ScopedPath::resolve(self.0, parent).ok()?;
-        Some(scoped_parent.into_path_buf().join(leaf))
+        Some(PathBuf::from(scoped_parent).join(leaf))
     }
 }
 

@@ -58,9 +58,9 @@ pub(crate) struct ScrollScript<'a> {
     pub(crate) anchor: Option<[i32; 4]>,
 }
 
-impl ScrollScript<'_> {
-    pub(crate) fn to_js(&self) -> String {
-        let mode = match (self.to, self.delta) {
+impl From<ScrollScript<'_>> for String {
+    fn from(script: ScrollScript<'_>) -> Self {
+        let mode = match (script.to, script.delta) {
             (Some("top"), _) => {
                 "if(t===window)window.scrollTo(0,0);else t.scrollTop=0;".to_string()
             }
@@ -73,7 +73,7 @@ impl ScrollScript<'_> {
             }
             _ => String::new(),
         };
-        let point = match self.anchor {
+        let point = match script.anchor {
             Some(bbox) => {
                 let (cx, cy) = InteractionScript(bbox).center();
                 format!("const seed=document.elementFromPoint({cx},{cy});")
@@ -91,14 +91,14 @@ pub(crate) struct KeyChordScript<'a> {
     pub(crate) anchor: Option<[i32; 4]>,
 }
 
-impl KeyChordScript<'_> {
-    pub(crate) fn to_js(&self) -> String {
+impl From<KeyChordScript<'_>> for String {
+    fn from(script: KeyChordScript<'_>) -> Self {
         let mut ctrl = false;
         let mut alt = false;
         let mut shift = false;
         let mut meta = false;
-        let mut key = self.chord.trim();
-        for part in self.chord.split('+') {
+        let mut key = script.chord.trim();
+        for part in script.chord.split('+') {
             let trimmed = part.trim();
             match trimmed.to_ascii_lowercase().as_str() {
                 "ctrl" | "control" => ctrl = true,
@@ -109,7 +109,7 @@ impl KeyChordScript<'_> {
             }
         }
         let encoded_key = serde_json::to_string(key).unwrap_or_else(|_| "\"\"".into());
-        let focus_js = match self.anchor {
+        let focus_js = match script.anchor {
             Some(b) => {
                 let (cx, cy) = InteractionScript(b).center();
                 format!(

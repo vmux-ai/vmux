@@ -246,12 +246,10 @@ where
         wire: UiWireFormat,
     ) {
         if self.0.authority != Some(authority) || self.0.wire != wire {
-            self.0.pending = None;
-            self.0.pending_json = None;
-            self.0.pending_snapshot = false;
+            (self.0.pending, self.0.pending_json) = (None, None);
+            (self.0.pending_snapshot, self.0.synced) = (false, false);
             self.0.wire = wire;
             self.0.replay = self.0.retained.is_some();
-            self.0.synced = false;
             self.0.authority = Some(authority);
             self.0.delivery_attempts = 0;
         }
@@ -261,17 +259,13 @@ where
         let pending = std::mem::take(&mut self.0.updates);
         let send_snapshot = self.0.replay || !self.0.synced;
         let frame = if pending.is_empty() {
-            if !send_snapshot {
-                return;
-            }
-            let Some(retained) = self.0.retained.as_ref() else {
+            let (true, Some(retained)) = (send_snapshot, self.0.retained.as_ref()) else {
                 return;
             };
             if self.0.navigation_pending && !retained.navigation_ready() {
                 return;
             }
-            self.0.navigation_pending = false;
-            self.0.pending_snapshot = true;
+            (self.0.navigation_pending, self.0.pending_snapshot) = (false, true);
             UiStateFrame::<S, S::Update>::Snapshot(retained.clone())
         } else if send_snapshot {
             let mut state = S::from_updates(self.0.retained.take(), pending);
@@ -280,8 +274,7 @@ where
                 self.0.retained = Some(state);
                 return;
             }
-            self.0.navigation_pending = false;
-            self.0.pending_snapshot = true;
+            (self.0.navigation_pending, self.0.pending_snapshot) = (false, true);
             let frame = UiStateFrame::<S, S::Update>::Snapshot(state.clone());
             state.retain();
             self.0.retained = Some(state);
@@ -295,7 +288,7 @@ where
         };
         match wire {
             UiWireFormat::Binary => {
-                self.0.pending = Some(UiEmitEvent::encode_owned::<S, _>(entity, authority, frame));
+                self.0.pending = Some(UiEmitEvent::from_owned::<S, _>(entity, authority, frame));
             }
             UiWireFormat::Json => {
                 let Ok(json) = serde_json::to_string(&UiJsonEnvelope {

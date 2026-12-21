@@ -46,7 +46,7 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
             .with_transport(transport)
     };
     sender.send(PathDiagnostics {
-        path: PathIdentity::resolve(&path).into_path_buf(),
+        path: std::path::PathBuf::from(PathIdentity::resolve(&path)),
         diagnostics: vec![lsp_types::Diagnostic {
             message: "resolved diagnostic".into(),
             ..Default::default()

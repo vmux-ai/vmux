@@ -263,14 +263,14 @@ impl TryFrom<(&SourcePaths, FileWatchEventKind, &Path)> for SourceChange {
                 let mut suffix = Vec::new();
                 while !existing.exists() {
                     let Some(name) = existing.file_name() else {
-                        return PathIdentity::resolve(raw).into_path_buf();
+                        return PathBuf::from(PathIdentity::resolve(raw));
                     };
                     suffix.push(name.to_os_string());
                     if !existing.pop() {
-                        return PathIdentity::resolve(raw).into_path_buf();
+                        return PathBuf::from(PathIdentity::resolve(raw));
                     }
                 }
-                let mut base = PathIdentity::resolve(&existing).into_path_buf();
+                let mut base = PathBuf::from(PathIdentity::resolve(&existing));
                 for part in suffix.into_iter().rev() {
                     base.push(part);
                 }

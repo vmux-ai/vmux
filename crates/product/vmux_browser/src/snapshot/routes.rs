@@ -10,9 +10,35 @@ pub(super) struct NavigationSnapshotResponseRoute {
     pub(super) request_id: [u8; 16],
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub(super) struct SnapshotResponseRoute {
     pub(super) request_id: [u8; 16],
+}
+
+impl From<SnapshotResponseRoute> for String {
+    fn from(route: SnapshotResponseRoute) -> Self {
+        let mut out = String::with_capacity(32);
+        for byte in route.request_id {
+            let _ = write!(&mut out, "{byte:02x}");
+        }
+        out
+    }
+}
+
+impl TryFrom<&str> for SnapshotResponseRoute {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        if value.len() != 32 || !value.is_ascii() {
+            return Err(());
+        }
+        let mut bytes = [0u8; 16];
+        for (index, slot) in bytes.iter_mut().enumerate() {
+            let pair = value.get(index * 2..index * 2 + 2).ok_or(())?;
+            *slot = u8::from_str_radix(pair, 16).map_err(|_| ())?;
+        }
+        Ok(Self { request_id: bytes })
+    }
 }
 
 #[derive(Component, Clone, Copy)]
@@ -20,29 +46,6 @@ pub(super) struct SnapshotRouteTarget {
     pub(super) webview: Entity,
     pub(super) doc_revision: PageDocRevision,
     pub(super) explicit_target: bool,
-}
-
-pub(super) struct SnapshotResponseRouteOps<'a>(#[allow(dead_code)] &'a SnapshotResponseRoute);
-
-impl SnapshotResponseRouteOps<'_> {
-    pub(super) fn encode_id(id: [u8; 16]) -> String {
-        let mut out = String::with_capacity(32);
-        for byte in id {
-            let _ = write!(&mut out, "{byte:02x}");
-        }
-        out
-    }
-
-    pub(super) fn decode_id(value: &str) -> Option<[u8; 16]> {
-        if value.len() != 32 || !value.is_ascii() {
-            return None;
-        }
-        let mut bytes = [0u8; 16];
-        for (index, slot) in bytes.iter_mut().enumerate() {
-            *slot = u8::from_str_radix(value.get(index * 2..index * 2 + 2)?, 16).ok()?;
-        }
-        Some(bytes)
-    }
 }
 
 #[derive(SystemParam)]

@@ -105,7 +105,6 @@ impl SpaceProjects<'_, '_> {
                 candidates.push((None, row.clone()));
                 continue;
             };
-            let identity = identity.clone();
             let mut projected = row.clone();
             if row.identity.is_empty() || row.identity == row.path {
                 projected.identity = identity.to_string_lossy().into_owned();
@@ -124,13 +123,13 @@ impl SpaceProjects<'_, '_> {
                 projected.path = checkout.to_string_lossy().into_owned();
             } else {
                 projected.path = vmux_path::PathIdentity::resolve(&row.path)
-                    .into_path_buf()
+                    .as_path()
                     .to_string_lossy()
                     .into_owned();
             }
-            projected.display_path = vmux_path::DisplayPath::project(&identity);
-            projected.is_worktree = checkout != &identity;
-            candidates.push((Some(identity), projected));
+            projected.display_path = vmux_path::DisplayPath::project(identity);
+            projected.is_worktree = checkout != identity;
+            candidates.push((Some(identity.clone()), projected));
         }
         candidates
     }

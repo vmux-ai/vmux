@@ -67,7 +67,7 @@ fn invalidate(
     for event in events.read() {
         if event.directory_removed {
             for path in &event.paths {
-                removed.insert(PathIdentity::resolve(path).into_path_buf());
+                removed.insert(PathBuf::from(PathIdentity::resolve(path)));
             }
         }
         if event.need_rescan {
@@ -75,7 +75,7 @@ fn invalidate(
                 rescan_all = true;
             } else {
                 for path in &event.paths {
-                    rescan_paths.insert(PathIdentity::resolve(path).into_path_buf());
+                    rescan_paths.insert(PathBuf::from(PathIdentity::resolve(path)));
                 }
             }
         }
@@ -85,7 +85,7 @@ fn invalidate(
     }
     let mut emitted_rescan = HashSet::new();
     for (entity, watch) in &watches {
-        let resolved = PathIdentity::resolve(&watch.path).into_path_buf();
+        let resolved = PathBuf::from(PathIdentity::resolve(&watch.path));
         if removed.iter().any(|path| resolved.starts_with(path)) {
             commands.entity(entity).insert(WatchReset);
         }
@@ -124,7 +124,7 @@ fn reconcile(
     let mut desired: HashMap<PathBuf, (WatchMode, bool)> = HashMap::new();
     let mut groups: HashMap<PathBuf, Vec<Entity>> = HashMap::new();
     for (entity, watch, _, reset, _) in &watches {
-        let path = PathIdentity::resolve(&watch.path).into_path_buf();
+        let path = PathBuf::from(PathIdentity::resolve(&watch.path));
         let entry = desired.entry(path.clone()).or_insert((watch.mode, false));
         if watch.mode == WatchMode::Recursive {
             entry.0 = WatchMode::Recursive;

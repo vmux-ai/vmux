@@ -96,11 +96,8 @@ fn deliver<E>(
     ) {
         return;
     }
-    let Some(payload) = super::surface::UiReceiveRawOps(&event).decode::<E>() else {
+    let Ok(ui_event) = UiEvent::<E>::try_from(&event) else {
         return;
     };
-    commands.trigger(UiEvent {
-        page: event.page,
-        payload,
-    });
+    commands.trigger(ui_event);
 }

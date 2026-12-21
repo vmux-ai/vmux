@@ -115,7 +115,7 @@ impl VaultWatch {
         if event.error.is_some() {
             return false;
         }
-        let resolved_root = PathIdentity::resolve(storage.root()).into_path_buf();
+        let resolved_root = std::path::PathBuf::from(PathIdentity::resolve(storage.root()));
         if event.need_rescan {
             return event.paths.is_empty()
                 || event.paths.iter().any(|path| {

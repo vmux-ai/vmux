@@ -422,7 +422,7 @@ fn acknowledge_documents(
                 stamp.document == applied.document && stamp.version == applied.version
             })
         {
-            let path = PathIdentity::resolve(&view.path).into_path_buf();
+            let path = PathBuf::from(PathIdentity::resolve(&view.path));
             if path == view.path {
                 commands
                     .entity(applied.document)

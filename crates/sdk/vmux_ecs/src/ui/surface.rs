@@ -135,7 +135,7 @@ impl std::fmt::Debug for UiEmitEvent {
 }
 
 impl UiEmitEvent {
-    pub fn encode<C, P>(target: Entity, authority: (u64, u64, u64), value: &P) -> Self
+    pub fn from_event<C, P>(target: Entity, authority: (u64, u64, u64), value: &P) -> Self
     where
         C: HostEvent,
         P: for<'a> rkyv::Serialize<
@@ -161,7 +161,7 @@ impl UiEmitEvent {
         }
     }
 
-    pub fn encode_owned<C, P>(target: Entity, authority: (u64, u64, u64), value: P) -> Self
+    pub fn from_owned<C, P>(target: Entity, authority: (u64, u64, u64), value: P) -> Self
     where
         C: HostEvent,
         P: Send
@@ -172,12 +172,23 @@ impl UiEmitEvent {
             >,
     {
         let (generation, navigation_revision, ipc_epoch) = authority;
+        let serialize: TypedPayloadEncoder = |value| {
+            let value = value
+                .downcast_ref::<P>()
+                .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
+            rkyv::to_bytes::<rkyv::rancor::Error>(value)
+                .unwrap_or_else(|error| {
+                    panic!("failed to serialize host event {}: {error:?}", C::id())
+                })
+                .into_vec()
+                .into()
+        };
         Self {
             target,
             id: C::id(),
             permission: C::PERMISSION,
             payload: Arc::new(std::sync::OnceLock::new()),
-            typed: Some((Arc::new(value), UiEmitEventOps::encode_any::<C, P>)),
+            typed: Some((Arc::new(value), serialize)),
             generation,
             navigation_revision,
             ipc_epoch,
@@ -190,23 +201,6 @@ impl UiEmitEvent {
 pub struct UiEmitEventOps<'a>(pub &'a UiEmitEvent);
 
 impl<'a> UiEmitEventOps<'a> {
-    fn encode_any<C, P>(value: &dyn std::any::Any) -> Arc<[u8]>
-    where
-        C: HostEvent,
-        P: 'static
-            + for<'s> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'s>, rkyv::rancor::Error>,
-            >,
-    {
-        let value = value
-            .downcast_ref::<P>()
-            .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
-        rkyv::to_bytes::<rkyv::rancor::Error>(value)
-            .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
-            .into_vec()
-            .into()
-    }
-
     pub fn payload(self) -> &'a Arc<[u8]> {
         self.0.payload.get_or_init(|| {
             let Some((value, encode)) = &self.0.typed else {
@@ -339,29 +333,38 @@ impl UiReceiveRawOps<'_> {
             && self.0.navigation_revision == revision
             && self.0.ipc_epoch == epoch
     }
+}
 
-    pub(super) fn decode<E>(self) -> Option<E>
-    where
-        E: serde::de::DeserializeOwned + rkyv::Archive,
-        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'b> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>,
-            >,
-    {
-        match self.0.format {
+#[derive(Debug, EntityEvent)]
+pub struct UiEvent<M: Send + Sync + 'static> {
+    #[event_target]
+    pub page: Entity,
+    pub payload: M,
+}
+
+impl<E> TryFrom<&UiReceiveRaw> for UiEvent<E>
+where
+    E: serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
+        + for<'b> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>>,
+{
+    type Error = ();
+
+    fn try_from(raw: &UiReceiveRaw) -> Result<Self, Self::Error> {
+        let payload = match raw.format {
             UiWireFormat::Binary => {
-                if (self.0.payload.as_ptr() as usize)
+                if (raw.payload.as_ptr() as usize)
                     .is_multiple_of(std::mem::align_of::<E::Archived>())
                 {
-                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&self.0.payload).ok()
+                    rkyv::from_bytes::<E, rkyv::rancor::Error>(&raw.payload).ok()
                 } else {
-                    let mut aligned = AlignedVec::<16>::with_capacity(self.0.payload.len());
-                    aligned.extend_from_slice(&self.0.payload);
+                    let mut aligned = AlignedVec::<16>::with_capacity(raw.payload.len());
+                    aligned.extend_from_slice(&raw.payload);
                     rkyv::from_bytes::<E, rkyv::rancor::Error>(&aligned).ok()
                 }
             }
             UiWireFormat::Json => {
-                let text = std::str::from_utf8(&self.0.payload).ok()?;
+                let text = std::str::from_utf8(&raw.payload).map_err(|_| ())?;
                 match serde_json::from_str::<E>(text) {
                     Ok(value) => Some(value),
                     Err(_) if matches!(text.trim(), "" | "{}") => {
@@ -371,14 +374,12 @@ impl UiReceiveRawOps<'_> {
                 }
             }
         }
+        .ok_or(())?;
+        Ok(Self {
+            page: raw.page,
+            payload,
+        })
     }
-}
-
-#[derive(Debug, EntityEvent)]
-pub struct UiEvent<M: Send + Sync + 'static> {
-    #[event_target]
-    pub page: Entity,
-    pub payload: M,
 }
 
 impl<M: Send + Sync + 'static> Deref for UiEvent<M> {

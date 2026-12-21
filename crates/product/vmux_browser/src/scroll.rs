@@ -154,12 +154,11 @@ fn run_scrolls(
                 },
                 None => None,
             };
-            let js = ScrollScript {
+            let js = String::from(ScrollScript {
                 to: request.to.as_deref(),
                 delta: request.delta,
                 anchor,
-            }
-            .to_js();
+            });
             scripts.write(PageScriptDispatch {
                 webview,
                 script: js,
@@ -325,11 +324,10 @@ fn run_press_keys(
         };
         scripts.write(PageScriptDispatch {
             webview,
-            script: KeyChordScript {
+            script: String::from(KeyChordScript {
                 chord: &request.key,
                 anchor: bbox,
-            }
-            .to_js(),
+            }),
         });
         commands.spawn(InteractSnapshotResponseRoute {
             request_id: request.request_id,
@@ -460,21 +458,19 @@ mod tests {
         assert!(select.contains("HTMLSelectElement"));
         assert!(select.contains("\"Dark\""));
 
-        let key = KeyChordScript {
+        let key = String::from(KeyChordScript {
             chord: "Meta+Shift+k",
             anchor: None,
-        }
-        .to_js();
+        });
         assert!(key.contains("metaKey:true"));
         assert!(key.contains("shiftKey:true"));
         assert!(key.contains("key:\"k\""));
 
-        let scroll = ScrollScript {
+        let scroll = String::from(ScrollScript {
             to: None,
             delta: Some(400),
             anchor: Some([10, 20, 40, 20]),
-        }
-        .to_js();
+        });
         assert!(scroll.contains("elementFromPoint(30,30)"));
         assert!(scroll.contains("scrollTop+=400"));
     }

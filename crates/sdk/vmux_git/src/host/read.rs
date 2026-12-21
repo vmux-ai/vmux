@@ -86,7 +86,7 @@ fn request(
             })));
         return;
     }
-    let path = identity.source.path.clone().into_path_buf();
+    let path = std::path::PathBuf::from(identity.source.path.clone());
     let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
         wake.as_deref().map(|wake| wake.0.clone()),
         move || {
@@ -220,7 +220,7 @@ fn join(
             continue;
         }
         let source = discovery.source.clone();
-        let repository = GitRepository::at(source.path.clone().into_path_buf());
+        let repository = GitRepository::at(std::path::PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
         let Some(task) = crate::GitRuntimeOps(&runtime).spawn(
@@ -315,7 +315,7 @@ fn distribute(
             }))
         };
         if output.0.is_ok() {
-            let requested = PathIdentity::lexical(&job.path).into_path_buf();
+            let requested = std::path::PathBuf::from(PathIdentity::lexical(&job.path));
             if refreshed_aliases.insert(requested.clone()) {
                 for (alias_entity, alias) in &aliases {
                     if alias.requested == requested {
@@ -339,7 +339,7 @@ fn distribute(
             .insert((
                 output,
                 PageRepositorySource {
-                    requested: PathIdentity::lexical(&job.path).into_path_buf(),
+                    requested: std::path::PathBuf::from(PathIdentity::lexical(&job.path)),
                     request: identity.source.clone(),
                     root: read.source.clone(),
                 },

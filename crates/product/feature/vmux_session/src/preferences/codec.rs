@@ -113,8 +113,12 @@ impl StoredSessionPreferences {
     fn default_version() -> u32 {
         Self::VERSION
     }
+}
 
-    pub(crate) fn decode_ron(bytes: &[u8]) -> Result<Self, String> {
+impl TryFrom<&[u8]> for StoredSessionPreferences {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
         let store: Self = ron::from_str(text).map_err(|error| error.to_string())?;
         if store.version != Self::VERSION {
@@ -125,13 +129,17 @@ impl StoredSessionPreferences {
         }
         Ok(store)
     }
+}
 
-    pub(crate) fn encode_ron(&self) -> Result<Vec<u8>, String> {
+impl TryFrom<&StoredSessionPreferences> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(store: &StoredSessionPreferences) -> Result<Self, Self::Error> {
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         let mut text =
-            ron::ser::to_string_pretty(self, pretty).map_err(|error| error.to_string())?;
+            ron::ser::to_string_pretty(store, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         let bytes = text.into_bytes();
         if bytes.len() > Content::MAX_BYTES {

@@ -136,7 +136,7 @@ impl KnowledgeResolver<'_, '_> {
         syntax: LinkSyntax,
         target: &str,
     ) -> Option<Entity> {
-        let source = PathIdentity::resolve(source).into_path_buf();
+        let source = std::path::PathBuf::from(PathIdentity::resolve(source));
         self.note_entity_canonical(owner, &source, syntax, target)
     }
 

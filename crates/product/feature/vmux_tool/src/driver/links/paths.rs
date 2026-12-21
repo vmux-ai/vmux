@@ -25,7 +25,7 @@ impl LinkPaths {
         let source = if boundary.is_some() {
             Self::scoped_source(&source)?
         } else {
-            vmux_path::PathIdentity::resolve(source).into_path_buf()
+            PathBuf::from(vmux_path::PathIdentity::resolve(source))
         };
         if let Some(root) = &boundary {
             let root = root.canonicalize().map_err(|error| error.to_string())?;
@@ -35,7 +35,7 @@ impl LinkPaths {
         }
         Ok(Self {
             source,
-            target: vmux_path::PathIdentity::lexical(target).into_path_buf(),
+            target: PathBuf::from(vmux_path::PathIdentity::lexical(target)),
             boundary,
         })
     }
@@ -50,9 +50,9 @@ impl LinkPaths {
                     .map_err(|error| error.to_string())?;
                 match ancestor.canonicalize() {
                     Ok(resolved) => {
-                        return Ok(
-                            vmux_path::PathIdentity::lexical(resolved.join(suffix)).into_path_buf()
-                        );
+                        return Ok(PathBuf::from(vmux_path::PathIdentity::lexical(
+                            resolved.join(suffix),
+                        )));
                     }
                     Err(error)
                         if matches!(

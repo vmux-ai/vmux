@@ -45,7 +45,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
 #[test]
 fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     let repository = test_repo::init();
-    let path = PathIdentity::resolve(repository.path()).into_path_buf();
+    let path = PathBuf::from(PathIdentity::resolve(repository.path()));
     let loaded = RepoInfo::read(&path).unwrap();
     let mut app = App::new();
     app.add_plugins(WatchPlugin);
@@ -107,8 +107,8 @@ fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
 fn inactive_repo_info_entries_release_their_watch_targets() {
     let active_repo = test_repo::init();
     let stale_repo = test_repo::init();
-    let active_path = PathIdentity::resolve(active_repo.path()).into_path_buf();
-    let stale_path = PathIdentity::resolve(stale_repo.path()).into_path_buf();
+    let active_path = PathBuf::from(PathIdentity::resolve(active_repo.path()));
+    let stale_path = PathBuf::from(PathIdentity::resolve(stale_repo.path()));
     let active_info = RepoInfo::read(&active_path).unwrap();
     let stale_info = RepoInfo::read(&stale_path).unwrap();
     let stale_targets = GitWatchTarget::for_repo_info(&stale_path, Some(&stale_info));
@@ -162,8 +162,8 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
 fn active_owner_watches_multiple_repositories_and_releases_them_together() {
     let first = test_repo::init();
     let second = test_repo::init();
-    let first_path = PathIdentity::resolve(first.path()).into_path_buf();
-    let second_path = PathIdentity::resolve(second.path()).into_path_buf();
+    let first_path = PathBuf::from(PathIdentity::resolve(first.path()));
+    let second_path = PathBuf::from(PathIdentity::resolve(second.path()));
     let first_info = RepoInfo::read(&first_path).unwrap();
     let second_info = RepoInfo::read(&second_path).unwrap();
     let mut app = App::new();
@@ -257,7 +257,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
 
     assert!(RepoInfoCacheMut(&mut cache).snapshot(&first).is_none());
     let info = RepoInfo::read(&first).unwrap();
-    let first_key = PathIdentity::resolve(&first).into_path_buf();
+    let first_key = PathBuf::from(PathIdentity::resolve(&first));
     let first_entry = cache.entries.get_mut(&first_key).unwrap();
     first_entry.info = Some(info.clone());
     first_entry.loaded = true;
@@ -266,7 +266,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     assert_eq!(cache.entries.len(), 2);
 
     let info = RepoInfo::read(&second).unwrap();
-    let second_key = PathIdentity::resolve(&second).into_path_buf();
+    let second_key = PathBuf::from(PathIdentity::resolve(&second));
     let second_entry = cache.entries.get_mut(&second_key).unwrap();
     second_entry.info = Some(info.clone());
     second_entry.loaded = true;
@@ -291,7 +291,7 @@ fn nested_repository_gets_its_own_cache_entry() {
     );
     let parent_info = RepoInfo::read(parent.path()).unwrap();
     RepoInfoCacheMut(&mut cache).remember_repository(
-        PathIdentity::resolve(parent.path()).into_path_buf(),
+        PathBuf::from(PathIdentity::resolve(parent.path())),
         &parent_info,
     );
 
@@ -309,7 +309,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathIdentity::resolve(repo.path()).into_path_buf();
+    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
     app.init_resource::<GitRuntime>()
@@ -351,7 +351,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathIdentity::resolve(repo.path()).into_path_buf();
+    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let cache = RepoInfoCache::new(None);
     let mut app = App::new();
     app.init_resource::<GitRuntime>()
@@ -391,7 +391,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let path = PathIdentity::resolve(repo.path()).into_path_buf();
+    let path = PathBuf::from(PathIdentity::resolve(repo.path()));
     let stale = RepoInfo::read(&path);
     test_repo::write(repo.path(), "a.txt", "two\n");
     let runtime = GitRuntime::default();

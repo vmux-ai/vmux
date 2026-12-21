@@ -16,31 +16,9 @@ impl ComposerFileQuery {
         Self { root, query }
     }
 
-    pub(crate) fn decode_path(value: &str) -> PathBuf {
-        let bytes = value.as_bytes();
-        let mut decoded = Vec::with_capacity(bytes.len());
-        let mut index = 0;
-        while index < bytes.len() {
-            if bytes[index] == b'%'
-                && index + 2 < bytes.len()
-                && let (Some(high), Some(low)) = (
-                    char::from(bytes[index + 1]).to_digit(16),
-                    char::from(bytes[index + 2]).to_digit(16),
-                )
-            {
-                decoded.push(((high << 4) | low) as u8);
-                index += 3;
-            } else {
-                decoded.push(bytes[index]);
-                index += 1;
-            }
-        }
-        PathBuf::from(String::from_utf8_lossy(&decoded).into_owned())
-    }
-
     pub(super) fn search(self, request_id: u64) -> ChatMediaEntries {
-        let query = Self::decode_path(&self.query)
-            .to_string_lossy()
+        let query = percent_encoding::percent_decode_str(&self.query)
+            .decode_utf8_lossy()
             .trim_start_matches("./")
             .to_ascii_lowercase();
         let mut hits = Vec::new();
