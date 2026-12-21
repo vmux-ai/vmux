@@ -5,10 +5,6 @@ use crate::settings::StartupDir;
 pub struct WorkspaceCwd(Option<PathBuf>);
 
 impl WorkspaceCwd {
-    pub fn into_path(self) -> Option<PathBuf> {
-        self.0
-    }
-
     pub fn from_tab(tab_cwd: Option<&str>) -> Result<Option<PathBuf>, String> {
         let Some(tab_cwd) = tab_cwd else {
             return Ok(None);
@@ -23,11 +19,16 @@ impl WorkspaceCwd {
         if let Some(cwd) = launch_cwd
             && let Ok(cwd) = Self::try_from(cwd)
         {
-            return cwd
-                .into_path()
+            return Option::from(cwd)
                 .ok_or_else(|| "agent project directory is missing".to_string());
         }
         Err("tab and agent project directories are missing".to_string())
+    }
+}
+
+impl From<WorkspaceCwd> for Option<PathBuf> {
+    fn from(cwd: WorkspaceCwd) -> Self {
+        cwd.0
     }
 }
 

@@ -183,7 +183,7 @@ fn SessionGroupMenuItem(
 ) -> Element {
     if context {
         return rsx! { ContextMenuItem {
-            attributes: Attributes::new().attr("aria-label", label.clone()).into_vec(),
+            attributes: Vec::from(Attributes::new().attr("aria-label", label.clone())),
             on_select: move |_: String| on_select.call(()),
             LineIconView { icon, class: "mr-2 size-3.5" }
             "{label}"

@@ -18,22 +18,42 @@ impl BinIpcEnvelope {
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
+}
 
-    pub fn decode(bytes: &[u8]) -> Option<(String, Vec<u8>)> {
+impl TryFrom<&[u8]> for BinIpcEnvelope {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
         let id_len_start = Self::MAGIC.len();
         let id_start = id_len_start + 4;
         if bytes.len() < id_start || !bytes.starts_with(Self::MAGIC) {
-            return None;
+            return Err(());
         }
-        let id_len = u32::from_le_bytes(bytes[id_len_start..id_start].try_into().ok()?) as usize;
-        let payload_start = id_start.checked_add(id_len)?;
+        let id_len =
+            u32::from_le_bytes(bytes[id_len_start..id_start].try_into().map_err(|_| ())?) as usize;
+        let payload_start = id_start.checked_add(id_len).ok_or(())?;
         if bytes.len() < payload_start {
-            return None;
+            return Err(());
         }
-        let id = std::str::from_utf8(&bytes[id_start..payload_start])
-            .ok()?
+        let _ = std::str::from_utf8(&bytes[id_start..payload_start]).map_err(|_| ())?;
+        Ok(Self(bytes.to_vec()))
+    }
+}
+
+impl From<BinIpcEnvelope> for (String, Vec<u8>) {
+    fn from(envelope: BinIpcEnvelope) -> Self {
+        let id_len_start = BinIpcEnvelope::MAGIC.len();
+        let id_start = id_len_start + 4;
+        let id_len = u32::from_le_bytes(
+            envelope.0[id_len_start..id_start]
+                .try_into()
+                .expect("validated bin ipc envelope id len"),
+        ) as usize;
+        let payload_start = id_start + id_len;
+        let id = std::str::from_utf8(&envelope.0[id_start..payload_start])
+            .expect("validated bin ipc envelope id")
             .to_string();
-        Some((id, bytes[payload_start..].to_vec()))
+        (id, envelope.0[payload_start..].to_vec())
     }
 }
 
@@ -68,11 +88,12 @@ mod tests {
         let id = "vmux_command::event::CommandBarRequest";
         let envelope = BinIpcEnvelope::new(id, &[1, 2, 3, 4]);
 
-        let (decoded_id, payload) = BinIpcEnvelope::decode(envelope.as_bytes()).expect("envelope");
+        let decoded = BinIpcEnvelope::try_from(envelope.as_bytes()).expect("envelope");
+        let (decoded_id, payload) = <(String, Vec<u8>)>::from(decoded);
 
         assert_eq!(decoded_id, id);
         assert_eq!(payload, vec![1, 2, 3, 4]);
-        assert!(BinIpcEnvelope::decode(&[1, 2, 3]).is_none());
-        assert!(BinIpcEnvelope::decode(&envelope.as_bytes()[..8]).is_none());
+        assert!(BinIpcEnvelope::try_from([1, 2, 3].as_slice()).is_err());
+        assert!(BinIpcEnvelope::try_from(&envelope.as_bytes()[..8]).is_err());
     }
 }

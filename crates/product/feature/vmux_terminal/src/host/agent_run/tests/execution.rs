@@ -307,7 +307,7 @@ fn projects_directory_is_created_and_contains_only_its_tree() {
 
     assert!(projects.contains(&projects.path().join("github.com/vmux-ai/vmux")));
     assert!(!projects.contains(root.path()));
-    assert!(projects.into_path().is_dir());
+    assert!(std::path::PathBuf::from(projects).is_dir());
 }
 
 #[test]

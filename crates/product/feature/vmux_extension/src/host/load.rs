@@ -81,7 +81,7 @@ impl PreparedRuntimeLoader<'_> {
     pub(super) fn prepare(&self) -> Result<(PreparedExtensions, PreparedEvidence), String> {
         let source_root = vmux_ecs::profile::ProfilePaths::current().extensions();
         let runtime_root = Self::runtime_store_root();
-        let profile = vmux_ecs::profile::Profile::current().into_id();
+        let profile = String::from(vmux_ecs::profile::Profile::current());
         let (prepared, evidence) =
             Self::prepare_enabled_entries(&profile, &self.0.entries, |entry| {
                 PreparedRuntime::prepare(&source_root, &runtime_root, &profile, entry)

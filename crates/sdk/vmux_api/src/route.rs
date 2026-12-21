@@ -146,7 +146,7 @@ impl VmuxRoute {
     }
 
     pub fn canonicalized(&self) -> Self {
-        CanonicalRoute(&self.0).into_route()
+        Self::from(CanonicalRoute(&self.0))
     }
 
     fn normalize(mut url: url::Url) -> Self {
@@ -162,15 +162,15 @@ impl VmuxRoute {
 
 struct CanonicalRoute<'a>(&'a url::Url);
 
-impl CanonicalRoute<'_> {
-    fn into_route(self) -> VmuxRoute {
-        let mut url = self.0.clone();
+impl From<CanonicalRoute<'_>> for VmuxRoute {
+    fn from(route: CanonicalRoute<'_>) -> Self {
+        let mut url = route.0.clone();
         let root = url.path() == "/";
         let host = url.host_str().unwrap_or_default().to_string();
         if host == "extensions" && root {
             url.set_host(Some("tools")).expect("static vmux route host");
             url.set_path("/extensions");
-            return VmuxRoute(url);
+            return Self(url);
         }
         match (host.as_str(), root) {
             ("containers", true) => {
@@ -206,7 +206,7 @@ impl CanonicalRoute<'_> {
             }
             _ => {}
         }
-        VmuxRoute(url)
+        Self(url)
     }
 }
 

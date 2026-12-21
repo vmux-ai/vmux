@@ -59,10 +59,9 @@ where
     type Error = EventListenerError;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        HostPayload::new(bytes)
-            .decode::<T>()
-            .map(Self)
-            .ok_or(EventListenerError::SerializePayload)
+        HostPayload::<T>::try_from(bytes)
+            .map(|HostPayload(value)| Self(value))
+            .map_err(|_| EventListenerError::SerializePayload)
     }
 }
 

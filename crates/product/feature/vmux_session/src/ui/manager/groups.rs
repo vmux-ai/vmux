@@ -119,9 +119,13 @@ pub(super) fn SessionGroup(
     rsx! {
         section { class: "group/session-section {section_class}",
             ContextMenu {
-                attributes: Attributes::new().class("contents").into_vec(),
+                attributes: Vec::from(Attributes::new().class("contents")),
                 ContextMenuTrigger {
-                    attributes: Attributes::new().class("contents").attr("aria-label", translate_humanized(&stage.name)).into_vec(),
+                    attributes: Vec::from(
+                        Attributes::new()
+                            .class("contents")
+                            .attr("aria-label", translate_humanized(&stage.name)),
+                    ),
             header { class: "sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background px-1 text-left",
                 div { class: "flex h-7 w-fit max-w-full min-w-0 items-center gap-1 px-1",
                     SheetHeaderChevron {

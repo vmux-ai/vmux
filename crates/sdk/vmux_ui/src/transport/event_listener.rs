@@ -132,10 +132,9 @@ impl Host {
         Self::listen(
             T::id(),
             Box::new(move |bytes| {
-                if let Some(msg) = HostPayload::new(bytes).decode::<UiStateFrame<T, T::Update>>() {
-                    let Ok(mut handler) = on_event.try_borrow_mut() else {
-                        return true;
-                    };
+                if let Ok(HostPayload(msg)) = HostPayload::try_from(bytes)
+                    && let Ok(mut handler) = on_event.try_borrow_mut()
+                {
                     return handler(msg);
                 }
                 true

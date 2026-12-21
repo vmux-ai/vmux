@@ -297,7 +297,7 @@ impl DescribeToolsRenderer {
                 "group": tool.group,
                 "disclosure": tool.disclosure,
                 "description": tool.description,
-                "inputSchema": tool.input_schema.to_json(),
+                "inputSchema": Value::from(&tool.input_schema),
             }));
         }
 

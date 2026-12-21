@@ -177,7 +177,7 @@ impl SchemeProxy for FaviconProxyRequest {
         let path = parsed.path().trim_start_matches('/');
         if let Some(encoded) = path.strip_prefix("url/") {
             let decoded =
-                FaviconSource::decode_proxy_url(encoded).ok_or("favicon URL payload is invalid")?;
+                FaviconSource::parse_proxy_url(encoded).ok_or("favicon URL payload is invalid")?;
             let target = url::Url::parse(&decoded).map_err(|_| "favicon target URL is invalid")?;
             if !matches!(target.scheme(), "http" | "https")
                 || !target.username().is_empty()

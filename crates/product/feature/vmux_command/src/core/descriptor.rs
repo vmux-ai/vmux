@@ -188,11 +188,10 @@ pub struct CommandDefinitionOps<'a>(pub &'a CommandDefinition);
 
 impl CommandDefinitionOps<'_> {
     pub fn agent_tool(&self) -> Option<AgentCommandTool> {
-        let mcp = self.0.mcp.as_ref()?;
-        Some(AgentCommandTool {
+        self.0.mcp.as_ref().map(|mcp| AgentCommandTool {
             name: self.0.id.clone(),
             description: mcp.description.clone(),
-            input_schema: JsonValue::from(mcp.input_schema.to_json()),
+            input_schema: JsonValue::from(serde_json::Value::from(&mcp.input_schema)),
         })
     }
 

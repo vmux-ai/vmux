@@ -39,7 +39,7 @@ impl PaletteInput {
             return;
         }
         self.last_host_input.set((open_id, revision));
-        DomCaret::in_field(input_id).to_end();
+        DomCaret::in_field(input_id).place_at_end();
     }
 }
 

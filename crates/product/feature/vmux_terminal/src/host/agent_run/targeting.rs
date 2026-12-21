@@ -70,7 +70,7 @@ impl RunTerminalCandidate {
     fn launch_matches_canonical_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
         let Some(launch_cwd) = WorkspaceCwd::try_from(launch_cwd)
             .ok()
-            .and_then(WorkspaceCwd::into_path)
+            .and_then(Option::<PathBuf>::from)
         else {
             return false;
         };

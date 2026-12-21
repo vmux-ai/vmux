@@ -89,7 +89,7 @@ fn start(
             .id();
         match ResolvedInstall::resolve(
             &request.source,
-            profile.clone().into_id(),
+            profile.id().to_string(),
             store::ExtensionStore::at(&ticket.directory),
             operation,
         ) {

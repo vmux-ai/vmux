@@ -111,7 +111,7 @@ impl WebStoreInjection<'_, '_> {
         let Some(profile) = self.profile.profile() else {
             return;
         };
-        let profile = profile.clone().into_id();
+        let profile = profile.id();
         let Ok(root) = self.roots.single() else {
             return;
         };
@@ -121,7 +121,7 @@ impl WebStoreInjection<'_, '_> {
         let installed = index
             .entries
             .iter()
-            .filter(|entry| entry.installed_for(&profile))
+            .filter(|entry| entry.installed_for(profile))
             .map(|entry| entry.id.as_str())
             .collect::<Vec<_>>();
         let replacements = [

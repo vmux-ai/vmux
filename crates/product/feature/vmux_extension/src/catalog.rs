@@ -192,7 +192,7 @@ fn toggle(
     commands.spawn((
         Toggle::bundle(
             ticket.clone(),
-            profile.clone().into_id(),
+            profile.id().to_string(),
             trigger.event().payload.clone(),
         ),
         PendingCatalogOperation,
@@ -215,7 +215,7 @@ fn uninstall(
     commands.spawn((
         Uninstall::bundle(
             ticket.clone(),
-            profile.clone().into_id(),
+            profile.id().to_string(),
             trigger.event().payload.clone(),
         ),
         PendingCatalogOperation,
@@ -237,7 +237,7 @@ fn pin(
     };
     let request = trigger.event().payload.clone();
     commands.spawn((
-        Pin::bundle(ticket.clone(), profile.clone().into_id(), request.clone()),
+        Pin::bundle(ticket.clone(), profile.id().to_string(), request.clone()),
         PendingCatalogOperation,
         ExtensionCatalogKey(request.id),
     ));
@@ -291,7 +291,7 @@ fn project(
     let Some(profile) = profile.profile() else {
         return;
     };
-    let profile = profile.clone().into_id();
+    let profile = profile.id().to_string();
     let Ok((root, revision, loaded)) = roots.single() else {
         return;
     };
@@ -366,7 +366,7 @@ impl PublishSources<'_, '_> {
                 ..Default::default()
             };
         };
-        let profile = profile.clone().into_id();
+        let profile = profile.id();
         let Ok((root, runtime, runtime_generation)) = self.roots.single() else {
             return ExtensionsUiState {
                 installing: catalog.installing.clone(),
@@ -378,7 +378,7 @@ impl PublishSources<'_, '_> {
             Ok(index) => {
                 let mut snapshot = match self.prepared.single() {
                     Ok(prepared) => crate::host::PreparedRuntimeView(prepared)
-                        .snapshot(&index, &profile, &runtime.0),
+                        .snapshot(&index, profile, &runtime.0),
                     Err(_) => Catalog::project_ui_state(&index, &profile, &runtime.0),
                 };
                 for entry in &index.entries {

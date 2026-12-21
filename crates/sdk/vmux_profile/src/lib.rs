@@ -87,10 +87,6 @@ impl Profile {
         &self.id
     }
 
-    pub fn into_id(self) -> String {
-        self.id
-    }
-
     pub fn cef_keychain_switches(&self) -> &'static [&'static str] {
         Self::cef_keychain_switches_for(SessionEnvironment::is_test())
     }
@@ -113,6 +109,12 @@ impl std::fmt::Display for Profile {
 impl AsRef<str> for Profile {
     fn as_ref(&self) -> &str {
         &self.id
+    }
+}
+
+impl From<Profile> for String {
+    fn from(profile: Profile) -> Self {
+        profile.id
     }
 }
 
@@ -146,9 +148,11 @@ impl ProjectsDirectory {
     pub fn path(&self) -> &Path {
         &self.0
     }
+}
 
-    pub fn into_path(self) -> PathBuf {
-        self.0
+impl From<ProjectsDirectory> for PathBuf {
+    fn from(dir: ProjectsDirectory) -> Self {
+        dir.0
     }
 }
 

@@ -88,7 +88,7 @@ fn open_tab(
             Some(pane) => match vmux_space::WorkspaceCwd::try_from(request.payload.cwd.as_str()) {
                 Err(message) => AgentCommandResult::Error(message),
                 Ok(cwd) => {
-                    let cwd = cwd.into_path().or_else(|| {
+                    let cwd = Option::from(cwd).or_else(|| {
                         active_space
                             .id()
                             .and_then(|space_id| spaces.startup_dir(space_id))
