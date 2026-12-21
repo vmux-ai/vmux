@@ -4,6 +4,8 @@
 use vmux_ecs::page::PageManifestOps;
 
 #[cfg(feature = "host")]
+use appearance::BrowserLocaleExt;
+#[cfg(feature = "host")]
 use bevy::prelude::*;
 #[cfg(feature = "host")]
 use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
@@ -254,7 +256,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .get_resource::<vmux_ecs::AppearanceState>()
             .map(|appearance| appearance.locale.as_str())
             .unwrap_or("system");
-        let startup_locale = appearance::BrowserLocale::requested(startup_locale_raw);
+        let startup_locale = vmux_ui::i18n::Locale::requested(Some(startup_locale_raw));
         let startup_accept_language_list = startup_locale.accept_language_list();
         app.add_plugins((
             BrowserSettingsPlugin,
@@ -292,7 +294,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
                 platform::Host::configure_cef_plugin(CefPlugin {
                     command_line_config: host::CefStartup::command_line(),
                     root_cache_path: host::CefStartup::root_cache_path(),
-                    locale: startup_locale.value().to_string(),
+                    locale: startup_locale.as_str().to_string(),
                     accept_language_list: startup_accept_language_list,
                     embedded_scheme,
                     embedded_hosts,

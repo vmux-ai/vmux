@@ -25,6 +25,7 @@ pub(crate) type Host = fallback::Host;
 #[cfg(target_os = "macos")]
 pub(crate) type Host = macos::Host;
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CommandBarPointerEvent {
     Move {

@@ -8,11 +8,14 @@ pub(crate) struct AppearanceIo;
 impl AppearanceIo {
     pub(crate) fn read_catalog(tags: [&str; 2]) -> Option<String> {
         let directory = ProfilePaths::current().config().join("locales");
-        tags.into_iter().find_map(|tag| {
+        for tag in tags {
             let path = directory.join(format!("{tag}.ftl"));
-            path.is_file()
-                .then(|| BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES).ok())
-                .flatten()
-        })
+            if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file())
+                && let Ok(content) = BoundedFile::read_regular_to_string(&path, MAX_CATALOG_BYTES)
+            {
+                return Some(content);
+            }
+        }
+        None
     }
 }
