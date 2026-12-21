@@ -4,130 +4,98 @@ use vmux_ui::i18n::{Locale, TranslationValue};
 
 use crate::picker::EditorPicker;
 
-pub(crate) struct EditorPicks;
+pub(crate) struct EditorPicks<'a> {
+    pub(crate) picker: CommandBarPicker,
+    pub(crate) locale: &'a Locale,
+}
 
-impl EditorPicks {
-    pub(crate) fn request(picker: CommandBarPicker, locale: &Locale) -> CommandBarOpenRequest {
-        CommandBarOpenRequest::picker_with(
-            picker.clone(),
-            Self::for_picker(&picker, locale),
-            Self::label(&picker, locale),
-            Self::placeholder(&picker, locale),
-            picker.is(EditorPicker::GOTO_LINE),
-            false,
-        )
-    }
-
-    fn for_picker(picker: &CommandBarPicker, locale: &Locale) -> Vec<CommandBarPickRow> {
-        if picker.is(EditorPicker::GOTO_LINE) {
+impl From<EditorPicks<'_>> for CommandBarOpenRequest {
+    fn from(picks: EditorPicks<'_>) -> Self {
+        let picker = picks.picker;
+        let locale = picks.locale;
+        let rows = if picker.is(EditorPicker::GOTO_LINE) {
             Vec::new()
         } else if picker.is(EditorPicker::INDENT) {
-            Self::indents(locale)
+            let mut rows = Vec::with_capacity(6);
+            for spaces in [true, false] {
+                for width in [2u16, 4, 8] {
+                    let id = if spaces {
+                        "editor-status-spaces"
+                    } else {
+                        "editor-status-tabs"
+                    };
+                    let kind = if spaces { "spaces" } else { "tabs" };
+                    rows.push(CommandBarPickRow {
+                        label: locale.translate_with(
+                            id,
+                            &[("width", TranslationValue::Number(i64::from(width)))],
+                        ),
+                        pick: CommandBarPick::Typed {
+                            picker: CommandBarPicker::new(EditorPicker::INDENT),
+                            value: format!("{kind}:{width}"),
+                        },
+                    });
+                }
+            }
+            rows
         } else if picker.is(EditorPicker::LINE_ENDING) {
-            vec![
-                Self::value("LF", picker.clone(), "lf"),
-                Self::value("CRLF", picker.clone(), "crlf"),
-            ]
+            [("LF", "lf"), ("CRLF", "crlf")]
+                .into_iter()
+                .map(|(label, value)| CommandBarPickRow {
+                    label: label.into(),
+                    pick: CommandBarPick::Typed {
+                        picker: picker.clone(),
+                        value: value.into(),
+                    },
+                })
+                .collect()
         } else if picker.is(EditorPicker::ENCODING) {
             vec![
-                Self::row(
-                    locale.translate("editor-status-encoding-reopen"),
-                    CommandBarPick::Picker(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)),
-                ),
-                Self::row(
-                    locale.translate("editor-status-encoding-save"),
-                    CommandBarPick::Picker(CommandBarPicker::new(EditorPicker::ENCODING_SAVE)),
-                ),
+                CommandBarPickRow {
+                    label: locale.translate("editor-status-encoding-reopen"),
+                    pick: CommandBarPick::Picker(CommandBarPicker::new(
+                        EditorPicker::ENCODING_REOPEN,
+                    )),
+                },
+                CommandBarPickRow {
+                    label: locale.translate("editor-status-encoding-save"),
+                    pick: CommandBarPick::Picker(CommandBarPicker::new(
+                        EditorPicker::ENCODING_SAVE,
+                    )),
+                },
             ]
         } else if picker.is(EditorPicker::ENCODING_REOPEN) || picker.is(EditorPicker::ENCODING_SAVE)
         {
-            Self::encodings(picker)
+            vmux_ecs::event::FileEncoding::ALL
+                .iter()
+                .map(|encoding| CommandBarPickRow {
+                    label: encoding.label().into(),
+                    pick: CommandBarPick::Typed {
+                        picker: picker.clone(),
+                        value: encoding.label().into(),
+                    },
+                })
+                .collect()
         } else {
             Vec::new()
-        }
-    }
-
-    fn label(picker: &CommandBarPicker, locale: &Locale) -> String {
-        let id = if picker.is(EditorPicker::GOTO_LINE) {
-            "editor-status-goto-title"
-        } else if picker.is(EditorPicker::INDENT) {
-            "editor-status-indent-title"
-        } else if picker.is(EditorPicker::LINE_ENDING) {
-            "editor-status-eol-title"
-        } else if picker.is(EditorPicker::ENCODING) {
-            "editor-status-encoding-title"
-        } else if picker.is(EditorPicker::ENCODING_REOPEN) {
-            "editor-status-encoding-reopen"
-        } else if picker.is(EditorPicker::ENCODING_SAVE) {
-            "editor-status-encoding-save"
-        } else {
-            return String::new();
         };
-        locale.translate(id)
-    }
-
-    fn placeholder(picker: &CommandBarPicker, locale: &Locale) -> String {
-        let id = if picker.is(EditorPicker::GOTO_LINE) {
-            "editor-status-goto-placeholder"
+        let label = match picker.0.as_str() {
+            EditorPicker::GOTO_LINE => locale.translate("editor-status-goto-title"),
+            EditorPicker::INDENT => locale.translate("editor-status-indent-title"),
+            EditorPicker::LINE_ENDING => locale.translate("editor-status-eol-title"),
+            EditorPicker::ENCODING => locale.translate("editor-status-encoding-title"),
+            EditorPicker::ENCODING_REOPEN => locale.translate("editor-status-encoding-reopen"),
+            EditorPicker::ENCODING_SAVE => locale.translate("editor-status-encoding-save"),
+            _ => String::new(),
+        };
+        let placeholder = if picker.is(EditorPicker::GOTO_LINE) {
+            locale.translate("editor-status-goto-placeholder")
         } else if EditorPicker::owns(&picker.0) {
-            "editor-status-pick-placeholder"
+            locale.translate("editor-status-pick-placeholder")
         } else {
-            return String::new();
+            String::new()
         };
-        locale.translate(id)
-    }
-
-    fn indents(locale: &Locale) -> Vec<CommandBarPickRow> {
-        let mut rows = Vec::with_capacity(6);
-        for spaces in [true, false] {
-            for width in [2u16, 4, 8] {
-                let id = match spaces {
-                    true => "editor-status-spaces",
-                    false => "editor-status-tabs",
-                };
-                let label = locale
-                    .translate_with(id, &[("width", TranslationValue::Number(i64::from(width)))]);
-                let kind = if spaces { "spaces" } else { "tabs" };
-                rows.push(Self::value(
-                    label,
-                    CommandBarPicker::new(EditorPicker::INDENT),
-                    format!("{kind}:{width}"),
-                ));
-            }
-        }
-        rows
-    }
-
-    fn encodings(picker: &CommandBarPicker) -> Vec<CommandBarPickRow> {
-        let mut rows = Vec::with_capacity(vmux_ecs::event::FileEncoding::ALL.len());
-        for encoding in vmux_ecs::event::FileEncoding::ALL {
-            rows.push(Self::value(
-                encoding.label(),
-                picker.clone(),
-                encoding.label(),
-            ));
-        }
-        rows
-    }
-
-    fn row(label: impl Into<String>, pick: CommandBarPick) -> CommandBarPickRow {
-        CommandBarPickRow {
-            label: label.into(),
-            pick,
-        }
-    }
-
-    fn value(
-        label: impl Into<String>,
-        picker: CommandBarPicker,
-        value: impl Into<String>,
-    ) -> CommandBarPickRow {
-        Self::row(
-            label,
-            CommandBarPick::Typed {
-                picker,
-                value: value.into(),
-            },
-        )
+        let is_goto = picker.is(EditorPicker::GOTO_LINE);
+        CommandBarOpenRequest::picker_with(picker, rows, label, placeholder, is_goto, false)
     }
 }
