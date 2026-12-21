@@ -1,9 +1,13 @@
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub use surface::*;
 
-#[cfg(all(feature = "ui", feature = "host"))]
+#[cfg(all(
+    feature = "ui",
+    feature = "host",
+    any(target_os = "ios", target_os = "macos")
+))]
 pub(crate) mod monitor;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 mod state;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 mod surface;

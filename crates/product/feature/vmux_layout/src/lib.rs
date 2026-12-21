@@ -69,7 +69,7 @@ pub mod protocol;
 #[cfg(feature = "contracts")]
 pub mod state;
 
-#[cfg(feature = "ui")]
+#[cfg(all(ui, feature = "ui"))]
 pub mod ui;
 
 #[cfg(feature = "settings")]
@@ -77,5 +77,5 @@ pub mod settings;
 
 #[cfg(feature = "host")]
 pub mod host;
-#[cfg(any(feature = "host", feature = "ui"))]
+#[cfg(any(feature = "host", all(ui, feature = "ui")))]
 mod platform;

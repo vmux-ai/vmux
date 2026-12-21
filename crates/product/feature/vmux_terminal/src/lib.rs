@@ -32,7 +32,10 @@ pub use themes::{TerminalColorScheme, TerminalColorSchemes, TerminalPaletteLooku
 pub struct Feature;
 
 pub mod event;
-#[cfg(feature = "ui")]
+#[cfg(any(
+    all(feature = "ui", any(target_os = "ios", target_os = "macos")),
+    all(test, feature = "ui")
+))]
 mod render_model;
 
 pub mod ui;

@@ -62,7 +62,7 @@ impl LayoutPlatform for Host {
         false
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(all(ui, feature = "ui"))]
     fn uses_native_bookmark_context_menu() -> bool {
         false
     }

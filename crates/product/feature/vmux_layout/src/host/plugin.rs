@@ -32,7 +32,7 @@ pub struct LayoutRuntimePlugin;
 
 impl Plugin for LayoutRuntimePlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(feature = "ui")]
+        #[cfg(all(ui, feature = "ui"))]
         {
             app.add_plugins((
                 crate::ui::LayoutPage::plugin(),

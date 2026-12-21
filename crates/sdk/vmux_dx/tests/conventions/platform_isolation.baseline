@@ -25,6 +25,8 @@ crates/product/feature/vmux_space/src/lib.rs|1
 crates/product/feature/vmux_start/src/host.rs|1
 crates/product/feature/vmux_start/src/lib.rs|1
 crates/product/feature/vmux_tasks/src/driver.rs|3
+crates/product/feature/vmux_terminal/src/lib.rs|1
+crates/product/feature/vmux_terminal/src/ui.rs|4
 crates/product/feature/vmux_workflow/src/driver.rs|7
 crates/product/vmux_browser/src/lib.rs|4
 crates/product/vmux_browser/src/native_focus.rs|3

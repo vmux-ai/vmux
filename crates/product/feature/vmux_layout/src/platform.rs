@@ -44,6 +44,6 @@ pub(crate) trait LayoutPlatform {
     #[cfg(feature = "host")]
     fn set_window_buttons_visible(window: Entity, visible: bool) -> bool;
 
-    #[cfg(feature = "ui")]
+    #[cfg(all(ui, feature = "ui"))]
     fn uses_native_bookmark_context_menu() -> bool;
 }
