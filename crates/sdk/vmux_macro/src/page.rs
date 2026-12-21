@@ -71,9 +71,7 @@ impl PageAliases {
             .iter()
             .map(|alias| {
                 quote! {
-                    ::vmux_feature::__private::inventory::submit! {
-                        ::vmux_feature::PageBindingRegistration::of::<#owner>(Some(#alias), &[#(#permissions),*])
-                    }
+                    ::vmux_feature::PageBindingRegistration::of::<#owner>(Some(#alias), &[#(#permissions),*])
                 }
             })
             .collect()
@@ -322,6 +320,11 @@ impl Args {
 
             #[allow(unexpected_cfgs)]
             impl #ident {
+                pub const PAGE_BINDINGS: &'static [::vmux_feature::PageBindingRegistration] = &[
+                    ::vmux_feature::PageBindingRegistration::of::<#owner>(#selector, &[#(#permissions),*]),
+                    #(#alias_registrations,)*
+                ];
+
                 pub fn url() -> &'static str {
                     Self::__vmux_binding().declaration().expect("valid page selector").url.as_str()
                 }
@@ -344,11 +347,6 @@ impl Args {
 
                 #native
             }
-
-            ::vmux_feature::__private::inventory::submit! {
-                ::vmux_feature::PageBindingRegistration::of::<#owner>(#selector, &[#(#permissions),*])
-            }
-            #(#alias_registrations)*
         }
     }
 }
@@ -384,7 +382,14 @@ impl NativePage {
         let permission_slice = quote!(&[#(#permissions),*]);
         let plugin = self.plugin();
         let plugin_body = if aliases.is_empty() {
-            plugin
+            quote! {
+                (#plugin).with_setup(|app| {
+                    ::vmux_feature::FeatureBindingAppExt::register_page_bindings(
+                        app,
+                        Self::PAGE_BINDINGS,
+                    );
+                })
+            }
         } else {
             quote! {
                 static ALIAS_PAGES: ::std::sync::OnceLock<::std::vec::Vec<::vmux_page::Page>> =
@@ -402,7 +407,12 @@ impl NativePage {
                 for alias in alias_pages {
                     plugin = plugin.with_alias(alias);
                 }
-                plugin
+                plugin.with_setup(|app| {
+                    ::vmux_feature::FeatureBindingAppExt::register_page_bindings(
+                        app,
+                        Self::PAGE_BINDINGS,
+                    );
+                })
             }
         };
         quote! {
@@ -454,5 +464,55 @@ impl Placement {
                 "placement must be layout, pane, or modal",
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use quote::quote;
+    use syn::parse_quote;
+
+    #[test]
+    fn expands_page_bindings_without_inventory_and_wires_plugin_setup() {
+        let input: DeriveInput = parse_quote! {
+            pub(crate) struct SamplePage;
+        };
+        let output = expand(
+            quote!(
+                page = "main",
+                aliases = ["alt"],
+                component = Page,
+                states = [SampleUiState]
+            ),
+            input,
+        )
+        .unwrap()
+        .to_string();
+
+        assert!(output.contains("pub const PAGE_BINDINGS"));
+        assert!(
+            output
+                .contains("PageBindingRegistration :: of :: < crate :: Feature > (Some (\"main\")")
+        );
+        assert!(
+            output
+                .contains("PageBindingRegistration :: of :: < crate :: Feature > (Some (\"alt\")")
+        );
+        assert!(output.contains("with_setup"));
+        assert!(output.contains("FeatureBindingAppExt :: register_page_bindings"));
+        assert!(!output.contains("inventory"));
+    }
+
+    #[test]
+    fn expands_host_marker_page_bindings_without_inventory() {
+        let input: DeriveInput = parse_quote! {
+            pub struct HostMarker;
+        };
+        let output = expand(quote!(owner = Feature), input).unwrap().to_string();
+
+        assert!(output.contains("pub const PAGE_BINDINGS"));
+        assert!(output.contains("PageBindingRegistration :: of :: < Feature > (None , & [])"));
+        assert!(!output.contains("inventory"));
     }
 }

@@ -49,8 +49,9 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
                     ::vmux_command::CommandBindingRegistration::of::<#ident, #owner>(::core::option::Option::None)
                 }
 
-                ::vmux_feature::__private::inventory::submit! {
-                    ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::None)
+                impl ::vmux_feature::FeatureCommandBinding for #ident {
+                    const REGISTRATION: ::vmux_feature::CommandBindingRegistration =
+                        ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::None);
                 }
             })
         }
@@ -188,5 +189,28 @@ mod tests {
         };
         assert!(expand(quote!(decode, owner = crate::Feature, "a"), unit.clone()).is_err());
         assert!(expand(quote!(decode), unit).is_err());
+    }
+
+    #[test]
+    fn binding_macros_emit_feature_command_binding_without_feature_inventory() {
+        let unit: DeriveInput = parse_quote! {
+            struct OpenSettingsBinding;
+        };
+        let unit_output = expand(quote!(), unit).unwrap().to_string();
+        assert!(
+            unit_output
+                .contains("impl :: vmux_feature :: FeatureCommandBinding for OpenSettingsBinding")
+        );
+        assert!(!unit_output.contains("vmux_feature :: __private :: inventory"));
+
+        let manual: DeriveInput = parse_quote! {
+            struct ChoiceBinding(u32);
+        };
+        let manual_output = expand(quote!(binding), manual).unwrap().to_string();
+        assert!(
+            manual_output
+                .contains("impl :: vmux_feature :: FeatureCommandBinding for ChoiceBinding")
+        );
+        assert!(!manual_output.contains("vmux_feature :: __private :: inventory"));
     }
 }

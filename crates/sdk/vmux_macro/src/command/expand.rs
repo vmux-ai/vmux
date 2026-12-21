@@ -179,8 +179,9 @@ pub(super) fn expand_unit_binding(
             ::vmux_command::CommandBindingRegistration::of::<#ident #type_generics, #owner>(::core::option::Option::Some(#id))
         }
 
-        ::vmux_feature::__private::inventory::submit! {
-            ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::Some(#id))
+        impl #impl_generics ::vmux_feature::FeatureCommandBinding for #ident #type_generics #where_clause {
+            const REGISTRATION: ::vmux_feature::CommandBindingRegistration =
+                ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::Some(#id));
         }
     })
 }

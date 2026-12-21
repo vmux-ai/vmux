@@ -28,6 +28,8 @@ struct Freeze;
 fn freeze(
     registry: Option<Res<Registry>>,
     sources: Query<(&FeatureId, &Name, &FeatureManifest)>,
+    page_bindings: Query<&crate::RegisteredPageBinding>,
+    command_bindings: Query<&crate::RegisteredCommandBinding>,
     mut commands: Commands,
 ) {
     if registry.is_some() {
@@ -43,9 +45,29 @@ fn freeze(
             },
         );
     }
-    commands.insert_resource(
-        Registry::new(entries).unwrap_or_else(|error| panic!("invalid feature registry: {error}")),
-    );
+    let mut claims = Claims::default();
+    let mut ordered = entries.values().collect::<Vec<_>>();
+    ordered.sort_by(|first, second| first.owner.cmp(&second.owner));
+    for entry in ordered {
+        claims
+            .include(&entry.owner, &entry.manifest)
+            .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
+    }
+    for (owner, entry) in &entries {
+        for binding in &page_bindings {
+            binding
+                .0
+                .validate_owner(*owner, &entry.manifest)
+                .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
+        }
+        for binding in &command_bindings {
+            binding
+                .0
+                .validate_owner(*owner, &entry.manifest)
+                .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
+        }
+    }
+    commands.insert_resource(Registry(entries));
 }
 
 #[derive(serde::Deserialize)]
@@ -56,26 +78,6 @@ struct Entry {
 
 #[derive(Resource)]
 pub struct Registry(HashMap<FeatureId, Entry>);
-
-impl Registry {
-    fn new(entries: HashMap<FeatureId, Entry>) -> Result<Self, String> {
-        let mut claims = Claims::default();
-        let mut ordered = entries.values().collect::<Vec<_>>();
-        ordered.sort_by(|first, second| first.owner.cmp(&second.owner));
-        for entry in ordered {
-            claims.include(&entry.owner, &entry.manifest)?;
-        }
-        for (owner, entry) in &entries {
-            for binding in inventory::iter::<crate::PageBindingRegistration> {
-                binding.validate_owner(*owner, &entry.manifest)?;
-            }
-            for binding in inventory::iter::<crate::CommandBindingRegistration> {
-                binding.validate_owner(*owner, &entry.manifest)?;
-            }
-        }
-        Ok(Self(entries))
-    }
-}
 
 pub struct RegistryOps<'a>(pub &'a Registry);
 
@@ -158,12 +160,15 @@ impl Claims {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FeatureBindingAppExt;
     use crate::manifest::{FeatureManifestOwner, FeaturePlugin};
 
     struct Feature;
     struct Conflict;
     struct MissingBinding;
     struct UnpermittedPage;
+    struct OpenCommandBinding;
+
     impl FeatureManifestSource for Feature {
         const SOURCE: &'static str = r#"(
             commands: [(id: "example.open", aliases: ["open"], label: "Open", group: "File")],
@@ -187,23 +192,20 @@ mod tests {
         )])"#;
     }
 
-    inventory::submit! {
-        crate::CommandBindingRegistration::of::<Feature>(Some("example.open"))
-    }
-
-    inventory::submit! {
-        crate::CommandBindingRegistration::of::<MissingBinding>(Some("absent"))
-    }
-
-    inventory::submit! {
-        crate::PageBindingRegistration::of::<UnpermittedPage>(None, &["Denied"])
+    impl crate::FeatureCommandBinding for OpenCommandBinding {
+        const REGISTRATION: crate::CommandBindingRegistration =
+            crate::CommandBindingRegistration::of::<Feature>(Some("example.open"));
     }
 
     #[test]
     #[should_panic(expected = "does not permit subscribed UI state Denied")]
     fn registry_finish_refuses_page_subscriptions_before_the_host_runs() {
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<UnpermittedPage>::default());
+        app.add_plugins(FeaturePlugin::<UnpermittedPage>::default())
+            .register_page_binding(crate::PageBindingRegistration::of::<UnpermittedPage>(
+                None,
+                &["Denied"],
+            ));
         app.finish();
     }
 
@@ -211,8 +213,48 @@ mod tests {
     #[should_panic(expected = "feature must declare command absent exactly once")]
     fn registry_finish_refuses_an_owned_command_selector_missing_from_its_declaration() {
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<MissingBinding>::default());
+        app.add_plugins(FeaturePlugin::<MissingBinding>::default())
+            .register_command_binding(crate::CommandBindingRegistration::of::<MissingBinding>(
+                Some("absent"),
+            ));
         app.finish();
+    }
+
+    #[test]
+    fn bindings_are_app_scoped_and_deduplicated() {
+        let mut isolated = App::new();
+        isolated.add_plugins(FeaturePlugin::<UnpermittedPage>::default());
+        isolated.finish();
+        assert!(
+            RegistryOps(isolated.world().resource::<Registry>())
+                .manifest::<UnpermittedPage>()
+                .is_some()
+        );
+
+        let mut app = App::new();
+        let page = crate::PageBindingRegistration::of::<UnpermittedPage>(None, &["Allowed"]);
+        app.add_plugins((
+            FeaturePlugin::<Feature>::default(),
+            FeaturePlugin::<UnpermittedPage>::default(),
+        ))
+        .register_page_bindings(&[page, page])
+        .register_feature_command_binding::<OpenCommandBinding>()
+        .register_feature_command_binding::<OpenCommandBinding>();
+        app.finish();
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::RegisteredPageBinding>()
+                .iter(app.world())
+                .count(),
+            1
+        );
+        assert_eq!(
+            app.world_mut()
+                .query::<&crate::RegisteredCommandBinding>()
+                .iter(app.world())
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -221,7 +263,8 @@ mod tests {
         app.add_plugins((
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<Feature>::default(),
-        ));
+        ))
+        .register_feature_command_binding::<OpenCommandBinding>();
         app.finish();
         app.finish();
         assert!(
@@ -281,16 +324,12 @@ mod tests {
         )"#;
     }
 
-    inventory::submit! {
-        crate::PageBindingRegistration::of::<ExternalBindings>(None, &["Allowed"])
-    }
-
-    inventory::submit! {
-        crate::CommandBindingRegistration::of::<ExternalBindings>(Some("bound.open"))
-    }
-
     #[test]
     fn external_registration_preserves_cached_bindings_and_refuses_changed_permissions_or_routes() {
+        let page_binding =
+            crate::PageBindingRegistration::of::<ExternalBindings>(None, &["Allowed"]);
+        let command_binding =
+            crate::CommandBindingRegistration::of::<ExternalBindings>(Some("bound.open"));
         for source in [
             ExternalBindings::SOURCE.replace("Allowed", "Denied"),
             ExternalBindings::SOURCE.replace("vmux://bound/", "vmux://other/"),
@@ -299,7 +338,9 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(FeaturePlugin::<ExternalBindings>::from_manifest(
                 FeatureManifest::try_parse(&source).unwrap(),
-            ));
+            ))
+            .register_page_binding(page_binding)
+            .register_command_binding(command_binding);
             assert!(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.finish())).is_err()
             );
@@ -312,7 +353,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(FeaturePlugin::<ExternalBindings>::from_manifest(
             FeatureManifest::try_parse(&source).unwrap(),
-        ));
+        ))
+        .register_page_binding(page_binding)
+        .register_command_binding(command_binding);
         app.finish();
         app.cleanup();
         assert!(

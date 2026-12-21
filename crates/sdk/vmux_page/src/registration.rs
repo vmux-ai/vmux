@@ -92,6 +92,11 @@ impl PagePlugin {
         self
     }
 
+    pub fn with_setup(mut self, setup: fn(&mut App)) -> Self {
+        self.dependencies.push(setup);
+        self
+    }
+
     fn new(page: &'static Page, placement: PagePlacement) -> Self {
         Self {
             registration: PageRegistration {
@@ -273,6 +278,24 @@ mod tests {
             registrations
                 .iter()
                 .all(|reg| PageRegistrationOps(*reg).archetype_sensitive())
+        );
+    }
+
+    #[test]
+    fn with_setup_runs_during_plugin_build() {
+        #[derive(Component)]
+        struct SetupMarker;
+
+        let mut app = App::new();
+        app.add_plugins(PagePlugin::in_pane(&TEST_PAGE).with_setup(|app| {
+            app.world_mut().spawn(SetupMarker);
+        }));
+        assert_eq!(
+            app.world_mut()
+                .query::<&SetupMarker>()
+                .iter(app.world())
+                .count(),
+            1
         );
     }
 }
