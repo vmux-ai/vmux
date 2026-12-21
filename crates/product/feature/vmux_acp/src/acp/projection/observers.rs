@@ -191,7 +191,7 @@ fn apply_session_update(
     match update {
         SessionUpdate::AgentMessageChunk(chunk) => {
             if let ContentBlock::Text(text) = &chunk.content {
-                transcript.append_assistant_text(session, &text.text);
+                transcript.append_assistant_chunk(session, &text.text, false);
                 if !replay_active {
                     shared
                         .0
@@ -213,7 +213,7 @@ fn apply_session_update(
         }
         SessionUpdate::AgentThoughtChunk(chunk) => {
             if let ContentBlock::Text(text) = &chunk.content {
-                transcript.append_thinking(session, &text.text);
+                transcript.append_assistant_chunk(session, &text.text, true);
                 if !replay_active {
                     commands.trigger(EmitTranscriptSnapshot { session });
                 }

@@ -205,40 +205,28 @@ impl TranscriptWriter<'_, '_> {
         self.push_assistant_blocks(session, vec![block]);
     }
 
-    fn append_assistant_text(&mut self, session: Entity, text: &str) {
+    fn append_assistant_chunk(&mut self, session: Entity, text: &str, thinking: bool) {
         if let Some(last) = self.last_entry(session)
             && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
             && let Message::Assistant { blocks } = &mut entry.0
         {
-            match blocks.last_mut() {
-                Some(AssistantBlock::Text(existing)) => existing.push_str(text),
-                _ => blocks.push(AssistantBlock::Text(text.to_string())),
+            match (thinking, blocks.last_mut()) {
+                (false, Some(AssistantBlock::Text(existing)))
+                | (true, Some(AssistantBlock::Thinking(existing))) => existing.push_str(text),
+                (false, _) => blocks.push(AssistantBlock::Text(text.to_string())),
+                (true, _) => blocks.push(AssistantBlock::Thinking(text.to_string())),
             }
             return;
         }
+        let block = if thinking {
+            AssistantBlock::Thinking(text.to_string())
+        } else {
+            AssistantBlock::Text(text.to_string())
+        };
         self.spawn_entry(
             session,
             Message::Assistant {
-                blocks: vec![AssistantBlock::Text(text.to_string())],
-            },
-        );
-    }
-
-    fn append_thinking(&mut self, session: Entity, text: &str) {
-        if let Some(last) = self.last_entry(session)
-            && let Ok((_, _, _, mut entry)) = self.entries.get_mut(last)
-            && let Message::Assistant { blocks } = &mut entry.0
-        {
-            match blocks.last_mut() {
-                Some(AssistantBlock::Thinking(existing)) => existing.push_str(text),
-                _ => blocks.push(AssistantBlock::Thinking(text.to_string())),
-            }
-            return;
-        }
-        self.spawn_entry(
-            session,
-            Message::Assistant {
-                blocks: vec![AssistantBlock::Thinking(text.to_string())],
+                blocks: vec![block],
             },
         );
     }

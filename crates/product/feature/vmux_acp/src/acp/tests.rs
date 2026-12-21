@@ -3,8 +3,8 @@ use super::*;
 use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, ClientMessage, SharedFailure,
-    SharedMessage, SharedResponse,
+    AgentCommandResult, AgentNewChat, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
+    SharedEvent, SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_api::session::{ClientOpId, Message};
 use vmux_transport::service::{

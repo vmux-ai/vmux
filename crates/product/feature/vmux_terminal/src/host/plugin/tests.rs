@@ -233,8 +233,10 @@ fn service_copy_mode_broadcast_reconciles_local_latch() {
 
 #[test]
 fn exiting_copy_mode_clears_local_latch() {
-    let mut copy_mode = TerminalCopyMode::default();
-    copy_mode.active = true;
+    let mut copy_mode = TerminalCopyMode {
+        active: true,
+        ..Default::default()
+    };
 
     if matches!(K::Exit, K::Copy | K::Exit) {
         copy_mode = TerminalCopyMode::default();

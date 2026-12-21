@@ -179,7 +179,7 @@ fn install_resolution_prefers_registry_and_uses_the_accepted_fallback_after_fail
             let mut key = fixture
                 .app
                 .world_mut()
-                .get_mut::<crate::host::acp::AcpInstallKey>(fixture.job)
+                .get_mut::<AcpInstallKey>(fixture.job)
                 .unwrap();
             key.fallback_command = "/configured/agent".into();
             key.fallback_args = vec!["--fallback".into()];

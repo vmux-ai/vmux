@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::task::Waker;
 
 use agent_client_protocol::schema::v1::SessionUpdate;
-use bevy_ecs::prelude::{Commands, Component, Entity, On, Query};
+use bevy_ecs::prelude::{Commands, Component, On, Query};
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AcpSessionConfig, AgentRunStatus, ServiceMessage, SharedEvent};
 use vmux_api::session::RemoteApproval;
