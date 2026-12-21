@@ -42,7 +42,7 @@ impl Plugin for LayoutRuntimePlugin {
                 crate::ui::ErrorPage::plugin(),
             ));
         }
-        app.add_systems(PreUpdate, (sync_annotation_space, sync_layout_overlays))
+        app.add_systems(PreUpdate, (sync_annotation_space, sync_overlays))
             .add_systems(
                 PostUpdate,
                 sync_header_visibility.before(LayoutSystems::Layout),
@@ -117,7 +117,7 @@ fn sync_annotation_space(
     }
 }
 
-fn sync_layout_overlays(
+fn sync_overlays(
     registered: Query<&vmux_page::RegisteredLayoutOverlay>,
     changed: Query<
         (),
