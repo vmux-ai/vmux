@@ -54,7 +54,7 @@ fn toggle(
     let existing = actions.find_directory(tree_of.0, &path);
     if let Some((dir_entity, true, _, _)) = existing {
         if let Ok((_, mut tree)) = actions.trees.get_mut(tree_of.0) {
-            tree.used = std::time::Instant::now();
+            let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
         }
         actions
             .commands
@@ -135,7 +135,7 @@ fn evict_subtree(trigger: On<ExplorerTreeSubtreeEvict>, mut actions: ExplorerTre
     let Ok((_, mut tree)) = actions.trees.get_mut(tree_entity) else {
         return;
     };
-    tree.used = std::time::Instant::now();
+    let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
     let mut to_remove = Vec::new();
     for (dir_entity, parent, dir, _, _, _) in &actions.directories {
         if parent.parent() == tree_entity && dir.path.starts_with(path) {
@@ -186,7 +186,7 @@ fn collapse_all(
     };
     let root = match actions.trees.get_mut(tree_of.0) {
         Ok((_, mut tree)) => {
-            tree.used = std::time::Instant::now();
+            let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
             tree.root.clone()
         }
         Err(_) => return,

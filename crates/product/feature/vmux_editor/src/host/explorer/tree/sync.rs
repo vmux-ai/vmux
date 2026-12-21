@@ -179,7 +179,7 @@ fn drain_dir_loads(
         let Ok((_, mut tree)) = actions.trees.get_mut(pending.tree) else {
             continue;
         };
-        tree.used = std::time::Instant::now();
+        let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
         let mut ahead = Vec::new();
         if expanded {
             for entry in &entries {

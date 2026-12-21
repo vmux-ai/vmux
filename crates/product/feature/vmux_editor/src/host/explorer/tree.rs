@@ -124,6 +124,7 @@ struct ExplorerTreeActions<'w, 's> {
     trees: Query<'w, 's, (Entity, &'static mut ExplorerTree)>,
     directories: DirectoryQuery<'w, 's>,
     browsers: crate::host::delivery::Surface<'w, 's>,
+    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     commands: Commands<'w, 's>,
 }
 
@@ -152,7 +153,7 @@ impl ExplorerTreeActions<'_, '_> {
         let Ok((_, mut tree)) = self.trees.get_mut(tree_entity) else {
             return false;
         };
-        tree.used = std::time::Instant::now();
+        let _ = super::ExplorerTreeTouched::from((&mut *tree, self.clock.as_deref()));
         let mut changed = false;
         match existing {
             Some((dir_entity, expanded, has_entries, is_loading)) => {
