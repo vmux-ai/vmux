@@ -56,19 +56,6 @@ pub struct NativeKeyInput {
 }
 
 #[cfg(not(target_os = "ios"))]
-pub struct NativeKeyRelease<'a>(pub &'a NativeKeyInput);
-
-#[cfg(not(target_os = "ios"))]
-impl NativeKeyRelease<'_> {
-    pub fn releases_capture(&self) -> bool {
-        self.0.key == Some(bevy::input::keyboard::KeyCode::Tab)
-            && !self.0.modifiers.ctrl
-            && !self.0.modifiers.alt
-            && !self.0.modifiers.super_key
-    }
-}
-
-#[cfg(not(target_os = "ios"))]
 #[derive(bevy::prelude::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NativeKeyClaimSet;
 

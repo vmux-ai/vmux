@@ -1,6 +1,6 @@
 use super::super::key::{
-    AcceptedStorage, EcsKeyRequest, KeyAdmission, KeyCanceled, KeyNamespace, KeyOutcome,
-    KeyPermissions, KeyPort, KeyRequester, StoreKey, StoreRequest, VaultId, VaultNamespace,
+    AcceptedStorage, EcsKeyRequest, KeyCanceled, KeyNamespace, KeyOutcome, KeyPermissions, KeyPort,
+    KeyPortAllocator, KeyRequester, StoreKey, StoreRequest, VaultId, VaultNamespace,
 };
 use super::super::{
     ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
@@ -54,33 +54,24 @@ fn admit(
             Added<ReadyVaultOperation>,
         ),
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         let canceled = Arc::new(AtomicBool::new(false));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -118,33 +109,24 @@ fn admit_recovery_unlock(
         ),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)

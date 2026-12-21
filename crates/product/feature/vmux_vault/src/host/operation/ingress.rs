@@ -7,7 +7,7 @@ use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectCloudRequest, VaultConnectFolderRequest,
     VaultConnectGithubRequest, VaultConnectRequest, VaultCreateCloudFolderRequest,
     VaultCreateRecoveryKeyRequest, VaultCreateRequest, VaultGenerateRecoveryKeyRequest,
-    VaultOperationKind, VaultSyncRequest, VaultUnlockRecoveryKeyRequest,
+    VaultOperation, VaultOperationKind, VaultSyncRequest, VaultUnlockRecoveryKeyRequest,
 };
 
 use super::super::{
@@ -48,7 +48,17 @@ impl VaultOperationQueue<'_, '_> {
 
     fn begin(&mut self, target: Entity, operation_id: u64, kind: VaultOperationKind) {
         if let Ok(mut subscriber) = self.subscribers.get_mut(target) {
-            super::super::SubscriberState(&mut subscriber).begin_operation(operation_id, kind);
+            match kind {
+                VaultOperationKind::GenerateRecoveryKey => {
+                    subscriber.state.generated_recovery_key.clear();
+                }
+                VaultOperationKind::ConnectCloud => {
+                    subscriber.state.cloud_root.clear();
+                }
+                _ => {}
+            }
+            subscriber.state.operation = Some(VaultOperation::pending(operation_id, kind));
+            subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
         } else {
             self.commands
                 .entity(target)

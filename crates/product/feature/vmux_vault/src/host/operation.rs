@@ -8,10 +8,11 @@ use vmux_ecs::{
 
 use crate::driver::vault::{ActiveVaultOperation, VaultOperationOutcome};
 use crate::state::{
-    VaultChooseCloudFolderRequest, VaultCompletion, VaultConnectCloudRequest,
+    VaultAuthorization, VaultChooseCloudFolderRequest, VaultCompletion, VaultConnectCloudRequest,
     VaultConnectFolderRequest, VaultConnectGithubRequest, VaultConnectRequest,
     VaultCreateCloudFolderRequest, VaultCreateRecoveryKeyRequest, VaultCreateRequest,
-    VaultGenerateRecoveryKeyRequest, VaultSyncRequest, VaultUnlockRecoveryKeyRequest,
+    VaultGenerateRecoveryKeyRequest, VaultOperationKind, VaultOperationState, VaultSyncRequest,
+    VaultUnlockRecoveryKeyRequest,
 };
 
 use super::key::{KeyCanceled, VaultNamespace};
@@ -93,19 +94,77 @@ struct OperationSubscribers<'w, 's> {
 
 impl OperationSubscribers<'_, '_> {
     fn complete_canceled(&mut self, context: &VaultOperationContext) {
-        if let Some(webview) = context.webview
-            && let Ok(mut subscriber) = self.subscribers.get_mut(webview)
-        {
-            super::SubscriberState(&mut subscriber).complete_operation(
-                context.operation_id,
-                context.kind,
-                VaultCompletion {
-                    success: false,
-                    message: "canceled".to_string(),
-                    pending_upload: false,
-                },
-            );
+        self.complete_operation(
+            context.webview,
+            context.operation_id,
+            context.kind,
+            VaultCompletion {
+                success: false,
+                message: "canceled".to_string(),
+                pending_upload: false,
+            },
+        );
+    }
+
+    fn authorize(&mut self, webview: Entity, operation_id: u64, authorization: VaultAuthorization) {
+        let Ok(mut subscriber) = self.subscribers.get_mut(webview) else {
+            return;
+        };
+        let Some(operation) = subscriber.state.operation.as_mut() else {
+            return;
+        };
+        if operation.operation_id != operation_id {
+            return;
         }
+        operation.state = VaultOperationState::Authorizing(authorization);
+        subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
+    }
+
+    fn complete_operation(
+        &mut self,
+        webview: Option<Entity>,
+        operation_id: u64,
+        kind: VaultOperationKind,
+        mut completion: VaultCompletion,
+    ) {
+        let Some(webview) = webview else {
+            return;
+        };
+        let Ok(mut subscriber) = self.subscribers.get_mut(webview) else {
+            return;
+        };
+        if completion.success {
+            match kind {
+                VaultOperationKind::Sync => {
+                    subscriber.state.recovery_upload_pending = false;
+                }
+                VaultOperationKind::GenerateRecoveryKey => {
+                    subscriber
+                        .state
+                        .generated_recovery_key
+                        .clone_from(&completion.message);
+                    completion.message.clear();
+                }
+                VaultOperationKind::CreateRecoveryKey => {
+                    subscriber.state.generated_recovery_key.clear();
+                    subscriber.state.recovery_upload_pending = completion.pending_upload;
+                }
+                VaultOperationKind::ConnectCloud => {
+                    subscriber.state.cloud_root.clone_from(&completion.message);
+                }
+                _ => {}
+            }
+        } else if kind == VaultOperationKind::CreateRecoveryKey {
+            subscriber.state.generated_recovery_key.clear();
+        }
+        let Some(operation) = subscriber.state.operation.as_mut() else {
+            return;
+        };
+        if operation.operation_id != operation_id {
+            return;
+        }
+        operation.state = VaultOperationState::Completed(completion);
+        subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
     }
 }
 
@@ -231,18 +290,18 @@ fn drain(
         {
             if valid
                 && let Some(webview) = webview
-                && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
-                && subscriber
-                    .state
-                    .operation
-                    .as_ref()
+                && subscribers
+                    .subscribers
+                    .get(webview)
+                    .ok()
+                    .and_then(|subscriber| subscriber.state.operation.as_ref())
                     .is_some_and(|o| o.operation_id == context.operation_id)
             {
                 stack_requests.write(vmux_ecs::OpenRequest {
                     url: Some(progress.url.clone()),
                     policy: vmux_ecs::OpenPolicy::ReplaceStartup,
                 });
-                super::SubscriberState(&mut subscriber).authorize(context.operation_id, progress);
+                subscribers.authorize(webview, context.operation_id, progress);
             }
         }
         let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.task) else {
@@ -283,15 +342,7 @@ fn drain(
             state.snapshot.sync_failed = !success;
             state.revision = state.revision.wrapping_add(1);
         }
-        if let Some(webview) = webview
-            && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
-        {
-            super::SubscriberState(&mut subscriber).complete_operation(
-                context.operation_id,
-                context.kind,
-                completion,
-            );
-        }
+        subscribers.complete_operation(webview, context.operation_id, context.kind, completion);
         state.dirty = true;
         state.loaded = false;
         state.load_repositories |= is_github;
@@ -342,15 +393,12 @@ fn drain_outcomes(
             state.snapshot.sync_failed = !success;
             state.revision = state.revision.wrapping_add(1);
         }
-        if let Some(webview) = context.webview
-            && let Ok(mut subscriber) = subscribers.subscribers.get_mut(webview)
-        {
-            super::SubscriberState(&mut subscriber).complete_operation(
-                context.operation_id,
-                context.kind,
-                completion,
-            );
-        }
+        subscribers.complete_operation(
+            context.webview,
+            context.operation_id,
+            context.kind,
+            completion,
+        );
         state.dirty = true;
         state.loaded = false;
         state.generation = state.generation.wrapping_add(1);
@@ -382,8 +430,16 @@ mod tests {
 
     #[test]
     fn vault_operation_state_preserves_recovery_workflow() {
-        let mut subscriber = VaultSubscriber::pending(3, VaultOperationKind::GenerateRecoveryKey);
-        crate::host::SubscriberState(&mut subscriber).complete_operation(
+        let mut world = World::new();
+        let webview = world
+            .spawn(VaultSubscriber::pending(
+                3,
+                VaultOperationKind::GenerateRecoveryKey,
+            ))
+            .id();
+        let mut state = bevy_ecs::system::SystemState::<OperationSubscribers>::new(&mut world);
+        state.get_mut(&mut world).unwrap().complete_operation(
+            Some(webview),
             3,
             VaultOperationKind::GenerateRecoveryKey,
             VaultCompletion {
@@ -392,6 +448,7 @@ mod tests {
                 pending_upload: false,
             },
         );
+        let subscriber = world.get::<VaultSubscriber>(webview).unwrap();
         assert_eq!(subscriber.state.generated_recovery_key, "recovery-key");
         assert!(
             subscriber
@@ -402,9 +459,13 @@ mod tests {
                 .is_some_and(|completion| completion.message.is_empty())
         );
 
-        crate::host::SubscriberState(&mut subscriber)
-            .begin_operation(4, VaultOperationKind::CreateRecoveryKey);
-        crate::host::SubscriberState(&mut subscriber).complete_operation(
+        let mut subscriber = world.get_mut::<VaultSubscriber>(webview).unwrap();
+        subscriber.state.operation = Some(crate::state::VaultOperation::pending(
+            4,
+            VaultOperationKind::CreateRecoveryKey,
+        ));
+        state.get_mut(&mut world).unwrap().complete_operation(
+            Some(webview),
             4,
             VaultOperationKind::CreateRecoveryKey,
             VaultCompletion {
@@ -414,14 +475,23 @@ mod tests {
             },
         );
 
+        let subscriber = world.get::<VaultSubscriber>(webview).unwrap();
         assert!(subscriber.state.generated_recovery_key.is_empty());
         assert!(subscriber.state.recovery_upload_pending);
     }
 
     #[test]
     fn failed_recovery_key_creation_clears_consumed_displayed_key() {
-        let mut subscriber = VaultSubscriber::pending(3, VaultOperationKind::GenerateRecoveryKey);
-        crate::host::SubscriberState(&mut subscriber).complete_operation(
+        let mut world = World::new();
+        let webview = world
+            .spawn(VaultSubscriber::pending(
+                3,
+                VaultOperationKind::GenerateRecoveryKey,
+            ))
+            .id();
+        let mut state = bevy_ecs::system::SystemState::<OperationSubscribers>::new(&mut world);
+        state.get_mut(&mut world).unwrap().complete_operation(
+            Some(webview),
             3,
             VaultOperationKind::GenerateRecoveryKey,
             VaultCompletion {
@@ -430,9 +500,16 @@ mod tests {
                 pending_upload: false,
             },
         );
-        crate::host::SubscriberState(&mut subscriber)
-            .begin_operation(4, VaultOperationKind::CreateRecoveryKey);
-        crate::host::SubscriberState(&mut subscriber).complete_operation(
+        world
+            .get_mut::<VaultSubscriber>(webview)
+            .unwrap()
+            .state
+            .operation = Some(crate::state::VaultOperation::pending(
+            4,
+            VaultOperationKind::CreateRecoveryKey,
+        ));
+        state.get_mut(&mut world).unwrap().complete_operation(
+            Some(webview),
             4,
             VaultOperationKind::CreateRecoveryKey,
             VaultCompletion {
@@ -441,7 +518,14 @@ mod tests {
                 pending_upload: false,
             },
         );
-        assert!(subscriber.state.generated_recovery_key.is_empty());
+        assert!(
+            world
+                .get::<VaultSubscriber>(webview)
+                .unwrap()
+                .state
+                .generated_recovery_key
+                .is_empty()
+        );
     }
 
     #[test]

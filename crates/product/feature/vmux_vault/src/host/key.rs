@@ -70,20 +70,22 @@ impl<T: Send + 'static> NativeCallPoll<'_, T> {
 #[derive(Component)]
 pub(crate) struct KeyNamespace(pub(super) NativeKeyAccess);
 
-pub(super) struct KeyNamespacePort<'a>(pub(super) &'a KeyNamespace);
+#[derive(SystemParam)]
+pub(super) struct KeyPortAllocator<'w, 's> {
+    admissions: Query<'w, 's, &'static mut KeyAdmission, With<KeyNamespace>>,
+}
 
-impl KeyNamespacePort<'_> {
+impl KeyPortAllocator<'_, '_> {
     pub(super) fn open(
-        &self,
+        &mut self,
         namespace: Entity,
         generation: u64,
-        admission: &mut KeyAdmission,
         operation: Entity,
         wake: Option<Waker>,
-    ) -> (KeyPort, KeyIngress) {
-        let _ = &self.0;
+    ) -> Option<(KeyPort, KeyIngress)> {
+        let mut admission = self.admissions.get_mut(namespace).ok()?;
         admission.0 = admission.0.wrapping_add(1).max(1);
-        KeyPortIo::open(
+        Some(KeyPortIo::open(
             KeyOrigin {
                 operation,
                 namespace,
@@ -91,7 +93,7 @@ impl KeyNamespacePort<'_> {
                 admission: admission.0,
             },
             wake,
-        )
+        ))
     }
 }
 
@@ -195,16 +197,6 @@ struct KeyIo {
     access: NativeKeyAccess,
     path: PathBuf,
     wake: Option<Waker>,
-}
-
-struct KeyIoWake<'a>(&'a KeyIo);
-
-impl KeyIoWake<'_> {
-    fn notify(&self) {
-        if let Some(wake) = &self.0.wake {
-            wake.wake_by_ref();
-        }
-    }
 }
 
 #[derive(Component)]

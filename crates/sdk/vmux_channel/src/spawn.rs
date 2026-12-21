@@ -30,11 +30,9 @@ impl<B: Bundle> Plugin for AsyncChannelPlugin<B, SpawnMode> {
             && !app.world().contains_resource::<SpawnChannel<B>>()
             && !app.world().contains_resource::<SpawnSender<B>>()
         {
-            let (sender, channel) = match self.capacity {
-                Some(capacity) => SpawnChannelOps::<B>::bounded(capacity),
-                None => SpawnChannelOps::<B>::unbounded(),
-            };
-            app.insert_resource(sender).insert_resource(channel);
+            let (sender, receiver) = Channel::<B>::open(self.capacity, None);
+            app.insert_resource(SpawnSender { sender })
+                .insert_resource(SpawnChannel { receiver });
         }
         app.add_systems(
             PreUpdate,
@@ -81,42 +79,6 @@ impl<B: Bundle> SpawnSenderOps<'_, B> {
 #[component(on_insert = bind_inserted_resource_wake::<B>)]
 pub struct SpawnChannel<B: Bundle> {
     receiver: RawReceiver<B>,
-}
-
-pub struct SpawnChannelOps<'a, B: Bundle>(pub &'a SpawnChannel<B>);
-
-impl<B: Bundle> SpawnChannelOps<'_, B> {
-    pub fn unbounded() -> (SpawnSender<B>, SpawnChannel<B>) {
-        let (sender, receiver) = Channel::open(None, None);
-        (SpawnSender { sender }, SpawnChannel { receiver })
-    }
-
-    pub fn bounded(capacity: usize) -> (SpawnSender<B>, SpawnChannel<B>) {
-        let (sender, receiver) = Channel::open(Some(capacity), None);
-        (SpawnSender { sender }, SpawnChannel { receiver })
-    }
-
-    pub fn unbounded_with_waker(waker: Waker) -> (SpawnSender<B>, SpawnChannel<B>) {
-        let (sender, receiver) = Channel::open(None, Some(waker));
-        (SpawnSender { sender }, SpawnChannel { receiver })
-    }
-
-    pub fn bounded_with_waker(capacity: usize, waker: Waker) -> (SpawnSender<B>, SpawnChannel<B>) {
-        let (sender, receiver) = Channel::open(Some(capacity), Some(waker));
-        (SpawnSender { sender }, SpawnChannel { receiver })
-    }
-
-    pub fn close(&self) {
-        self.0.receiver.close();
-    }
-
-    pub fn close_and_clear(&self) {
-        self.0.receiver.close_and_clear();
-    }
-
-    pub fn is_disconnected(&self) -> bool {
-        self.0.receiver.is_disconnected()
-    }
 }
 
 #[derive(Component)]

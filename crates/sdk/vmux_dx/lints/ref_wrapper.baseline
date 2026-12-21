@@ -45,9 +45,7 @@ ref_wrapper|vmux_browser::window_drag::ReportedWindowDragRegionsMut
 ref_wrapper|vmux_channel::AsyncChannelOps
 ref_wrapper|vmux_channel::ChannelReceivedMut
 ref_wrapper|vmux_channel::ChannelReceivedOps
-ref_wrapper|vmux_channel::message::MessageChannelOps
 ref_wrapper|vmux_channel::message::MessageSenderOps
-ref_wrapper|vmux_channel::spawn::SpawnChannelOps
 ref_wrapper|vmux_channel::spawn::SpawnReceiverOps
 ref_wrapper|vmux_channel::spawn::SpawnSenderOps
 ref_wrapper|vmux_cli::command::parser::CliParser
@@ -170,9 +168,6 @@ ref_wrapper|vmux_feature::http::EndpointOps
 ref_wrapper|vmux_feature::manifest::FeatureManifestOps
 ref_wrapper|vmux_feature::registry::RegistryOps
 ref_wrapper|vmux_flex::computed::ComputedNodeOps
-ref_wrapper|vmux_flex::tree::FlexTreeMut
-ref_wrapper|vmux_flex::tree::FlexTreeOps
-ref_wrapper|vmux_flex::tree::LayoutContextOps
 ref_wrapper|vmux_git::core::repository::GitRepositoryCatalog
 ref_wrapper|vmux_git::core::repository::GitRepositoryCmd
 ref_wrapper|vmux_git::core::repository::GitRepositoryIgnore
@@ -185,8 +180,6 @@ ref_wrapper|vmux_git::host::status::FileGitOps
 ref_wrapper|vmux_git::host::watch::info::RepoInfoCacheMut
 ref_wrapper|vmux_git::host::watch::info::RepoInfoCacheOps
 ref_wrapper|vmux_http::message::HttpReply
-ref_wrapper|vmux_input::keyboard::route::NativeChordMatcher
-ref_wrapper|vmux_input::native_key::NativeKeyRelease
 ref_wrapper|vmux_input::pointer::inbox::PointerInboxHandle
 ref_wrapper|vmux_input::pointer::state::PointerCaptureMut
 ref_wrapper|vmux_input::pointer::state::PointerCaptureRef
@@ -201,7 +194,6 @@ ref_wrapper|vmux_layout::host::hosted_page::SurfaceHandoffOps
 ref_wrapper|vmux_layout::host::overlay::LayoutOverlayActiveOps
 ref_wrapper|vmux_layout::host::overlay::LayoutOverlayDismissRevisionMut
 ref_wrapper|vmux_layout::host::page_context::PendingWorkspaceSelectionOps
-ref_wrapper|vmux_layout::host::page_slot::state::CurrentOps
 ref_wrapper|vmux_layout::host::pane::resize::ResizeGripOps
 ref_wrapper|vmux_layout::host::side_sheet::SideSheetSectionsExpandedMut
 ref_wrapper|vmux_layout::host::state_source::StateRevisionMut
@@ -337,13 +329,6 @@ ref_wrapper|vmux_tui_dom::render::paint::SubtreePainter
 ref_wrapper|vmux_tui_dom::style::TuiStyleLayout
 ref_wrapper|vmux_tui_dom::surface::TuiPageMatcher
 ref_wrapper|vmux_tui_dom::svg::CellGridSvg
-ref_wrapper|vmux_vault::host::SubscriberState
-ref_wrapper|vmux_vault::host::VaultRegistryState
-ref_wrapper|vmux_vault::host::VaultRegistryView
-ref_wrapper|vmux_vault::host::key::KeyIoWake
-ref_wrapper|vmux_vault::host::key::KeyNamespacePort
-ref_wrapper|vmux_vault::host::reconcile::resolution::ConflictPathAllocator
-ref_wrapper|vmux_vault::host::workflow::WorkflowProjection
 ref_wrapper|vmux_vm::batch::ObservationCheck
 ref_wrapper|vmux_vm::batch::ReadErrorCheck
 ref_wrapper|vmux_vm::engine::LaunchCommand

@@ -68,10 +68,7 @@ fn cancel(
     let Ok(current) = currents.get(parent.parent()) else {
         return;
     };
-    if crate::page_slot::CurrentOps(current)
-        .surface()
-        .is_none_or(|committed| committed == surface)
-    {
+    if current.surface.is_none_or(|committed| committed == surface) {
         return;
     }
     let Ok(mut handoff) = handoffs.get_mut(surface) else {

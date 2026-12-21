@@ -16,7 +16,7 @@ use crate::stack::Stack;
 
 use prepare::PreparePlugin;
 use state::AckKind;
-pub use state::{Ack, Current, CurrentOps, Phase, SurfaceOpacity, Transition};
+pub use state::{Ack, Current, Phase, SurfaceOpacity, Transition};
 
 mod prepare;
 mod state;
@@ -234,7 +234,7 @@ fn refresh_pending(
             let Ok(mut current) = currents.get_mut(stack) else {
                 continue;
             };
-            if CurrentOps(&current).surface() != Some(surface) {
+            if current.surface != Some(surface) {
                 continue;
             }
             if current.metadata != *pending {
@@ -270,7 +270,7 @@ fn expire(
             && handoffs.get(transition.incoming).is_ok_and(|handoff| {
                 !crate::hosted_page::SurfaceHandoffOps(handoff).navigation_started()
             });
-        if CurrentOps(current).surface().is_none() || unstarted_hidden {
+        if current.surface.is_none() || unstarted_hidden {
             transition.deadline = None;
             continue;
         }

@@ -11,14 +11,11 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-pub use message::{
-    MessageChannel, MessageChannelOps, MessageMode, MessageSender, MessageSenderOps,
-};
+pub use message::{MessageChannel, MessageMode, MessageSender, MessageSenderOps};
 use queue::{Channel, RawReceiver, RawSender};
 pub use queue::{ChannelSendError, ChannelSendErrorKind};
 pub use spawn::{
-    SpawnChannel, SpawnChannelOps, SpawnMode, SpawnReceiver, SpawnReceiverOps, SpawnSender,
-    SpawnSenderOps,
+    SpawnChannel, SpawnMode, SpawnReceiver, SpawnReceiverOps, SpawnSender, SpawnSenderOps,
 };
 pub use vmux_macro::channels;
 

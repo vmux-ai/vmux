@@ -135,17 +135,18 @@ impl Scenario {
             ))
             .id();
         let world = self.app.world_mut();
-        let mut query = world.query::<(
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-        )>();
-        let (access, generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
-        let (port, ingress) = super::KeyNamespacePort(access).open(
-            self.namespace,
-            generation.value,
-            &mut admission,
-            operation,
+        let mut query = world
+            .query_filtered::<(&Generation<VaultNamespace>, &mut KeyAdmission), With<KeyNamespace>>(
+            );
+        let (generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
+        admission.0 = admission.0.wrapping_add(1).max(1);
+        let (port, ingress) = KeyPortIo::open(
+            KeyOrigin {
+                operation,
+                namespace: self.namespace,
+                generation: generation.value,
+                admission: admission.0,
+            },
             None,
         );
         world.entity_mut(operation).insert((port.clone(), ingress));

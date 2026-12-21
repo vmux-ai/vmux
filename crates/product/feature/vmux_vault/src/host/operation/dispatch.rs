@@ -18,8 +18,7 @@ use crate::state::{
 use crate::storage::GeneratedRecoveryKey;
 
 use super::super::key::{
-    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyNamespacePort, KeyPermissions,
-    VaultNamespace,
+    AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
 };
 use super::super::{
     ReadyVaultOperation, VaultOperationOutput, VaultOperationRequest, VaultOperationTask,
@@ -50,33 +49,24 @@ fn connect_github(
         (Entity, &VaultOperationRequest<VaultConnectGithubRequest>),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let (keys, ingress) = KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
+        else {
+            continue;
+        };
         let worker_storage = storage.clone();
         let completion_wake = wake.clone();
         let (sender, receiver) = mpsc::channel();
@@ -143,33 +133,24 @@ fn generate_recovery_key(
         ),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let (keys, ingress) = KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
+        else {
+            continue;
+        };
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
@@ -223,32 +204,26 @@ fn create_recovery_key(
     mut namespaces: Query<
         (
             Entity,
-            &KeyNamespace,
             &Generation<VaultNamespace>,
-            &mut KeyAdmission,
             &mut VaultRecoveryState,
             &AcceptedStorage,
         ),
-        With<VaultRegistry>,
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, mut recovery, captured)) =
-        namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, mut recovery, captured)) = namespaces.single_mut() else {
         return;
     };
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let (keys, ingress) = KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
+        else {
+            continue;
+        };
         let worker_keys = keys.clone();
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
@@ -302,33 +277,24 @@ fn connect_cloud(
         (Entity, &VaultOperationRequest<VaultConnectCloudRequest>),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     for (entity, request) in &operations {
         let storage = captured.0.clone();
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
-        let (keys, ingress) = KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
+        else {
+            continue;
+        };
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));

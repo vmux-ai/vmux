@@ -152,7 +152,9 @@ fn drain_observe(
             for (request, waiting) in &waiting_loads {
                 if waiting.0 == entity {
                     commands.entity(request).remove::<KeyWaiting>();
-                    super::KeyIoWake(io).notify();
+                    if let Some(wake) = &io.wake {
+                        wake.wake_by_ref();
+                    }
                 }
             }
         }
@@ -171,7 +173,9 @@ fn drain_generate(mut jobs: Query<(Entity, &KeyIo, &mut GenerateTask)>, mut comm
                 commands
                     .entity(entity)
                     .insert((StoreBuffer(key), StoreReady));
-                super::KeyIoWake(io).notify();
+                if let Some(wake) = &io.wake {
+                    wake.wake_by_ref();
+                }
             }
             Err(error) => {
                 commands.entity(entity).insert(KeyResult(Err(error)));
@@ -250,8 +254,8 @@ fn adopt_jobs(
             commands.entity(entity).insert(KeyResult(reply));
         }
         commands.entity(job).despawn();
-        if has_pending {
-            super::KeyIoWake(io).notify();
+        if has_pending && let Some(wake) = &io.wake {
+            wake.wake_by_ref();
         }
     }
 }

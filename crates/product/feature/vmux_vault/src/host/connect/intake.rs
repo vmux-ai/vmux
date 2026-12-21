@@ -1,5 +1,5 @@
 use super::super::key::{
-    AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyPermissions, VaultNamespace,
+    AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
 };
 use super::super::{
     ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
@@ -51,33 +51,24 @@ fn admit_create(
         (Entity, &VaultOperationRequest<VaultCreateRequest>),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         let visibility = if request.0.private {
             RepositoryVisibility::Private
         } else {
@@ -126,33 +117,24 @@ fn admit_remote(
         (Entity, &VaultOperationRequest<VaultConnectRequest>),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
@@ -190,33 +172,24 @@ fn admit_folder(
             Added<ReadyVaultOperation>,
         ),
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for entity in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         let initial_dir = std::env::var_os("HOME")
             .map(PathBuf::from)
             .map(|home| home.join("Library/CloudStorage"))
@@ -268,21 +241,15 @@ fn admit_create_cloud_folder(
         ),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
@@ -309,13 +276,10 @@ fn admit_create_cloud_folder(
             continue;
         }
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         let folder = root_path.join(folder_name);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -357,33 +321,24 @@ fn admit_choose_cloud_folder(
         ),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &KeyNamespace,
-            &Generation<VaultNamespace>,
-            &mut KeyAdmission,
-            &AcceptedStorage,
-        ),
-        With<VaultRegistry>,
+    namespaces: Query<
+        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
+        (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, access, generation, mut admission, captured)) = namespaces.single_mut()
-    else {
+    let Ok((namespace, generation, captured)) = namespaces.single() else {
         return;
     };
     let wake = VaultWake::from_wake(wake.as_deref());
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let (keys, ingress) = super::super::key::KeyNamespacePort(access).open(
-            namespace,
-            generation.value,
-            &mut admission,
-            entity,
-            wake.0.clone(),
-        );
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
+        else {
+            continue;
+        };
         let initial_root = PathBuf::from(&request.0.root);
         let mut dialog_request = FolderPickRequest::default();
         if initial_root.is_dir() {

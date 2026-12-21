@@ -3,7 +3,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
 
 use crate::computed::{ComputedNode, Insets};
-use crate::tree::{FlexTree, FlexTreeOps};
+use crate::tree::FlexTree;
 
 #[derive(SystemParam)]
 pub(crate) struct GeometryWriter<'w, 's> {
@@ -20,7 +20,10 @@ impl GeometryWriter<'_, '_> {
         parent_size: Vec2,
         parent_center: Vec2,
     ) {
-        let Some(layout) = FlexTreeOps(tree).layout_of(entity) else {
+        let Some(node) = tree.entities.get(&entity) else {
+            return;
+        };
+        let Ok(layout) = tree.taffy.0.layout(node.id) else {
             return;
         };
         let size = Vec2::new(layout.size.width, layout.size.height);

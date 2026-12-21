@@ -170,17 +170,15 @@ fn open(
             .clone()
             .filter(|url| !url.is_empty())
             .unwrap_or_else(|| startup_url.clone());
-        let reusable = active_tab.and_then(|tab| match request.policy {
-            OpenPolicy::FocusExact => target
-                .exact(&focus, tab, &url)
-                .or_else(|| target.pending_exact(&pending, &url)),
-            OpenPolicy::FocusReusable => target
-                .reusable(&focus, tab, &url)
-                .or_else(|| target.pending_reusable(&pending, &url)),
-            OpenPolicy::NewStack | OpenPolicy::ReplaceStartup => None,
-        });
+        let reusable = active_tab
+            .and_then(|tab| target.resolve_reusable(&focus, tab, &pending, request.policy, &url));
         if let Some(stack) = reusable {
-            target.retain_current_until_presented(&focus, stack, &mut commands);
+            if let Ok(parent) = target.parents.get(stack)
+                && let Some(current) = focus.stack(parent.parent()).filter(|&c| c != stack)
+            {
+                let visible = target.presentation.retained(current).unwrap_or(current);
+                commands.entity(stack).insert(Transition::retain(visible));
+            }
             focus.focus_stack(stack, &mut commands);
             if target.navigates(stack, &url) {
                 page_open_requests.write(PageOpenRequest {
@@ -205,7 +203,9 @@ fn open(
             let stack = commands
                 .spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)))
                 .id();
-            if let Some(previous) = active_stack.map(|stack| target.reveal_previous(stack)) {
+            if let Some(previous) =
+                active_stack.map(|s| target.presentation.retained(s).unwrap_or(s))
+            {
                 commands.entity(stack).insert(Transition::retain(previous));
             }
             stack
@@ -232,36 +232,31 @@ struct StackOpenTarget<'w, 's> {
 }
 
 impl StackOpenTarget<'_, '_> {
-    fn reveal_previous(&self, stack: Entity) -> Entity {
-        self.presentation.retained(stack).unwrap_or(stack)
-    }
-
-    fn exact(&self, focus: &LayoutFocus, tab: Entity, url: &str) -> Option<Entity> {
-        self.find(focus, tab, |existing| Self::same_url(url, existing))
-    }
-
-    fn retain_current_until_presented(
+    fn resolve_reusable(
         &self,
         focus: &LayoutFocus,
-        stack: Entity,
-        commands: &mut Commands,
-    ) {
-        let Ok(parent) = self.parents.get(stack) else {
-            return;
-        };
-        let Some(current) = focus.stack(parent.parent()) else {
-            return;
-        };
-        if current == stack {
-            return;
+        tab: Entity,
+        pending: &[(String, Entity)],
+        policy: OpenPolicy,
+        url: &str,
+    ) -> Option<Entity> {
+        let exact = |u: &str| Self::same_url(url, u);
+        match policy {
+            OpenPolicy::FocusExact => self
+                .find(focus, tab, exact)
+                .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s)),
+            OpenPolicy::FocusReusable => self
+                .find(focus, tab, exact)
+                .or_else(|| self.find(focus, tab, |u| self.placements.reuses(url, u)))
+                .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s))
+                .or_else(|| {
+                    pending
+                        .iter()
+                        .find(|(u, _)| self.placements.reuses(url, u))
+                        .map(|(_, s)| *s)
+                }),
+            OpenPolicy::NewStack | OpenPolicy::ReplaceStartup => None,
         }
-        let visible = self.reveal_previous(current);
-        commands.entity(stack).insert(Transition::retain(visible));
-    }
-
-    fn reusable(&self, focus: &LayoutFocus, tab: Entity, url: &str) -> Option<Entity> {
-        self.exact(focus, tab, url)
-            .or_else(|| self.find(focus, tab, |existing| self.placements.reuses(url, existing)))
     }
 
     fn find(
@@ -283,24 +278,8 @@ impl StackOpenTarget<'_, '_> {
         None
     }
 
-    fn pending_exact(&self, pending: &[(String, Entity)], url: &str) -> Option<Entity> {
-        pending
-            .iter()
-            .find(|(pending_url, _)| Self::same_url(url, pending_url))
-            .map(|(_, stack)| *stack)
-    }
-
-    fn pending_reusable(&self, pending: &[(String, Entity)], url: &str) -> Option<Entity> {
-        self.pending_exact(pending, url).or_else(|| {
-            pending
-                .iter()
-                .find(|(pending_url, _)| self.placements.reuses(url, pending_url))
-                .map(|(_, stack)| *stack)
-        })
-    }
-
     fn navigates(&self, stack: Entity, url: &str) -> bool {
-        let Some(existing) = self.url(stack) else {
+        let Some(existing) = self.urls(stack).into_iter().flatten().next() else {
             return true;
         };
         !(Self::same_url(url, existing)
@@ -317,10 +296,6 @@ impl StackOpenTarget<'_, '_> {
         }
     }
 
-    fn url(&self, stack: Entity) -> Option<&str> {
-        self.urls(stack).into_iter().flatten().next()
-    }
-
     fn urls(&self, stack: Entity) -> [Option<&str>; 2] {
         let intent = self
             .metadata
@@ -332,13 +307,13 @@ impl StackOpenTarget<'_, '_> {
             .currents
             .get(stack)
             .ok()
-            .map(|c| crate::page_slot::CurrentOps(c).metadata().url.as_str())
-            .filter(|url| !url.is_empty());
+            .map(|c| c.metadata.url.as_str())
+            .filter(|u| !u.is_empty());
         [intent, current]
     }
 
     fn is_startup(&self, stack: Entity, startup_url: &str) -> bool {
-        let Some(url) = self.url(stack) else {
+        let Some(url) = self.urls(stack).into_iter().flatten().next() else {
             return false;
         };
         match (
