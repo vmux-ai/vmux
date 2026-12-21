@@ -208,14 +208,20 @@ fn configure_desktop(
             {
                 settings.0.set("SKIP_NOTARIZE", "1");
             }
-            let labels = DesktopLabels {
+            let labels = ConfiguredDesktopLabels::from((
                 checkout,
-                product: &product,
+                &product,
                 desktop,
-                revision: &revision,
+                revision.as_str(),
+                branch,
+                &*settings,
+            ));
+            for (key, value) in labels.env {
+                settings.0.set(key, value);
             }
-            .apply(&mut settings, branch);
-            io.commands.entity(entity).insert(labels);
+            io.commands
+                .entity(entity)
+                .insert((labels.name, labels.identifier, labels.title));
             settings
                 .0
                 .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
@@ -235,22 +241,33 @@ fn configure_desktop(
     }
 }
 
-#[derive(Clone, Copy)]
-struct DesktopLabels<'a> {
-    checkout: &'a Checkout,
-    product: &'a crate::product::ProductMetadata,
-    desktop: &'a Desktop,
-    revision: &'a str,
+struct ConfiguredDesktopLabels {
+    name: Name,
+    identifier: Identifier,
+    title: Title,
+    env: Vec<(&'static str, std::ffi::OsString)>,
 }
 
-impl DesktopLabels<'_> {
-    fn apply(self, settings: &mut Settings, branch: Option<String>) -> (Name, Identifier, Title) {
-        let Self {
-            checkout,
-            product,
-            desktop,
-            revision,
-        } = self;
+impl
+    From<(
+        &Checkout,
+        &crate::product::ProductMetadata,
+        &Desktop,
+        &str,
+        Option<String>,
+        &Settings,
+    )> for ConfiguredDesktopLabels
+{
+    fn from(
+        (checkout, product, desktop, revision, branch, settings): (
+            &Checkout,
+            &crate::product::ProductMetadata,
+            &Desktop,
+            &str,
+            Option<String>,
+            &Settings,
+        ),
+    ) -> Self {
         let name = if desktop.profile == "local" {
             format!("{} ({revision})", product.value("VMUX_HOST_NAME"))
         } else {
@@ -272,42 +289,50 @@ impl DesktopLabels<'_> {
         } else {
             product.value("VMUX_HOST_NAME").to_owned()
         };
-        settings.0.set("VMUX_GIT_HASH", revision);
-        settings.0.set("VMUX_BUNDLE_ID", &identifier);
-        settings.0.set("VMUX_BUILD_PROFILE", &desktop.profile);
-        settings.0.set(
-            "VMUX_CARGO_RELEASE_DIR",
-            crate::repository::CheckoutOps(checkout)
-                .directory("release")
-                .as_os_str(),
-        );
-        settings
-            .0
-            .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
-        settings
-            .0
-            .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
-        settings
-            .0
-            .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
-        settings
-            .0
-            .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
+        let mut env = vec![
+            ("VMUX_GIT_HASH", revision.into()),
+            ("VMUX_BUNDLE_ID", identifier.as_str().into()),
+            ("VMUX_BUILD_PROFILE", desktop.profile.as_str().into()),
+            (
+                "VMUX_CARGO_RELEASE_DIR",
+                crate::repository::CheckoutOps(checkout)
+                    .directory("release")
+                    .into_os_string(),
+            ),
+            (
+                "VMUX_TARGET_LOCK_TARGET",
+                checkout.target.as_os_str().into(),
+            ),
+            (
+                "VMUX_TARGET_LOCK_OWNER_PID",
+                std::process::id().to_string().into(),
+            ),
+            (
+                "VMUX_BUILD_STORAGE_TARGET",
+                checkout.target.as_os_str().into(),
+            ),
+            ("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str().into()),
+        ];
         if let Some(binary) = settings
             .0
             .get("TAILWINDCSS_BIN")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            settings.0.set("TAILWINDCSS", binary);
+            env.push(("TAILWINDCSS", binary));
         } else if let Some(binary) = settings
             .0
             .get("TAILWINDCSS")
             .filter(|value| !value.is_empty())
             .map(OsStr::to_owned)
         {
-            settings.0.set("TAILWINDCSS_BIN", binary);
+            env.push(("TAILWINDCSS_BIN", binary));
         }
-        (Name::new(name), Identifier(Some(identifier)), Title(title))
+        Self {
+            name: Name::new(name),
+            identifier: Identifier(Some(identifier)),
+            title: Title(title),
+            env,
+        }
     }
 }

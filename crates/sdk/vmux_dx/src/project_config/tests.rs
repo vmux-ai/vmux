@@ -148,6 +148,6 @@ fn client_app_registers_custom_packaging_hook_observers_on_ecs_world() {
         .trigger(VerifyBundleHook { entity, context });
     app.update();
     let outcome = app.world().get::<PackagingHookOutcome>(entity).unwrap();
-    assert!(!super::hooks::PackagingHookOutcomeOps(outcome).is_ok());
+    assert!(!outcome.errors.is_empty());
     assert_eq!(outcome.errors, vec!["verified:desktop"]);
 }

@@ -7,7 +7,7 @@ use crate::Result;
 
 pub use hooks::{
     BeforeBundleHook, PackagingContext, PackagingHookOutcome, PackagingHookOutcomeMut,
-    PackagingHookOutcomeOps, VerifyBundleHook,
+    VerifyBundleHook,
 };
 pub use loader::ProjectConfigLoader;
 pub use schema::{

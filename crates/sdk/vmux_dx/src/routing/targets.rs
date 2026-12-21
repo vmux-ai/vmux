@@ -1,27 +1,12 @@
-use super::AutoBuild;
-use super::Planned;
-use super::Planning;
-use super::Plans;
-use super::RouteStep;
+use super::{AutoBuild, Planned, Planning, Plans, RouteStep, desktop_plan::DesktopBundlePlans};
 use crate::cargo;
 use crate::debug;
 use crate::project_config::DxProjectConfig;
-use crate::steps::AutoTailwindStep;
-use crate::steps::BinaryenStep;
-use crate::steps::CssStep;
-use crate::steps::DesktopPackageStep;
-use crate::steps::DioxusStep;
-use crate::steps::FlattenWebStep;
-use crate::steps::NativeToolsStep;
-use crate::steps::PackageToolsStep;
-use crate::steps::ReleaseIosStep;
-use crate::steps::ResourcesIosStep;
-use crate::steps::SeedStep;
-use crate::steps::StorageCheckStep;
-use crate::steps::StorageFinishStep;
-use crate::steps::StoragePreflightStep;
-use crate::steps::TailwindStep;
-use crate::steps::VerifyIosStep;
+use crate::steps::{
+    AutoTailwindStep, BinaryenStep, CssStep, DesktopPackageStep, DioxusStep, FlattenWebStep,
+    NativeToolsStep, PackageToolsStep, ReleaseIosStep, ResourcesIosStep, SeedStep,
+    StorageCheckStep, StorageFinishStep, StoragePreflightStep, TailwindStep, VerifyIosStep,
+};
 use crate::workspace;
 use bevy_app::App;
 use bevy_app::Update;
@@ -145,7 +130,11 @@ fn prepare_build(mut operations: Planning, mut plans: Plans) {
     }
 }
 
-fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
+fn plan_desktop_dev(
+    mut operations: Planning,
+    configs: Query<&DxProjectConfig>,
+    mut plans: DesktopBundlePlans,
+) {
     for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
         let profile = vmux_ecs::cli::CliInvocationOps(invocation)
             .value("build-profile")
@@ -166,7 +155,7 @@ fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, 
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
         if !crate::project_config::DxProjectConfigOps(&config).uses_macos_app_bundle() {
-            plans.step(
+            plans.plans.step(
                 entity,
                 &mut tail,
                 "Build Tailwind stylesheet",
@@ -175,7 +164,9 @@ fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, 
                     minify: false,
                 },
             );
-            plans.request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
+            plans
+                .plans
+                .request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
             let mut args = vec![
                 "build".into(),
                 "-p".into(),
@@ -196,13 +187,13 @@ fn plan_desktop_dev(mut operations: Planning, configs: Query<&DxProjectConfig>, 
                 args.extend(["--features".into(), features.to_owned()]);
             }
             args.append(&mut forwarded);
-            plans.request(
+            plans.plans.request(
                 entity,
                 &mut tail,
                 "Build desktop app",
                 cargo::Run { arguments: args },
             );
-            plans.request(
+            plans.plans.request(
                 entity,
                 &mut tail,
                 "Verify and publish debug artifact",

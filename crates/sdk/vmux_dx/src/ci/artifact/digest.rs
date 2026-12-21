@@ -2,7 +2,6 @@ use std::ffi::OsStr;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{Completed, Context, Io, Reads, Root, Sequence};
@@ -175,7 +174,9 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             continue;
         };
         let paths = match (listed, graph) {
-            (Ok(listed), Ok(graph)) => super::KeyOps::paths(listed, graph, context),
+            (Ok(listed), Ok(graph)) => {
+                super::KeyPaths::try_from((listed, graph, context)).map(|paths| paths.0)
+            }
             (Err(error), _) | (_, Err(error)) => Err(error),
         };
         let paths = match paths {
@@ -247,9 +248,9 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
                 }
             };
         let identity = match (compiler, cargo, graph) {
-            (Ok(compiler), Ok(cargo), Ok(graph)) => {
-                super::KeyOps::digest(current, settings, facts, compiler, cargo, graph, context)
-            }
+            (Ok(compiler), Ok(cargo), Ok(graph)) => super::CacheIdentity::try_from((
+                current, settings, facts, compiler, cargo, graph, context,
+            )),
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         };
         key.identity = match identity {
@@ -330,16 +331,16 @@ type KeyEncodeRequests<'w, 's> = Query<
 type KeyFinishRequests<'w, 's> =
     Query<'w, 's, (Entity, &'static mut KeyPhase), (With<Root>, With<Key>, Without<Completed>)>;
 
-#[derive(Clone, Copy)]
-pub(super) struct SettingsHasher<'a>(pub(super) &'a Settings);
+pub(super) struct SettingsHashInput(pub(super) Vec<u8>);
 
-impl SettingsHasher<'_> {
-    pub(super) fn update(self, hash: &mut Sha256) {
-        for name in self.0.0.names() {
+impl From<&Settings> for SettingsHashInput {
+    fn from(settings: &Settings) -> Self {
+        let mut bytes = Vec::new();
+        for name in settings.0.names() {
             let Some(name) = name.to_str() else {
                 continue;
             };
-            let Some(value) = self.0.0.get(name).and_then(OsStr::to_str) else {
+            let Some(value) = settings.0.get(name).and_then(OsStr::to_str) else {
                 continue;
             };
             if name.starts_with("CARGO_")
@@ -359,8 +360,9 @@ impl SettingsHasher<'_> {
                         | "ImageVersion"
                 )
             {
-                hash.update(format!("{name}={value}\0"));
+                bytes.extend_from_slice(format!("{name}={value}\0").as_bytes());
             }
         }
+        Self(bytes)
     }
 }

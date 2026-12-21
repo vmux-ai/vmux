@@ -936,45 +936,53 @@ fn conflicting_running_app_matches_only_different_bundles_of_the_same_profile() 
   202 /worktrees/other/target/release/Vmux (1234abc).app/Contents/MacOS/vmux_desktop\n\
   303 /Applications/Vmux.app/Contents/MacOS/vmux_desktop\n";
     assert_eq!(
-        super::requests::RunSpec(&dev).conflicting_running_app(
+        super::requests::ConflictingRunningApp::from((
+            &dev,
             "Vmux",
             "vmux_desktop",
-            &target_dev,
+            target_dev.as_path(),
             ps
-        ),
+        ))
+        .0,
         Some((
             101,
             PathBuf::from("/worktrees/other/target/debug/Vmux Dev.app")
         ))
     );
     assert_eq!(
-        super::requests::RunSpec(&dev).conflicting_running_app(
+        super::requests::ConflictingRunningApp::from((
+            &dev,
             "Vmux",
             "vmux_desktop",
             Path::new("/worktrees/other/target/debug/Vmux Dev.app"),
             ps
-        ),
+        ))
+        .0,
         None
     );
     assert_eq!(
-        super::requests::RunSpec(&local).conflicting_running_app(
+        super::requests::ConflictingRunningApp::from((
+            &local,
             "Vmux",
             "vmux_desktop",
             Path::new("/worktrees/main/target/release/Vmux (9999999).app"),
             ps
-        ),
+        ))
+        .0,
         Some((
             202,
             PathBuf::from("/worktrees/other/target/release/Vmux (1234abc).app")
         ))
     );
     assert_eq!(
-        super::requests::RunSpec(&dev).conflicting_running_app(
+        super::requests::ConflictingRunningApp::from((
+            &dev,
             "Vmux",
             "vmux_desktop",
-            &target_dev,
+            target_dev.as_path(),
             "202 /worktrees/other/target/release/Vmux (1234abc).app/Contents/MacOS/vmux_desktop\n"
-        ),
+        ))
+        .0,
         None
     );
 }

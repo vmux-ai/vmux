@@ -227,7 +227,7 @@ fn checkpoint_capture(
                 continue;
             };
             let paths = match listed {
-                Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
+                Ok(value) => crate::ci::sources::NullSeparatedPaths::from(value).0,
                 Err(error) => {
                     io.fail(entity, error);
                     continue;
@@ -267,13 +267,13 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
         let scope = Context {
             root: checkpoint.scope_root.clone(),
         };
-        let receipt = match Receipt::decode(
-            receipt,
+        let receipt = match Receipt::try_from((
+            receipt.as_slice(),
             &scope,
-            &configuration.snapshot,
-            &configuration.target,
-        ) {
-            Ok(value) => value,
+            configuration.snapshot.as_str(),
+            configuration.target.as_str(),
+        )) {
+            Ok(value) => value.restored,
             Err(error) => {
                 io.fail(entity, error);
                 continue;

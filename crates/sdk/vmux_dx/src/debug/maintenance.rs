@@ -314,15 +314,16 @@ fn sign(
 ) {
     for (entity, _, checkout, settings, mut phase, _) in &mut requests {
         if *phase == SignPhase::Start {
-            let items = match super::requests::DevSignatureTargets(checkout).resolve(&settings.0) {
-                Ok(items) => items,
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
-                    continue;
-                }
-            };
+            let items =
+                match super::requests::DevSignatureTargets::try_from((checkout, &settings.0)) {
+                    Ok(super::requests::DevSignatureTargets(items)) => items,
+                    Err(error) => {
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::message(error.to_string())));
+                        continue;
+                    }
+                };
             for (path, identifier, entitlements) in items {
                 let signature = commands
                     .spawn((

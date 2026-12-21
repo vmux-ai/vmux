@@ -161,17 +161,17 @@ fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
                 continue;
             }
         };
-        let mut checkout = Checkout {
-            target: root.join("target"),
-            root,
-            build_target: None,
-        };
-        match crate::repository::CheckoutMut(&mut checkout).configure(
+        match crate::repository::ConfiguredTarget::try_from((
+            root.as_path(),
             std::env::var_os("CARGO_TARGET_DIR").as_deref(),
             std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
-        ) {
-            Ok(()) => {
-                commands.entity(entity).insert(checkout);
+        )) {
+            Ok(configured) => {
+                commands.entity(entity).insert(Checkout {
+                    root,
+                    target: configured.target,
+                    build_target: configured.build_target,
+                });
             }
             Err(error) => {
                 commands

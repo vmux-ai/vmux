@@ -49,8 +49,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        let profiles = match super::ChecksOps::profiles(settings) {
-            Ok(value) => value,
+        let profiles = match super::CheckProfiles::try_from(settings) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -153,7 +153,7 @@ fn fingerprint(
                 let sha = fields.next().unwrap_or("");
                 if !matches!(mode, "100644" | "100755")
                     || kind != "blob"
-                    || !super::ChecksOps::sha(sha)
+                    || !super::CheckSha::from(sha).0
                 {
                     eligible = false;
                 }
@@ -180,7 +180,7 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
         let endpoint = format!(
             "repos/{}/actions/workflows/ci.yml/runs?event=pull_request&branch={}&per_page=20",
             checks.repository,
-            UrlSegment(&checks.branch).encode()
+            UrlSegment(&checks.branch)
         );
         io.request(
             entity,
@@ -346,16 +346,15 @@ type NextRunRuns<'w, 's> =
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);
 
-impl UrlSegment<'_> {
-    fn encode(self) -> String {
-        let mut encoded = String::new();
+impl std::fmt::Display for UrlSegment<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for byte in self.0.bytes() {
             if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                encoded.push(byte as char);
+                write!(formatter, "{}", byte as char)?;
             } else {
-                encoded.push_str(&format!("%{byte:02X}"));
+                write!(formatter, "%{byte:02X}")?;
             }
         }
-        encoded
+        Ok(())
     }
 }

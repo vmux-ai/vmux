@@ -383,8 +383,8 @@ fn collect_cef(
             ],
         );
         if !embedded {
-            match FrameworkOps(framework).bundle_call(checkout, settings, bundle) {
-                Ok((tool, args)) => {
+            match FrameworkBundleCall::try_from((framework, checkout, settings, bundle)) {
+                Ok(FrameworkBundleCall(tool, args)) => {
                     io.capture(
                         entity,
                         Purpose::new(PurposeKind::Copy),
@@ -404,15 +404,14 @@ fn collect_cef(
     }
 }
 
-struct FrameworkOps<'a>(&'a Framework);
+struct FrameworkBundleCall(std::ffi::OsString, Vec<std::ffi::OsString>);
 
-impl FrameworkOps<'_> {
-    fn bundle_call(
-        &self,
-        checkout: &Checkout,
-        settings: &Settings,
-        bundle: &Bundle,
-    ) -> crate::Result<(std::ffi::OsString, Vec<std::ffi::OsString>)> {
+impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCall {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (framework, checkout, settings, bundle): (&Framework, &Checkout, &Settings, &Bundle),
+    ) -> crate::Result<Self> {
         let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
         let cef = crate::project_config::DxProjectConfigOps(&project)
             .cef()
@@ -437,7 +436,7 @@ impl FrameworkOps<'_> {
                 .desktop_bin()
                 .into(),
             "--cef-framework".into(),
-            self.0.0.clone().into_os_string(),
+            framework.0.clone().into_os_string(),
             "--helper-bin".into(),
             crate::repository::CheckoutOps(checkout)
                 .directory("release")
@@ -445,7 +444,7 @@ impl FrameworkOps<'_> {
                 .into_os_string(),
             "--no-sign".into(),
         ];
-        Ok((tool, args))
+        Ok(Self(tool, args))
     }
 }
 

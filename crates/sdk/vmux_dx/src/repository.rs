@@ -66,21 +66,24 @@ impl CheckoutOps<'_> {
     }
 }
 
-pub struct CheckoutMut<'a>(pub &'a mut Checkout);
+pub struct ConfiguredTarget {
+    pub target: PathBuf,
+    pub build_target: Option<OsString>,
+}
 
-impl CheckoutMut<'_> {
-    pub fn configure(
-        &mut self,
-        target: Option<&OsStr>,
-        build_target: Option<&OsStr>,
-    ) -> Result<()> {
+impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (root, target, build_target): (&Path, Option<&OsStr>, Option<&OsStr>),
+    ) -> Result<Self> {
         let target = target
             .filter(|value| !value.is_empty())
             .unwrap_or(OsStr::new("target"));
         let path = if Path::new(target).is_absolute() {
             PathBuf::from(target)
         } else {
-            self.0.root.join(target)
+            root.join(target)
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
@@ -88,14 +91,15 @@ impl CheckoutMut<'_> {
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);
-        if path == self.0.root || self.0.root.starts_with(&path) {
+        if path == root || root.starts_with(&path) {
             return Err("Cargo target overlaps the source repository".into());
         }
-        self.0.target = path;
-        self.0.build_target = build_target
-            .filter(|value| !value.is_empty())
-            .map(OsStr::to_owned);
-        Ok(())
+        Ok(Self {
+            target: path,
+            build_target: build_target
+                .filter(|value| !value.is_empty())
+                .map(OsStr::to_owned),
+        })
     }
 }
 

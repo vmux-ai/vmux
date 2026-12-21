@@ -252,7 +252,14 @@ fn compile(
                     *phase = Phase::Done;
                     continue;
                 }
-                super::state::CompilePhaseOps(&mut phase).advance_compile();
+                *phase = match *phase {
+                    Phase::Cli => Phase::Vm,
+                    Phase::Vm => Phase::Desktop,
+                    Phase::Desktop => Phase::ServiceBuild,
+                    Phase::ServiceBuild => Phase::Helper,
+                    Phase::Helper => Phase::Web,
+                    value => value,
+                };
                 io.commands.entity(receipt).despawn();
             }
         }
@@ -267,11 +274,12 @@ fn compile(
             }
         };
         let mut environment = settings.0.clone();
-        let Some(base_arguments) =
-            super::state::CompilePhaseOps(&mut phase).compile_arguments(&config)
-        else {
+        let Some(base_arguments) = super::state::CompileArguments::from((*phase, &config)).0 else {
             continue;
         };
+        if *phase == Phase::Start {
+            *phase = Phase::Cli;
+        }
         let mut arguments = base_arguments
             .into_iter()
             .map(OsString::from)

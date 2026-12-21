@@ -159,7 +159,7 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
             continue;
         };
         let paths = match listed {
-            Ok(value) => crate::ci::sources::NullSeparatedPaths(value).into_vec(),
+            Ok(value) => crate::ci::sources::NullSeparatedPaths::from(value).0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -184,15 +184,15 @@ pub(super) struct Receipt {
     snapshot: String,
     target: String,
     workspace: String,
-    restored: Snapshot,
+    pub(super) restored: Snapshot,
 }
-impl Receipt {
-    pub(super) fn decode(
-        bytes: &[u8],
-        context: &Context,
-        snapshot: &str,
-        target: &str,
-    ) -> Result<Snapshot, String> {
+
+impl TryFrom<(&[u8], &Context, &str, &str)> for Receipt {
+    type Error = String;
+
+    fn try_from(
+        (bytes, context, snapshot, target): (&[u8], &Context, &str, &str),
+    ) -> Result<Self, Self::Error> {
         let receipt: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         if receipt.version != 1
             || receipt.snapshot != snapshot
@@ -202,7 +202,7 @@ impl Receipt {
         {
             return Err("Source cache restore receipt identity differs".into());
         }
-        Ok(receipt.restored)
+        Ok(receipt)
     }
 }
 #[derive(Component)]

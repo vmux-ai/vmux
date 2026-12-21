@@ -46,8 +46,8 @@ fn handle_list(requests: Incoming, mut commands: Commands) {
         if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.list") {
             continue;
         }
-        let root = match WorkflowRoot(invocation).resolve() {
-            Ok(path) => path,
+        let root = match WorkflowRoot::try_from(invocation) {
+            Ok(WorkflowRoot(path)) => path,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));
                 continue;
@@ -79,8 +79,8 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
         if !vmux_ecs::cli::CliInvocationOps(invocation).is("dx.workflow.run") {
             continue;
         }
-        let root = match WorkflowRoot(invocation).resolve() {
-            Ok(path) => path,
+        let root = match WorkflowRoot::try_from(invocation) {
+            Ok(WorkflowRoot(path)) => path,
             Err(error) => {
                 commands.entity(entity).insert(CliResult(Err(error)));
                 continue;
@@ -193,14 +193,17 @@ fn execute_step(steps: NativeReady<WorkflowStep>, mut runner: NativeRunner) {
     }
 }
 
-#[derive(Clone, Copy)]
-struct WorkflowRoot<'a>(&'a CliInvocation);
+struct WorkflowRoot(PathBuf);
 
-impl WorkflowRoot<'_> {
-    fn resolve(self) -> std::result::Result<PathBuf, String> {
-        match vmux_ecs::cli::CliInvocationOps(self.0).value_os("root") {
-            Some(path) => Ok(PathBuf::from(path)),
-            None => std::env::current_dir().map_err(|error| error.to_string()),
+impl TryFrom<&CliInvocation> for WorkflowRoot {
+    type Error = String;
+
+    fn try_from(invocation: &CliInvocation) -> std::result::Result<Self, Self::Error> {
+        match vmux_ecs::cli::CliInvocationOps(invocation).value_os("root") {
+            Some(path) => Ok(Self(PathBuf::from(path))),
+            None => std::env::current_dir()
+                .map(Self)
+                .map_err(|error| error.to_string()),
         }
     }
 }

@@ -142,8 +142,8 @@ impl Checks {
             && source_repository == repository
             && settings.0.get("VMUX_CHECK_RELEASE") != Some(OsStr::new("true"));
         if eligible
-            && (!ChecksOps::sha(&base)
-                || !ChecksOps::sha(&tree)
+            && (!CheckSha::from(base.as_str()).0
+                || !CheckSha::from(tree.as_str()).0
                 || number == 0
                 || branch.is_empty())
         {
@@ -164,19 +164,17 @@ impl Checks {
     }
 }
 
-pub(super) struct ChecksOps<'a>(#[allow(dead_code)] pub(super) &'a Checks);
+pub(super) struct CheckSha(pub(super) bool);
 
-impl ChecksOps<'_> {
-    fn boolean(settings: &Settings, key: &str) -> bool {
-        settings.0.get(key) == Some(OsStr::new("true"))
+impl From<&str> for CheckSha {
+    fn from(value: &str) -> Self {
+        Self(value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
     }
+}
 
-    pub(super) fn sha(value: &str) -> bool {
-        value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }
-
-    pub(super) fn matrix(profiles: &[(&Profile, &ProfileOwner, &Evidence, &Order)]) -> Matrix {
-        let mut matrix = Matrix::default();
+impl From<&[(&Profile, &ProfileOwner, &Evidence, &Order)]> for Matrix {
+    fn from(profiles: &[(&Profile, &ProfileOwner, &Evidence, &Order)]) -> Self {
+        let mut matrix = Self::default();
         for (profile, _, evidence, _) in profiles {
             if !profile.enabled {
                 continue;
@@ -195,8 +193,14 @@ impl ChecksOps<'_> {
         }
         matrix
     }
+}
 
-    pub(super) fn profiles(settings: &Settings) -> Result<Vec<Profile>, String> {
+pub(super) struct CheckProfiles(pub(super) Vec<Profile>);
+
+impl TryFrom<&Settings> for CheckProfiles {
+    type Error = String;
+
+    fn try_from(settings: &Settings) -> Result<Self, Self::Error> {
         let inputs = match settings
             .0
             .get("VMUX_CHECK_INPUTS")
@@ -208,17 +212,25 @@ impl ChecksOps<'_> {
         };
         let lint = format!(
             "{};compiler={}",
-            ProfileOps(settings).text("VMUX_LINT_SCOPE"),
-            Self::boolean(settings, "VMUX_COMPILER_REQUIRED")
+            settings
+                .0
+                .get("VMUX_LINT_SCOPE")
+                .and_then(OsStr::to_str)
+                .unwrap_or(""),
+            settings.0.get("VMUX_COMPILER_REQUIRED") == Some(OsStr::new("true"))
         );
         let rust = format!(
             "{};records={}",
-            ProfileOps(settings).text("VMUX_TEST_SCOPE"),
-            Self::boolean(settings, "VMUX_RECORDS")
+            settings
+                .0
+                .get("VMUX_TEST_SCOPE")
+                .and_then(OsStr::to_str)
+                .unwrap_or(""),
+            settings.0.get("VMUX_RECORDS") == Some(OsStr::new("true"))
         );
         let features = format!(
             "daemon,mcp,account-local,jobs;legacy={}",
-            Self::boolean(settings, "VMUX_LEGACY_DESKTOP")
+            settings.0.get("VMUX_LEGACY_DESKTOP") == Some(OsStr::new("true"))
         );
         let (sdk_key, sdk_name) = super::sdk::Sdk::PROFILE;
         let specs = [
@@ -266,15 +278,7 @@ impl ChecksOps<'_> {
                 return Err("CI profile exceeds input bounds".into());
             }
         }
-        Ok(profiles)
-    }
-}
-
-struct ProfileOps<'a>(&'a Settings);
-
-impl<'a> ProfileOps<'a> {
-    fn text(self, key: &str) -> &'a str {
-        self.0.0.get(key).and_then(OsStr::to_str).unwrap_or("")
+        Ok(Self(profiles))
     }
 }
 
@@ -288,14 +292,21 @@ impl Profile {
         scope: String,
     ) -> Self {
         let mut execution = BTreeMap::new();
-        for (name, key) in [
+        for (name, env_key) in [
             ("os", "RUNNER_OS"),
             ("arch", "RUNNER_ARCH"),
             ("image", "ImageVersion"),
             ("flags", "RUSTFLAGS"),
             ("encoded", "CARGO_ENCODED_RUSTFLAGS"),
         ] {
-            execution.insert(name, ProfileOps(settings).text(key));
+            execution.insert(
+                name,
+                settings
+                    .0
+                    .get(env_key)
+                    .and_then(OsStr::to_str)
+                    .unwrap_or(""),
+            );
         }
         let matrix = match key {
             "test-rust" => Some(("test", "test", "true")),
@@ -309,11 +320,11 @@ impl Profile {
         Self {
             key: key.into(),
             name: name.into(),
-            paths: ProfilePaths(settings).resolve(inputs, key),
+            paths: ResolvedProfilePaths::from((settings, inputs, key)).0,
             scope: format!("{};{scope}", serde_json::to_string(&execution).unwrap()),
             enabled: key == "website"
-                || ChecksOps::boolean(settings, "VMUX_CODE_REQUIRED")
-                    && ChecksOps::boolean(settings, flag),
+                || settings.0.get("VMUX_CODE_REQUIRED") == Some(OsStr::new("true"))
+                    && settings.0.get(flag) == Some(OsStr::new("true")),
             matrix: matrix.map(|(cache, dependencies, native)| {
                 (cache.into(), dependencies.into(), native.into())
             }),
@@ -337,11 +348,10 @@ const SHARED_PROFILE_PATHS: &[&str] = &[
     "tool-versions.env",
 ];
 
-struct ProfilePaths<'a>(&'a Settings);
+struct ResolvedProfilePaths(Vec<String>);
 
-impl ProfilePaths<'_> {
-    fn resolve(&self, inputs: &BTreeMap<String, Vec<String>>, key: &str) -> Vec<String> {
-        let settings = self.0;
+impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfilePaths {
+    fn from((settings, inputs, key): (&Settings, &BTreeMap<String, Vec<String>>, &str)) -> Self {
         let key = if key == "test-framework" {
             "test-sdk"
         } else {
@@ -357,7 +367,7 @@ impl ProfilePaths<'_> {
                     "docs/dx/architecture.md".into(),
                 ]);
             }
-            return paths;
+            return Self(paths);
         }
         if key != "website" {
             match inputs.get(key) {
@@ -365,7 +375,7 @@ impl ProfilePaths<'_> {
                 None => paths.extend(["crates/**".into(), "patches/**".into()]),
             }
         }
-        if key == "test-rust" && ChecksOps::boolean(settings, "VMUX_RECORDS") {
+        if key == "test-rust" && settings.0.get("VMUX_RECORDS") == Some(OsStr::new("true")) {
             match inputs.get("records") {
                 Some(values) => paths.extend(values.iter().cloned()),
                 None => paths.extend(["crates/**".into(), "patches/**".into()]),
@@ -394,7 +404,7 @@ impl ProfilePaths<'_> {
                 paths.extend(["website/**".into(), "docs/**".into()]);
             }
         }
-        paths
+        Self(paths)
     }
 }
 

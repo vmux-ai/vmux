@@ -56,52 +56,18 @@ impl ServePlatform {
     }
 }
 
-struct WorkspaceServeArgs<'a>(&'a DxProjectConfig);
+struct DesktopServeArgs(Vec<OsString>);
 
-impl WorkspaceServeArgs<'_> {
-    fn build(
-        &self,
-        platform: ServePlatform,
-        release: bool,
-        forward: &[OsString],
-    ) -> Result<Vec<OsString>> {
-        let mut args = vec![OsString::from("run")];
-        if release {
-            args.push(OsString::from("--release"));
-        }
-        match platform {
-            ServePlatform::Desktop => self.push_desktop(&mut args, release)?,
-            ServePlatform::Web => self.push_web(&mut args)?,
-            ServePlatform::Tui => {
-                HeadlessServeArgs(self.0).push_tui(&mut args, forward)?;
-                return Ok(args);
-            }
-            ServePlatform::Mobile => {
-                let mobile = self
-                    .0
-                    .targets
-                    .mobile
-                    .as_ref()
-                    .ok_or("Missing [targets.mobile] in vmux.toml")?;
-                args.extend(["-p".into(), OsString::from(&mobile.package)]);
-            }
-            ServePlatform::Service => HeadlessServeArgs(self.0).push_service(&mut args)?,
-        }
-        if !forward.is_empty() {
-            args.push(OsString::from("--"));
-            args.extend(forward.iter().cloned());
-        }
-        Ok(args)
-    }
+impl TryFrom<(&DxProjectConfig, bool)> for DesktopServeArgs {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn push_desktop(&self, args: &mut Vec<OsString>, release: bool) -> Result<()> {
-        let desktop = self
-            .0
+    fn try_from((config, release): (&DxProjectConfig, bool)) -> Result<Self> {
+        let desktop = config
             .targets
             .desktop
             .as_ref()
             .ok_or("Missing [targets.desktop] in vmux.toml")?;
-        args.extend(["-p".into(), OsString::from(&desktop.package)]);
+        let mut args = vec!["-p".into(), OsString::from(&desktop.package)];
         if release {
             if let Some(feature) = desktop
                 .release_feature
@@ -122,12 +88,17 @@ impl WorkspaceServeArgs<'_> {
                 args.extend(["--features".into(), OsString::from(features)]);
             }
         }
-        Ok(())
+        Ok(Self(args))
     }
+}
 
-    fn push_web(&self, args: &mut Vec<OsString>) -> Result<()> {
-        let web = self
-            .0
+struct WebServeArgs(Vec<OsString>);
+
+impl TryFrom<&DxProjectConfig> for WebServeArgs {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(config: &DxProjectConfig) -> Result<Self> {
+        let web = config
             .targets
             .web
             .as_ref()
@@ -137,7 +108,7 @@ impl WorkspaceServeArgs<'_> {
             .as_deref()
             .or(web.package.as_deref())
             .ok_or("Missing web serve package in vmux.toml")?;
-        args.extend(["-p".into(), OsString::from(pkg)]);
+        let mut args = vec!["-p".into(), OsString::from(pkg)];
         if let Some(example) = &web.serve_example {
             args.extend(["--example".into(), OsString::from(example)]);
         }
@@ -147,20 +118,22 @@ impl WorkspaceServeArgs<'_> {
                 OsString::from(web.serve_features.join(",")),
             ]);
         }
-        Ok(())
+        Ok(Self(args))
     }
 }
 
-struct HeadlessServeArgs<'a>(&'a DxProjectConfig);
+struct TuiServeArgs(Vec<OsString>);
 
-impl HeadlessServeArgs<'_> {
-    fn push_tui(&self, args: &mut Vec<OsString>, forward: &[OsString]) -> Result<()> {
-        let tui = self
-            .0
+impl TryFrom<(&DxProjectConfig, &[OsString])> for TuiServeArgs {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from((config, forward): (&DxProjectConfig, &[OsString])) -> Result<Self> {
+        let tui = config
             .targets
             .tui
             .as_ref()
             .ok_or("Missing [targets.tui] in vmux.toml")?;
+        let mut args = Vec::new();
         if let Some(pkg) = &tui.package {
             args.extend(["-p".into(), OsString::from(pkg)]);
         }
@@ -172,16 +145,22 @@ impl HeadlessServeArgs<'_> {
             args.extend(tui.args.iter().map(OsString::from));
             args.extend(forward.iter().cloned());
         }
-        Ok(())
+        Ok(Self(args))
     }
+}
 
-    fn push_service(&self, args: &mut Vec<OsString>) -> Result<()> {
-        let svc = self
-            .0
+struct ServiceServeArgs(Vec<OsString>);
+
+impl TryFrom<&DxProjectConfig> for ServiceServeArgs {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(config: &DxProjectConfig) -> Result<Self> {
+        let svc = config
             .targets
             .service
             .as_ref()
             .ok_or("Missing [targets.service] in vmux.toml")?;
+        let mut args = Vec::new();
         if let Some(pkg) = &svc.package {
             args.extend(["-p".into(), OsString::from(pkg)]);
         }
@@ -191,7 +170,44 @@ impl HeadlessServeArgs<'_> {
         if !svc.features.is_empty() {
             args.extend(["--features".into(), OsString::from(svc.features.join(","))]);
         }
-        Ok(())
+        Ok(Self(args))
+    }
+}
+
+struct WorkspaceCargoArgs(Vec<OsString>);
+
+impl TryFrom<(&DxProjectConfig, ServePlatform, bool, &[OsString])> for WorkspaceCargoArgs {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (config, platform, release, forward): (&DxProjectConfig, ServePlatform, bool, &[OsString]),
+    ) -> Result<Self> {
+        let mut args = vec![OsString::from("run")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        match platform {
+            ServePlatform::Desktop => args.extend(DesktopServeArgs::try_from((config, release))?.0),
+            ServePlatform::Web => args.extend(WebServeArgs::try_from(config)?.0),
+            ServePlatform::Tui => {
+                args.extend(TuiServeArgs::try_from((config, forward))?.0);
+                return Ok(Self(args));
+            }
+            ServePlatform::Mobile => {
+                let mobile = config
+                    .targets
+                    .mobile
+                    .as_ref()
+                    .ok_or("Missing [targets.mobile] in vmux.toml")?;
+                args.extend(["-p".into(), OsString::from(&mobile.package)]);
+            }
+            ServePlatform::Service => args.extend(ServiceServeArgs::try_from(config)?.0),
+        }
+        if !forward.is_empty() {
+            args.push(OsString::from("--"));
+            args.extend(forward.iter().cloned());
+        }
+        Ok(Self(args))
     }
 }
 
@@ -229,7 +245,7 @@ impl ServePlan {
                     .as_ref()
                     .map(|fe| FrontendPlanner { root, config: fe }.serve_plan())
                     .transpose()?;
-                let args = WorkspaceServeArgs(&config).build(platform, release, forward)?;
+                let args = WorkspaceCargoArgs::try_from((&config, platform, release, forward))?.0;
                 (platform, tailwind, frontend, args)
             }
             ProjectKind::ExternalVmuxApp {

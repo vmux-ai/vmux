@@ -95,7 +95,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        if let Err(error) = super::PlanCheck::sha(&checkout) {
+        if let Err(error) = super::GitSha::try_from(checkout.as_str()) {
             io.fail(entity, error);
             continue;
         }
@@ -160,9 +160,16 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
                 continue;
             }
         };
-        if let Err(error) = super::PlanMut(&mut plan).pull(&payload) {
-            io.fail(entity, error);
-            continue;
+        match super::PullRequestSpec::try_from(&payload) {
+            Ok(spec) => {
+                plan.head = spec.head;
+                plan.supplied_base = spec.supplied_base;
+                plan.base_branch = spec.base_branch;
+            }
+            Err(error) => {
+                io.fail(entity, error);
+                continue;
+            }
         }
         io.request(
             entity,
@@ -208,7 +215,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
             let endpoint = format!(
                 "repos/{}/branches/{}",
                 plan.repository,
-                UrlSegment(&plan.base_branch).encode()
+                UrlSegment(&plan.base_branch)
             );
             io.request(
                 entity,
@@ -245,7 +252,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
             io.fail(entity, "Missing target branch tip");
             continue;
         };
-        if let Err(error) = super::PlanCheck::sha(tip) {
+        if let Err(error) = super::GitSha::try_from(tip) {
             io.fail(entity, error);
             continue;
         }
@@ -350,7 +357,9 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         };
         let trees = trees.lines().collect::<Vec<_>>();
         let equivalent = trees.len() == 2
-            && trees.iter().all(|tree| super::PlanCheck::sha(tree).is_ok())
+            && trees
+                .iter()
+                .all(|tree| super::GitSha::try_from(*tree).is_ok())
             && trees[0] == trees[1];
         if !first.0.status.success()
             || (!second.0.status.success() && (second.0.status.code() != Some(1) || !equivalent))
@@ -441,7 +450,7 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         };
         let result = match (tree, actual, base, head) {
             (Ok(tree), Ok(actual), Ok(base), Ok(head)) => {
-                super::PlanMut(&mut plan).verify_merge(tree, actual, base, head)
+                super::VerifiedMerge::try_from((tree, actual, base, head))
             }
             (Err(error), _, _, _)
             | (_, Err(error), _, _)
@@ -449,7 +458,11 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
             | (_, _, _, Err(error)) => Err(error),
         };
         match result {
-            Ok(()) => *phase = Phase::Presentation,
+            Ok(verified) => {
+                plan.tree = verified.tree;
+                plan.release = verified.release;
+                *phase = Phase::Presentation;
+            }
             Err(error) => io.fail(entity, error),
         }
     }
@@ -470,16 +483,15 @@ type StartRequests<'w, 's> = Query<
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);
 
-impl UrlSegment<'_> {
-    fn encode(self) -> String {
-        let mut output = String::new();
+impl std::fmt::Display for UrlSegment<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for byte in self.0.bytes() {
             if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                output.push(byte as char);
+                write!(formatter, "{}", byte as char)?;
             } else {
-                output.push_str(&format!("%{byte:02X}"));
+                write!(formatter, "%{byte:02X}")?;
             }
         }
-        output
+        Ok(())
     }
 }

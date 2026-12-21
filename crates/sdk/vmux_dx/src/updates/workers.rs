@@ -218,7 +218,7 @@ fn receive_inspect(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(outcome)) => {
                 ok.write(Inspected {
                     entity,
@@ -244,7 +244,7 @@ fn receive_save(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(())) => {
                 ok.write(Saved {
                     entity,
@@ -269,7 +269,7 @@ fn receive_check(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(manifest)) => {
                 ok.write(CheckedManifest {
                     entity,
@@ -295,7 +295,7 @@ fn receive_download(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(verified)) => {
                 ok.write(Downloaded {
                     entity,
@@ -321,7 +321,7 @@ fn receive_publish(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(published)) => {
                 ok.write(PublishedArtifact {
                     entity,
@@ -347,7 +347,7 @@ fn receive_handoff(
     mut failed: MessageWriter<StepFailed>,
 ) {
     for (entity, running) in &running {
-        match super::RunningPoll(running).poll() {
+        match super::RunningOutcome::from(running).0 {
             Some(Ok(code)) => {
                 ok.write(HandedOffProcess {
                     entity,

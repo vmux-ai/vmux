@@ -338,21 +338,23 @@ impl ProfileManifest<'_> {
     }
 }
 
-pub(super) struct InputsOps<'a>(pub(super) &'a Inputs);
+pub(super) struct InputsDigest {
+    pub(super) prefix: String,
+    pub(super) restore_prefix: String,
+}
 
-impl InputsOps<'_> {
-    pub(super) fn digest(
-        &self,
-        settings: &Settings,
-        facts: &CapturedSources,
-        compiler: &str,
-    ) -> Result<(String, String), String> {
+impl TryFrom<(&Inputs, &Settings, &CapturedSources, &str)> for InputsDigest {
+    type Error = String;
+
+    fn try_from(
+        (inputs, settings, facts, compiler): (&Inputs, &Settings, &CapturedSources, &str),
+    ) -> Result<Self, Self::Error> {
         let mut hash = Sha256::new();
         hash.update(compiler);
         hash.update(format!(
             "workspace={}\0target={}\0",
-            self.0.workspace,
-            self.0.target.display()
+            inputs.workspace,
+            inputs.target.display()
         ));
         for name in settings.0.names() {
             let Some(key) = name.to_str() else {
@@ -403,50 +405,50 @@ impl InputsOps<'_> {
         let arch = Arguments::text(&settings.0, "RUNNER_ARCH")?;
         let restore_prefix = format!(
             "vmux-source-v4-{os}-{arch}-{}-{:x}",
-            self.0.partition,
+            inputs.partition,
             compatibility.finalize()
         );
-        Ok((
-            format!("{restore_prefix}-{:x}", hash.finalize()),
+        Ok(Self {
+            prefix: format!("{restore_prefix}-{:x}", hash.finalize()),
             restore_prefix,
-        ))
+        })
     }
 }
 
-pub(super) struct InputsConfig<'a>(pub(super) &'a Inputs);
+impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuration {
+    type Error = String;
 
-impl InputsConfig<'_> {
-    pub(super) fn configuration(
-        &self,
-        settings: &Settings,
-        prefix: String,
-        restore_prefix: String,
-        metadata: &Value,
-        manifest: &[u8],
-    ) -> Result<Configuration, String> {
+    fn try_from(
+        (inputs, settings, digest, metadata, manifest): (
+            &Inputs,
+            &Settings,
+            InputsDigest,
+            &Value,
+            &[u8],
+        ),
+    ) -> Result<Self, Self::Error> {
         let sha = Arguments::text(&settings.0, "GITHUB_SHA")?;
         if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Invalid cache Git identity".into());
         }
         let profiles = ProfileManifest(manifest).profiles()?;
-        let paths = plan::ArtifactPlan::for_target(&self.0.target, metadata, &profiles)?;
-        let snapshot = format!(".vmux/source-cache-{}.json", self.0.partition);
-        let target = self
-            .0
+        let paths = plan::ArtifactPlan::for_target(&inputs.target, metadata, &profiles)?;
+        let snapshot = format!(".vmux/source-cache-{}.json", inputs.partition);
+        let target = inputs
             .target
             .to_str()
             .ok_or("Cargo target must be UTF-8")?
             .into();
-        Ok(Configuration {
-            key: format!("{prefix}-{sha}"),
-            prefix,
-            restore_prefix,
-            artifacts: plan::ArtifactOrder(&paths).into_lines(),
-            paths: format!(".vmux/workspace-cache-{}", self.0.partition),
+        Ok(Self {
+            key: format!("{}-{sha}", digest.prefix),
+            prefix: digest.prefix,
+            restore_prefix: digest.restore_prefix,
+            artifacts: plan::ArtifactOrder::from(&paths).0,
+            paths: format!(".vmux/workspace-cache-{}", inputs.partition),
             receipt: format!("{snapshot}.{}.restore", SourceTimestamp::now().0),
             snapshot,
             target,
-            workspace: self.0.workspace.clone(),
+            workspace: inputs.workspace.clone(),
             save: settings.0.get("VMUX_CACHE_SAVE") == Some(OsStr::new("true")),
         })
     }
@@ -465,17 +467,17 @@ impl super::ContextOps<'_> {
     }
 }
 
-pub(super) struct NullSeparatedPaths<'a>(pub(super) &'a str);
+pub(super) struct NullSeparatedPaths(pub(super) Vec<PathBuf>);
 
-impl NullSeparatedPaths<'_> {
-    pub(super) fn into_vec(self) -> Vec<PathBuf> {
+impl From<&str> for NullSeparatedPaths {
+    fn from(raw: &str) -> Self {
         let mut paths = Vec::new();
-        for name in self.0.split('\0') {
+        for name in raw.split('\0') {
             if !name.is_empty() {
                 paths.push(PathBuf::from(name));
             }
         }
-        paths
+        Self(paths)
     }
 }
 

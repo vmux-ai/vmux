@@ -121,7 +121,7 @@ fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
         }
         if [&request.head, &request.base, &request.tree]
             .iter()
-            .any(|value| super::PlanCheck::sha(value).is_err())
+            .any(|value| super::GitSha::try_from(value.as_str()).is_err())
         {
             io.fail(entity, "Invalid CI checkout identifiers");
             continue;
@@ -237,7 +237,7 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
                 continue;
             }
         };
-        if let Err(error) = super::PlanCheck::sha(&commit) {
+        if let Err(error) = super::GitSha::try_from(commit.as_str()) {
             io.fail(entity, error);
             continue;
         }

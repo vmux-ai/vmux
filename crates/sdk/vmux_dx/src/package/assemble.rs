@@ -89,7 +89,7 @@ fn execute_packager(
         let result = (|| -> crate::Result<Vec<OsString>> {
             let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
             let product = settings.0.product(&checkout.root)?;
-            let mut config = super::ManifestOps(manifest).configuration(&product)?;
+            let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
             config["name"] = crate::project_config::DxProjectConfigOps(&project)
                 .desktop_package()
                 .into();
@@ -307,7 +307,7 @@ fn inspect_desktop(
             .map(|cli| cli.bin.as_str())
             .unwrap_or("vmux")
             .to_owned();
-        for path in super::BundleOps::required_paths(&project, &product) {
+        for path in super::RequiredBundlePaths::from((&project, &product)).0 {
             io.request(
                 entity,
                 Purpose::new(PurposeKind::BundleRequired),

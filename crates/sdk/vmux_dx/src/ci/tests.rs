@@ -285,11 +285,9 @@ fn cancellation_wins_a_late_success_and_reparented_io_is_refused() {
             "{result}"
         );
         let mut query = app.world_mut().query::<(&super::Owner, &super::Flight)>();
-        assert!(
-            query
-                .iter(app.world())
-                .all(|(owner, flight)| owner.0 != entity || !super::io::FlightOps(flight).pending())
-        );
+        assert!(query.iter(app.world()).all(|(owner, flight)| {
+            owner.0 != entity || !flight.0.load(std::sync::atomic::Ordering::Acquire)
+        }));
     }
 }
 

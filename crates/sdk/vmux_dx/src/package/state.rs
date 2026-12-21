@@ -66,67 +66,54 @@ pub(super) enum Phase {
     Done,
 }
 
-pub(super) struct CompilePhaseOps<'a>(pub(super) &'a mut Phase);
+pub(super) struct CompileArguments(pub(super) Option<Vec<String>>);
 
-impl CompilePhaseOps<'_> {
-    pub(super) fn advance_compile(&mut self) {
-        *self.0 = match *self.0 {
-            Phase::Cli => Phase::Vm,
-            Phase::Vm => Phase::Desktop,
-            Phase::Desktop => Phase::ServiceBuild,
-            Phase::ServiceBuild => Phase::Helper,
-            Phase::Helper => Phase::Web,
-            value => value,
-        };
-    }
-
-    pub(super) fn compile_arguments(
-        &mut self,
-        config: &crate::project_config::DxProjectConfig,
-    ) -> Option<Vec<String>> {
+impl From<(Phase, &crate::project_config::DxProjectConfig)> for CompileArguments {
+    fn from((phase, config): (Phase, &crate::project_config::DxProjectConfig)) -> Self {
         let desktop = config.targets.desktop.as_ref();
-        match *self.0 {
+        let args = match phase {
             Phase::Start => {
-                *self.0 = Phase::Cli;
                 if let Some(helper) = desktop.and_then(|d| d.helpers.first()) {
                     if !helper.release_args.is_empty() {
-                        return Some(helper.release_args.clone());
+                        Some(helper.release_args.clone())
+                    } else {
+                        Some(vec![
+                            "build".into(),
+                            "-p".into(),
+                            helper.package.clone(),
+                            "--release".into(),
+                        ])
                     }
-                    return Some(vec![
+                } else {
+                    let cli_pkg = config
+                        .targets
+                        .cli
+                        .as_ref()
+                        .map(|cli| cli.package.clone())
+                        .unwrap_or_else(|| config.project.name.clone());
+                    Some(vec![
+                        "build".into(),
+                        "-p".into(),
+                        cli_pkg,
+                        "--no-default-features".into(),
+                        "--features".into(),
+                        "runtime".into(),
+                        "--release".into(),
+                    ])
+                }
+            }
+            Phase::Vm => desktop.and_then(|d| d.helpers.get(1)).map(|helper| {
+                if !helper.release_args.is_empty() {
+                    helper.release_args.clone()
+                } else {
+                    vec![
                         "build".into(),
                         "-p".into(),
                         helper.package.clone(),
                         "--release".into(),
-                    ]);
+                    ]
                 }
-                let cli_pkg = config
-                    .targets
-                    .cli
-                    .as_ref()
-                    .map(|cli| cli.package.clone())
-                    .unwrap_or_else(|| config.project.name.clone());
-                Some(vec![
-                    "build".into(),
-                    "-p".into(),
-                    cli_pkg,
-                    "--no-default-features".into(),
-                    "--features".into(),
-                    "runtime".into(),
-                    "--release".into(),
-                ])
-            }
-            Phase::Vm => {
-                let helper = desktop.and_then(|d| d.helpers.get(1))?;
-                if !helper.release_args.is_empty() {
-                    return Some(helper.release_args.clone());
-                }
-                Some(vec![
-                    "build".into(),
-                    "-p".into(),
-                    helper.package.clone(),
-                    "--release".into(),
-                ])
-            }
+            }),
             Phase::Desktop => Some(vec![
                 "build".into(),
                 "-p".into(),
@@ -135,31 +122,34 @@ impl CompilePhaseOps<'_> {
                     .into(),
                 "--release".into(),
             ]),
-            Phase::ServiceBuild => {
-                let service = desktop.and_then(|d| d.service_daemon.as_ref())?;
-                let mut args = vec![
-                    "build".into(),
-                    "-p".into(),
-                    service.package.clone(),
-                    "--bin".into(),
-                    service.bin.clone(),
-                    "--release".into(),
-                ];
-                if let Some(features) = &service.features {
-                    args.extend(["--features".into(), features.clone()]);
-                }
-                Some(args)
-            }
-            Phase::Helper => {
-                let cef = crate::project_config::DxProjectConfigOps(config).cef()?;
-                let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
-                if let Some(profile) = &cef.helper_release_profile {
-                    args.extend(["--profile".into(), profile.clone()]);
-                }
-                Some(args)
-            }
+            Phase::ServiceBuild => desktop
+                .and_then(|d| d.service_daemon.as_ref())
+                .map(|service| {
+                    let mut args = vec![
+                        "build".into(),
+                        "-p".into(),
+                        service.package.clone(),
+                        "--bin".into(),
+                        service.bin.clone(),
+                        "--release".into(),
+                    ];
+                    if let Some(features) = &service.features {
+                        args.extend(["--features".into(), features.clone()]);
+                    }
+                    args
+                }),
+            Phase::Helper => crate::project_config::DxProjectConfigOps(config)
+                .cef()
+                .map(|cef| {
+                    let mut args = vec!["build".into(), "-p".into(), cef.helper_package.clone()];
+                    if let Some(profile) = &cef.helper_release_profile {
+                        args.extend(["--profile".into(), profile.clone()]);
+                    }
+                    args
+                }),
             _ => None,
-        }
+        };
+        Self(args)
     }
 }
 

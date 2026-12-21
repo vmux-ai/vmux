@@ -142,13 +142,17 @@ impl CockpitLeaderDispatch<'_> {
     ) -> Option<CockpitDecided> {
         match input {
             CockpitInput::Left => {
-                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), -1);
+                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), -1)).0;
             }
             CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
-                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), 1);
+                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), 1)).0;
             }
             CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-            CockpitInput::ToggleSidebar => super::CockpitLayoutMut(layout).toggle_sidebar(focus),
+            CockpitInput::ToggleSidebar => {
+                let toggled = super::ToggledSidebar::from((*layout, *focus));
+                *layout = toggled.layout;
+                *focus = toggled.focus;
+            }
             CockpitInput::ConfirmNo => *profile = super::CockpitProfileOps(*profile).next(),
             CockpitInput::Profile => *profile = super::CockpitProfileOps(*profile).prev(),
             CockpitInput::FocusSpaces if !self.items.is_empty() => {
@@ -201,7 +205,11 @@ impl CockpitDirectDispatch<'_> {
             CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
             CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
             CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
-            CockpitInput::ToggleSidebar => super::CockpitLayoutMut(layout).toggle_sidebar(focus),
+            CockpitInput::ToggleSidebar => {
+                let toggled = super::ToggledSidebar::from((*layout, *focus));
+                *layout = toggled.layout;
+                *focus = toggled.focus;
+            }
             CockpitInput::FocusSpaces if !self.items.is_empty() => {
                 layout.sidebar_open = true;
                 focus.0 = CockpitPanel::Spaces;
@@ -209,7 +217,7 @@ impl CockpitDirectDispatch<'_> {
             CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
             CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
             CockpitInput::Tab | CockpitInput::NextPane => {
-                super::CockpitLayoutMut(layout).cycle_pane(focus, !self.items.is_empty(), 1);
+                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), 1)).0;
             }
             CockpitInput::Enter => {
                 if focus.0 == CockpitPanel::Themes {
