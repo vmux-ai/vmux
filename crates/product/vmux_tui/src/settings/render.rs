@@ -37,9 +37,11 @@ impl SettingsCanvas<'_> {
         };
         hits.settings_modal_rect = Some(modal_rect);
         let inner_w = usize::from(box_w.saturating_sub(2));
-        let side_w = (inner_w >= 52)
-            .then(|| (inner_w * 26 / 100).clamp(16, 22))
-            .unwrap_or(0);
+        let side_w = if inner_w >= 52 {
+            (inner_w * 26 / 100).clamp(16, 22)
+        } else {
+            0
+        };
         let field_w = inner_w.saturating_sub(if side_w > 0 { side_w + 1 } else { 0 });
         hits.settings_split_x = modal_rect.x + 1 + side_w as u16;
         let body_h = usize::from(box_h.saturating_sub(4)).max(1);
