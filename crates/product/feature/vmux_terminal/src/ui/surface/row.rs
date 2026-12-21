@@ -5,7 +5,7 @@ use regex::RegexBuilder;
 use vmux_api::terminal::CursorStyle;
 use vmux_ui::hooks::send;
 
-use super::Viewport;
+use super::RowSelection;
 use crate::event::{TermCursor, TermLinkOpenRequest, TermSelectionRange, TermSpan};
 use crate::render_model::TermSpanPresentation;
 use crate::ui::state::TerminalRowState;
@@ -20,7 +20,13 @@ pub(super) fn TerminalRow(
     cursor_style: CursorStyle,
 ) -> Element {
     let line = &row.line;
-    let selected_cols = Viewport::row_selection_cols(&selection(), doc_row, history, cols());
+    let selected_cols = RowSelection {
+        range: selection(),
+        doc_row,
+        history,
+        total_cols: cols(),
+    }
+    .cols();
 
     rsx! {
         div {
@@ -88,9 +94,15 @@ fn TermSpanView(
     let classes = &presentation.classes;
     let style = &presentation.style;
 
+    let end_col = if span.grid_cols > 0 {
+        span.col + span.grid_cols
+    } else {
+        span.col + span.text.chars().count() as u16
+    };
     if let Some(cursor) = cursor
         && cursor.visible
-        && Viewport::span_contains_col(span, cursor.col)
+        && cursor.col >= span.col
+        && cursor.col < end_col
     {
         let (start, end) = super::SpanCursorRange(span).range(cursor.col);
         let chars = span.text.chars().collect::<Vec<_>>();

@@ -16,59 +16,10 @@ use vmux_ui::i18n::translate;
 use vmux_ui::matrix_rain::MatrixRain;
 use vmux_ui::prompt_ghost::PromptGhost;
 
-use super::Viewport;
 use super::row::{TerminalExcerpt, TerminalRow};
+use super::{ContainerLocator, MouseInput, TerminalTitle, ThemeStyle, Viewport, ViewportScroll};
 use crate::event::{TermCursor, TermSelectionRange, TermThemeEvent};
 use crate::ui::state::{TerminalRowState, TerminalState};
-
-pub(super) struct ThemeStyle(pub(super) TermThemeEvent);
-
-impl ThemeStyle {
-    pub(super) fn css(&self) -> String {
-        let t = &self.0;
-        let mut s = if t.follow_app_theme {
-            "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);".to_string()
-        } else {
-            let [fr, fg, fb] = t.foreground.components();
-            let [br, bg, bb] = t.background.components();
-            let [cr, cg, cb] = t.cursor.components();
-            format!(
-                "--term-fg:rgb({fr},{fg},{fb});--term-bg:rgb({br},{bg},{bb});--term-cursor:rgb({cr},{cg},{cb});"
-            )
-        };
-        for (i, color) in t.ansi.iter().enumerate() {
-            let [r, g, b] = color.components();
-            s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
-        }
-        if !t.font_family.is_empty() {
-            let escaped = Self::escape_css_string(&t.font_family);
-            if !escaped.is_empty() {
-                s.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
-            }
-        }
-        if t.font_size > 0.0 {
-            s.push_str(&format!("font-size:{}px;", t.font_size));
-        }
-        if t.line_height > 0.0 {
-            s.push_str(&format!("line-height:{};", t.line_height));
-        }
-        s
-    }
-
-    fn escape_css_string(value: &str) -> String {
-        let mut out = String::with_capacity(value.len());
-        for ch in value.chars() {
-            if ch.is_control() {
-                continue;
-            }
-            if ch == '\\' || ch == '"' {
-                out.push('\\');
-            }
-            out.push(ch);
-        }
-        out
-    }
-}
 
 #[component]
 pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Element {
@@ -106,7 +57,10 @@ pub fn Page() -> Element {
     });
 
     let theme: Option<TermThemeEvent> = (terminal.theme)();
-    let theme_style = Viewport::theme_style(theme.clone());
+    let theme_style = theme
+        .clone()
+        .map(|theme| ThemeStyle(theme).css())
+        .unwrap_or_default();
     let cursor_style = theme
         .as_ref()
         .map(|t| t.cursor_style)
@@ -119,7 +73,12 @@ pub fn Page() -> Element {
     } else {
         "overflow-auto"
     };
-    let _ = Viewport::localized_terminal_title(&(terminal.raw_title)());
+    let _ = TerminalTitle((terminal.raw_title)()).localized();
+    let locator = ContainerLocator {
+        container,
+        theme: terminal.theme,
+        viewport,
+    };
 
     rsx! {
         ViewportSizing { viewport, padding }
@@ -133,7 +92,7 @@ pub fn Page() -> Element {
             style: "{theme_style}{cell_style}",
             onmounted: move |e: Event<MountedData>| async move {
                 container.set(Some(e.data()));
-                Viewport::locate_container(container, terminal.theme, viewport);
+                locator.locate();
                 if let Err(error) = e.data().set_focus(true).await {
                     tracing::warn!("focusing the terminal failed: {error:?}");
                 }
@@ -142,9 +101,11 @@ pub fn Page() -> Element {
                 if let Ok(size) = event.get_border_box_size() {
                     viewport.write().container_resized((size.width, size.height), padding);
                 }
-                Viewport::locate_container(container, terminal.theme, viewport);
+                locator.locate();
             },
-            onmousedown: move |e: Event<MouseData>| viewport().handle_mouse_button(&e, padding, true),
+            onmousedown: move |e: Event<MouseData>| {
+                MouseInput { viewport: viewport(), padding }.button(&e, true);
+            },
             onkeydown: move |e: Event<KeyboardData>| {
                 if keys.command(&e).is_some() {
                     keys.on_keydown(&e, |_| false);
@@ -182,22 +143,23 @@ pub fn Page() -> Element {
                 }
                 keys.on_keydown(&e, |_| false);
             },
-            onmouseup: move |e: Event<MouseData>| viewport().handle_mouse_button(&e, padding, false),
+            onmouseup: move |e: Event<MouseData>| {
+                MouseInput { viewport: viewport(), padding }.button(&e, false);
+            },
             onmousemove: move |e: Event<MouseData>| {
-                viewport().handle_mouse_move(&e, padding, &mut last_mouse_cell);
+                MouseInput { viewport: viewport(), padding }.motion(&e, &mut last_mouse_cell);
             },
             oncontextmenu: move |e: Event<MouseData>| e.prevent_default(),
             onwheel: move |e: Event<WheelData>| {
                 if (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)() {
                     e.prevent_default();
-                    viewport().handle_wheel(&e, padding, &mut wheel_accum);
+                    ViewportScroll { viewport: viewport(), padding }.wheel(&e, &mut wheel_accum);
                 }
             },
             onscroll: move |e: Event<ScrollData>| {
                 if !((terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)()) {
-                    viewport().handle_scroll(
+                    ViewportScroll { viewport: viewport(), padding }.scroll(
                         &e,
-                        padding,
                         (terminal.total_rows)(),
                         (terminal.first_row)(),
                         terminal.rows.read().len() as u32,

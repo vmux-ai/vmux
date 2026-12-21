@@ -2,38 +2,38 @@
 
 #[cfg(feature = "approvals")]
 pub use approval::{ApprovalPlugin, Grant, Grants, Remember, ScopeRequest, Scoped};
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 pub use host::AcpPlugin;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 pub use service::AcpServicePlugin;
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 pub use session::AcpSessionId;
-#[cfg(all(host, any(feature = "app", feature = "service")))]
+#[cfg(all(any(feature = "app", feature = "service"), not(target_os = "ios")))]
 pub use settings::{AcpAgentConfig, AgentSettings, AgentSettingsPlugin};
 
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 mod acp;
 #[cfg(feature = "approvals")]
 pub mod approval;
-#[cfg(all(host, any(feature = "app", feature = "service")))]
+#[cfg(all(any(feature = "app", feature = "service"), not(target_os = "ios")))]
 mod driver;
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 mod host;
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 mod policy;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 mod remote;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 mod remote_broker;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 mod remote_media;
-#[cfg(all(host, feature = "service"))]
+#[cfg(all(feature = "service", not(target_os = "ios")))]
 mod service;
-#[cfg(all(host, feature = "app"))]
+#[cfg(all(feature = "app", not(target_os = "ios")))]
 mod session;
-#[cfg(all(host, any(feature = "app", feature = "service")))]
+#[cfg(all(any(feature = "app", feature = "service"), not(target_os = "ios")))]
 pub mod settings;
