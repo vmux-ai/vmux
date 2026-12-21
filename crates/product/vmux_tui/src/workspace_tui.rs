@@ -4,8 +4,7 @@ pub use contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiUiState, EDITOR_PAGE_URL,
     EditorMode, EditorTuiInitRequest, EditorTuiUiState, FILE_PAGE_PREFIX, KNOWLEDGE_PAGE_URL,
     KnowledgeTuiInitRequest, KnowledgeTuiUiState, TASKS_PAGE_URL, TasksTuiInitRequest,
-    TasksTuiUiState, WORKFLOWS_PAGE_URL, WORKSPACE_PAGE_PERMISSIONS, WorkflowsTuiInitRequest,
-    WorkflowsTuiUiState,
+    TasksTuiUiState, WORKFLOWS_PAGE_URL, WorkflowsTuiInitRequest, WorkflowsTuiUiState,
 };
 
 pub mod containers;

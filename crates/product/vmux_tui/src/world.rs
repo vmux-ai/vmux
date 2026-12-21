@@ -4,7 +4,6 @@ use bevy::asset::AssetPlugin;
 use bevy::input::InputPlugin as BevyInputPlugin;
 use bevy::prelude::*;
 use bevy::window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
-use bevy_cef::prelude::{Browsers, WebviewCommittedNavigationEvent, WebviewLoadingStateEvent};
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_app::VmuxPlugin;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation, ReadCommandRequests};
@@ -17,7 +16,7 @@ use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{
     Active, PageNavigation, PageOpenError, PageOpenHandled, PageOpenId, PageOpenRequest,
-    PageOpenSet, PageOpenTarget, PageOpenTask,
+    PageOpenSet, PageOpenTarget, PageOpenTask, UiState,
 };
 use vmux_layout::pane::{CloseRequest as PaneCloseRequest, Pane};
 use vmux_layout::presentation::Retiring;
@@ -32,7 +31,7 @@ use vmux_layout::tab::{
     ChooseTreeRequest, CloseRequest as TabCloseRequest, FindWindowRequest, RenameTabPromptRequest,
     Tab,
 };
-use vmux_layout::{LayoutCef, LayoutRestoreRequest, LayoutStartupSet};
+use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
@@ -101,7 +100,6 @@ impl Plugin for TuiRuntimePlugin {
                     .runtime(true)
                     .setting(true)
                     .command(true)
-                    .history(true)
                     .layout(true)
                     .layout_runtime(true)
                     .space(true)
@@ -114,9 +112,6 @@ impl Plugin for TuiRuntimePlugin {
                 TerminalPlugin,
                 vmux_input::InputPlugin,
             ))
-            .insert_non_send(Browsers::default())
-            .add_message::<WebviewCommittedNavigationEvent>()
-            .add_message::<WebviewLoadingStateEvent>()
             .add_message::<PageOpenRequest>()
             .add_message::<TuiQuitRequest>()
             .add_message::<TuiOpenSettingsRequest>()
@@ -326,7 +321,7 @@ type FinishedPageOpens = (
 type PendingHeadlessSurfaces = (
     Without<SurfaceReadySent>,
     Or<(
-        With<LayoutCef>,
+        With<UiState<LayoutUiState>>,
         With<Terminal>,
         With<Spaces>,
         With<Settings>,

@@ -21,7 +21,6 @@ framework = [
 runtime = [
     "framework",
     "dep:bevy",
-    "dep:bevy_cef",
     "dep:dioxus",
     "dep:rkyv",
     "dep:tokio",
@@ -67,7 +66,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 bevy = { workspace = true, optional = true }
 bevy_app = { workspace = true, optional = true }
-bevy_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 dioxus = { version = "=0.7.9", default-features = false, features = ["minimal"], optional = true }
 rkyv = { workspace = true, optional = true }
@@ -82,7 +80,6 @@ vmux_app = { version = "=0.0.35", path = "../vmux_app", features = [
     "runtime",
     "setting",
     "command",
-    "history",
     "layout",
     "layout-runtime",
     "space",

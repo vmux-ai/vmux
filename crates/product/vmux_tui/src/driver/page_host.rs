@@ -1,113 +1,34 @@
+use std::collections::HashSet;
 use std::env;
 use std::path::PathBuf;
-use vmux_ecs::cli::CliInvocationOps;
 
-use bevy_app::{App, AppExit};
-use vmux_api::{BinEvent, PageReady};
-use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
-use vmux_git::event::{
-    GitAmendRequest, GitBranchCollectionSelectRequest, GitBranchDiffSelectRequest,
-    GitBranchDraftRequest, GitBranchFileSelectRequest, GitBranchFilesNextRequest,
-    GitBranchFilesRetryRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
-    GitBranchSelectRequest, GitBranchSubmitRequest, GitCatalogNextRequest,
-    GitCheckoutCommitRequest, GitCherryPickRequest, GitCommitDraftRequest, GitCommitRequest,
-    GitCommitSelectRequest, GitCommitSubmitRequest, GitConfigEditRequest, GitCreateBranchRequest,
-    GitDeleteBranchRequest, GitDiffNextRequest, GitDiffRetryRequest, GitDiffRevealRequest,
-    GitDiffSeekRequest, GitDirectoryActivateRequest, GitDirectoryAscendRequest,
-    GitDirectoryDescendRequest, GitDirectoryNextRequest, GitDirectoryOpenRequest,
-    GitDirectoryParentRequest, GitDirectoryPreviousRequest, GitDirectorySelectRequest,
-    GitDirectoryToggleHiddenRequest, GitDiscardFileRequest, GitDiscardRequest,
-    GitFastForwardRequest, GitFetchRequest, GitFileSelectRequest, GitHunkRequest, GitKeyRequest,
-    GitMergeRequest, GitPanelSelectRequest, GitPullRequest, GitPushRequest, GitRebaseRequest,
-    GitRepositoryRequest, GitRevertRequest, GitShortcutHelpRequest, GitStageAllRequest,
-    GitStageRequest, GitStashDropRequest, GitStashPopRequest, GitStashPushRequest,
-    GitStashSelectRequest, GitUnstageRequest, GitUpdateCheckRequest, RepositorySummaryRequest,
-    RepositorySummaryUiState,
-};
-use vmux_git::state::{GitPanel, GitUiState};
+use bevy_app::{App, AppExit, Plugin};
+use bevy_ecs::prelude::{ChildOf, Entity, With};
+use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+use vmux_ecs::cli::{CliInvocation, CliInvocationOps, CliResult};
+use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
+use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
+use vmux_git::event::GitRepositoryRequest;
+use vmux_git::state::GitPanel;
 use vmux_git::{GitTuiPlugin, GitUrl};
-use vmux_tui_dom::{TerminalOptions, TuiPage, TuiPageRegistration, TuiPlugin, TuiRunner};
+use vmux_tui_dom::{
+    TerminalOptions, TuiPage, TuiPageMatcher, TuiPageRegistration, TuiPlugin, TuiRunner,
+};
 
 use crate::service::ServiceBridgePlugin;
-use crate::start_tui::{
-    SESSIONS_PAGE_URL, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
-};
+use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
+use crate::workspace_tui::containers::ContainersTuiPlugin;
+use crate::workspace_tui::editor::EditorTuiPlugin;
+use crate::workspace_tui::knowledge::KnowledgeTuiPlugin;
+use crate::workspace_tui::tasks::TasksTuiPlugin;
+use crate::workspace_tui::workflows::WorkflowsTuiPlugin;
 use crate::workspace_tui::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, EDITOR_PAGE_URL, EditorTuiInitRequest,
     FILE_PAGE_PREFIX, KNOWLEDGE_PAGE_URL, KnowledgeTuiInitRequest, TASKS_PAGE_URL,
-    TasksTuiInitRequest, WORKFLOWS_PAGE_URL, WORKSPACE_PAGE_PERMISSIONS, WorkflowsTuiInitRequest,
-    WorkspacePagesTuiPlugin,
+    TasksTuiInitRequest, WORKFLOWS_PAGE_URL, WorkflowsTuiInitRequest,
 };
 
-const GIT_PERMISSIONS: &[&str] = &[
-    PageReady::PERMISSION,
-    GitUiState::PERMISSION,
-    RepositorySummaryUiState::PERMISSION,
-    RepositorySummaryRequest::PERMISSION,
-    vmux_api::page_location::PageLocationRequest::PERMISSION,
-    vmux_api::page_location::PageLocationUiState::PERMISSION,
-    vmux_api::address::PageAddressPublish::PERMISSION,
-    vmux_api::address::PageAddressRequest::PERMISSION,
-    vmux_api::address::PageAddressUiState::PERMISSION,
-    GitKeyRequest::PERMISSION,
-    GitPanelSelectRequest::PERMISSION,
-    GitShortcutHelpRequest::PERMISSION,
-    GitFileSelectRequest::PERMISSION,
-    GitBranchFileSelectRequest::PERMISSION,
-    GitBranchFilesNextRequest::PERMISSION,
-    GitBranchFilesRetryRequest::PERMISSION,
-    GitCatalogNextRequest::PERMISSION,
-    GitDiffRevealRequest::PERMISSION,
-    GitDiffNextRequest::PERMISSION,
-    GitDiffSeekRequest::PERMISSION,
-    GitDiffRetryRequest::PERMISSION,
-    GitBranchCollectionSelectRequest::PERMISSION,
-    GitBranchSelectRequest::PERMISSION,
-    GitBranchDiffSelectRequest::PERMISSION,
-    GitCommitSelectRequest::PERMISSION,
-    GitStashSelectRequest::PERMISSION,
-    GitDiscardFileRequest::PERMISSION,
-    GitBranchPromptOpenRequest::PERMISSION,
-    GitBranchPromptCloseRequest::PERMISSION,
-    GitBranchDraftRequest::PERMISSION,
-    GitBranchSubmitRequest::PERMISSION,
-    GitCommitDraftRequest::PERMISSION,
-    GitCommitSubmitRequest::PERMISSION,
-    GitRepositoryRequest::PERMISSION,
-    GitConfigEditRequest::PERMISSION,
-    GitUpdateCheckRequest::PERMISSION,
-    GitDirectoryOpenRequest::PERMISSION,
-    GitDirectorySelectRequest::PERMISSION,
-    GitDirectoryNextRequest::PERMISSION,
-    GitDirectoryPreviousRequest::PERMISSION,
-    GitDirectoryAscendRequest::PERMISSION,
-    GitDirectoryDescendRequest::PERMISSION,
-    GitDirectoryActivateRequest::PERMISSION,
-    GitDirectoryParentRequest::PERMISSION,
-    GitDirectoryToggleHiddenRequest::PERMISSION,
-    GitStageRequest::PERMISSION,
-    GitUnstageRequest::PERMISSION,
-    GitDiscardRequest::PERMISSION,
-    GitFetchRequest::PERMISSION,
-    GitPullRequest::PERMISSION,
-    GitStageAllRequest::PERMISSION,
-    GitCommitRequest::PERMISSION,
-    GitPushRequest::PERMISSION,
-    GitHunkRequest::PERMISSION,
-    GitAmendRequest::PERMISSION,
-    GitCheckoutCommitRequest::PERMISSION,
-    GitCherryPickRequest::PERMISSION,
-    GitCreateBranchRequest::PERMISSION,
-    GitDeleteBranchRequest::PERMISSION,
-    GitFastForwardRequest::PERMISSION,
-    GitMergeRequest::PERMISSION,
-    GitRebaseRequest::PERMISSION,
-    GitRevertRequest::PERMISSION,
-    GitStashDropRequest::PERMISSION,
-    GitStashPopRequest::PERMISSION,
-    GitStashPushRequest::PERMISSION,
-];
+type InstalledPagePlugin = (Vec<TuiPageRegistration>, Vec<&'static [&'static str]>);
 
 pub(crate) struct TuiPageHostRunner;
 
@@ -193,19 +114,34 @@ impl TuiPageHostRunner {
         url: &str,
         start_init: Option<StartInitRequest>,
         with_service: bool,
-    ) -> Result<bevy_ecs::prelude::Entity, String> {
-        app.add_plugins((GitTuiPlugin, StartTuiPlugin, WorkspacePagesTuiPlugin));
+    ) -> Result<Entity, String> {
+        let mut catalog = Vec::new();
+        self.install_page_plugin(app, GitTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, StartTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, EditorTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, KnowledgeTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, TasksTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, WorkflowsTuiPlugin, &mut catalog);
+        self.install_page_plugin(app, ContainersTuiPlugin, &mut catalog);
 
-        let registrations: Vec<TuiPageRegistration> = {
-            let world = app.world_mut();
-            let mut query = world.query::<&TuiPageRegistration>();
-            query.iter(world).copied().collect()
-        };
-        let Some(registration) = registrations
-            .iter()
-            .find(|entry| vmux_tui_dom::TuiPageMatcher(entry).answers_for(url))
-        else {
-            let supported: Vec<&str> = registrations.iter().map(|entry| entry.url).collect();
+        let matched = catalog.iter().find_map(|(registrations, permissions)| {
+            registrations
+                .iter()
+                .find(|entry| TuiPageMatcher(entry).answers_for(url))
+                .copied()
+                .map(|registration| {
+                    (
+                        registration,
+                        registrations.as_slice(),
+                        permissions.as_slice(),
+                    )
+                })
+        });
+        let Some((registration, siblings, registered_permissions)) = matched else {
+            let supported: Vec<&str> = catalog
+                .iter()
+                .flat_map(|(registrations, _)| registrations.iter().map(|entry| entry.url))
+                .collect();
             return Err(format!(
                 "unsupported TUI page URL `{url}` (supported: {})",
                 supported.join(", ")
@@ -217,19 +153,39 @@ impl TuiPageHostRunner {
             app.add_plugins(ServiceBridgePlugin::default());
         }
 
-        let (title, permissions) = if is_start {
-            ("Start", START_PERMISSIONS)
-        } else if let Some(workspace_title) = self.workspace_page_title(url) {
-            (workspace_title, WORKSPACE_PAGE_PERMISSIONS)
-        } else {
-            ("Git", GIT_PERMISSIONS)
-        };
-        let mut surface = UiSurface::new(registration.url, title, permissions).owning_subtree();
+        let manifest_page = self.manifest_page(app, siblings);
+        let title = manifest_page
+            .as_ref()
+            .map(|page| page.title.clone())
+            .or_else(|| is_start.then(|| "Start".to_string()))
+            .or_else(|| self.workspace_page_title(url).map(str::to_string))
+            .unwrap_or_else(|| "Page".to_string());
+        let derived_permissions = self.scoped_permissions(
+            registered_permissions,
+            manifest_page
+                .as_ref()
+                .map(|page| page.permissions.as_slice()),
+        );
+
+        let mut surface = UiSurface::new(registration.url, title, &[PageReady::PERMISSION]);
+        if registration.owns_subtree {
+            surface = surface.owning_subtree();
+        }
         surface.metadata.url = url.to_string();
         let page = app
             .world_mut()
             .spawn((surface, PagePresented, TuiPage::new(registration.component)))
             .id();
+        for permissions in derived_permissions {
+            app.world_mut().spawn((
+                ChildOf(page),
+                UiEventPermissions {
+                    url: registration.url,
+                    owns_subtree: registration.owns_subtree,
+                    permissions,
+                },
+            ));
+        }
 
         let cwd = env::current_dir()
             .map(|path| path.to_string_lossy().into_owned())
@@ -254,6 +210,79 @@ impl TuiPageHostRunner {
         Ok(page)
     }
 
+    fn install_page_plugin<P: Plugin>(
+        &self,
+        app: &mut App,
+        plugin: P,
+        catalog: &mut Vec<InstalledPagePlugin>,
+    ) {
+        let perm_start = app
+            .world()
+            .get_resource::<RegisteredUiPermissions>()
+            .map_or(0, |registered| registered.0.len());
+        let existing: HashSet<Entity> = {
+            let world = app.world_mut();
+            let mut query = world.query_filtered::<Entity, With<TuiPageRegistration>>();
+            query.iter(world).collect()
+        };
+        app.add_plugins(plugin);
+        let permissions = app
+            .world()
+            .get_resource::<RegisteredUiPermissions>()
+            .map(|registered| registered.0[perm_start..].to_vec())
+            .unwrap_or_default();
+        let registrations: Vec<TuiPageRegistration> = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &TuiPageRegistration)>();
+            query
+                .iter(world)
+                .filter(|(entity, _)| !existing.contains(entity))
+                .map(|(_, registration)| *registration)
+                .collect()
+        };
+        catalog.push((registrations, permissions));
+    }
+
+    fn manifest_page(
+        &self,
+        app: &mut App,
+        siblings: &[TuiPageRegistration],
+    ) -> Option<ManifestPage> {
+        let world = app.world_mut();
+        let mut query = world.query::<&FeatureManifest>();
+        for manifest in query.iter(world) {
+            for page in &manifest.pages {
+                if siblings
+                    .iter()
+                    .any(|registration| registration.url == page.url)
+                {
+                    return Some(page.clone());
+                }
+            }
+        }
+        None
+    }
+
+    fn scoped_permissions(
+        &self,
+        registered: &[&'static [&'static str]],
+        manifest_permissions: Option<&[String]>,
+    ) -> Vec<&'static [&'static str]> {
+        let Some(allowed) = manifest_permissions else {
+            return registered.to_vec();
+        };
+        registered
+            .iter()
+            .copied()
+            .filter(|slice| {
+                !slice.is_empty()
+                    && slice
+                        .iter()
+                        .all(|permission| allowed.iter().any(|entry| entry == permission))
+            })
+            .collect()
+    }
+
     fn workspace_page_title(&self, url: &str) -> Option<&'static str> {
         if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
             Some("Editor")
@@ -270,13 +299,7 @@ impl TuiPageHostRunner {
         }
     }
 
-    fn dispatch_workspace_init(
-        &self,
-        app: &mut App,
-        page: bevy_ecs::prelude::Entity,
-        url: &str,
-        cwd: String,
-    ) -> bool {
+    fn dispatch_workspace_init(&self, app: &mut App, page: Entity, url: &str, cwd: String) -> bool {
         if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
             let (workspace, file) = if let Some(raw) = url.strip_prefix(FILE_PAGE_PREFIX) {
                 let path = PathBuf::from(raw);
@@ -446,5 +469,96 @@ mod tests {
         assert!(output.contains("prompt: Fix failing tests"));
         assert!(output.contains("vmux tui start"));
         assert!(!output.trim_start().starts_with('{'));
+    }
+
+    #[test]
+    fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest() {
+        let mut app = App::new();
+        app.add_plugins(TuiPlugin::headless(100, 30));
+        let url = "git:///tmp/repo";
+        let page = TuiPageHostRunner
+            .configure_page(&mut app, url, None, false)
+            .expect("git route should configure");
+
+        let title = app
+            .world()
+            .get::<vmux_ecs::PageMetadata>(page)
+            .expect("page metadata")
+            .title
+            .clone();
+        assert_eq!(title, "Git");
+
+        let permissions: Vec<UiEventPermissions> = {
+            let world = app.world_mut();
+            let mut query = world.query::<&UiEventPermissions>();
+            query.iter(world).copied().collect()
+        };
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+            &permissions,
+            url,
+            vmux_git::state::GitUiState::PERMISSION
+        ));
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+            &permissions,
+            url,
+            vmux_git::event::GitStageRequest::PERMISSION
+        ));
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+            &permissions,
+            url,
+            vmux_git::event::RepositorySummaryRequest::PERMISSION
+        ));
+        assert!(
+            !vmux_api::page::UiPermissionCheck::allows_page(
+                &permissions,
+                url,
+                vmux_git::event::FileGitBranchesRequest::PERMISSION
+            ),
+            "git:// must not receive editor-only permissions excluded from git feature.ron"
+        );
+        assert!(
+            !vmux_api::page::UiPermissionCheck::allows_page(
+                &permissions,
+                url,
+                StartInitRequest::PERMISSION
+            ),
+            "git:// must not receive Start page permissions"
+        );
+    }
+
+    #[test]
+    fn workspace_route_scopes_permissions_to_its_own_plugin() {
+        let mut app = App::new();
+        app.add_plugins(TuiPlugin::headless(100, 30));
+        TuiPageHostRunner
+            .configure_page(&mut app, EDITOR_PAGE_URL, None, false)
+            .expect("editor route should configure");
+
+        let permissions: Vec<UiEventPermissions> = {
+            let world = app.world_mut();
+            let mut query = world.query::<&UiEventPermissions>();
+            query.iter(world).copied().collect()
+        };
+        assert!(vmux_api::page::UiPermissionCheck::allows_page(
+            &permissions,
+            EDITOR_PAGE_URL,
+            crate::workspace_tui::contract::EditorTuiKeyRequest::PERMISSION
+        ));
+        assert!(
+            !vmux_api::page::UiPermissionCheck::allows_page(
+                &permissions,
+                EDITOR_PAGE_URL,
+                crate::workspace_tui::contract::ContainersTuiKeyRequest::PERMISSION
+            ),
+            "editor page must not receive sibling workspace page permissions"
+        );
+        assert!(
+            !vmux_api::page::UiPermissionCheck::allows_page(
+                &permissions,
+                EDITOR_PAGE_URL,
+                vmux_git::event::GitStageRequest::PERMISSION
+            ),
+            "editor page must not receive git permissions"
+        );
     }
 }

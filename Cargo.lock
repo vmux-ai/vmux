@@ -12005,7 +12005,6 @@ dependencies = [
  "vmux_acp",
  "vmux_api",
  "vmux_app",
- "vmux_cef",
  "vmux_command",
  "vmux_ecs",
  "vmux_feature",
