@@ -1,40 +1,34 @@
 use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::Waker;
 use std::thread;
-use std::time::{Duration, SystemTime};
-
-use bevy_ecs::prelude::Local;
-use bevy_ecs::system::SystemParam;
+use std::time::SystemTime;
 
 use crate::WorkflowStatus;
 use crate::platform::{Host, WorkflowPlatform};
-
-const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
 pub(super) type RunStepSpec = (String, String, Option<PathBuf>, Vec<(String, String)>, bool);
 
 pub(super) type RunJobSpec = (String, Vec<String>, u32, Vec<RunStepSpec>);
 
-pub(super) enum RunSignal {
+pub(crate) enum RunSignal {
     JobStatus(String, WorkflowStatus),
     StepStatus(String, usize, WorkflowStatus, Option<u64>),
     Log(String),
     Finished(WorkflowStatus),
 }
 
-#[derive(SystemParam)]
-pub(super) struct WorkflowRunner<'s> {
-    _scope: Local<'s, ()>,
+pub(super) struct StageExecutor {
+    root: PathBuf,
+    cancel: Arc<AtomicBool>,
+    tx: mpsc::Sender<RunSignal>,
+    waker: Option<Waker>,
 }
 
-impl WorkflowRunner<'_> {
-    pub(super) fn spawn_dag_run(
-        &self,
+impl StageExecutor {
+    pub(super) fn spawn(
         root: PathBuf,
         jobs: Vec<RunJobSpec>,
         cancel: Arc<AtomicBool>,
@@ -43,7 +37,7 @@ impl WorkflowRunner<'_> {
     ) {
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
             .spawn(async move {
-                let executor = StageExecutor {
+                let executor = Self {
                     root,
                     cancel,
                     tx,
@@ -55,127 +49,6 @@ impl WorkflowRunner<'_> {
             .detach();
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn run_step_process(
-        root: &Path,
-        job_id: &str,
-        script: &str,
-        workdir: Option<&Path>,
-        step_env: &[(String, String)],
-        cancel: &Arc<AtomicBool>,
-        tx: &mpsc::Sender<RunSignal>,
-        waker: Option<&Waker>,
-    ) -> Result<(), String> {
-        let cwd = match workdir {
-            Some(rel) if rel.is_absolute() => rel.to_path_buf(),
-            Some(rel) => root.join(rel),
-            None => root.to_path_buf(),
-        };
-        let mut cmd = Command::new("sh");
-        cmd.args(["-e", "-c", script])
-            .current_dir(&cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (k, v) in step_env {
-            cmd.env(k, v);
-        }
-        Host::configure_process_group(&mut cmd);
-        let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        thread::scope(|scope| {
-            let out_handle = stdout.map(|stream| {
-                let pump = LogPump {
-                    job_id: job_id.to_owned(),
-                    tx: tx.clone(),
-                    waker: waker.cloned(),
-                };
-                scope.spawn(move || pump.drain(stream))
-            });
-            let err_handle = stderr.map(|stream| {
-                let pump = LogPump {
-                    job_id: job_id.to_owned(),
-                    tx: tx.clone(),
-                    waker: waker.cloned(),
-                };
-                scope.spawn(move || pump.drain(stream))
-            });
-            let result = loop {
-                if cancel.load(Ordering::Acquire) {
-                    Host::kill_process_tree(&mut child);
-                    let _ = child.wait();
-                    break Err("Canceled".into());
-                }
-                match child.try_wait() {
-                    Ok(Some(status)) => {
-                        Host::kill_process_tree(&mut child);
-                        if status.success() {
-                            break Ok(());
-                        }
-                        break Err(format!("exited with {}", status.code().unwrap_or(1)));
-                    }
-                    Ok(None) => thread::sleep(Duration::from_millis(25)),
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(e) => {
-                        Host::kill_process_tree(&mut child);
-                        let _ = child.wait();
-                        break Err(e.to_string());
-                    }
-                }
-            };
-            if let Some(h) = out_handle {
-                let _ = h.join();
-            }
-            if let Some(h) = err_handle {
-                let _ = h.join();
-            }
-            result
-        })
-    }
-}
-
-struct LogPump {
-    job_id: String,
-    tx: mpsc::Sender<RunSignal>,
-    waker: Option<Waker>,
-}
-
-impl LogPump {
-    fn drain<R: Read>(&self, stream: R) {
-        let mut reader = BufReader::new(stream);
-        let mut buf = Vec::new();
-        while Read::by_ref(&mut reader)
-            .take(MAX_LOG_LINE_BYTES as u64)
-            .read_until(b'\n', &mut buf)
-            .unwrap_or(0)
-            > 0
-        {
-            while matches!(buf.last(), Some(b'\n' | b'\r')) {
-                buf.pop();
-            }
-            let line = String::from_utf8_lossy(&buf);
-            if self
-                .tx
-                .send(RunSignal::Log(format!("[{}] {line}", self.job_id)))
-                .is_ok()
-                && let Some(waker) = self.waker.as_ref()
-            {
-                waker.wake_by_ref();
-            }
-            buf.clear();
-        }
-    }
-}
-
-struct StageExecutor {
-    root: PathBuf,
-    cancel: Arc<AtomicBool>,
-    tx: mpsc::Sender<RunSignal>,
-    waker: Option<Waker>,
-}
-
-impl StageExecutor {
     fn send_signal(&self, signal: RunSignal) {
         if self.tx.send(signal).is_ok()
             && let Some(waker) = self.waker.as_ref()
@@ -304,7 +177,7 @@ impl JobExecutor {
             ));
             emit(RunSignal::Log(format!("[{job_id}] ▸ {step_name}")));
             let started = SystemTime::now();
-            let outcome = WorkflowRunner::run_step_process(
+            let outcome = Host::run_step_process(
                 &self.root,
                 job_id,
                 script,
@@ -366,10 +239,11 @@ mod tests {
     use std::fs;
     use std::sync::atomic::AtomicUsize;
     use std::task::Wake;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::host::files::WorkflowFiles;
+
+    const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
     struct CountWake(AtomicUsize);
 
@@ -381,27 +255,6 @@ mod tests {
         fn wake_by_ref(self: &Arc<Self>) {
             self.0.fetch_add(1, Ordering::AcqRel);
         }
-    }
-
-    fn launch_for_test(
-        root: PathBuf,
-        jobs: Vec<RunJobSpec>,
-        cancel: Arc<AtomicBool>,
-        tx: mpsc::Sender<RunSignal>,
-        waker: Option<Waker>,
-    ) {
-        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move {
-                let executor = StageExecutor {
-                    root,
-                    cancel,
-                    tx,
-                    waker,
-                };
-                let final_status = executor.execute_stages(&jobs);
-                executor.send_signal(RunSignal::Finished(final_status));
-            })
-            .detach();
     }
 
     #[test]
@@ -424,7 +277,7 @@ mod tests {
             )],
         )];
 
-        launch_for_test(dir.path().to_path_buf(), jobs, cancel, tx, Some(waker));
+        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, Some(waker));
 
         let mut logs = Vec::new();
         let mut finished = None;
@@ -466,7 +319,7 @@ mod tests {
             )],
         )];
 
-        launch_for_test(dir.path().to_path_buf(), jobs, cancel, tx, None);
+        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, None);
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut step_statuses = Vec::new();
         let mut finished = None;
@@ -514,7 +367,7 @@ mod tests {
             )],
         )];
 
-        launch_for_test(dir.path().to_path_buf(), jobs, cancel, tx, None);
+        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, None);
         let mut cancel_started = None;
         let mut finished = None;
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -558,9 +411,9 @@ mod tests {
         let link = wf_dir.join("link.yml");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
 
-        assert!(WorkflowFiles::list_in_root(dir.path()).is_empty());
-        assert!(WorkflowFiles::read_regular_yaml(&fifo).is_err());
-        assert!(WorkflowFiles::read_regular_yaml(&link).is_err());
+        assert!(Host::list_yaml_files(dir.path()).is_empty());
+        assert!(Host::read_yaml(&fifo).is_err());
+        assert!(Host::read_yaml(&link).is_err());
 
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -577,7 +430,7 @@ mod tests {
             )],
         )];
         let started = Instant::now();
-        launch_for_test(dir.path().to_path_buf(), jobs, cancel, tx, None);
+        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, None);
         let mut finished = None;
         while started.elapsed() < Duration::from_secs(5) {
             match rx.recv_timeout(Duration::from_millis(50)) {
@@ -597,13 +450,8 @@ mod tests {
     fn pump_stream_logs_bounds_newline_free_chunks() {
         let (tx, rx) = mpsc::channel();
         let payload = vec![b'a'; MAX_LOG_LINE_BYTES * 2 + 123];
-        let pump = LogPump {
-            job_id: "job".to_string(),
-            tx,
-            waker: None,
-        };
-        pump.drain(std::io::Cursor::new(payload));
-        drop(pump);
+        Host::pump_stream_logs(std::io::Cursor::new(payload), "job", &tx, None);
+        drop(tx);
         let logs: Vec<String> = rx
             .into_iter()
             .filter_map(|signal| match signal {

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use yaml_rust2::{Yaml, YamlLoader};
 
-use super::files::WorkflowFiles;
 use super::runner::RunJobSpec;
+use crate::platform::{Host, WorkflowPlatform};
 use crate::{JobNodeView, StepNodeView, WorkflowStatus, WorkflowSummaryRow};
 
 type ParsedStep = (
@@ -27,10 +27,10 @@ type ParsedJob = (
 pub(super) struct WorkflowPlanner<'a>(pub(super) &'a Path);
 
 impl WorkflowPlanner<'_> {
-    pub(super) fn discover(&self, files: &WorkflowFiles<'_>) -> Vec<WorkflowSummaryRow> {
+    pub(super) fn discover(&self) -> Vec<WorkflowSummaryRow> {
         let mut rows = Vec::new();
-        for (id, path) in files.list_yaml_files(self.0) {
-            let Ok(source) = files.read_yaml(&path) else {
+        for (id, path) in Host::list_yaml_files(self.0) {
+            let Ok(source) = Host::read_yaml(&path) else {
                 continue;
             };
             let Ok((name, jobs)) = WorkflowYaml(&source).parse(&id) else {
@@ -58,27 +58,18 @@ impl WorkflowPlanner<'_> {
 
     pub(super) fn build_dag(
         &self,
-        files: &WorkflowFiles<'_>,
         workflow_id: &str,
         job_filter: Option<&str>,
     ) -> Result<(Vec<JobNodeView>, Vec<RunJobSpec>), String> {
-        let entries = files.list_yaml_files(self.0);
+        let entries = Host::list_yaml_files(self.0);
         let Some((_, path)) = entries
             .into_iter()
             .find(|(id, _)| id.eq_ignore_ascii_case(workflow_id))
         else {
             return Err(format!("Workflow '{workflow_id}' not found"));
         };
-        let source = files.read_yaml(&path)?;
-        Self::build_dag_from_source(workflow_id, &source, job_filter)
-    }
-
-    fn build_dag_from_source(
-        workflow_id: &str,
-        source: &str,
-        job_filter: Option<&str>,
-    ) -> Result<(Vec<JobNodeView>, Vec<RunJobSpec>), String> {
-        let (_, jobs) = WorkflowYaml(source).parse(workflow_id)?;
+        let source = Host::read_yaml(&path)?;
+        let (_, jobs) = WorkflowYaml(&source).parse(workflow_id)?;
         let ordered = WorkflowDag(&jobs).order_with_stages(job_filter)?;
         let mut views = Vec::with_capacity(ordered.len());
         let mut specs = Vec::with_capacity(ordered.len());
@@ -344,10 +335,7 @@ jobs:
 "#,
         )
         .unwrap();
-        let entries = WorkflowFiles::list_in_root(dir.path());
-        let (_, path) = entries.into_iter().find(|(id, _)| id == "ci").unwrap();
-        let source = WorkflowFiles::read_regular_yaml(&path).unwrap();
-        let (views, _) = WorkflowPlanner::build_dag_from_source("ci", &source, None).unwrap();
+        let (views, _) = WorkflowPlanner(dir.path()).build_dag("ci", None).unwrap();
         assert_eq!(views.len(), 3);
         let stage_of = |id: &str| views.iter().find(|j| j.id == id).unwrap().stage;
         assert_eq!(stage_of("lint"), 0);

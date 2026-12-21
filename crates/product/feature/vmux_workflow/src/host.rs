@@ -9,9 +9,8 @@ use crate::{
     WorkflowSelectRequest,
 };
 
-mod files;
 mod plan;
-mod runner;
+pub(crate) mod runner;
 mod session;
 
 #[vmux_page::page]
