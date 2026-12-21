@@ -103,12 +103,6 @@ impl WebPlugin {
 
 impl Plugin for WebPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TokioRuntimePlugin>() {
-            app.add_plugins(TokioRuntimePlugin::default());
-        }
-        if !app.is_plugin_added::<HttpServerPlugin>() {
-            app.add_plugins(HttpServerPlugin);
-        }
         app.insert_resource(self.config.clone().unwrap_or_default())
             .configure_sets(
                 Update,
@@ -124,12 +118,21 @@ impl Plugin for WebPlugin {
                 ),
             );
         #[cfg(feature = "ui-bridge")]
-        if !app.is_plugin_added::<crate::ui_bridge::WebSessionPlugin>() {
-            app.add_plugins(crate::ui_bridge::WebSessionPlugin);
-        }
+        app.add_plugins(crate::ui_bridge::WebSessionPlugin);
         if self.config.is_some() {
             app.add_systems(Startup, bind_server);
         }
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TokioRuntimePlugin>(),
+            "WebPlugin requires TokioRuntimePlugin"
+        );
+        assert!(
+            app.is_plugin_added::<HttpServerPlugin>(),
+            "WebPlugin requires HttpServerPlugin"
+        );
     }
 }
 

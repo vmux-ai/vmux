@@ -80,6 +80,7 @@ fn resolve(
 
 fn prepare_mcp(
     profile: CurrentProfile,
+    registry: Option<Res<vmux_tool::McpRegistryInstalled>>,
     jobs: Query<&AcpInstallJob>,
     waiters: Query<
         (Entity, &SessionId, &AgentId, &Cwd, &AcpInstallWaiter),
@@ -92,6 +93,9 @@ fn prepare_mcp(
     >,
     mut commands: Commands,
 ) {
+    if registry.is_none() {
+        return;
+    }
     let Some(paths) = profile.paths() else {
         return;
     };
@@ -122,6 +126,7 @@ fn prepare_mcp(
 
 fn deliver(
     profile: CurrentProfile,
+    registry: Option<Res<vmux_tool::McpRegistryInstalled>>,
     connected: Option<Single<(), With<ServiceConnected>>>,
     default_shell: Option<Res<DefaultShell>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -147,7 +152,7 @@ fn deliver(
     mut commands: Commands,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let has_profile = profile.paths().is_some();
+    let has_profile = profile.paths().is_some() && registry.is_some();
     for (job_entity, mut job, related) in &mut jobs {
         let Some(outcome) = &job.outcome else {
             continue;

@@ -4,7 +4,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
-use vmux_api::session::{RemoteEvent, RemoteStatus};
+use vmux_api::session::{RemoteEvent, RemoteStatus, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::{Models, Reported};
@@ -12,6 +12,7 @@ use vmux_session::host::{Models, Reported};
 use super::{
     ModelPollState, ModelsReadOp, MountInterest, MountInterestKind, PromptSendOp, ScopedActionOp,
 };
+use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch, SourceUnauthorized,
 };
@@ -195,6 +196,7 @@ fn poll_models(
         ),
         With<MobileRoot>,
     >,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     interests: Query<&MountInterest>,
     clock: Res<Clock>,
@@ -210,6 +212,9 @@ fn poll_models(
         return;
     };
     let Some(selected) = selected else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     if poll.completed || poll.in_flight || poll.attempts_remaining == 0 {
@@ -236,7 +241,7 @@ fn poll_models(
         },
         ReadModelsJob {
             handle,
-            sid: selected.session_id.clone(),
+            sid: session_id.clone(),
         },
     ));
 }

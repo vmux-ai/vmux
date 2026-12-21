@@ -40,9 +40,13 @@ pub struct LspPlugin;
 
 impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            vmux_artifact::http::ArtifactHttpPlugin,
+        ));
         app.add_plugins((
             registry::RegistryPlugin,
+            install_runtime::InstallPlugin,
             catalog::CatalogPlugin,
             inventory::LspInventoryPlugin,
             tool_runtime::LspToolPlugin,

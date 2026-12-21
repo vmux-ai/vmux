@@ -16,6 +16,8 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
+            vmux_sdk::job::JobsPlugin,
+            vmux_sdk::query::QueryRuntimePlugin,
             QueryPlugin::<CrateInfoQuery>::default(),
             QueryExamplePlugin,
         ))

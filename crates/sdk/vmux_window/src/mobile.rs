@@ -66,9 +66,6 @@ impl MobilePlugin {
 
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ShutdownPlugin>() {
-            app.add_plugins(ShutdownPlugin);
-        }
         if !app.is_plugin_added::<UiIpcPlugin>() {
             app.add_plugins(UiIpcPlugin);
         }
@@ -83,6 +80,13 @@ impl Plugin for MobilePlugin {
         } else {
             app.set_runner(run_mobile);
         }
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<ShutdownPlugin>(),
+            "MobilePlugin requires ShutdownPlugin"
+        );
     }
 }
 

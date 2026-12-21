@@ -11,4 +11,6 @@ pub use driver::temporary;
 #[cfg(feature = "jobs")]
 pub mod activation;
 mod driver;
+#[cfg(feature = "jobs")]
+pub mod http;
 pub mod package_path;

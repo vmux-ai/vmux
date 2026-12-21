@@ -5,7 +5,6 @@ use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::Changed;
 use bevy::prelude::*;
 use vmux_api::PageIcon;
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::bookmark::BookmarkRequestSet;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{Bookmark, BookmarkOrder, NewTabRequest, OpenRequest, PageMetadata, Pin, Uuid};
@@ -25,9 +24,6 @@ pub(super) struct BookmarkRuntimePlugin;
 
 impl Plugin for BookmarkRuntimePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_message::<AddRequest>()
             .add_message::<RemoveRequest>()
             .add_message::<CreateFolderRequest>()

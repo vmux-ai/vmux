@@ -13,14 +13,18 @@ pub struct RateLimitPlugin<K: Eq + Hash + Send + Sync + 'static>(PhantomData<fn(
 
 impl<K: Eq + Hash + Send + Sync + 'static> Plugin for RateLimitPlugin<K> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         if app.world().contains_resource::<Registered<K>>() {
             return;
         }
         app.insert_resource(Registered::<K>(PhantomData))
             .add_systems(Last, prune::<K>);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "RateLimitPlugin requires TimePlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {
@@ -629,6 +633,7 @@ mod tests {
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone()).add_plugins((
+            TimePlugin,
             RateLimitPlugin::<String>::default(),
             RateLimitPlugin::<String>::default(),
         ));

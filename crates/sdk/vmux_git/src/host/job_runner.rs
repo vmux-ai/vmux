@@ -44,9 +44,6 @@ pub(super) struct JobPlugin;
 
 impl Plugin for JobPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<JobsPlugin>() {
-            app.add_plugins(JobsPlugin);
-        }
         app.init_resource::<GitRuntime>()
             .configure_sets(
                 Update,
@@ -90,6 +87,13 @@ impl Plugin for JobPlugin {
                 DeliverPlugin,
                 StartPlugin,
             ));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<JobsPlugin>(),
+            "JobPlugin requires JobsPlugin"
+        );
     }
 }
 

@@ -74,7 +74,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::Config,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Synced,
-        owner_crate: "vmux_tool",
+        owner_crate: "vmux_mcp",
     },
     StorageEntry {
         id: "mcp_local_config",
@@ -82,7 +82,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::Config,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_tool",
+        owner_crate: "vmux_mcp",
     },
     StorageEntry {
         id: "tui_config",
@@ -154,7 +154,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::ProfileState,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_tool",
+        owner_crate: "vmux_mcp",
     },
     StorageEntry {
         id: "annotations",

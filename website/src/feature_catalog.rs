@@ -482,13 +482,13 @@ mod tests {
             "vmux_git",
             "vmux_input",
             "vmux_layout",
-            "vmux_mcp",
             "vmux_remote",
             "vmux_service",
             "vmux_shortcut",
             "vmux_space",
             "vmux_team",
             "vmux_terminal",
+            "vmux_tool",
         ];
         let mut uncovered = Vec::new();
         for (crate_name, raw) in crate::generated::FEATURE_RON_ALL_SOURCES {

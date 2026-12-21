@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
-use vmux_ecs::{EntityTarget, Operation};
+use vmux_ecs::Operation;
 use vmux_job::{Job, JobPlugin, JobRequest, JobResult, JobSet};
 use vmux_session::host::{HandoffMessages, ImportedConversation};
 
@@ -151,10 +151,17 @@ impl Job for SaveHandoffJob {
 }
 
 #[derive(Component)]
+#[relationship(relationship_target = HandoffLoads)]
 struct LoadHandoff {
+    #[relationship]
+    session: Entity,
     agent_id: String,
-    session_id: String,
+    acp_session_id: AcpSessionId,
 }
+
+#[derive(Component)]
+#[relationship_target(relationship = LoadHandoff, linked_spawn)]
+struct HandoffLoads(Vec<Entity>);
 
 #[derive(Component)]
 struct SaveHandoff;
@@ -194,10 +201,10 @@ fn request_load(
         let path = HandoffRecord::path(&root.0, &agent_id.0, &session_id.0);
         commands.spawn((
             Operation::bundle("acp.handoff.load").unwrap(),
-            EntityTarget::<vmux_session::Session>::new(session),
             LoadHandoff {
+                session,
                 agent_id: agent_id.0.clone(),
-                session_id: session_id.0.clone(),
+                acp_session_id: session_id.clone(),
             },
             JobRequest(LoadHandoffJob(path)),
         ));
@@ -205,29 +212,23 @@ fn request_load(
 }
 
 fn apply_load(
-    completed: Query<(
-        Entity,
-        &EntityTarget<vmux_session::Session>,
-        &LoadHandoff,
-        &JobResult<LoadHandoffJob>,
-    )>,
+    completed: Query<(Entity, &LoadHandoff, &JobResult<LoadHandoffJob>)>,
     sessions: Query<(&vmux_session::AgentId, &AcpSessionId), Without<ImportedConversation>>,
     mut commands: Commands,
 ) {
-    for (operation, target, load, result) in &completed {
-        let session = vmux_ecs::EntityTargetOps(*target).entity();
+    for (operation, load, result) in &completed {
         if let Ok(Some(record)) = &result.0
-            && let Ok((agent_id, session_id)) = sessions.get(session)
+            && let Ok((agent_id, session_id)) = sessions.get(load.session)
             && agent_id.0 == load.agent_id
-            && session_id.0 == load.session_id
+            && *session_id == load.acp_session_id
         {
-            commands.entity(session).insert(ImportedConversation {
+            commands.entity(load.session).insert(ImportedConversation {
                 source_agent: record.source_agent.clone(),
                 source_sid: record.source_sid.clone(),
                 truncated: record.truncated,
                 first_prompt: record.first_prompt.clone(),
             });
-            for event in HandoffMessages::build_events(session, record.messages.clone()) {
+            for event in HandoffMessages::build_events(load.session, record.messages.clone()) {
                 commands.spawn(event);
             }
         }
@@ -577,5 +578,34 @@ mod tests {
         let (bad, bad_messages) = fixture.load_and_wait("claude", "bad");
         assert!(bad.is_none());
         assert!(bad_messages.is_empty());
+    }
+
+    #[test]
+    fn despawning_session_despawns_pending_load_handoff_via_relationship() {
+        let mut fixture = HandoffFixture::new();
+        let session = fixture
+            .app
+            .world_mut()
+            .spawn((
+                vmux_session::AgentId("claude".into()),
+                AcpSessionId("acp-1".into()),
+            ))
+            .id();
+        let load = fixture
+            .app
+            .world_mut()
+            .spawn(LoadHandoff {
+                session,
+                agent_id: "claude".into(),
+                acp_session_id: AcpSessionId("acp-1".into()),
+            })
+            .id();
+        assert_eq!(
+            fixture.app.world().get::<HandoffLoads>(session).unwrap().0,
+            vec![load]
+        );
+
+        fixture.app.world_mut().despawn(session);
+        assert!(fixture.app.world().get_entity(load).is_err());
     }
 }

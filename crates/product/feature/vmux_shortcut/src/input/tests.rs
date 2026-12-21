@@ -15,6 +15,7 @@ impl ShortcutFixture {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             CommandPlugin,
             PaneCommandPlugin,
             TabCommandPlugin,

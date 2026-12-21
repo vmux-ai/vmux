@@ -19,9 +19,6 @@ impl TrayPlugin {
 
 impl Plugin for TrayPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<MenuPlugin>() {
-            app.add_plugins(MenuPlugin);
-        }
         if let Some(config) = &self.config {
             app.insert_resource(config.clone());
         }
@@ -37,6 +34,13 @@ impl Plugin for TrayPlugin {
                     .in_set(TraySet::Dispatch),
             )
             .add_systems(Update, apply_updates.in_set(TraySet::Apply));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<MenuPlugin>(),
+            "TrayPlugin requires MenuPlugin"
+        );
     }
 }
 
@@ -292,7 +296,7 @@ mod tests {
             TrayConfig::new("Sample App").with_icon(TrayIconData::from_png(sample_png()), true);
 
         let mut app = App::new();
-        app.add_plugins(TrayPlugin::new(config))
+        app.add_plugins((MenuPlugin, TrayPlugin::new(config)))
             .init_resource::<RecordedSelections>()
             .add_systems(
                 Startup,

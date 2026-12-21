@@ -94,7 +94,12 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
     let clock = Clock::fake(1_000);
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
-        .add_plugins(QueryCachePlugin::<GreetingKey, Greeting>::default())
+        .add_plugins((
+            vmux_time::TimePlugin,
+            vmux_job::JobsPlugin,
+            crate::QueryRuntimePlugin,
+            QueryCachePlugin::<GreetingKey, Greeting>::default(),
+        ))
         .add_systems(Update, sync_fetch);
 
     app.world_mut()
@@ -163,7 +168,12 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
 fn async_io_task_resolves_directly_into_value_component() {
     let mut app = App::new();
     app.init_resource::<FetchCount>()
-        .add_plugins(QueryCachePlugin::<GreetingKey, Greeting>::default())
+        .add_plugins((
+            vmux_time::TimePlugin,
+            vmux_job::JobsPlugin,
+            crate::QueryRuntimePlugin,
+            QueryCachePlugin::<GreetingKey, Greeting>::default(),
+        ))
         .add_systems(Update, async_fetch);
 
     app.world_mut()
@@ -194,7 +204,12 @@ fn retry_backoff_recovers_after_transient_errors() {
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
         .insert_resource(FailUntil(2))
-        .add_plugins(QueryCachePlugin::<GreetingKey, Greeting>::default())
+        .add_plugins((
+            vmux_time::TimePlugin,
+            vmux_job::JobsPlugin,
+            crate::QueryRuntimePlugin,
+            QueryCachePlugin::<GreetingKey, Greeting>::default(),
+        ))
         .add_systems(Update, flaky_fetch);
 
     app.world_mut()
@@ -262,7 +277,12 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     let clock = Clock::fake(10_000);
     app.insert_resource(clock)
         .init_resource::<FetchCount>()
-        .add_plugins(QueryCachePlugin::<GreetingKey, Greeting>::default())
+        .add_plugins((
+            vmux_time::TimePlugin,
+            vmux_job::JobsPlugin,
+            crate::QueryRuntimePlugin,
+            QueryCachePlugin::<GreetingKey, Greeting>::default(),
+        ))
         .add_systems(Update, sync_fetch);
 
     let subscriber = app

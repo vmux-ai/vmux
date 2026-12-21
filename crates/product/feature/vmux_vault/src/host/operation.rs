@@ -511,6 +511,8 @@ mod tests {
         app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
             .add_message::<vmux_ecs::OpenRequest>()
             .add_plugins((
+                vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
+                vmux_ecs::GenerationPlugin::<crate::host::key::VaultKey>::default(),
                 crate::host::key::KeyAuthorityPlugin,
                 crate::host::sync::SyncPlugin,
                 crate::host::connect::ConnectionPlugin,

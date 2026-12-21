@@ -6,10 +6,10 @@ use bevy_ecs::prelude::{
     Children, Commands, Entity, Message, MessageReader, MessageWriter, On, Query, Res, With,
 };
 use vmux_api::command_bar::{CommandBarPick, CommandBarPicker, PickRequest};
+use vmux_command::CommandDispatch;
 use vmux_command::{
     CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
 };
-use vmux_command::{CommandDispatch, CommandRuntimePlugin};
 use vmux_ecs::event::{
     ExplorerGoto, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent,
     FileLineEnding, FileShapeSet, FileStatusPickerOpen,
@@ -37,9 +37,6 @@ impl Plugin for KeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_plugins((
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
             UiIpcEventPlugin::<(PickRequest,)>::default(),
@@ -392,15 +389,19 @@ mod tests {
             let find_sink = find.clone();
             let panel_sink = panel.clone();
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .add_plugins(KeyPlugin)
-                .add_message::<FileStatusPicked>()
-                .add_observer(move |trigger: On<FileFindOpenRequest>| {
-                    find_sink.lock().unwrap().push(trigger.event_target());
-                })
-                .add_observer(move |trigger: On<FilePanelChooseRequest>| {
-                    panel_sink.lock().unwrap().push(trigger.event_target());
-                });
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_command::CommandRuntimePlugin,
+            ))
+            .add_plugins(KeyPlugin)
+            .add_message::<FileStatusPicked>()
+            .add_observer(move |trigger: On<FileFindOpenRequest>| {
+                find_sink.lock().unwrap().push(trigger.event_target());
+            })
+            .add_observer(move |trigger: On<FilePanelChooseRequest>| {
+                panel_sink.lock().unwrap().push(trigger.event_target());
+            });
             Self { app, find, panel }
         }
 
@@ -446,14 +447,18 @@ mod tests {
             let reopened = Arc::new(Mutex::new(Vec::new()));
             let sink = reopened.clone();
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .add_plugins(KeyPlugin)
-                .add_message::<FileStatusPicked>()
-                .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {
-                    sink.lock()
-                        .unwrap()
-                        .push((trigger.event_target(), trigger.event().payload.encoding));
-                });
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_command::CommandRuntimePlugin,
+            ))
+            .add_plugins(KeyPlugin)
+            .add_message::<FileStatusPicked>()
+            .add_observer(move |trigger: On<UiEvent<FileEncodingReopenRequest>>| {
+                sink.lock()
+                    .unwrap()
+                    .push((trigger.event_target(), trigger.event().payload.encoding));
+            });
             Self { app, reopened }
         }
 

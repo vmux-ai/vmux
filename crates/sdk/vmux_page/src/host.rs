@@ -45,13 +45,9 @@ impl Plugin for PageHostPlugin {
         if !app.is_plugin_added::<FlexPlugin>() {
             app.add_plugins(FlexPlugin);
         }
-        if !app.is_plugin_added::<WindowViewportPlugin>() {
-            app.add_plugins(WindowViewportPlugin);
-        }
+        app.add_plugins(WindowViewportPlugin);
         #[cfg(native_host)]
-        if !app.is_plugin_added::<crate::WryWebViewPlugin>() {
-            app.add_plugins(crate::WryWebViewPlugin);
-        }
+        app.add_plugins(crate::WryWebViewPlugin);
         let native_enabled = self.mode == PageHostMode::Auto && cfg!(native_host);
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()

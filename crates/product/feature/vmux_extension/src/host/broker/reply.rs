@@ -5,7 +5,9 @@ use vmux_ecs::SequenceCounter;
 use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
 use super::super::bridge::{ExtensionBridge, ExtensionBridgeServer};
-use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::method::{
+    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+};
 use super::super::model::ExtensionModel;
 use super::{BridgeOrder, CachedBridgeResponse, MAX_CACHED_RESPONSES};
 
@@ -13,7 +15,8 @@ pub(super) struct ReplyPlugin;
 
 impl Plugin for ReplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, snapshot.in_set(ExtensionApiSet::Handle))
+        app.register_extension_method::<ConformanceSnapshotMethod>()
+            .add_systems(Update, snapshot.in_set(ExtensionApiSet::Handle))
             .add_systems(Update, reply.in_set(ExtensionApiSet::Reply));
     }
 }

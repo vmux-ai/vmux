@@ -234,10 +234,7 @@ fn open(
         commands
             .entity(root)
             .remove::<StreamRestartPending>()
-            .insert(SelectedSession {
-                entity: session_entity,
-                session_id: target_sid.clone(),
-            });
+            .insert(SelectedSession(session_entity));
         *log = Log {
             session_id: Some(target_sid.clone()),
             ..Log::default()

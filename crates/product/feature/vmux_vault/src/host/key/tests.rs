@@ -94,7 +94,11 @@ impl Scenario {
     fn new(files: Arc<KeyFiles>) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins(KeyAuthorityPlugin);
+        app.add_plugins((
+            vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
+            vmux_ecs::GenerationPlugin::<VaultKey>::default(),
+            KeyAuthorityPlugin,
+        ));
         let namespace = app
             .world_mut()
             .spawn((

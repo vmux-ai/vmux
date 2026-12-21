@@ -5,6 +5,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
+use vmux_api::session::SessionId;
 use vmux_ecs::time::{Clock, Deadline, DeadlineOps, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
@@ -14,6 +15,7 @@ use super::{
     MediaOfferDetails, MediaOfferGeneration, MediaOfferItem, MediaOfferPath, MediaQueryState,
     MediaReadOp, MountInterest, MountInterestKind, TeamPollState, TeamReadOp,
 };
+use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     ActiveConnectionHandle, AuthStage, ConnectionSource, MobileRoot, SourceEpoch,
     SourceUnauthorized,
@@ -47,6 +49,7 @@ fn poll_media(
         ),
         With<MobileRoot>,
     >,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     mut commands: Commands,
 ) {
@@ -57,6 +60,9 @@ fn poll_media(
         return;
     }
     let Some(selected) = selected else {
+        return;
+    };
+    let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
     let Ok((source, epoch, active_handle)) = sources.single() else {
@@ -78,7 +84,7 @@ fn poll_media(
         },
         ReadMediaJob {
             handle,
-            sid: selected.session_id.clone(),
+            sid: session_id.clone(),
             query: media.query.clone(),
         },
     ));

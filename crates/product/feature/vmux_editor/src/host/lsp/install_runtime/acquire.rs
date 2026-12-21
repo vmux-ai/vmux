@@ -5,10 +5,11 @@ use vmux_ecs::{Operation, OperationRetained, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::OperationState;
 use vmux_ecs::event::InstallPhase;
 use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{Execute, TemporaryDirectory};
+use vmux_tool::io::Execute;
 
 use super::{
     Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, SelectedAsset,

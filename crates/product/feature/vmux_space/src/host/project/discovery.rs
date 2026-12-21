@@ -11,11 +11,12 @@ use vmux_ecs::Cwd;
 use vmux_ecs::event::ProjectRow;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};
 use vmux_git::{GitRuntime, GitTask};
-use vmux_layout::space::{EffectiveStartupSet, Space, SpaceHierarchy, SpaceId};
+use vmux_layout::space::{Space, SpaceHierarchy, SpaceId};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_project::Registered;
 use vmux_setting::SettingsSaveRequest;
 
+use super::super::plugin::SpaceStartupSyncSet;
 use crate::settings::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
 
 pub(super) struct ProjectDiscoveryPlugin;
@@ -33,7 +34,7 @@ impl Plugin for ProjectDiscoveryPlugin {
                 Update,
                 (
                     remember
-                        .before(EffectiveStartupSet)
+                        .before(SpaceStartupSyncSet)
                         .in_set(ProjectRememberSet),
                     start_repo_root_resolutions.after(remember),
                     finish_repo_root_resolutions

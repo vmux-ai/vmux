@@ -16,9 +16,6 @@ pub(super) struct AddressPlugin;
 
 impl Plugin for AddressPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_ecs::address::AddressPlugin>() {
-            app.add_plugins(vmux_ecs::address::AddressPlugin);
-        }
         app.add_observer(capture)
             .add_observer(capture_projects)
             .add_observer(request)
@@ -530,6 +527,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::address::AddressPlugin,
             AddressPlugin,
         ))
         .add_observer(move |event: On<vmux_ecs::UiEvent<FileOpenEvent>>| {
@@ -610,6 +608,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::address::AddressPlugin,
             AddressPlugin,
         ));
         let page = app

@@ -59,10 +59,17 @@ struct WorkflowRun {
     run_id: String,
     workflow_id: String,
     title: String,
-    session_id: SessionId,
     session_url: String,
     started: bool,
 }
+
+#[derive(Component)]
+#[relationship(relationship_target = SessionWorkflowRuns)]
+struct WorkflowRunSession(Entity);
+
+#[derive(Component)]
+#[relationship_target(relationship = WorkflowRunSession, linked_spawn)]
+struct SessionWorkflowRuns(Vec<Entity>);
 
 fn spawn_active_projection(mut commands: Commands) {
     commands.spawn((
@@ -259,7 +266,6 @@ fn run(
             run_id: run_id.clone(),
             workflow_id: workflow_id.clone(),
             title: title.clone(),
-            session_id,
             session_url: session_url.clone(),
             started: false,
         },
@@ -345,7 +351,7 @@ fn handle_command_bar_choice(
 }
 
 fn sync_active_runs(
-    mut runs: Query<(Entity, &mut WorkflowRun)>,
+    mut runs: Query<(Entity, &mut WorkflowRun, Option<&WorkflowRunSession>)>,
     sessions: Query<(Entity, &SessionId, Option<&RunState>), With<Session>>,
     starts: Query<(&StartRequest, &OperationState)>,
     queues: QueuedPrompts,
@@ -353,13 +359,24 @@ fn sync_active_runs(
     mut commands: Commands,
 ) {
     let mut latest = None;
-    for (entity, mut run) in &mut runs {
-        let session = sessions.iter().find(|(_, id, _)| *id == &run.session_id);
+    for (entity, mut run, bound) in &mut runs {
+        let session = match bound {
+            Some(link) => sessions.get(link.0).ok(),
+            None => {
+                let found = sessions.iter().find(|(_, id, _)| id.0 == run.run_id);
+                if let Some((session_entity, _, _)) = found {
+                    commands
+                        .entity(entity)
+                        .insert(WorkflowRunSession(session_entity));
+                }
+                found
+            }
+        };
         let state = session.and_then(|(_, _, state)| state.copied());
         let has_queued =
             session.is_some_and(|(session_entity, _, _)| !queues.empty(session_entity));
         let creation_ended = starts.iter().any(|(start, op_state)| {
-            crate::host::session::start::StartRequestOps(start).id() == &run.session_id
+            crate::host::session::start::StartRequestOps(start).id().0 == run.run_id
                 && matches!(
                     op_state,
                     OperationState::Failed | OperationState::Canceled | OperationState::Succeeded
@@ -418,7 +435,7 @@ fn sync_active_runs(
 
 fn cancel(
     trigger: On<vmux_ecs::UiEvent<CancelWorkflowRunRequest>>,
-    runs: Query<(Entity, &WorkflowRun)>,
+    runs: Query<(Entity, &WorkflowRun, Option<&WorkflowRunSession>)>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     mut queues: QueuedPrompts,
     mut requests: MessageWriter<ServiceRequest>,
@@ -426,17 +443,21 @@ fn cancel(
     mut commands: Commands,
 ) {
     let target = trigger.event().payload.run_id.trim();
-    for (entity, run) in &runs {
+    for (entity, run, bound) in &runs {
         if run.run_id == target {
+            let sid = bound
+                .and_then(|link| sessions.get(link.0).ok().map(|(_, id)| id.0.clone()))
+                .unwrap_or_else(|| run.run_id.clone());
             requests.write(ServiceRequest(ClientMessage::Shared(
-                SharedMessage::AgentCancel {
-                    sid: run.session_id.0.clone(),
-                },
+                SharedMessage::AgentCancel { sid },
             )));
-            for (session_entity, session_id) in &sessions {
-                if session_id == &run.session_id {
-                    queues.clear(session_entity);
-                }
+            if let Some(session_entity) = bound.map(|link| link.0).or_else(|| {
+                sessions
+                    .iter()
+                    .find(|(_, id)| id.0 == run.run_id)
+                    .map(|(session_entity, _)| session_entity)
+            }) {
+                queues.clear(session_entity);
             }
             commands.entity(entity).despawn();
         }

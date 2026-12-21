@@ -255,24 +255,15 @@ impl DesktopPlugin {
 
 impl Plugin for DesktopPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<ShutdownPlugin>() {
-            app.add_plugins(ShutdownPlugin);
-        }
-        if !app.is_plugin_added::<WindowPlugin>() {
-            app.add_plugins(self.window_plugin());
-        }
+        app.add_plugins(self.window_plugin());
         #[cfg(all(feature = "native", not(target_os = "ios")))]
         if !self.config.headless {
-            if !app.is_plugin_added::<ReactiveWakePlugin>() {
-                app.add_plugins(ReactiveWakePlugin);
-            }
-            if !app.is_plugin_added::<bevy_input::InputPlugin>() {
-                app.add_plugins(bevy_input::InputPlugin);
-            }
-            if !app.is_plugin_added::<bevy_winit::WinitPlugin>() {
-                app.add_plugins(bevy_winit::WinitPlugin::default());
-            }
-            app.add_plugins(vmux_runner::WinitWakePlugin);
+            app.add_plugins((
+                ReactiveWakePlugin,
+                bevy_input::InputPlugin,
+                bevy_winit::WinitPlugin::default(),
+                vmux_runner::WinitWakePlugin,
+            ));
         }
         let page_host = if self.config.headless {
             PageHostPlugin::headless()
@@ -303,6 +294,13 @@ impl Plugin for DesktopPlugin {
         if !self.config.headless {
             app.add_systems(Update, attach_windows_menu_bar);
         }
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<ShutdownPlugin>(),
+            "DesktopPlugin requires ShutdownPlugin"
+        );
     }
 }
 
@@ -508,11 +506,14 @@ mod tests {
     #[test]
     fn startup_page_mounts_as_child_of_primary_window_with_bounds() {
         let mut app = App::new();
-        app.add_plugins(DesktopPlugin::new(
-            DesktopConfig::new("Demo App")
-                .size(1024, 720)
-                .page(&DEMO_PAGE)
-                .headless(),
+        app.add_plugins((
+            ShutdownPlugin,
+            DesktopPlugin::new(
+                DesktopConfig::new("Demo App")
+                    .size(1024, 720)
+                    .page(&DEMO_PAGE)
+                    .headless(),
+            ),
         ));
         app.update();
 
@@ -531,7 +532,7 @@ mod tests {
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins(DesktopPlugin::headless("Main"));
+        app.add_plugins((ShutdownPlugin, DesktopPlugin::headless("Main")));
         app.update();
 
         app.world_mut()
@@ -566,8 +567,9 @@ mod tests {
     #[test]
     fn open_applies_optional_dimensions_independently() {
         let mut app = App::new();
-        app.add_plugins(DesktopPlugin::new(
-            DesktopConfig::new("Main").size(1280, 800).headless(),
+        app.add_plugins((
+            ShutdownPlugin,
+            DesktopPlugin::new(DesktopConfig::new("Main").size(1280, 800).headless()),
         ));
         app.update();
 
@@ -605,7 +607,7 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins(DesktopPlugin::headless("First"));
+        app.add_plugins((ShutdownPlugin, DesktopPlugin::headless("First")));
         app.update();
 
         let first = app

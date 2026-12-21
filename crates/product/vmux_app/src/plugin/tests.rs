@@ -103,8 +103,8 @@ mod core_tests {
             VmuxPlugin::builder().acp(true).tool(true).build(),
         ));
         assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
-        assert!(app.is_plugin_added::<vmux_tool::ToolPlugin>());
-        assert!(app.is_plugin_added::<vmux_tool::McpRegistryPlugin>());
+        assert!(app.is_plugin_added::<vmux_mcp::McpToolsPlugin>());
+        assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
         let mut schedules = app
             .world_mut()
             .remove_resource::<bevy_ecs::schedule::Schedules>()

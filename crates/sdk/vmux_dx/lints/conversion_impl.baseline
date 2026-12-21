@@ -131,13 +131,6 @@ conversion_impl|vmux_terminal::host::agent_run::dispatch::ReceivedRunDecoder::de
 conversion_impl|vmux_terminal::host::mouse::SgrMouse::encode
 conversion_impl|vmux_terminal::host::plugin::BracketedPaste::encode
 conversion_impl|vmux_tool::manifest::ToolsManifestOps::encode
-conversion_impl|vmux_tool::mcp::McpServerDecoder::decode
-conversion_impl|vmux_tool::mcp::McpServerManifest::decode
-conversion_impl|vmux_tool::mcp_config::McpServerSpec::to_managed
-conversion_impl|vmux_tool::mcp_config::file::McpConfigFileOps::encode
-conversion_impl|vmux_tool::mcp_config::file::McpTrustStoreOps::encode
-conversion_impl|vmux_tool::mcp_config::resolve::McpResolvedServer::to_managed_for_agent
-conversion_impl|vmux_tool::mcp_registry::resolve::LayerReadOps::decode_into
 conversion_impl|vmux_tui::input::command_parse::TuiPromptCommand::into_invocation
 conversion_impl|vmux_tui::input::tree_picker::ModalKeyDecoder::decode
 conversion_impl|vmux_tui::window::input::TuiKeyEncoder::encode

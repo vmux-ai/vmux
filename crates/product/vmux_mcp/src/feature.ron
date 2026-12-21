@@ -1,4 +1,81 @@
 (
+    tool_providers: [
+        (id: "mcp", title: "MCP Servers", title_message_id: "tools-provider-mcp-servers", route_title: "MCP", route_title_message_id: "tools-provider-mcp-servers", short_label: "mcp", route: "mcp", rank: 40),
+        (id: "dotfiles", title: "Dotfiles", title_message_id: "tools-provider-dotfiles", route_title: "Dotfiles", route_title_message_id: "tools-provider-dotfiles", short_label: "dotfiles", route: "dotfiles", rank: 50, apply: true),
+    ],
+    mcp_servers: [
+        (id: "github", name: "GitHub", url: "https://api.githubcopilot.com/mcp/", scopes: [], client_id: Some("Iv23liMdkfVrI8t43v4f"), client_id_env: Some("VMUX_GITHUB_CLIENT_ID"), account_endpoint: Some("https://api.github.com/user"), setup_url: Some("https://github.com/apps/vmux-ai/installations/new")),
+        (id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", scopes: []),
+    ],
+    pages: [
+        (
+            url: "vmux://tools/",
+            title: "Tools",
+            bookmark: Some(80),
+            title_message_id: "tools-title",
+            keywords: [
+                "packages",
+                "tools",
+                "dotfiles",
+                "homebrew",
+                "npm",
+                "mcp",
+                "connectors",
+                "github",
+                "linear",
+                "import",
+            ],
+            icon: "Toolbox",
+            command_bar: true,
+            manifest: true,
+            placement: Some((
+                group: "tools",
+                reuse: Group,
+            )),
+            permissions: [
+                "PageAddressPublish",
+                "PageAddressRequest",
+                "PageAddressUiState",
+                "PageReady",
+                "ThemeUiState",
+                "McpServersRequest",
+                "McpServerRequest",
+                "McpServerCancelRequest",
+                "McpLinkOpenRequest",
+                "McpServersUiState",
+                "OpenRequest",
+                "AgentToast",
+                "AgentInstallRunRequest",
+                "AgentSetupPrereqRequest",
+                "AgentSetupUiState",
+                "ToolsUiState",
+                "ExtensionsUiState",
+                "ExtToggleRequest",
+                "ExtUninstallRequest",
+                "ExtBrowseStoreRequest",
+                "ExtFilterRequest",
+                "RelaunchRequest",
+                "ToolsRefreshRequest",
+                "ToolsFilterRequest",
+                "ToolsViewModeRequest",
+                "ToolsSelectRequest",
+                "ToolsConfirmExtensionRequest",
+                "ToolOpenRequest",
+                "ToolsNavigateRequest",
+                "ToolInstallRequest",
+                "ToolUpdateRequest",
+                "ToolUninstallRequest",
+                "ToolForgetRequest",
+                "ToolAdoptRequest",
+                "ToolLinkRequest",
+                "ToolUnlinkRequest",
+                "ToolApplyRequest",
+                "ToolImportRequest",
+                "McpDraftUpdateRequest",
+                "McpRegisterRequest",
+            ],
+        ),
+    ],
     tools: [
         (
             name: "vmux_list_tools",
@@ -58,6 +135,24 @@
                 },
             ),
         ),
+        (
+            name: "connector_tools",
+            description: "List connectors selected in this conversation. Pass a connector ID to discover its available tools and their input schemas. If none are selected, ask the user to select a connection with /connectors. Never ask for tokens or passwords.",
+            input_schema: (type: Object, properties: {"connector": (type: String)}),
+        ),
+        (
+            name: "connector_call",
+            description: "Call a tool on a connector selected in this conversation. Discover the tool and its schema with connector_tools first. Connector credentials stay in the active Vmux profile. Confirm external writes with the user when the requested task does not already authorize them.",
+            input_schema: (
+                type: Object,
+                required: ["connector", "name", "arguments"],
+                properties: {
+                    "connector": (type: String),
+                    "name": (type: String),
+                    "arguments": (type: Object),
+                },
+            ),
+        ),
     ],
     cli: Some((
         commands: [
@@ -88,6 +183,183 @@
                     ),
                 ],
             ),
+            (
+                id: "tool",
+                name: "tools",
+                about: Some("Manage vmux tools and dotfiles"),
+                subcommand_required: true,
+                commands: [
+                    (id: "tool.status", name: "status"),
+                    (id: "tool.apply", name: "apply"),
+                    (
+                        id: "tool.mcp",
+                        name: "mcp",
+                        about: Some("Manage unified MCP server configuration"),
+                        subcommand_required: true,
+                        commands: [
+                            (
+                                id: "tool.mcp.list",
+                                name: "list",
+                                arguments: [
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.add",
+                                name: "add",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "command", long: Some("command"), value_name: Some("COMMAND")),
+                                    (id: "args", long: Some("args"), value_name: Some("ARGS")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                    (id: "url", long: Some("url"), value_name: Some("URL")),
+                                    (id: "transport", long: Some("transport"), value_name: Some("TRANSPORT")),
+                                    (id: "bearer_env", long: Some("bearer-env"), value_name: Some("ENV_VAR")),
+                                    (id: "oauth", long: Some("oauth"), flag: true),
+                                    (id: "scopes", long: Some("scopes"), value_name: Some("SCOPES")),
+                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
+                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.remove",
+                                name: "remove",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
+                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.enable",
+                                name: "enable",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
+                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.disable",
+                                name: "disable",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "project", long: Some("project"), value_name: Some("DIRECTORY")),
+                                    (id: "local", long: Some("local"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.trust",
+                                name: "trust",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.auth",
+                                name: "auth",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.logout",
+                                name: "logout",
+                                arguments: [
+                                    (id: "id", index: Some(1), required: true, value_name: Some("ID")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.doctor",
+                                name: "doctor",
+                                arguments: [
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
+                                ],
+                            ),
+                            (
+                                id: "tool.mcp.sync",
+                                name: "sync",
+                                arguments: [
+                                    (id: "agent", long: Some("agent"), required: true, value_name: Some("AGENT"), help: Some("Target ACP agent config to sync (claude, codex, gemini, vibe)")),
+                                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY"), help: Some("Project directory used to resolve project-scoped MCP overrides")),
+                                    (id: "dry_run", long: Some("dry-run"), flag: true, help: Some("Print rendered agent MCP config without writing to disk")),
+                                ],
+                            ),
+                        ],
+                    ),
+                    (
+                        id: "tool.import",
+                        name: "import",
+                        subcommand_required: true,
+                        commands: [
+                            (
+                                id: "tool.import.homebrew",
+                                name: "homebrew",
+                                arguments: [
+                                    (id: "path", index: Some(1), required: true, value_name: Some("BREWFILE")),
+                                ],
+                            ),
+                            (
+                                id: "tool.import.npm",
+                                name: "npm",
+                                arguments: [
+                                    (id: "path", index: Some(1), required: true, value_name: Some("PACKAGE_JSON")),
+                                ],
+                            ),
+                            (
+                                id: "tool.import.dotfiles",
+                                name: "dotfiles",
+                                arguments: [
+                                    (id: "path", index: Some(1), value_name: Some("DIRECTORY")),
+                                ],
+                            ),
+                        ],
+                    ),
+                    (
+                        id: "tool.adopt",
+                        name: "adopt",
+                        arguments: [
+                            (id: "path", index: Some(1), required: true, value_name: Some("PATH")),
+                            (id: "package", long: Some("package"), required: true, value_name: Some("PACKAGE")),
+                        ],
+                    ),
+                    (
+                        id: "tool.unlink",
+                        name: "unlink",
+                        arguments: [
+                            (id: "package", index: Some(1), required: true, value_name: Some("PACKAGE")),
+                        ],
+                    ),
+                ],
+            ),
+            (
+                id: "mcp.proxy",
+                name: "mcp-proxy",
+                about: Some("Bridge an MCP server over stdio with Vmux auth and transport translation"),
+                arguments: [
+                    (id: "server", long: Some("server"), required: true, value_name: Some("SERVER_ID")),
+                    (id: "profile", long: Some("profile"), value_name: Some("PROFILE")),
+                    (id: "cwd", long: Some("cwd"), value_name: Some("DIRECTORY")),
+                ],
+            ),
         ],
     )),
+    demos: [
+        (
+            slug: "connectors",
+            category: Everyday,
+            tags: ["connectors", "mcp", "oauth", "tools", "github", "linear", "notion", "slack"],
+            title: "Connect external services with shared conversational setup",
+            lead: "Attach GitHub, Linear, Notion, Slack, or custom MCP servers once in Tools and share them across every ACP agent Session with explicit per-session scopes and OAuth or bearer sign-in.",
+            prompt: "Connect GitHub and Linear under vmux://tools/connectors/, authenticate inside the shared setup flow, and enable them in an active Session.",
+            chapters: [
+                (title: "Discover & attach connectors", detail: "Browse curated MCP connectors or register custom stdio and HTTP servers from vmux://tools/."),
+                (title: "Conversational OAuth & secrets", detail: "Sign in through the shared conversational setup surface with compact browser popups or isolated Keychain secrets."),
+                (title: "Scope per Session & agent", detail: "Toggle connected MCP tools per Session so every ACP agent sees only the services you approve."),
+                (title: "Live status & reconnection", detail: "Inspect health, re-authenticate expired tokens, or disconnect services from one place."),
+            ],
+        ),
+    ],
 )

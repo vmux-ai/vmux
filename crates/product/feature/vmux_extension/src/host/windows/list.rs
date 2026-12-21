@@ -4,7 +4,9 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::super::method::{ExtensionApiSet, ExtensionRequest, ExtensionResponse};
+use super::super::method::{
+    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+};
 use super::super::model::{ExtensionModel, ExtensionWindowId};
 use super::read::WindowRead;
 use super::resolve::WindowLookup;
@@ -19,10 +21,12 @@ pub(super) struct ListPlugin;
 
 impl Plugin for ListPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (get_last_focused, get_all).in_set(ExtensionApiSet::Handle),
-        );
+        app.register_extension_method::<GetLastFocusedMethod>()
+            .register_extension_method::<GetAllMethod>()
+            .add_systems(
+                Update,
+                (get_last_focused, get_all).in_set(ExtensionApiSet::Handle),
+            );
     }
 }
 

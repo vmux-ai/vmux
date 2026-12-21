@@ -72,9 +72,6 @@ pub struct TuiSurfacePlugin;
 
 impl Plugin for TuiSurfacePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         if !app.is_plugin_added::<ScheduleExecutorPlugin>() {
             app.add_plugins(ScheduleExecutorPlugin::default());
         }
@@ -84,6 +81,13 @@ impl Plugin for TuiSurfacePlugin {
             .add_systems(PreUpdate, mount_pages.before(TuiInputSet::Route))
             .add_systems(PreUpdate, route_input.in_set(TuiInputSet::Route))
             .add_systems(Update, flush_outbound.in_set(UiIpcSet::Sync));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "TuiSurfacePlugin requires UiIpcPlugin"
+        );
     }
 }
 

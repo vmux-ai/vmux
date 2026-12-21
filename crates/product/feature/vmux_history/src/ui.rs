@@ -16,6 +16,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::platform::Platform;
 
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[vmux_page::page(
     component = Page,
     states = [vmux_api::address::PageAddressUiState, vmux_ui::theme::ThemeUiState, crate::state::HistoryUiState]

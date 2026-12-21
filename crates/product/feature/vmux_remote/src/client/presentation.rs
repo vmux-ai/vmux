@@ -8,8 +8,10 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Query;
 use vmux_api::page::UiStateEmit;
+use vmux_api::session::SessionId;
 
 use crate::client::ProjectSet;
+use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
     AuthStage, ConnectionNotice, ConnectionPairing, ConnectionReachable, ConnectionSource,
     MobileRoot, PairDraft,
@@ -140,6 +142,7 @@ fn project_session(
         ),
         With<MobileRoot>,
     >,
+    sessions: Query<&SessionId, With<RemoteSessionItem>>,
     mut emits: MessageWriter<UiStateEmit>,
 ) {
     let force = republishes.read().count() > 0;
@@ -153,7 +156,8 @@ fn project_session(
             MobileRoute::Team => MobileScreenRoute::Team,
         },
         selected_sid: selected
-            .map(|selected| selected.session_id.0.clone())
+            .and_then(|selected| sessions.get(selected.0).ok())
+            .map(|session_id| session_id.0.clone())
             .unwrap_or_default(),
         connected: connected.0,
     };

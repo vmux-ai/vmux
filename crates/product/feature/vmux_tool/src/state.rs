@@ -170,13 +170,22 @@ pub struct McpDraftState {
     pub oauth: bool,
 }
 
-#[vmux_api::ui_state(Default, Eq, version = 11)]
+#[vmux_api::contract(Default, Eq)]
+pub struct ToolSelectionKey {
+    pub provider: ToolProvider,
+    pub id: String,
+}
+
+#[vmux_api::ui_state(Default, Eq, version = 12)]
 pub struct ToolsUiState {
     pub snapshot: ToolsSnapshot,
     pub view: ToolsView,
     pub pending: Vec<ToolOperationKey>,
     pub notice: Option<ToolOperationNotice>,
     pub mcp_draft: McpDraftState,
+    pub grid_view: bool,
+    pub selected: Option<ToolSelectionKey>,
+    pub confirm_extension: Option<String>,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -197,6 +206,21 @@ pub struct ToolsNavigateRequest {
 #[vmux_api::ui_event(Default, Eq)]
 pub struct ToolsFilterRequest {
     pub query: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ToolsViewModeRequest {
+    pub grid: bool,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ToolsSelectRequest {
+    pub selection: Option<ToolSelectionKey>,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ToolsConfirmExtensionRequest {
+    pub id: Option<String>,
 }
 
 #[vmux_api::ui_event(Eq)]

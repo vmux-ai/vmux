@@ -32,9 +32,13 @@ impl RenameFixture {
             std::fs::write(root.join("renamed.md"), "# Existing\n").unwrap();
         }
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .insert_non_send(Browsers::default())
-            .add_plugins(ExplorerEntryPlugin);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+        ))
+        .insert_non_send(Browsers::default())
+        .add_plugins(ExplorerEntryPlugin);
         let view = app.world_mut().spawn_empty().id();
         let operation = app
             .world_mut()
@@ -195,9 +199,13 @@ impl QueuedRenames {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .insert_non_send(Browsers::default())
-            .add_plugins(ExplorerEntryPlugin);
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+        ))
+        .insert_non_send(Browsers::default())
+        .add_plugins(ExplorerEntryPlugin);
         app.world_mut().flush();
         Self { directory, app }
     }

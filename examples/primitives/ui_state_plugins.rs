@@ -66,7 +66,7 @@ fn on_push_toast(trigger: On<UiEvent<PushToastEvent>>, mut push: MessageWriter<T
     push.write(ToastPushRequest {
         id: None,
         title: trigger.event().payload.title.clone(),
-        detail: Some("Managed by vmux_ecs::ToastPlugin".into()),
+        detail: Some("Managed by vmux_ui::widgets::ToastPlugin".into()),
         tone: ToastTone::Success,
         action_label: None,
         ttl_ms: Some(4_000),

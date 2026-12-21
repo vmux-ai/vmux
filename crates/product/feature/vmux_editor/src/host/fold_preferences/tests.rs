@@ -11,7 +11,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(FoldPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, FoldPlugin));
         let root = app.world_mut().spawn(Root("/store/folds.ron".into())).id();
         app.update();
         let ticket = app

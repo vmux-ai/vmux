@@ -29,7 +29,7 @@ impl Plugin for ExtensionMethodPlugin {
                 .after(SyncWindowsSet),
         )
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::IngressFlush))
-        .add_systems(Update, decode.in_set(ExtensionApiSet::Decode))
+        .add_systems(Update, reject_unsupported.in_set(ExtensionApiSet::Decode))
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::DecodeFlush))
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::HandleFlush));
     }
@@ -59,41 +59,57 @@ pub(crate) struct ExtensionRequest {
 #[derive(Component, Clone, Debug)]
 pub(crate) struct ExtensionResponse(pub(crate) Result<Value, ExtensionApiError>);
 
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtensionMethodRegistration {
+    pub namespace: &'static str,
+    pub method: &'static str,
+}
+
 pub trait ExtensionMethod: Component + serde::de::DeserializeOwned {
     const NAMESPACE: &'static str;
     const METHOD: &'static str;
     const POSITIONAL_FIELDS: &'static [&'static str] = &[];
     const INVALID_ARGUMENT_CODE: &'static str = "invalid_arguments";
+    const REGISTRATION: ExtensionMethodRegistration = ExtensionMethodRegistration {
+        namespace: Self::NAMESPACE,
+        method: Self::METHOD,
+    };
 }
 
-#[derive(Clone, Copy)]
-pub struct ExtensionMethodRegistration {
-    pub namespace: &'static str,
-    pub method: &'static str,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    decode: fn(Entity, &Value, &mut Commands),
+pub trait ExtensionMethodAppExt {
+    fn register_extension_method<T: ExtensionMethod>(&mut self) -> &mut Self;
 }
 
-impl ExtensionMethodRegistration {
-    pub const fn of<T: ExtensionMethod>() -> Self {
-        Self {
-            namespace: T::NAMESPACE,
-            method: T::METHOD,
-            decode: <T as ExtensionMethodDispatch>::dispatch,
+impl ExtensionMethodAppExt for App {
+    fn register_extension_method<T: ExtensionMethod>(&mut self) -> &mut Self {
+        let registration = T::REGISTRATION;
+        let already_registered = self
+            .world_mut()
+            .query::<&ExtensionMethodRegistration>()
+            .iter(self.world())
+            .any(|entry| *entry == registration);
+        if !already_registered {
+            self.world_mut().spawn(registration);
+            self.add_systems(Update, decode::<T>.in_set(ExtensionApiSet::Decode));
         }
+        self
     }
 }
 
-inventory::collect!(ExtensionMethodRegistration);
-
-trait ExtensionMethodDispatch {
-    fn dispatch(entity: Entity, arguments: &Value, commands: &mut Commands);
-}
-
-impl<T: ExtensionMethod> ExtensionMethodDispatch for T {
-    fn dispatch(entity: Entity, arguments: &Value, commands: &mut Commands) {
+fn decode<T: ExtensionMethod>(
+    requests: Query<
+        (Entity, &ExtensionRequest),
+        (Added<ExtensionRequest>, Without<ExtensionResponse>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, pending) in &requests {
+        let request = &pending.request;
+        if request.namespace != T::NAMESPACE || request.method != T::METHOD {
+            continue;
+        }
         let normalized = if T::POSITIONAL_FIELDS.is_empty() {
-            let candidate = match arguments {
+            let candidate = match &request.arguments {
                 Value::Array(items) => items.first(),
                 other => Some(other),
             };
@@ -107,12 +123,12 @@ impl<T: ExtensionMethod> ExtensionMethodDispatch for T {
                             T::INVALID_ARGUMENT_CODE,
                             "options argument must be an object",
                         ))));
-                    return;
+                    continue;
                 }
             }
         } else {
             let mut map = Map::with_capacity(T::POSITIONAL_FIELDS.len());
-            match arguments {
+            match &request.arguments {
                 Value::Array(items) => {
                     for (index, field) in T::POSITIONAL_FIELDS.iter().enumerate() {
                         if let Some(value) = items.get(index) {
@@ -145,21 +161,21 @@ impl<T: ExtensionMethod> ExtensionMethodDispatch for T {
     }
 }
 
-fn decode(
+fn reject_unsupported(
     requests: Query<
         (Entity, &ExtensionRequest),
         (Added<ExtensionRequest>, Without<ExtensionResponse>),
     >,
+    registrations: Query<&ExtensionMethodRegistration>,
     matrix: Option<Single<&CapabilityMatrix>>,
     mut commands: Commands,
 ) {
     for (entity, pending) in &requests {
         let request = &pending.request;
-        if let Some(registration) = inventory::iter::<ExtensionMethodRegistration>
-            .into_iter()
-            .find(|entry| entry.namespace == request.namespace && entry.method == request.method)
+        if registrations
+            .iter()
+            .any(|entry| entry.namespace == request.namespace && entry.method == request.method)
         {
-            (registration.decode)(entity, &request.arguments, &mut commands);
             continue;
         }
         let error = if request.namespace == super::broker::CONFORMANCE_NAMESPACE {
@@ -175,5 +191,129 @@ fn decode(
         commands
             .entity(entity)
             .insert(ExtensionResponse(Err(error)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::ExtensionCallerContext;
+    use serde::Deserialize;
+    use serde_json::json;
+
+    #[crate::method("alpha.ping")]
+    #[derive(Component, Clone, Debug, Default, Deserialize)]
+    #[serde(default)]
+    struct AlphaPingMethod {
+        label: String,
+    }
+
+    #[crate::method("beta.pong", positional)]
+    #[derive(Component, Clone, Debug, Deserialize)]
+    struct BetaPongMethod {
+        code: i32,
+    }
+
+    fn handle_alpha(
+        requests: Query<(Entity, &AlphaPingMethod), Added<AlphaPingMethod>>,
+        mut commands: Commands,
+    ) {
+        for (entity, method) in &requests {
+            commands.entity(entity).insert(ExtensionResponse(Ok(json!({
+                "handled": "alpha",
+                "label": method.label,
+            }))));
+        }
+    }
+
+    fn handle_beta(
+        requests: Query<(Entity, &BetaPongMethod), Added<BetaPongMethod>>,
+        mut commands: Commands,
+    ) {
+        for (entity, method) in &requests {
+            commands.entity(entity).insert(ExtensionResponse(Ok(json!({
+                "handled": "beta",
+                "code": method.code,
+            }))));
+        }
+    }
+
+    fn dispatch(
+        app: &mut App,
+        namespace: &str,
+        method: &str,
+        arguments: Value,
+    ) -> Result<Value, ExtensionApiError> {
+        let entity = app
+            .world_mut()
+            .spawn(ExtensionRequest {
+                extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                session_id: 1,
+                request: ApiRequest {
+                    request_id: "req-1".into(),
+                    namespace: namespace.into(),
+                    method: method.into(),
+                    arguments,
+                    caller_context: ExtensionCallerContext::ServiceWorker {
+                        extension_id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+                        context_id: "ctx".into(),
+                        url: None,
+                    },
+                },
+                authorization: BridgeAuthorization::default(),
+                conformance_enabled: false,
+                send_to_bridge: false,
+            })
+            .id();
+        app.update();
+        let response = app
+            .world()
+            .get::<ExtensionResponse>(entity)
+            .expect("extension response")
+            .0
+            .clone();
+        app.world_mut().entity_mut(entity).despawn();
+        response
+    }
+
+    #[test]
+    fn separate_apps_only_dispatch_their_own_registered_extension_methods() {
+        let mut alpha_app = App::new();
+        alpha_app
+            .add_plugins(ExtensionMethodPlugin)
+            .register_extension_method::<AlphaPingMethod>()
+            .register_extension_method::<AlphaPingMethod>()
+            .add_systems(Update, handle_alpha.in_set(ExtensionApiSet::Handle));
+
+        let mut beta_app = App::new();
+        beta_app
+            .add_plugins(ExtensionMethodPlugin)
+            .register_extension_method::<BetaPongMethod>()
+            .add_systems(Update, handle_beta.in_set(ExtensionApiSet::Handle));
+
+        assert_eq!(
+            alpha_app
+                .world_mut()
+                .query::<&ExtensionMethodRegistration>()
+                .iter(alpha_app.world())
+                .count(),
+            1
+        );
+
+        let alpha_ok = dispatch(&mut alpha_app, "alpha", "ping", json!([{ "label": "hi" }]))
+            .expect("alpha_app handles alpha.ping");
+        assert_eq!(alpha_ok, json!({ "handled": "alpha", "label": "hi" }));
+
+        let alpha_err = dispatch(&mut alpha_app, "beta", "pong", json!([42]))
+            .expect_err("alpha_app rejects beta.pong");
+        assert_eq!(alpha_err.code, "unsupported_api");
+
+        let beta_ok = dispatch(&mut beta_app, "beta", "pong", json!([42]))
+            .expect("beta_app handles beta.pong");
+        assert_eq!(beta_ok, json!({ "handled": "beta", "code": 42 }));
+
+        let beta_err = dispatch(&mut beta_app, "alpha", "ping", json!([{ "label": "hi" }]))
+            .expect_err("beta_app rejects alpha.ping");
+        assert_eq!(beta_err.code, "unsupported_api");
     }
 }

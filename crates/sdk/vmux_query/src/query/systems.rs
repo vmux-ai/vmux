@@ -24,9 +24,6 @@ pub struct QueryPlugin<Q: QueryFetch>(PhantomData<fn() -> Q>);
 
 impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<QueryRuntimePlugin>() {
-            app.add_plugins(QueryRuntimePlugin);
-        }
         if app.world().contains_resource::<RegisteredQuery<Q>>() {
             return;
         }
@@ -45,6 +42,13 @@ impl<Q: QueryFetch> Plugin for QueryPlugin<Q> {
             )
             .add_systems(Update, collect::<Q>.in_set(QuerySet::Collect))
             .add_systems(Update, evict::<Q>.in_set(QuerySet::Evict));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<QueryRuntimePlugin>(),
+            "QueryPlugin requires QueryRuntimePlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {
