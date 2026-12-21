@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
-use crate::driver::credentials::AccountCredentialsFsDriver;
+use crate::platform::Platform;
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
 
 pub struct AccountCredentials {
@@ -25,10 +25,8 @@ impl AccountCredentials {
         let file = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
-        let Some(envelope) = AccountCredentialsFsDriver::read_existing_envelope(
-            self.context.directory(),
-            file.path(),
-        )?
+        let Some(envelope) =
+            Platform::read_existing_account_envelope(self.context.directory(), file.path())?
         else {
             return Ok(None);
         };
@@ -57,12 +55,10 @@ impl AccountCredentials {
         let lock = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
-        let _held =
-            AccountCredentialsFsDriver::acquire_lock(self.context.directory(), lock.path())?;
-        if let Some(envelope) = AccountCredentialsFsDriver::read_existing_envelope(
-            self.context.directory(),
-            file.path(),
-        )? {
+        let _held = Platform::acquire_account_lock(self.context.directory(), lock.path())?;
+        if let Some(envelope) =
+            Platform::read_existing_account_envelope(self.context.directory(), file.path())?
+        {
             let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)
                 .map_err(|error| error.to_string())?;
             if bytes.len() != 48 {

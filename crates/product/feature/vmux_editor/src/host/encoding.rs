@@ -7,10 +7,10 @@ use encoding_rs::Encoding;
 use vmux_ecs::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use crate::driver::fs::EditorFsIo;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
 use crate::host::status::FileInitialMetaSent;
+use crate::platform::{EditorPlatform, Host};
 
 pub(super) struct EncodingPlugin;
 
@@ -87,7 +87,7 @@ impl DecodedText {
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
 
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        let bytes = EditorFsIo::read_bounded_regular(path, 10 * 1024 * 1024).ok()??;
+        let bytes = Host::read_bounded_regular(path, 10 * 1024 * 1024).ok()??;
         Self::try_from(bytes.as_slice()).ok()
     }
 
@@ -119,16 +119,13 @@ impl DecodedText {
     }
 
     fn detect_bom(bytes: &[u8]) -> Option<FileEncoding> {
-        if bytes.starts_with(&Self::BOM_UTF8) {
-            return Some(FileEncoding::Utf8Bom);
-        }
-        if bytes.starts_with(&Self::BOM_UTF16LE) {
-            return Some(FileEncoding::Utf16Le);
-        }
-        if bytes.starts_with(&Self::BOM_UTF16BE) {
-            return Some(FileEncoding::Utf16Be);
-        }
-        None
+        let boms = [
+            (Self::BOM_UTF8.as_slice(), FileEncoding::Utf8Bom),
+            (Self::BOM_UTF16LE.as_slice(), FileEncoding::Utf16Le),
+            (Self::BOM_UTF16BE.as_slice(), FileEncoding::Utf16Be),
+        ];
+        boms.into_iter()
+            .find_map(|(mark, encoding)| bytes.starts_with(mark).then_some(encoding))
     }
 
     fn bom_bytes(encoding: FileEncoding) -> &'static [u8] {

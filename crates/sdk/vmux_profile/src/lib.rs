@@ -7,6 +7,9 @@ pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
 pub use remote_app::RemoteAppPaths;
 pub use service::{RemotePaths, ServicePaths};
+#[cfg(feature = "logging")]
+pub use storage::logging;
+pub use storage::service::ServiceRuntimeFiles;
 pub use storage::{
     ProfileStorage, STORAGE_CATALOG, StorageEntry, StorageFormat, StorageScope,
     VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
@@ -16,7 +19,11 @@ pub use storage::{
 pub mod account_credentials;
 #[cfg(target_os = "macos")]
 mod credentials;
-pub mod driver;
+pub mod driver {
+    #[cfg(feature = "logging")]
+    pub use crate::storage::logging;
+    pub use crate::storage::service;
+}
 mod isolation;
 mod lease;
 pub mod mcp_credentials;
@@ -138,7 +145,7 @@ impl ProjectsDirectory {
     }
 
     pub fn ensure_at(path: PathBuf) -> Result<Self, String> {
-        crate::driver::fs::ProfileFsDriver::ensure_projects_dir(path).map(Self)
+        storage::fs::ProfileFs::ensure_projects_dir(path).map(Self)
     }
 
     pub fn contains(&self, path: &Path) -> bool {
@@ -251,12 +258,9 @@ impl ProfilePaths {
     }
 
     pub fn store(&self) -> PathBuf {
-        let directory = self
-            .store_override
-            .clone()
-            .unwrap_or_else(|| self.shared_data());
-        crate::driver::fs::ProfileFsDriver::ensure_dir_all(&directory);
-        directory
+        let dir = self.store_override.as_deref().unwrap_or(&self.data);
+        storage::fs::ProfileFs::ensure_dir_all(dir);
+        dir.to_path_buf()
     }
 
     pub fn agents(&self) -> PathBuf {

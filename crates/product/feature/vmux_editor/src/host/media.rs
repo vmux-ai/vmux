@@ -239,13 +239,12 @@ fn load_file_preview(
         }
         let requested_path = request.path.clone();
         let task = IoTask::<ThumbOutput>::spawn(async move {
-            let bytes = crate::driver::fs::EditorFsIo::read_bounded_regular(
-                &path,
-                PreviewBuilder::IMAGE_BYTES_CAP,
-            )
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
-            .and_then(|bytes| PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE))?;
+            let bytes = Host::read_bounded_regular(&path, PreviewBuilder::IMAGE_BYTES_CAP)
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
+                .and_then(|bytes| {
+                    PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE)
+                })?;
             Ok(ThumbOutput {
                 path: requested_path,
                 bytes,

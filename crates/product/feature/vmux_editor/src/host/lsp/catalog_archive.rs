@@ -4,12 +4,12 @@ use std::io::{Cursor, Read};
 use sha2::{Digest, Sha256};
 use vmux_job::{BlockingCancellation, Job};
 
-use crate::host::lsp::package_path::Sha256Digest;
+use super::package_path::Sha256Digest;
 
 #[derive(Clone)]
-pub(crate) struct DecodeArchive {
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) sha256: Sha256Digest,
+pub(super) struct DecodeArchive {
+    pub(super) bytes: Vec<u8>,
+    pub(super) sha256: Sha256Digest,
 }
 
 impl Job for DecodeArchive {
@@ -57,4 +57,4 @@ impl Job for DecodeArchive {
     }
 }
 
-pub(crate) struct RegistryBytes(pub(crate) Vec<u8>);
+pub(super) struct RegistryBytes(pub(super) Vec<u8>);

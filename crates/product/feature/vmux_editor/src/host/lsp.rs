@@ -16,6 +16,7 @@ pub use vmux_lsp::{
 pub use vmux_lsp::{Document as OpenDoc, ServerKey};
 
 pub mod catalog;
+mod catalog_archive;
 mod catalog_runtime;
 pub mod client;
 pub mod framing;

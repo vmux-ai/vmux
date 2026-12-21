@@ -1,9 +1,6 @@
 use std::ffi::OsString;
-use std::io;
-use std::path::Path;
 
-use crate::driver::relocation::RelocationFsDriver;
-use crate::platform::{Platform, ProfilePlatform};
+pub use crate::storage::relocation::NativeRelocation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntryObservation {
@@ -36,33 +33,5 @@ pub struct DirectoryChild {
 impl DirectoryChild {
     pub fn is_directory(&self) -> bool {
         self.is_dir && !self.is_symlink
-    }
-}
-
-pub struct NativeRelocation;
-
-impl NativeRelocation {
-    pub fn observe(path: &Path) -> io::Result<EntryObservation> {
-        RelocationFsDriver::observe(path)
-    }
-
-    pub fn read_directory_entries(path: &Path) -> io::Result<Vec<DirectoryChild>> {
-        RelocationFsDriver::read_directory_entries(path)
-    }
-
-    pub fn ensure_parent(path: &Path) -> io::Result<()> {
-        RelocationFsDriver::ensure_parent(path)
-    }
-
-    pub fn remove_empty_directory(path: &Path) -> io::Result<()> {
-        RelocationFsDriver::remove_empty_directory(path)
-    }
-
-    pub fn read_display_name(path: &Path) -> io::Result<Option<String>> {
-        RelocationFsDriver::read_display_name(path)
-    }
-
-    pub fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
-        Platform::relocate_no_replace(source, target)
     }
 }

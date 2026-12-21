@@ -2,6 +2,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use vmux_path::AtomicFile;
 #[cfg(any(target_os = "macos", all(test, unix)))]
 use zeroize::Zeroizing;
 
@@ -57,6 +58,32 @@ pub(crate) trait ProfilePlatform {
 
     #[cfg(any(target_os = "macos", all(test, unix)))]
     fn safe_storage_root_exists_silently() -> bool;
+
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    fn directory_has_entries(path: &Path) -> bool {
+        std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some())
+    }
+
+    #[cfg(any(not(target_os = "macos"), test))]
+    fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let Some(parent) = path.parent() else {
+            return Err("MCP credential path has no parent".to_string());
+        };
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        Self::restrict_directory(parent).map_err(|error| error.to_string())?;
+        AtomicFile::write_private(path, bytes).map_err(|error| error.to_string())
+    }
+
+    #[cfg(any(target_os = "macos", all(test, unix)))]
+    fn write_protected(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let Some(parent) = path.parent() else {
+            return Err(io::Error::other("Vmux Safe Storage path has no parent"));
+        };
+        std::fs::create_dir_all(parent)?;
+        Self::restrict_directory(root)?;
+        Self::restrict_directory(parent)?;
+        AtomicFile::write_private(path, bytes)
+    }
 }
 
 pub(crate) trait McpCredentialPlatform {
@@ -82,4 +109,45 @@ pub(crate) trait McpCredentialPlatform {
         paths: &ProfilePaths,
         account: &str,
     ) -> Result<(), String>;
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    use super::*;
+
+    #[test]
+    fn write_restricted_replaces_credentials_atomically_with_private_mode() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("mcp-credentials/account.json");
+
+        Platform::write_restricted(&path, br#"{"token":"first"}"#).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"first"}"#);
+
+        #[cfg(unix)]
+        let first_inode = {
+            let meta = std::fs::metadata(&path).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+            meta.ino()
+        };
+
+        Platform::write_restricted(&path, br#"{"token":"second"}"#).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), br#"{"token":"second"}"#);
+
+        #[cfg(unix)]
+        {
+            let meta = std::fs::metadata(&path).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+            assert_ne!(meta.ino(), first_inode);
+        }
+
+        let leftovers: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
 }

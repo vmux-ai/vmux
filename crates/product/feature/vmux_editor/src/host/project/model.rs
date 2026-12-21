@@ -11,6 +11,7 @@ use vmux_git::worktree::RepoLabel;
 
 use super::{PendingProjectOperation, ProjectCollectionViews, ProjectPageCatalog};
 use crate::host::project_store::{ProjectSaved, Snapshot};
+use crate::platform::{EditorPlatform, Host};
 use crate::project::{ProjectCatalogView, ProjectId, ProjectRoute, ProjectUiState, ProjectView};
 
 #[derive(Component)]
@@ -201,8 +202,7 @@ impl ProjectDeletion {
         ProjectRoute::resolve(url, &root)
             .ok_or_else(|| vmux_ui::i18n::translate("error-page-not-found"))??;
         let imported = path.parent() == Some(root.join("imported").as_path())
-            && crate::driver::fs::EditorFsIo::symlink_metadata(&path)
-                .is_ok_and(|metadata| metadata.is_symlink());
+            && Host::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink());
         if !imported && !path.starts_with(&root) {
             return Err(vmux_ui::i18n::translate("error-page-not-found"));
         }
@@ -211,10 +211,9 @@ impl ProjectDeletion {
 
     pub(super) fn remove(self) -> Result<(), String> {
         if self.imported {
-            crate::driver::fs::EditorFsIo::remove_file(self.path).map_err(|error| error.to_string())
+            Host::remove_file(self.path).map_err(|error| error.to_string())
         } else {
-            crate::driver::fs::EditorFsIo::remove_dir_all(self.path)
-                .map_err(|error| error.to_string())
+            Host::remove_dir_all(self.path).map_err(|error| error.to_string())
         }
     }
 }

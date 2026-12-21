@@ -8,6 +8,7 @@ use super::edit::buffer::LspEditedText;
 use super::editor::FileView;
 use super::file_lifecycle::SelfWrites;
 use crate::lsp::workspace_edit::WorkspaceEditPlan;
+use crate::platform::{EditorPlatform, Host};
 
 pub(super) struct WorkspaceEditPlugin;
 
@@ -260,7 +261,7 @@ impl WorkspaceEdits<'_, '_> {
             return Err(format!("{display} has unsaved changes in a parked tab"));
         }
         let source = if targets.is_empty() {
-            crate::driver::fs::EditorFsIo::read_bounded_utf8(path, 16 * 1024 * 1024)
+            Host::read_bounded_utf8(path, 16 * 1024 * 1024)
                 .map_err(|_| format!("{display} could not be read"))?
         } else {
             let mut texts = targets

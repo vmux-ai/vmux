@@ -9,9 +9,38 @@ use bevy_ecs::system::Command;
 use vmux_ecs::Order;
 
 use super::fold_preferences::FileId;
+use crate::platform::{EditorPlatform, Host};
 
 #[derive(Component)]
 pub(super) struct Parked;
+
+struct RestoreParkedBuffer {
+    owner: Entity,
+    entity: Entity,
+    keymap: super::keymap::EditorKeymap,
+}
+
+impl Command for RestoreParkedBuffer {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.owner).is_err() {
+            return;
+        }
+        let Ok(mut entry) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        let Some((edit, diff)) =
+            entry.take::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>()
+        else {
+            return;
+        };
+        entry.despawn();
+        world
+            .entity_mut(self.owner)
+            .insert((edit, diff, self.keymap));
+    }
+}
 
 pub(crate) struct RelocateBuffers {
     pub(crate) owner: Entity,
@@ -116,7 +145,7 @@ impl Buffers<'_, '_> {
             return;
         };
         let path = edit.core.buffer.path.clone();
-        let modified = crate::driver::file_loading::Inspect::modified_at(&path);
+        let modified = Host::modified_at(&path);
         let mut entries = Vec::new();
         let mut existing = None;
         if let Ok(children) = self.children.get(owner) {
@@ -172,20 +201,10 @@ impl Buffers<'_, '_> {
         let Some(entity) = self.selected(owner, path) else {
             return false;
         };
-        self.commands.queue(move |world: &mut World| {
-            if world.get_entity(owner).is_err() {
-                return;
-            }
-            let Ok(mut entry) = world.get_entity_mut(entity) else {
-                return;
-            };
-            let Some((edit, diff)) =
-                entry.take::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>()
-            else {
-                return;
-            };
-            entry.despawn();
-            world.entity_mut(owner).insert((edit, diff, keymap));
+        self.commands.queue(RestoreParkedBuffer {
+            owner,
+            entity,
+            keymap,
         });
         true
     }
@@ -207,14 +226,12 @@ impl Buffers<'_, '_> {
             let Some(keymap) = source.take::<super::keymap::EditorKeymap>() else {
                 return;
             };
-            let mut entry = world.entity_mut(entity);
-            let Some((edit, diff)) =
-                entry.take::<(crate::host::editor::EditorBundle, vmux_git::GitDiffSource)>()
-            else {
-                return;
-            };
-            entry.despawn();
-            world.entity_mut(owner).insert((edit, diff, keymap));
+            RestoreParkedBuffer {
+                owner,
+                entity,
+                keymap,
+            }
+            .apply(world);
         });
         true
     }
@@ -233,7 +250,7 @@ impl Buffers<'_, '_> {
             }
         }
         let (entity, dirty, modified) = selected?;
-        if !dirty && modified != crate::driver::file_loading::Inspect::modified_at(path) {
+        if !dirty && modified != Host::modified_at(path) {
             self.commands.entity(entity).despawn();
             return None;
         }

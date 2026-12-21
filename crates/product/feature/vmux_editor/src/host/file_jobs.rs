@@ -1,6 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use vmux_ecs::event::FileDirEntry;
 use vmux_job::Job;
@@ -10,12 +10,6 @@ use crate::platform::{EditorPlatform, Host};
 #[derive(Clone)]
 pub(crate) struct Inspect {
     pub path: PathBuf,
-}
-
-impl Inspect {
-    pub(crate) fn modified_at(path: &Path) -> Option<std::time::SystemTime> {
-        std::fs::metadata(path).ok()?.modified().ok()
-    }
 }
 
 impl Job for Inspect {

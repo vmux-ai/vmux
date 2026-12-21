@@ -9,11 +9,11 @@ use zeroize::Zeroizing;
 use super::unix::UnixPlatform;
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
-use crate::driver::fs::ProfileFsDriver;
 use crate::mcp_credentials::McpOauthCredentials;
 use crate::safe_storage::SafeStorageName;
 #[cfg(all(test, unix))]
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
+use crate::storage::fs::ProfileFs;
 
 pub(crate) struct Platform;
 
@@ -127,8 +127,7 @@ impl McpCredentialPlatform for Platform {
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        let Some(bytes) =
-            ProfileFsDriver::read_optional(&path).map_err(|error| error.to_string())?
+        let Some(bytes) = ProfileFs::read_optional(&path).map_err(|error| error.to_string())?
         else {
             return Ok(None);
         };
@@ -145,7 +144,7 @@ impl McpCredentialPlatform for Platform {
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        ProfileFsDriver::write_restricted(&path, bytes)
+        Self::write_restricted(&path, bytes)
     }
 
     fn remove_account(
@@ -157,6 +156,6 @@ impl McpCredentialPlatform for Platform {
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        ProfileFsDriver::remove_optional(&path).map_err(|error| error.to_string())
+        ProfileFs::remove_optional(&path).map_err(|error| error.to_string())
     }
 }

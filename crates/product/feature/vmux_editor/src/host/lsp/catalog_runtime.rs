@@ -12,8 +12,8 @@ use vmux_tool::io::{ReadFile, WriteFile};
 use vmux_tool::observation::ObservationSet;
 
 use super::catalog::{CatalogReady, Package};
+use super::catalog_archive::{DecodeArchive, RegistryBytes};
 use super::package_path::Sha256Digest;
-use crate::driver::lsp_catalog::{DecodeArchive, RegistryBytes};
 
 pub(super) struct CatalogRuntimePlugin;
 

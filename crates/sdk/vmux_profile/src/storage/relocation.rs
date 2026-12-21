@@ -5,10 +5,12 @@ use std::path::Path;
 use crate::platform::{Platform, ProfilePlatform};
 use crate::relocation::{DirectoryChild, EntryObservation};
 
-pub(crate) struct RelocationFsDriver;
+pub struct NativeRelocation;
 
-impl RelocationFsDriver {
-    pub(crate) fn observe(path: &Path) -> io::Result<EntryObservation> {
+impl NativeRelocation {
+    const MAX_DISPLAY_NAME_BYTES: u64 = 4096;
+
+    pub fn observe(path: &Path) -> io::Result<EntryObservation> {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) => Ok(EntryObservation {
                 exists: true,
@@ -24,7 +26,7 @@ impl RelocationFsDriver {
         }
     }
 
-    pub(crate) fn read_directory_entries(path: &Path) -> io::Result<Vec<DirectoryChild>> {
+    pub fn read_directory_entries(path: &Path) -> io::Result<Vec<DirectoryChild>> {
         let mut children = Vec::new();
         for entry in std::fs::read_dir(path)? {
             let entry = entry?;
@@ -39,7 +41,7 @@ impl RelocationFsDriver {
         Ok(children)
     }
 
-    pub(crate) fn ensure_parent(path: &Path) -> io::Result<()> {
+    pub fn ensure_parent(path: &Path) -> io::Result<()> {
         let Some(parent) = path.parent() else {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -49,7 +51,7 @@ impl RelocationFsDriver {
         std::fs::create_dir_all(parent)
     }
 
-    pub(crate) fn remove_empty_directory(path: &Path) -> io::Result<()> {
+    pub fn remove_empty_directory(path: &Path) -> io::Result<()> {
         let observation = Self::observe(path)?;
         if observation.is_missing() {
             return Ok(());
@@ -69,9 +71,7 @@ impl RelocationFsDriver {
         std::fs::remove_dir(path)
     }
 
-    const MAX_DISPLAY_NAME_BYTES: u64 = 4096;
-
-    pub(crate) fn read_display_name(path: &Path) -> io::Result<Option<String>> {
+    pub fn read_display_name(path: &Path) -> io::Result<Option<String>> {
         let pre_meta = match std::fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -123,6 +123,10 @@ impl RelocationFsDriver {
             .map(Some)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
+
+    pub fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
+        Platform::relocate_no_replace(source, target)
+    }
 }
 
 #[cfg(test)]
@@ -133,15 +137,12 @@ mod tests {
     fn read_display_name_reads_regular_and_rejects_oversized_symlink_and_fifo() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("missing");
-        assert_eq!(
-            RelocationFsDriver::read_display_name(&missing).unwrap(),
-            None
-        );
+        assert_eq!(NativeRelocation::read_display_name(&missing).unwrap(), None);
 
         let regular = dir.path().join("display_name");
         std::fs::write(&regular, "Work").unwrap();
         assert_eq!(
-            RelocationFsDriver::read_display_name(&regular)
+            NativeRelocation::read_display_name(&regular)
                 .unwrap()
                 .as_deref(),
             Some("Work")
@@ -150,7 +151,7 @@ mod tests {
         let oversized = dir.path().join("oversized");
         std::fs::write(&oversized, vec![b'a'; 4097]).unwrap();
         assert_eq!(
-            RelocationFsDriver::read_display_name(&oversized)
+            NativeRelocation::read_display_name(&oversized)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidData
@@ -160,12 +161,12 @@ mod tests {
         {
             let link = dir.path().join("link");
             std::os::unix::fs::symlink(&regular, &link).unwrap();
-            assert!(RelocationFsDriver::read_display_name(&link).is_err());
+            assert!(NativeRelocation::read_display_name(&link).is_err());
 
             let fifo = dir.path().join("pipe");
             let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-            assert!(RelocationFsDriver::read_display_name(&fifo).is_err());
+            assert!(NativeRelocation::read_display_name(&fifo).is_err());
         }
     }
 }

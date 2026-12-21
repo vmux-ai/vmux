@@ -180,7 +180,7 @@ impl<'a> SafeStorageState<'a> {
             self.context.directory().join("account"),
             self.context.directory().join("credentials"),
         ] {
-            if crate::driver::fs::ProfileFsDriver::directory_has_entries(&directory) {
+            if Platform::directory_has_entries(&directory) {
                 return true;
             }
         }
