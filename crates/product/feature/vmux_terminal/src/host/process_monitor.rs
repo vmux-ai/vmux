@@ -41,7 +41,7 @@ pub struct ProcessMonitorPlugin;
 
 impl Plugin for ProcessMonitorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());

@@ -9,14 +9,20 @@ repository.workspace = true
 keywords = ["terminal", "pty", "alacritty", "bevy", "vmux"]
 categories = ["command-line-interface", "gui"]
 [features]
-default = []
+default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
+host = [
+    "ui",
+    "vmux_feature/page-binding",
+    "dep:vmux_page",
+    "dep:vmux_layout",
+]
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs", "page-binding"] }
-dioxus = { workspace = true }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 serde = { workspace = true }
 regex = { workspace = true }
 rkyv = { workspace = true }
@@ -25,8 +31,8 @@ tracing = "0.1"
 unicode-width = "0.2"
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["clipboard", "host", "product"] }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page" }
-vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, features = ["product"] }
+vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 bevy = { workspace = true }
@@ -38,7 +44,7 @@ tokio = { workspace = true }
 url = { workspace = true }
 vmux_command = { version = "=0.0.35", path = "../vmux_command" }
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex" }
-vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"] }
+vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_process = { version = "=0.0.35", path = "../../vmux_process" }
 vmux_tool = { version = "=0.0.35", path = "../vmux_tool" }
@@ -46,6 +52,9 @@ vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport" }
 vmux_setting = { version = "=0.0.35", path = "../vmux_setting" }
 vmux_session = { version = "=0.0.35", path = "../vmux_session" }
 vmux_space = { version = "=0.0.35", path = "../vmux_space" }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+dioxus = { workspace = true, optional = true }
 
 [target.'cfg(not(target_os = "ios"))'.dev-dependencies]
 tempfile = "3"
