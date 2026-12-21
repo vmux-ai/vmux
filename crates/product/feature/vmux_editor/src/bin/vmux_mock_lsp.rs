@@ -1,22 +1,22 @@
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use serde_json::{Value, json};
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use std::fs::OpenOptions;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use std::io::{self, BufReader, Write};
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use vmux_ecs::event::DiagSeverity;
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 use vmux_editor::lsp::framing::LspFrame;
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 struct MockLsp {
     probe_uri: String,
     recording: bool,
     severity: DiagSeverity,
 }
 
-#[cfg(host)]
+#[cfg(not(target_os = "ios"))]
 impl MockLsp {
     fn diagnostic(&self, uri: &str, message: String) -> Value {
         let severity = match self.severity {
@@ -116,7 +116,7 @@ impl MockLsp {
 }
 
 fn main() {
-    #[cfg(host)]
+    #[cfg(not(target_os = "ios"))]
     {
         let stdin = io::stdin();
         let mut reader = BufReader::new(stdin.lock());

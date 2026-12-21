@@ -1,17 +1,18 @@
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use host::{ShortcutCaptureSet, ShortcutPlugin};
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use input::{PendingPrefix, ShortcutInputPlugin};
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
+#[cfg(feature = "host")]
 #[vmux_feature::manifest("feature.ron")]
 pub(crate) struct Feature;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub struct ShortcutUrl;
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 impl ShortcutUrl {
     pub fn canonical(task: &vmux_ecs::PageOpenTask) -> Option<&'static str> {
         let url = task.url.trim().trim_end_matches('/');
@@ -21,7 +22,7 @@ impl ShortcutUrl {
     }
 }
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ShortcutProbePress {
     #[event_target]
@@ -30,7 +31,7 @@ pub struct ShortcutProbePress {
     pub pressed_at_ms: i64,
 }
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 impl From<(bevy_ecs::prelude::Entity, ShortcutStroke, i64)> for ShortcutProbePress {
     fn from(
         (target, stroke, pressed_at_ms): (bevy_ecs::prelude::Entity, ShortcutStroke, i64),
@@ -108,16 +109,16 @@ pub struct ShortcutStroke {
     pub super_key: bool,
 }
 
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod claim;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod host;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 mod input;
-#[cfg(host)]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub mod settings;
 
-#[cfg(ui)]
+#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
 pub mod ui;
 
 #[cfg(test)]

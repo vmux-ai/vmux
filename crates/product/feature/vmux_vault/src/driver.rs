@@ -1,4 +1,6 @@
+#[cfg(feature = "host")]
 pub(crate) mod reconcile;
+#[cfg(feature = "host")]
 pub(crate) mod vault;
 
 pub(crate) struct VaultFileIo;

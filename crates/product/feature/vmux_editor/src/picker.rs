@@ -10,7 +10,7 @@ impl EditorPicker {
     pub(crate) const INDENT: &str = "browser_open_indentation";
     pub(crate) const LINE_ENDING: &str = "browser_open_line_ending";
 
-    #[cfg(ui)]
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
     pub(crate) fn encoding() -> CommandBarPicker {
         CommandBarPicker::new(Self::ENCODING)
     }
@@ -23,7 +23,7 @@ impl EditorPicker {
         CommandBarPicker::new(Self::ENCODING_SAVE)
     }
 
-    #[cfg(ui)]
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
     pub(crate) fn goto_line() -> CommandBarPicker {
         CommandBarPicker::new(Self::GOTO_LINE)
     }
@@ -32,7 +32,7 @@ impl EditorPicker {
         CommandBarPicker::new(Self::INDENT)
     }
 
-    #[cfg(ui)]
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
     pub(crate) fn line_ending() -> CommandBarPicker {
         CommandBarPicker::new(Self::LINE_ENDING)
     }

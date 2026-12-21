@@ -10,7 +10,9 @@ keywords = ["vault", "secrets", "security", "bevy", "vmux"]
 categories = ["cryptography", "gui"]
 [features]
 default = ["host"]
+ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
+    "ui",
     "vmux_feature/page-binding",
     "vmux_ecs/host",
     "vmux_ecs/product",
@@ -18,7 +20,6 @@ host = [
     "dep:vmux_window",
     "dep:vmux_page",
     "dep:vmux_tool",
-    "dep:vmux_ui",
 ]
 
 [lib]
@@ -56,7 +57,7 @@ zeroize = "1"
 libc = "0.2"
 
 [target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
-dioxus = { workspace = true }
+dioxus = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"

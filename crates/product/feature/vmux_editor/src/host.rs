@@ -12,7 +12,7 @@ pub struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
     fn build(&self, app: &mut App) {
-        #[cfg(ui)]
+        #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
         app.add_plugins((
             crate::ui::FilePage::plugin(),
             crate::ui::ProjectsPage::plugin(),
