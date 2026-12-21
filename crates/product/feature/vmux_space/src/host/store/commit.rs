@@ -7,8 +7,7 @@ use vmux_ecs::store::{
     WorkspaceRestore, WorkspaceStore,
 };
 use vmux_ecs::{
-    EntityTarget, Operation, OperationCompleted, OperationPlugin, OperationRetained,
-    OperationState, Uuid,
+    EntityTarget, Operation, OperationCompleted, OperationRetained, OperationState, Uuid,
 };
 
 use super::commit_validation::{CommitAdmission, CommitSchema};
@@ -23,9 +22,6 @@ pub(super) struct WorkspaceCommitPlugin;
 
 impl Plugin for WorkspaceCommitPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_message::<WorkspaceCommitRequest>()
             .add_message::<WorkspaceCommitCompleted>()
             .add_systems(

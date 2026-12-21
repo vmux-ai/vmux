@@ -51,13 +51,9 @@ struct DrainOrphansSet;
 
 impl Plugin for WorkspaceStorePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<SchemaPlugin>() {
-            app.add_plugins(SchemaPlugin);
-        }
-        if !app.is_plugin_added::<AutoSavePlugin<WorkspaceStore>>() {
-            app.add_plugins(AutoSavePlugin::<WorkspaceStore>::default());
-        }
         app.add_plugins((
+            SchemaPlugin,
+            AutoSavePlugin::<WorkspaceStore>::default(),
             WorkspacePersistencePlugin,
             WorkspaceRecoveryPlugin,
             WorkspaceHydrationPlugin,

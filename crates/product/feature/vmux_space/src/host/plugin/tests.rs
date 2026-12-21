@@ -27,7 +27,13 @@ impl IdentityFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+                vmux_command::CommandRuntimePlugin,
+                vmux_layout::worktree::CheckoutPlugin,
+            ),
             SpacePlugin,
         ))
         .add_message::<TabLayoutSpawnRequest>()

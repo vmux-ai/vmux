@@ -25,20 +25,21 @@ pub(super) struct ProjectCatalogPlugin;
 
 impl Plugin for ProjectCatalogPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            NativeDialogPlugin,
-            UiIpcEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
-        ))
-        .add_observer(rename)
-        .add_observer(remove)
-        .add_observer(pick)
-        .add_systems(
-            Update,
-            (
-                associate.after(StoreSet::Load).before(StoreSet::Write),
-                finish_picks.after(NativeDialogSet::Collect),
-            ),
-        );
+        app.add_message::<ProjectChanged>()
+            .add_plugins((
+                NativeDialogPlugin,
+                UiIpcEventPlugin::<(ProjectRenameRequest, ProjectRemoveRequest)>::default(),
+            ))
+            .add_observer(rename)
+            .add_observer(remove)
+            .add_observer(pick)
+            .add_systems(
+                Update,
+                (
+                    associate.after(StoreSet::Load).before(StoreSet::Write),
+                    finish_picks.after(NativeDialogSet::Collect),
+                ),
+            );
     }
 }
 

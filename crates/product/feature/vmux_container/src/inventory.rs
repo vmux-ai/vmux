@@ -6,7 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
 use vmux_vm::{Container as DockerContainer, DockerClient, DockerPort, Settings};
 
@@ -28,9 +28,6 @@ pub(crate) struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<InventoryPollDeadline>::default())
             .add_plugins(UiIpcEventPlugin::<ContainerChangeOperationRequests>::default())
             .add_plugins(UiIpcEventPlugin::<(ContainerInspectRequest,)>::default())

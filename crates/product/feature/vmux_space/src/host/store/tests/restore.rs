@@ -43,12 +43,12 @@ impl WorkspaceRestoreFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AssetPlugin::default(),
-            (PrimitivesPlugin, SchemaPlugin),
+            PrimitivesPlugin,
+            WorkspaceStorePlugin,
         ))
         .register_stored::<SpaceId>()
         .register_stored::<PaneId>()
-        .register_stored::<SessionId>()
-        .add_plugins(WorkspaceStorePlugin);
+        .register_stored::<SessionId>();
         app.world_mut()
             .spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
         app.world_mut()
@@ -352,11 +352,11 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        (PrimitivesPlugin, SchemaPlugin),
+        PrimitivesPlugin,
+        WorkspaceStorePlugin,
     ))
     .register_stored::<Space>()
-    .insert_resource(test_settings())
-    .add_plugins(WorkspaceStorePlugin);
+    .insert_resource(test_settings());
     app.update();
 
     let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0"));

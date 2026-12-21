@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_command::{CommandDispatch, CommandRuntimePlugin};
+use vmux_command::CommandDispatch;
+#[cfg(test)]
+use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::UiStateWrite;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
@@ -15,9 +17,6 @@ impl Plugin for SpaceKeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
         app.add_observer(select_next)
             .add_observer(select_previous)
             .add_observer(attach_selected)
@@ -147,8 +146,12 @@ mod tests {
     impl Keyboard {
         fn app() -> App {
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .add_plugins(SpaceKeyPlugin);
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                CommandRuntimePlugin,
+            ))
+            .add_plugins(SpaceKeyPlugin);
             app
         }
 

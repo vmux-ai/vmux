@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, TaskPoll, UiEvent};
 use vmux_vm::{DockerClient, Settings};
 
@@ -19,9 +19,6 @@ pub(super) struct ContainerLogsPlugin;
 
 impl Plugin for ContainerLogsPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<LogPollDeadline>::default())
             .add_observer(select)
             .add_observer(clear_on_leave)

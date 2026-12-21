@@ -14,7 +14,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     let cache = Cache::new(&settings);
     std::fs::write(&cache.0, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
     let mut app = App::new();
-    app.add_plugins(InventoryPlugin);
+    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
     let engine = app
         .world_mut()
         .spawn((
@@ -117,7 +117,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
 #[test]
 fn stopping_an_engine_retains_known_container_configuration() {
     let mut app = App::new();
-    app.add_plugins(InventoryPlugin);
+    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
     let settings = Settings::new("/fixtures/data", "/fixtures/shared");
     let engine = app
         .world_mut()
@@ -175,7 +175,7 @@ fn stopping_an_engine_retains_known_container_configuration() {
 fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(1).build());
     let mut app = App::new();
-    app.add_plugins(InventoryPlugin);
+    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
     let settings = Settings::new("/fixtures/data", "/fixtures/shared");
     let engine = app
         .world_mut()
@@ -261,7 +261,7 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
     let mut app = App::new();
-    app.add_plugins(InventoryPlugin)
+    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin))
         .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
     let gate = Arc::new(Mutex::new((false, None::<Waker>)));
     let gate_task = Arc::clone(&gate);

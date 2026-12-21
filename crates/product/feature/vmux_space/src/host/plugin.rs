@@ -3,7 +3,6 @@ use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_command::CommandInvocation;
-use vmux_command::CommandRuntimePlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
@@ -67,16 +66,9 @@ impl Plugin for SpacePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(ui)]
         app.add_plugins(crate::ui::SpacesPage::plugin());
-        if !app.is_plugin_added::<CommandRuntimePlugin>() {
-            app.add_plugins(CommandRuntimePlugin);
-        }
-        if !app.is_plugin_added::<RenamePlugin>() {
-            app.add_plugins(RenamePlugin);
-        }
-        if !app.is_plugin_added::<OrderPlugin>() {
-            app.add_plugins(OrderPlugin);
-        }
         app.add_plugins((
+            RenamePlugin,
+            OrderPlugin,
             PipelinePlugin,
             SpaceAgentPlugin,
             SpaceComposerPlugin,

@@ -57,6 +57,8 @@ impl WorkspaceFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_layout::worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
         ))
         .init_resource::<SpaceConfig>()

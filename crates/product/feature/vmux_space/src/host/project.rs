@@ -21,15 +21,10 @@ pub struct SpaceProjectPlugin;
 
 impl Plugin for SpaceProjectPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_project::ProjectPlugin>() {
-            app.add_plugins(vmux_project::ProjectPlugin);
-        }
-        if !app.is_plugin_added::<SpaceProjectProjectionPlugin>() {
-            app.add_plugins(SpaceProjectProjectionPlugin);
-        }
         app.init_resource::<vmux_git::GitRuntime>()
             .register_stored::<ExpandedProjectDirs>()
             .add_plugins((
+                SpaceProjectProjectionPlugin,
                 ProjectCatalogPlugin,
                 ProjectOutlinePlugin,
                 ProjectDiscoveryPlugin,

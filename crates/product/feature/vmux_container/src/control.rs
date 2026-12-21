@@ -8,10 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use vmux_ecs::service::{Restarting, ShutdownSet};
-use vmux_ecs::{
-    JobWake, Operation, OperationCompleted, OperationPlugin, OperationState, OperationTarget,
-    TaskPoll,
-};
+use vmux_ecs::{JobWake, Operation, OperationCompleted, OperationState, OperationTarget, TaskPoll};
 use vmux_vm::{EngineClient, Owner, Settings, Status};
 
 use self::containers::ContainerOperationsPlugin;
@@ -30,9 +27,6 @@ impl Plugin for ControlPlugin {
                 .thread_name("Container I/O".into())
                 .build()
         });
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.add_plugins(vmux_runner::WinitWakePlugin)
             .init_resource::<Lifetime>()
             .add_plugins((EngineControlPlugin, ContainerOperationsPlugin))
@@ -380,7 +374,7 @@ mod tests {
         let lease = std::fs::File::create(settings.directory.join("start.lock")).unwrap();
         lease.lock().unwrap();
         let mut app = App::new();
-        app.add_plugins(ControlPlugin);
+        app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin));
         let target = app.world_mut().spawn_empty().id();
         let owner = app.world().resource::<Lifetime>().owner.operation();
         let status = EngineClient::new(settings.clone()).status();
@@ -551,7 +545,7 @@ mod tests {
             app.insert_resource(Lifetime {
                 owner: Owner::new(profile),
             })
-            .add_plugins(ControlPlugin)
+            .add_plugins((vmux_ecs::OperationPlugin, ControlPlugin))
             .add_message::<AppExit>();
             app.world_mut().spawn((crate::host::EngineView, settings));
             if restarting {

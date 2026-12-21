@@ -5,9 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ProcessId};
 use vmux_ecs::agent::{
-    AgentRequestAvailable, AgentRequestBlocked, AgentRequestCanceled, AgentRequestDispatchPlugin,
-    AgentRequestDispatchSet, AgentRequestGate, AgentRequestGateFailed, AgentRequestInput,
-    AgentRequestPrerequisiteSet, AgentRequestReleaseSet, CommandOrigin, PendingAgentRequest,
+    AgentRequestAvailable, AgentRequestBlocked, AgentRequestCanceled, AgentRequestDispatchSet,
+    AgentRequestGate, AgentRequestGateFailed, AgentRequestInput, AgentRequestPrerequisiteSet,
+    AgentRequestReleaseSet, CommandOrigin, PendingAgentRequest,
 };
 use vmux_ecs::service::{ServiceInbound, ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, PipelinePlugin};
@@ -51,12 +51,6 @@ struct ReplySet;
 
 impl Plugin for AgentWorkspaceRequestPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<AgentRequestDispatchPlugin>() {
-            app.add_plugins(AgentRequestDispatchPlugin);
-        }
-        if !app.is_plugin_added::<vmux_layout::worktree::CheckoutPlugin>() {
-            app.add_plugins(vmux_layout::worktree::CheckoutPlugin);
-        }
         app.add_plugins(PipelinePlugin)
             .add_message::<AgentRequestInput>()
             .add_message::<AgentRequestBlocked>()

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, KeyboardOwner, Revision, TaskPoll};
 use vmux_vm::{EngineClient, Settings};
 
@@ -19,9 +19,6 @@ pub(super) struct EngineLifecyclePlugin;
 
 impl Plugin for EngineLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<InspectPollDeadline>::default())
             .add_systems(
                 Update,
