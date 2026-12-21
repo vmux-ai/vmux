@@ -492,7 +492,7 @@ mod tests {
         picks.submit(
             Some(stack),
             CommandBarPick::Typed {
-                picker: EditorPicker::encoding_reopen(),
+                picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                 value: "Shift_JIS".to_string(),
             },
         );
@@ -513,7 +513,7 @@ mod tests {
             picks.submit(
                 stack,
                 CommandBarPick::Typed {
-                    picker: EditorPicker::encoding_reopen(),
+                    picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                     value: "Shift_JIS".to_string(),
                 },
             );
@@ -530,7 +530,7 @@ mod tests {
         picks.submit(
             Some(stack),
             CommandBarPick::Typed {
-                picker: EditorPicker::encoding_reopen(),
+                picker: CommandBarPicker::new(EditorPicker::ENCODING_REOPEN),
                 value: "Klingon".to_string(),
             },
         );

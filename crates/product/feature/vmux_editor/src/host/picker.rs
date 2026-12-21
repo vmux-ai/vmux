@@ -32,11 +32,11 @@ impl EditorPicks {
             vec![
                 Self::row(
                     locale.translate("editor-status-encoding-reopen"),
-                    CommandBarPick::Picker(EditorPicker::encoding_reopen()),
+                    CommandBarPick::Picker(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)),
                 ),
                 Self::row(
                     locale.translate("editor-status-encoding-save"),
-                    CommandBarPick::Picker(EditorPicker::encoding_save()),
+                    CommandBarPick::Picker(CommandBarPicker::new(EditorPicker::ENCODING_SAVE)),
                 ),
             ]
         } else if picker.is(EditorPicker::ENCODING_REOPEN) || picker.is(EditorPicker::ENCODING_SAVE)
@@ -90,7 +90,7 @@ impl EditorPicks {
                 let kind = if spaces { "spaces" } else { "tabs" };
                 rows.push(Self::value(
                     label,
-                    EditorPicker::indent(),
+                    CommandBarPicker::new(EditorPicker::INDENT),
                     format!("{kind}:{width}"),
                 ));
             }
