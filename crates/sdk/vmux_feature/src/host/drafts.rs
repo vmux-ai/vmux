@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Revision, UiEvent};
 use vmux_job::JobRequest;
 
-use super::{Context, Draft, Flag, Pending, PublicationAttempt};
+use super::{Context, Draft, Flag, FlagStatus, Pending, PublicationAttempt};
 use crate::driver::native::{self, Endpoint};
-use crate::flag::{Configuration, Value};
+use crate::flag::{Configuration, ValidConfiguration, Value};
 use crate::state::{
     DraftConfigurationEditRequest, DraftDiscardRequest, DraftEditRequest, DraftPublishRequest,
     DraftReviewRequest, DraftSaveRequest,
@@ -78,7 +78,7 @@ fn configure(
         return;
     }
     let proposed = match serde_json::from_str::<Configuration>(&request.configuration) {
-        Ok(proposed) if crate::flag::ConfigurationOps(&proposed).validate().is_ok() => proposed,
+        Ok(proposed) if ValidConfiguration::try_from(&proposed).is_ok() => proposed,
         _ => {
             context.error = "features-configuration-invalid".into();
             return;
@@ -133,7 +133,7 @@ fn save(
     else {
         return;
     };
-    if !super::ContextOps(&context).matches(endpoint) {
+    if *context != *endpoint {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -145,7 +145,7 @@ fn save(
     };
     let mut changes = BTreeMap::new();
     for (name, owner, flag) in &flags {
-        if owner.parent() == page && super::FlagOps(flag).unsaved() {
+        if owner.parent() == page && FlagStatus::from(flag).unsaved {
             changes.insert(name.as_str().to_string(), flag.desired.clone());
         }
     }
@@ -191,7 +191,7 @@ fn review(
         || attempted
         || flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
+            .any(|(owner, flag)| owner.parent() == page && FlagStatus::from(flag).unsaved)
     {
         return;
     }
@@ -214,7 +214,7 @@ fn review(
     else {
         return;
     };
-    if !super::ContextOps(&context).matches(endpoint) {
+    if *context != *endpoint {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -261,7 +261,7 @@ fn publish(
         || context.pending.is_some()
         || flags
             .iter()
-            .any(|(owner, flag)| owner.parent() == page && super::FlagOps(flag).unsaved())
+            .any(|(owner, flag)| owner.parent() == page && FlagStatus::from(flag).unsaved)
     {
         return;
     }
@@ -286,7 +286,7 @@ fn publish(
     else {
         return;
     };
-    if !super::ContextOps(&context).matches(endpoint) {
+    if *context != *endpoint {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
@@ -374,7 +374,7 @@ fn discard(
     else {
         return;
     };
-    if !super::ContextOps(&context).matches(endpoint) {
+    if *context != *endpoint {
         return;
     }
     let captured = match access.capture(context.endpoint.unwrap(), endpoint) {

@@ -69,18 +69,26 @@ impl Catalog<'_, '_> {
         subject: &crate::flag::Subject,
     ) -> Option<(Entity, &Assignment)> {
         for (entity, parent, assignment) in &self.assignments {
-            if parent.parent() == store
-                && crate::flag::AssignmentOps(assignment).matches(
-                    environment,
-                    generation,
-                    key,
-                    subject,
-                )
-            {
+            if parent.parent() == store && *assignment == (environment, generation, key, subject) {
                 return Some((entity, assignment));
             }
         }
         None
+    }
+
+    fn is_experiment_candidate(&self, decision: &Decision<Value>) -> bool {
+        decision.details.snapshot.as_ref().is_some_and(|snapshot| {
+            matches!(
+                snapshot.source,
+                crate::flag::Source::Cloud | crate::flag::Source::Cache
+            )
+        }) && !matches!(
+            decision.details.reason,
+            Reason::ProviderUnavailable
+                | Reason::MissingContext
+                | Reason::TypeError
+                | Reason::DevelopmentOverride
+        )
     }
 }
 
@@ -116,7 +124,7 @@ fn restore(
         let Ok(decision) = &mut evaluated.0 else {
             continue;
         };
-        if !DecisionCandidate(decision).is_experiment_candidate() {
+        if !catalog.is_experiment_candidate(decision) {
             continue;
         }
         if assignment.value.value_type() != declaration.value_type {
@@ -132,25 +140,6 @@ fn restore(
             .entity(entity)
             .remove::<Selecting>()
             .insert(Selected(selected));
-    }
-}
-
-struct DecisionCandidate<'a>(&'a Decision<Value>);
-
-impl DecisionCandidate<'_> {
-    fn is_experiment_candidate(&self) -> bool {
-        self.0.details.snapshot.as_ref().is_some_and(|snapshot| {
-            matches!(
-                snapshot.source,
-                crate::flag::Source::Cloud | crate::flag::Source::Cache
-            )
-        }) && !matches!(
-            self.0.details.reason,
-            Reason::ProviderUnavailable
-                | Reason::MissingContext
-                | Reason::TypeError
-                | Reason::DevelopmentOverride
-        )
     }
 }
 
@@ -188,18 +177,19 @@ fn select(
         let Ok(decision) = &mut evaluated.0 else {
             continue;
         };
-        if !DecisionCandidate(decision).is_experiment_candidate()
+        if !catalog.is_experiment_candidate(decision)
             || decision.details.reason == Reason::StickyAssignment
         {
             continue;
         }
         let matches = |assignment: &Assignment| {
-            crate::flag::AssignmentOps(assignment).matches(
-                environment.as_str(),
-                generation,
-                &declaration.key,
-                &context.subject,
-            )
+            *assignment
+                == (
+                    environment.as_str(),
+                    generation,
+                    declaration.key.as_str(),
+                    &context.subject,
+                )
         };
         if failures.contains(binding.store) {
             commands.entity(entity).remove::<Selecting>();

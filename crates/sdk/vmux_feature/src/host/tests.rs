@@ -435,7 +435,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
         .find(|(name, _)| name.as_str() == "declared.flag")
         .unwrap()
         .1;
-    assert!(!FlagOps(declared).unsaved());
+    assert!(!FlagStatus::from(declared).unsaved);
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn publication_refresh_unblocks_edits_only_after_the_reviewed_draft_is_retired()
         });
         let world = fixture.app.world_mut();
         let flag = world.query::<&Flag>().single(world).unwrap();
-        assert_eq!(FlagOps(flag).unsaved(), editable);
+        assert_eq!(FlagStatus::from(flag).unsaved, editable);
         if !editable {
             assert_eq!(
                 world

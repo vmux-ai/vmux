@@ -93,39 +93,9 @@ struct Context {
     audit_before: Option<u64>,
 }
 
-struct ContextOps<'a>(&'a Context);
-
-impl ContextOps<'_> {
-    fn matches(&self, endpoint: &Endpoint) -> bool {
-        self.0.configuration == native::EndpointOps(endpoint).fingerprint()
-    }
-
-    fn can_rollback(&self, endpoint: &Endpoint) -> bool {
-        if native::EndpointOps(endpoint).typed() {
-            self.0.capabilities.publish
-        } else {
-            self.0.capabilities.edit
-        }
-    }
-}
-
-struct ContextMut<'a>(&'a mut Context);
-
-impl ContextMut<'_> {
-    fn read_snapshot_metadata(&mut self, snapshot: &Snapshot, endpoint: Option<&Endpoint>) {
-        self.0.revision = snapshot.revision;
-        self.0.loaded = true;
-        self.0.capabilities = snapshot.capabilities.clone();
-        self.0.error.clear();
-        self.0.audit_before = None;
-        if snapshot.capabilities.audit
-            && snapshot.history.len() == 128
-            && endpoint.is_some_and(|endpoint| native::EndpointOps(endpoint).typed())
-            && let Some(first) = snapshot.history.first()
-            && first.revision > 1
-        {
-            self.0.audit_before = Some(first.revision);
-        }
+impl PartialEq<Endpoint> for Context {
+    fn eq(&self, endpoint: &Endpoint) -> bool {
+        self.configuration == native::EndpointOps(endpoint).fingerprint()
     }
 }
 
@@ -145,11 +115,16 @@ struct Flag {
     staged: bool,
 }
 
-struct FlagOps<'a>(&'a Flag);
+#[derive(Clone, Copy)]
+struct FlagStatus {
+    unsaved: bool,
+}
 
-impl FlagOps<'_> {
-    fn unsaved(&self) -> bool {
-        self.0.desired != self.0.saved || (!self.0.persisted && self.0.staged)
+impl From<&Flag> for FlagStatus {
+    fn from(flag: &Flag) -> Self {
+        Self {
+            unsaved: flag.desired != flag.saved || (!flag.persisted && flag.staged),
+        }
     }
 }
 
@@ -231,23 +206,6 @@ struct ReadRequested {
 
 #[derive(Component)]
 struct PublicationAttempt(crate::administration::Publish);
-
-struct PublicationAttemptOps<'a>(&'a PublicationAttempt);
-
-impl PublicationAttemptOps<'_> {
-    fn settled_by(&self, snapshot: &Snapshot) -> bool {
-        snapshot
-            .history
-            .iter()
-            .any(|publication| publication.operation_id == self.0.0.operation_id)
-            || snapshot.revision != self.0.0.base_revision
-            || snapshot.draft.as_ref().is_none_or(|draft| {
-                draft.id != self.0.0.draft_id
-                    || draft.revision != self.0.0.expected_revision
-                    || draft.base_revision != self.0.0.base_revision
-            })
-    }
-}
 
 #[derive(SystemParam)]
 struct Requested<'w, 's> {
@@ -358,6 +316,43 @@ struct Declarations<'w, 's> {
 }
 
 impl Declarations<'_, '_> {
+    fn apply_snapshot_metadata(
+        &self,
+        context: &mut Context,
+        snapshot: &Snapshot,
+        endpoint: Entity,
+    ) {
+        context.revision = snapshot.revision;
+        context.loaded = true;
+        context.capabilities = snapshot.capabilities.clone();
+        context.error.clear();
+        context.audit_before = None;
+        if snapshot.capabilities.audit
+            && snapshot.history.len() == 128
+            && self
+                .endpoints
+                .get(endpoint)
+                .is_ok_and(|endpoint| native::EndpointOps(endpoint).typed())
+            && let Some(first) = snapshot.history.first()
+            && first.revision > 1
+        {
+            context.audit_before = Some(first.revision);
+        }
+    }
+
+    fn publication_settled(&self, attempt: &PublicationAttempt, snapshot: &Snapshot) -> bool {
+        snapshot
+            .history
+            .iter()
+            .any(|publication| publication.operation_id == attempt.0.operation_id)
+            || snapshot.revision != attempt.0.base_revision
+            || snapshot.draft.as_ref().is_none_or(|draft| {
+                draft.id != attempt.0.draft_id
+                    || draft.revision != attempt.0.expected_revision
+                    || draft.base_revision != attempt.0.base_revision
+            })
+    }
+
     fn defaults(&self, environment: &str) -> BTreeMap<String, Configuration> {
         let mut values = BTreeMap::new();
         for (name, definition, owner) in &self.definitions {

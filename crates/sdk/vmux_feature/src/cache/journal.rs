@@ -47,21 +47,13 @@ struct RetryWake(async_io::Timer);
 
 impl RetryWake {
     fn new(delay: Duration, wake: &std::task::Waker) -> Self {
-        let mut timer = Self(async_io::Timer::after(delay));
-        RetryWakeMut(&mut timer).register(delay, wake);
-        timer
-    }
-}
-
-struct RetryWakeMut<'a>(&'a mut RetryWake);
-
-impl RetryWakeMut<'_> {
-    fn register(&mut self, delay: Duration, wake: &std::task::Waker) {
+        let mut timer = async_io::Timer::after(delay);
         let mut context = std::task::Context::from_waker(wake);
-        if Pin::new(&mut self.0.0).poll(&mut context).is_ready() {
-            self.0.0 = async_io::Timer::after(delay);
-            let _ = Pin::new(&mut self.0.0).poll(&mut context);
+        if Pin::new(&mut timer).poll(&mut context).is_ready() {
+            timer = async_io::Timer::after(delay);
+            let _ = Pin::new(&mut timer).poll(&mut context);
         }
+        Self(timer)
     }
 }
 
@@ -169,7 +161,13 @@ fn retry(
         }
         let delay = Duration::from_secs(deadline.0 - now.0);
         match timer {
-            Some(mut timer) => RetryWakeMut(&mut timer).register(delay, &wake.0),
+            Some(mut timer) => {
+                let mut context = std::task::Context::from_waker(&wake.0);
+                if Pin::new(&mut timer.0).poll(&mut context).is_ready() {
+                    timer.0 = async_io::Timer::after(delay);
+                    let _ = Pin::new(&mut timer.0).poll(&mut context);
+                }
+            }
             None => {
                 commands
                     .entity(entity)

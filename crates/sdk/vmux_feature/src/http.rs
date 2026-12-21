@@ -146,16 +146,16 @@ struct PollState {
     requires_authorization: bool,
 }
 
-struct PollStateOps<'a>(&'a PollState);
+struct PollDelay(u64);
 
-impl PollStateOps<'_> {
-    fn delay(&self, entropy: u64) -> u64 {
-        if self.0.failures == 0 {
-            return 48 + entropy % 25;
+impl From<(&PollState, u64)> for PollDelay {
+    fn from((state, entropy): (&PollState, u64)) -> Self {
+        if state.failures == 0 {
+            return Self(48 + entropy % 25);
         }
-        let base = (5u64 << self.0.failures.saturating_sub(1).min(6)).min(250);
+        let base = (5u64 << state.failures.saturating_sub(1).min(6)).min(250);
         let spread = base / 5;
-        base - spread + entropy % (spread * 2 + 1)
+        Self(base - spread + entropy % (spread * 2 + 1))
     }
 }
 
@@ -169,9 +169,9 @@ struct Pending {
 }
 
 #[derive(Clone)]
-struct EvaluationContext {
-    scope: Entity,
-    context: crate::flag::Context,
+pub(crate) struct EvaluationContext {
+    pub(crate) scope: Entity,
+    pub(crate) context: crate::flag::Context,
 }
 
 #[derive(Component)]
@@ -181,18 +181,7 @@ pub(crate) struct Authentication {
     pub(crate) generation: u64,
     pub(crate) revision: u64,
     #[allow(unknown_lints, vmux_ecs_ownership)]
-    contexts: Vec<EvaluationContext>,
-}
-
-pub(crate) struct AuthenticationOps<'a>(pub(crate) &'a Authentication);
-
-impl AuthenticationOps<'_> {
-    pub(crate) fn permits(&self, scope: Entity, context: &crate::flag::Context) -> bool {
-        self.0
-            .contexts
-            .iter()
-            .any(|captured| captured.scope == scope && captured.context == *context)
-    }
+    pub(crate) contexts: Vec<EvaluationContext>,
 }
 
 #[derive(Component)]

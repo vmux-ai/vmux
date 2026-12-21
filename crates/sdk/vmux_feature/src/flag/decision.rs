@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::targeting::Match;
 use super::{
-    Configuration, ConfigurationOps, Context, ContextOps, Declaration, OfflinePolicy, Value,
+    Configuration, Context, ContextOps, Declaration, OfflinePolicy, ValidConfiguration, Value,
     ValueType,
 };
 
@@ -29,24 +29,6 @@ impl Decision<Value> {
                 retained_revision: None,
             },
         }
-    }
-}
-
-struct DecisionMut<'a>(&'a mut Decision<Value>);
-
-impl DecisionMut<'_> {
-    fn apply_rule(&mut self, rule: &super::Rule, context: &Context, key: &str) -> Match {
-        let matched = rule.matches(context, key);
-        if matched == Match::Yes {
-            self.0.value = rule.value.clone();
-            self.0.details.variant = rule.variant.clone();
-            self.0.details.reason = if rule.rollout.is_some() {
-                Reason::Percentage
-            } else {
-                Reason::RuleMatch
-            };
-        }
-        matched
     }
 }
 
@@ -156,19 +138,33 @@ pub enum RetentionStatus {
     Failed,
 }
 
-impl Declaration {
-    pub fn decide(
-        &self,
-        context: &Context,
-        configuration: Option<&Configuration>,
-        snapshot: Option<&Snapshot>,
-        development_override: Option<&Value>,
-        retention: Retention,
-        now: u64,
-    ) -> Result<Decision<Value>, String> {
-        self.validate()?;
-        let mut decision = Decision::new(self, context, snapshot);
-        if self.offline == OfflinePolicy::RetainOff && retention != Retention::absent() {
+impl
+    TryFrom<(
+        &Declaration,
+        &Context,
+        Option<&Configuration>,
+        Option<&Snapshot>,
+        Option<&Value>,
+        Retention,
+        u64,
+    )> for Decision<Value>
+{
+    type Error = String;
+
+    fn try_from(
+        (declaration, context, configuration, snapshot, development_override, retention, now): (
+            &Declaration,
+            &Context,
+            Option<&Configuration>,
+            Option<&Snapshot>,
+            Option<&Value>,
+            Retention,
+            u64,
+        ),
+    ) -> Result<Self, Self::Error> {
+        declaration.validate()?;
+        let mut decision = Self::new(declaration, context, snapshot);
+        if declaration.offline == OfflinePolicy::RetainOff && retention != Retention::absent() {
             decision.value = Value::Boolean(false);
             decision.details.source = Source::Retained;
             decision.details.reason = match retention.status {
@@ -182,12 +178,12 @@ impl Declaration {
             };
             return Ok(decision);
         }
-        if self.lifecycle == super::Lifecycle::Retired {
+        if declaration.lifecycle == super::Lifecycle::Retired {
             decision.details.reason = Reason::Retired;
             return Ok(decision);
         }
         if let Some(value) = development_override {
-            if value.value_type() != self.value_type || value.validate().is_err() {
+            if value.value_type() != declaration.value_type || value.validate().is_err() {
                 decision.details.reason = Reason::TypeError;
                 return Ok(decision);
             }
@@ -212,8 +208,8 @@ impl Declaration {
             decision.details.reason = Reason::ProviderUnavailable;
             return Ok(decision);
         }
-        if configuration.value.value_type() != self.value_type
-            || ConfigurationOps(configuration).validate().is_err()
+        if configuration.value.value_type() != declaration.value_type
+            || ValidConfiguration::try_from(configuration).is_err()
         {
             decision.details.reason = Reason::TypeError;
             return Ok(decision);
@@ -221,8 +217,15 @@ impl Declaration {
         decision.details.source = snapshot.source;
         let mut missing_context = false;
         for rule in &configuration.rules {
-            match DecisionMut(&mut decision).apply_rule(rule, context, &self.key) {
+            match rule.matches(context, &declaration.key) {
                 Match::Yes => {
+                    decision.value = rule.value.clone();
+                    decision.details.variant = rule.variant.clone();
+                    decision.details.reason = if rule.rollout.is_some() {
+                        Reason::Percentage
+                    } else {
+                        Reason::RuleMatch
+                    };
                     return Ok(decision);
                 }
                 Match::No => {}

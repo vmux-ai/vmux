@@ -134,75 +134,6 @@ struct Header {
     entry: String,
 }
 
-struct HeaderOps<'a>(&'a Header);
-
-impl HeaderOps<'_> {
-    fn check(&self, contract: &Contract, manifest: &FeatureManifest) -> Result<(), String> {
-        if self.0.schema_version != 1 {
-            return Err(format!(
-                "unsupported package schema {}",
-                self.0.schema_version
-            ));
-        }
-        for revision in [&self.0.sdk_revision, &contract.sdk_revision] {
-            if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                return Err("host and package need an immutable Git revision".into());
-            }
-        }
-        if self.0.sdk_revision != contract.sdk_revision {
-            return Err("package SDK revision does not match the host".into());
-        }
-        let metadata = manifest
-            .metadata
-            .as_ref()
-            .ok_or("package needs feature metadata")?;
-        if !metadata.provides.is_empty()
-            || manifest.root
-            || !manifest.flags.is_empty()
-            || !manifest.auth_providers.is_empty()
-            || !manifest.commands.is_empty()
-            || !manifest.tools.is_empty()
-            || manifest.cli.is_some()
-            || !manifest.mcp_servers.is_empty()
-            || !manifest.command_bar.is_empty()
-            || !manifest.search_engines.is_empty()
-            || !manifest.tool_providers.is_empty()
-        {
-            return Err("native contributions must come from linked feature plugins".into());
-        }
-        let mut entry = false;
-        for page in &manifest.pages {
-            let url = url::Url::parse(&page.url).map_err(|error| error.to_string())?;
-            if !matches!(url.scheme(), "http" | "https")
-                || !url.username().is_empty()
-                || url.password().is_some()
-            {
-                return Err("web package pages need credential-free HTTP(S) URLs".into());
-            }
-            if !page.asset_host.is_empty() || !page.replaces_command.is_empty() {
-                return Err(
-                    "web package cannot claim embedded asset hosts or native command replacements"
-                        .into(),
-                );
-            }
-            if page.url == self.0.entry && page.startup {
-                entry = true;
-            } else if page.startup {
-                return Err("web package has an unexpected startup page".into());
-            }
-            for permission in &page.permissions {
-                if !contract.events.contains(permission) {
-                    return Err(format!("host does not provide page event {permission}"));
-                }
-            }
-        }
-        if !entry {
-            return Err("package entry must name its declared startup page".into());
-        }
-        Ok(())
-    }
-}
-
 #[derive(EntityEvent)]
 struct Validate {
     entity: Entity,
@@ -224,15 +155,96 @@ fn validate(
         return;
     };
     let mut entity = commands.entity(event.entity);
-    match HeaderOps(header).check(&contract, manifest) {
-        Ok(()) => {
-            entity.insert((Ready, EffectiveStartupUrl(header.entry.clone())));
-        }
-        Err(error) => {
-            entity.insert(Failure(error));
+    entity.remove::<Header>();
+    if header.schema_version != 1 {
+        entity.insert(Failure(format!(
+            "unsupported package schema {}",
+            header.schema_version
+        )));
+        return;
+    }
+    for revision in [&header.sdk_revision, &contract.sdk_revision] {
+        if revision.len() != 40 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            entity.insert(Failure(
+                "host and package need an immutable Git revision".into(),
+            ));
+            return;
         }
     }
-    entity.remove::<Header>();
+    if header.sdk_revision != contract.sdk_revision {
+        entity.insert(Failure(
+            "package SDK revision does not match the host".into(),
+        ));
+        return;
+    }
+    let Some(metadata) = manifest.metadata.as_ref() else {
+        entity.insert(Failure("package needs feature metadata".into()));
+        return;
+    };
+    if !metadata.provides.is_empty()
+        || manifest.root
+        || !manifest.flags.is_empty()
+        || !manifest.auth_providers.is_empty()
+        || !manifest.commands.is_empty()
+        || !manifest.tools.is_empty()
+        || manifest.cli.is_some()
+        || !manifest.mcp_servers.is_empty()
+        || !manifest.command_bar.is_empty()
+        || !manifest.search_engines.is_empty()
+        || !manifest.tool_providers.is_empty()
+    {
+        entity.insert(Failure(
+            "native contributions must come from linked feature plugins".into(),
+        ));
+        return;
+    }
+    let mut entry = false;
+    for page in &manifest.pages {
+        let url = match url::Url::parse(&page.url) {
+            Ok(url) => url,
+            Err(error) => {
+                entity.insert(Failure(error.to_string()));
+                return;
+            }
+        };
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            entity.insert(Failure(
+                "web package pages need credential-free HTTP(S) URLs".into(),
+            ));
+            return;
+        }
+        if !page.asset_host.is_empty() || !page.replaces_command.is_empty() {
+            entity.insert(Failure(
+                "web package cannot claim embedded asset hosts or native command replacements"
+                    .into(),
+            ));
+            return;
+        }
+        if page.url == header.entry && page.startup {
+            entry = true;
+        } else if page.startup {
+            entity.insert(Failure("web package has an unexpected startup page".into()));
+            return;
+        }
+        for permission in &page.permissions {
+            if !contract.events.contains(permission) {
+                entity.insert(Failure(format!(
+                    "host does not provide page event {permission}"
+                )));
+                return;
+            }
+        }
+    }
+    if !entry {
+        entity.insert(Failure(
+            "package entry must name its declared startup page".into(),
+        ));
+        return;
+    }
+    entity.insert((Ready, EffectiveStartupUrl(header.entry.clone())));
 }
 
 type Applications<'w, 's> =

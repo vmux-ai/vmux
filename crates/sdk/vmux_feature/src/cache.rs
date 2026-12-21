@@ -277,7 +277,7 @@ impl Plan {
         {
             journal.operation = operation;
         }
-        let bytes = envelope.encode()?;
+        let bytes = Vec::<u8>::try_from(&envelope)?;
         Ok(Self {
             operation,
             sequence: envelope.sequence,
@@ -285,15 +285,6 @@ impl Plan {
             bytes: Arc::from(bytes),
             envelope,
         })
-    }
-}
-
-struct PlanOps<'a>(&'a Plan);
-
-impl PlanOps<'_> {
-    fn correlated(&self) -> bool {
-        self.0.envelope.sequence == self.0.sequence
-            && self.0.envelope.operation == Some(self.0.operation)
     }
 }
 

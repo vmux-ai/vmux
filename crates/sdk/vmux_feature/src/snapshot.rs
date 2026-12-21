@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(any(feature = "ecs", test))]
 use sha2::{Digest, Sha256};
 
-use crate::flag::{Configuration, ConfigurationOps};
+use crate::flag::{Configuration, LegacyBoolean, ValidConfiguration};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
@@ -34,9 +34,47 @@ impl Document {
         for (key, configuration) in &self.flags {
             digest.update((key.len() as u64).to_be_bytes());
             digest.update(key.as_bytes());
-            ConfigurationOps(configuration).hash(&mut digest);
+            let value = serde_json::to_value(configuration).expect("validated flag configuration");
+            Self::hash_json(&value, &mut digest);
         }
         digest.finalize().into()
+    }
+
+    #[cfg(any(feature = "ecs", test))]
+    fn hash_json(value: &serde_json::Value, digest: &mut Sha256) {
+        match value {
+            serde_json::Value::Null => digest.update([0]),
+            serde_json::Value::Bool(value) => digest.update([1, u8::from(*value)]),
+            serde_json::Value::Number(value) => {
+                let value = value.to_string();
+                digest.update([2]);
+                digest.update((value.len() as u64).to_be_bytes());
+                digest.update(value.as_bytes());
+            }
+            serde_json::Value::String(value) => {
+                digest.update([3]);
+                digest.update((value.len() as u64).to_be_bytes());
+                digest.update(value.as_bytes());
+            }
+            serde_json::Value::Array(values) => {
+                digest.update([4]);
+                digest.update((values.len() as u64).to_be_bytes());
+                for value in values {
+                    Self::hash_json(value, digest);
+                }
+            }
+            serde_json::Value::Object(values) => {
+                let mut entries = values.iter().collect::<Vec<_>>();
+                entries.sort_by_key(|(left, _)| *left);
+                digest.update([5]);
+                digest.update((entries.len() as u64).to_be_bytes());
+                for (key, value) in entries {
+                    digest.update((key.len() as u64).to_be_bytes());
+                    digest.update(key.as_bytes());
+                    Self::hash_json(value, digest);
+                }
+            }
+        }
     }
 
     pub fn is_valid(&self, environment: &str, now: u64) -> bool {
@@ -63,9 +101,8 @@ impl Document {
             {
                 return false;
             }
-            if ConfigurationOps(configuration).validate().is_err()
-                || self.schema_version == 1
-                    && ConfigurationOps(configuration).legacy_boolean().is_none()
+            if ValidConfiguration::try_from(configuration).is_err()
+                || self.schema_version == 1 && LegacyBoolean::try_from(configuration).is_err()
             {
                 return false;
             }
@@ -96,7 +133,7 @@ impl TryFrom<WireDocument> for Document {
         }
         let mut flags = BTreeMap::new();
         for (key, value) in wire.flags {
-            let configuration = value.decode(wire.schema_version)?;
+            let configuration = Configuration::try_from((wire.schema_version, value))?;
             flags.insert(key, configuration);
         }
         Ok(Self {
@@ -128,9 +165,9 @@ impl WireDocument {
         for (key, configuration) in &document.flags {
             let flag = match document.schema_version {
                 1 => WireFlag::Boolean(
-                    ConfigurationOps(configuration)
-                        .legacy_boolean()
-                        .ok_or("typed flag cannot use snapshot schema 1")?,
+                    LegacyBoolean::try_from(configuration)
+                        .map_err(|_| "typed flag cannot use snapshot schema 1")?
+                        .0,
                 ),
                 2 => WireFlag::Typed(configuration.clone()),
                 _ => return Err("unsupported feature snapshot schema".into()),
@@ -155,14 +192,16 @@ pub(crate) enum WireFlag {
     Typed(Configuration),
 }
 
-impl WireFlag {
-    pub(crate) fn decode(self, schema: u32) -> Result<Configuration, String> {
-        let configuration = match (schema, self) {
-            (1, Self::Boolean(value)) => Configuration::boolean(value),
-            (2, Self::Typed(configuration)) => configuration,
+impl TryFrom<(u32, WireFlag)> for Configuration {
+    type Error = String;
+
+    fn try_from((schema, value): (u32, WireFlag)) -> Result<Self, Self::Error> {
+        let configuration = match (schema, value) {
+            (1, WireFlag::Boolean(value)) => Self::boolean(value),
+            (2, WireFlag::Typed(configuration)) => configuration,
             _ => return Err("flag value does not match its wire schema".into()),
         };
-        ConfigurationOps(&configuration).validate()?;
+        ValidConfiguration::try_from(&configuration)?;
         Ok(configuration)
     }
 }

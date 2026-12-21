@@ -133,7 +133,7 @@ fn opened(mut inputs: Opens, stores: Query<(), With<Store>>, mut commands: Comma
         };
         commands.entity(store).insert(Handle(opened.writer));
         let envelope = match opened.bytes {
-            Some(bytes) => Envelope::decode(&bytes),
+            Some(bytes) => Envelope::try_from(bytes.as_slice()),
             None => Ok(Envelope::empty()),
         };
         let envelope = match envelope {

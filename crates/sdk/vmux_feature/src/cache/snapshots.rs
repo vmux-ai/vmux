@@ -150,7 +150,7 @@ fn prepare(
             identity: save.identity.clone(),
             document: save.document.clone(),
         });
-        let bytes = match envelope.encode() {
+        let bytes = match Vec::<u8>::try_from(&envelope) {
             Ok(bytes) => bytes,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));
@@ -181,7 +181,10 @@ fn apply(
     mut commands: Commands,
 ) {
     for (entity, owner, plan, phase, save) in &operations {
-        if *phase != Phase::Accepted || !super::PlanOps(plan).correlated() {
+        if *phase != Phase::Accepted
+            || plan.envelope.sequence != plan.sequence
+            || plan.envelope.operation != Some(plan.operation)
+        {
             continue;
         }
         let store = owner.parent();
