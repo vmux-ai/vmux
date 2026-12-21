@@ -77,7 +77,7 @@ impl LayoutFixedOffsets {
         if vmux_flex::ComputedNodeOps(rect).is_empty() || window_width_px <= 0.0 {
             return None;
         }
-        let logical = rect.to_logical();
+        let logical = LogicalComputedNode::from(rect).0;
         let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
         Some(Self {
             left: vmux_flex::ComputedNodeOps(&logical).min().x,

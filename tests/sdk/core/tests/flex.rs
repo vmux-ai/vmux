@@ -1,7 +1,7 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
-use vmux_app::flex::{FlexDirection, UiRect, Val};
+use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
 use vmux_app::prelude::{ComputedNode, FlexViewport, LayoutContext, Node, VmuxPlugin};
 
 #[test]
@@ -61,18 +61,14 @@ fn a_public_facade_lays_out_owned_nodes_without_a_window_or_profile() {
         .id();
     app.update();
     assert_eq!(
-        app.world()
-            .get::<ComputedNode>(sidebar)
-            .unwrap()
-            .to_logical()
+        LogicalComputedNode::from(app.world().get::<ComputedNode>(sidebar).unwrap())
+            .0
             .size,
         Vec2::new(200.0, 380.0)
     );
     assert_eq!(
-        app.world()
-            .get::<ComputedNode>(content)
-            .unwrap()
-            .to_logical()
+        LogicalComputedNode::from(app.world().get::<ComputedNode>(content).unwrap())
+            .0
             .size,
         Vec2::new(380.0, 380.0)
     );
@@ -82,10 +78,8 @@ fn a_public_facade_lays_out_owned_nodes_without_a_window_or_profile() {
         .physical_size = Vec2::new(1600.0, 1000.0);
     app.update();
     assert_eq!(
-        app.world()
-            .get::<ComputedNode>(content)
-            .unwrap()
-            .to_logical()
+        LogicalComputedNode::from(app.world().get::<ComputedNode>(content).unwrap())
+            .0
             .size,
         Vec2::new(580.0, 480.0)
     );

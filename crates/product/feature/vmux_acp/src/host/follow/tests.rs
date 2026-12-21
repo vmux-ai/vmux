@@ -587,7 +587,11 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     settings.follow_files = false;
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+        ),
         vmux_layout::worktree::WorktreePlugin,
         LayoutContractPlugin,
     ))

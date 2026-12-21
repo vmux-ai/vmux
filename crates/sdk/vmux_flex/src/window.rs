@@ -74,7 +74,7 @@ fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ComputedNode, FlexPlugin, FlexViewport, Node, Val};
+    use crate::{ComputedNode, FlexPlugin, FlexViewport, LogicalComputedNode, Node, Val};
 
     #[test]
     fn window_geometry_and_primary_changes_apply_in_one_update() {
@@ -101,10 +101,8 @@ mod tests {
             .id();
         app.update();
         assert_eq!(
-            app.world()
-                .get::<ComputedNode>(root)
-                .unwrap()
-                .to_logical()
+            LogicalComputedNode::from(app.world().get::<ComputedNode>(root).unwrap())
+                .0
                 .size,
             Vec2::new(600.0, 400.0)
         );
@@ -123,10 +121,8 @@ mod tests {
             .set_physical_resolution(1600, 1000);
         app.update();
         assert_eq!(
-            app.world()
-                .get::<ComputedNode>(root)
-                .unwrap()
-                .to_logical()
+            LogicalComputedNode::from(app.world().get::<ComputedNode>(root).unwrap())
+                .0
                 .size,
             Vec2::new(800.0, 500.0)
         );

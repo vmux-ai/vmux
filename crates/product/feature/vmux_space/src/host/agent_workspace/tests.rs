@@ -56,7 +56,11 @@ impl WorkspaceFixture {
         let project = repository.path().canonicalize().unwrap();
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+            ),
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_layout::worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sha2::{Digest, Sha256};
+use vmux_ecs::Operation;
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_ecs::{Operation, OperationPlugin};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_job::JobRequest;
 
@@ -69,9 +69,6 @@ struct CommitSet;
 
 impl Plugin for CheckoutPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<OperationPlugin>() {
-            app.add_plugins(OperationPlugin);
-        }
         app.configure_sets(
             Update,
             (

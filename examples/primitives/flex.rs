@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use dioxus::prelude::*;
-use vmux_app::flex::{FlexDirection, UiRect, Val};
+use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
 use vmux_app::prelude::*;
 
 // Solves renderer-independent flexbox layout computation (Taffy-backed) for desktop, TUI,
@@ -323,7 +323,7 @@ fn publish_state(
     let format_node = |computed: Option<&ComputedNode>| -> String {
         computed
             .map(|node| {
-                let size = node.to_logical().size;
+                let size = LogicalComputedNode::from(node).0.size;
                 format!("{:.0} × {:.0} px", size.x, size.y)
             })
             .unwrap_or_else(|| "computing...".into())

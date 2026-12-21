@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource
 use bevy_ecs::system::SystemParam;
 use bevy_window::{PrimaryWindow, Window};
 use vmux_ecs::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
-use vmux_flex::ComputedNode;
+use vmux_flex::{ComputedNode, LogicalComputedNode};
 
 use crate::Page;
 
@@ -104,7 +104,7 @@ impl PageBounds {
     }
 
     pub(super) fn from_computed(node: &ComputedNode) -> Self {
-        let logical = node.to_logical();
+        let logical = LogicalComputedNode::from(node).0;
         Self {
             left: vmux_flex::ComputedNodeOps(&logical).min().x,
             top: vmux_flex::ComputedNodeOps(&logical).min().y,

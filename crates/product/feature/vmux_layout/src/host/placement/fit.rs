@@ -1,6 +1,6 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_flex::ComputedNode;
+use vmux_flex::{ComputedNode, LogicalComputedNode};
 
 use crate::pane::{Pane, PaneSplitDirection};
 use crate::tab::Tab;
@@ -45,7 +45,7 @@ impl SplitFit<'_, '_> {
         if let Some(tab) = tab
             && let Ok(node) = self.nodes.get(tab)
         {
-            let width = node.to_logical().size.x;
+            let width = LogicalComputedNode::from(node).0.size.x;
             if width > 0.0 {
                 return width;
             }
@@ -61,7 +61,7 @@ impl SplitFit<'_, '_> {
         let Ok(node) = self.nodes.get(root) else {
             return 0.0;
         };
-        let root_width = node.to_logical().size.x;
+        let root_width = LogicalComputedNode::from(node).0.size.x;
         if root_width <= 0.0 {
             return 0.0;
         }
@@ -73,7 +73,7 @@ impl SplitFit<'_, '_> {
                 if self.panes.contains(*child)
                     && let Ok(child_node) = self.nodes.get(*child)
                 {
-                    siblings += child_node.to_logical().size.x;
+                    siblings += LogicalComputedNode::from(child_node).0.size.x;
                 }
             }
         }

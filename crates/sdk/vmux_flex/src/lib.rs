@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::Vec2;
 
-pub use computed::{ComputedNode, ComputedNodeOps, Insets};
+pub use computed::{ComputedNode, ComputedNodeOps, Insets, LogicalComputedNode};
 pub use node::{
     AlignItems, Display, FlexDirection, JustifyContent, Node, PositionType, UiRect, Val,
 };
@@ -44,8 +44,8 @@ pub mod prelude {
     pub use crate::WindowViewportPlugin;
     pub use crate::{
         AlignItems, ComputedNode, Display, FlexDirection, FlexPlugin, FlexViewport, Insets,
-        JustifyContent, LayoutContext, LayoutSystems, Node, PositionType, PrimaryViewport, UiRect,
-        Val, Visibility,
+        JustifyContent, LayoutContext, LayoutSystems, LogicalComputedNode, Node, PositionType,
+        PrimaryViewport, UiRect, Val, Visibility,
     };
 }
 
@@ -274,11 +274,17 @@ mod tests {
         });
         fixture.0.update();
         assert_eq!(fixture.rect(child).size, Vec2::new(20.0, 10.0));
-        assert_eq!(fixture.rect(child).to_logical().size, Vec2::new(20.0, 10.0));
+        assert_eq!(
+            LogicalComputedNode::from(fixture.rect(child)).0.size,
+            Vec2::new(20.0, 10.0)
+        );
         fixture.0.world_mut().entity_mut(owner).remove::<Node>();
         fixture.0.update();
         assert_eq!(fixture.rect(child).size, Vec2::new(40.0, 20.0));
-        assert_eq!(fixture.rect(child).to_logical().size, Vec2::new(20.0, 10.0));
+        assert_eq!(
+            LogicalComputedNode::from(fixture.rect(child)).0.size,
+            Vec2::new(20.0, 10.0)
+        );
     }
 
     #[test]
@@ -302,7 +308,7 @@ mod tests {
         assert_eq!(fixture.rect(first).size, Vec2::new(800.0, 600.0));
         assert_eq!(fixture.rect(second).size, Vec2::new(1200.0, 900.0));
         assert_eq!(
-            fixture.rect(second).to_logical().size,
+            LogicalComputedNode::from(fixture.rect(second)).0.size,
             Vec2::new(600.0, 450.0)
         );
         fixture
@@ -313,7 +319,7 @@ mod tests {
             .physical_size = Vec2::new(1600.0, 1000.0);
         fixture.0.update();
         assert_eq!(
-            fixture.rect(second).to_logical().size,
+            LogicalComputedNode::from(fixture.rect(second)).0.size,
             Vec2::new(800.0, 500.0)
         );
         assert_eq!(fixture.rect(first).size, Vec2::new(800.0, 600.0));
@@ -336,7 +342,7 @@ mod tests {
             fixture.0.update();
             assert_eq!(fixture.rect(second).size, Vec2::new(1600.0, 1000.0));
             assert_eq!(
-                fixture.rect(second).to_logical().size,
+                LogicalComputedNode::from(fixture.rect(second)).0.size,
                 Vec2::new(800.0, 500.0)
             );
         }
@@ -379,7 +385,10 @@ mod tests {
                 .insert(ChildOf(parent));
             fixture.0.update();
             assert_eq!(fixture.rect(child).size, Vec2::new(20.0, 10.0) * scale);
-            assert_eq!(fixture.rect(child).to_logical().size, Vec2::new(20.0, 10.0));
+            assert_eq!(
+                LogicalComputedNode::from(fixture.rect(child)).0.size,
+                Vec2::new(20.0, 10.0)
+            );
             assert_eq!(
                 FlexTreeOps(fixture.0.world().resource::<FlexTree>()).node_count(),
                 count - 1
@@ -413,7 +422,7 @@ mod tests {
             .insert(ChildOf(owner));
         fixture.0.update();
         assert_eq!(
-            fixture.rect(root).to_logical().size,
+            LogicalComputedNode::from(fixture.rect(root)).0.size,
             Vec2::new(320.0, 240.0)
         );
     }

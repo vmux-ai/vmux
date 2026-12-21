@@ -31,7 +31,6 @@ conversion_impl|vmux_ecs::ui::surface::UiEmitEvent::encode_owned
 conversion_impl|vmux_ecs::ui::surface::UiEmitEventOps::encode_any
 conversion_impl|vmux_ecs::ui::surface::UiReceiveRawOps::decode
 conversion_impl|vmux_feature::snapshot::Document::decode
-conversion_impl|vmux_flex::computed::ComputedNode::to_logical
 conversion_impl|vmux_path::PathIdentity::into_path_buf
 conversion_impl|vmux_path::ScopedPath::into_path_buf
 conversion_impl|vmux_process::browser_command::BrowserCommand::into_string
