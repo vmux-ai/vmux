@@ -1,10 +1,16 @@
+use bevy::ecs::schedule::Schedules;
+use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
+use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
+use vmux_layout::presentation::Layer as PresentationLayer;
+use vmux_page::{PagePlacement, SiblingOrder};
+
 use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageWaker};
 use super::presentation::{Placement, PresentationCompleted, SurfacePresentationPlugin};
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
-    AppliedSurfacePresentation, CachedNativeFrame, PaneFrameOps, SURFACE_SETTLE_TIMEOUT,
-    SurfaceHistory, SurfaceHistoryMut, SurfacePresentation, SurfaceSettleDeadline,
+    AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_TIMEOUT, SurfaceHistory,
+    SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use crate::page_lifecycle::PageLifecyclePlugin;
@@ -13,11 +19,6 @@ use crate::page_mailbox::{
     PageMetadataSender,
 };
 use crate::present::PaneFrame;
-use bevy::ecs::schedule::Schedules;
-use bevy::prelude::{App, Commands, IntoScheduleConfigs, MinimalPlugins, Update};
-use bevy_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
-use vmux_layout::presentation::Layer as PresentationLayer;
-use vmux_page::{PagePlacement, SiblingOrder};
 
 #[test]
 fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds() {
@@ -146,8 +147,8 @@ fn pane_frame_rejects_a_surface_positioned_from_a_stale_parent_size() {
         size: wry::dpi::LogicalSize::new(1728.0, 1083.0).into(),
     };
 
-    assert!(!PaneFrameOps(&frame).matches(Some(stale)));
-    assert!(PaneFrameOps(&frame).matches(Some(settled)));
+    assert!(!SurfacePresentation::frame_matches(frame, Some(stale)));
+    assert!(SurfacePresentation::frame_matches(frame, Some(settled)));
 }
 
 #[test]
@@ -156,11 +157,36 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
     let mut second = SurfaceHistory::default();
     let started = std::time::Instant::now();
     let later = started + SURFACE_SETTLE_TIMEOUT;
-    assert!(SurfaceHistoryMut(&mut first).retry(1, SurfacePresentation::Hidden, started));
-    assert!(SurfaceHistoryMut(&mut second).retry(1, SurfacePresentation::Hidden, later));
-    assert!(!SurfaceHistoryMut(&mut first).retry(1, SurfacePresentation::Hidden, later));
-    assert!(SurfaceHistoryMut(&mut second).retry(1, SurfacePresentation::Hidden, later));
-    assert!(SurfaceHistoryMut(&mut first).retry(2, SurfacePresentation::Hidden, later));
+    assert!(SurfaceSettleAttempt::should_retry(
+        &mut first.attempt,
+        1,
+        SurfacePresentation::Hidden,
+        started
+    ));
+    assert!(SurfaceSettleAttempt::should_retry(
+        &mut second.attempt,
+        1,
+        SurfacePresentation::Hidden,
+        later
+    ));
+    assert!(!SurfaceSettleAttempt::should_retry(
+        &mut first.attempt,
+        1,
+        SurfacePresentation::Hidden,
+        later
+    ));
+    assert!(SurfaceSettleAttempt::should_retry(
+        &mut second.attempt,
+        1,
+        SurfacePresentation::Hidden,
+        later
+    ));
+    assert!(SurfaceSettleAttempt::should_retry(
+        &mut first.attempt,
+        2,
+        SurfacePresentation::Hidden,
+        later
+    ));
 }
 
 #[test]
@@ -235,7 +261,12 @@ impl HistoryFixture {
             .world_mut()
             .get_mut::<SurfaceHistory>(self.surface)
             .unwrap();
-        SurfaceHistoryMut(&mut history).retry(1, SurfacePresentation::Hidden, now)
+        SurfaceSettleAttempt::should_retry(
+            &mut history.attempt,
+            1,
+            SurfacePresentation::Hidden,
+            now,
+        )
     }
 
     fn visible(opacity: f32) -> SurfacePresentation {
@@ -516,7 +547,7 @@ fn simulator_frame_response_preserves_generation_and_body() {
     let response =
         b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nX-Vmux-Generation: 42\r\n\r\nabc".to_vec();
 
-    let frame = SimulatorFrame::decode(response, 41).unwrap();
+    let frame = SimulatorFrame::try_from((response, 41)).unwrap();
 
     assert_eq!(frame.generation, 42);
     assert_eq!(frame.bytes, b"abc");

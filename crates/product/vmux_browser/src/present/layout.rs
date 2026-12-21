@@ -85,14 +85,6 @@ impl WindowFrameQueries<'_, '_> {
         resolved
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) fn page_is_active(&self, page: Entity) -> bool {
-        matches!(
-            self.presentation(page),
-            PresentationLayer::Current | PresentationLayer::Incoming
-        )
-    }
-
     pub(super) fn pane_and_computed<'a>(
         &'a self,
         parent: Entity,

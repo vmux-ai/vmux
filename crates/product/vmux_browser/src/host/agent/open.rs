@@ -14,6 +14,8 @@ use vmux_flex::prelude::ComputedNode;
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::stack::{FocusedStack, Stack};
 
+use crate::platform::{BrowserPlatform, Host};
+
 pub(in crate::host) struct BrowserOpenPlugin;
 
 impl Plugin for BrowserOpenPlugin {
@@ -138,7 +140,7 @@ impl OpenResolver<'_, '_> {
         url: &str,
         source: Option<&str>,
     ) -> Result<Option<super::super::authentication::Open>, String> {
-        if !cfg!(target_os = "macos") {
+        if !Host::supports_auth_modal() {
             return Ok(None);
         }
         let Some(source) = source else {
@@ -323,19 +325,7 @@ impl External {
     }
 
     fn open(self) -> std::io::Result<()> {
-        let mut command = if cfg!(target_os = "macos") {
-            let mut cmd = std::process::Command::new("open");
-            cmd.arg(self.0.as_str());
-            cmd
-        } else if cfg!(target_os = "windows") {
-            let mut cmd = std::process::Command::new("rundll32.exe");
-            cmd.args(["url.dll,FileProtocolHandler", self.0.as_str()]);
-            cmd
-        } else {
-            let mut cmd = std::process::Command::new("xdg-open");
-            cmd.arg(self.0.as_str());
-            cmd
-        };
+        let mut command = Host::external_open_command(self.0.as_str());
         let mut child = command.spawn()?;
         std::thread::Builder::new()
             .name("external-browser".into())

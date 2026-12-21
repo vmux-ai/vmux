@@ -294,7 +294,10 @@ fn discover_claims(
             }
             seen.insert(entity);
             discovery.candidates.insert(entity);
-            if frame_queries.page_is_active(entity) {
+            if matches!(
+                frame_queries.presentation(entity),
+                PresentationLayer::Current | PresentationLayer::Incoming
+            ) {
                 current_active.insert(entity);
             }
             if let Some((registration, priority, changed)) =

@@ -128,7 +128,7 @@ impl From<WkWebViewEvalRaw> for PageEvalCompleted {
     }
 }
 
-pub(super) struct WkWebViewPageBackendPlugin;
+pub(crate) struct WkWebViewPageBackendPlugin;
 
 impl Plugin for WkWebViewPageBackendPlugin {
     fn build(&self, app: &mut App) {

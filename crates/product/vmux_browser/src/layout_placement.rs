@@ -4,13 +4,11 @@ use bevy::prelude::{
     MessageReader, MessageWriter, Name, NonSend, On, Plugin, PostUpdate, Query, Remove, SystemSet,
     Vec2, Window, With, Without,
 };
-#[cfg(target_os = "macos")]
-use bevy::winit::WINIT_WINDOWS;
 use bevy_cef::prelude::{BinIpcSurfaceGeneration, Browsers, HostWindow, WebviewWindowed};
-#[cfg(target_os = "macos")]
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_layout::LayoutCef;
 use vmux_layout::window::FocusedWindow;
+
+use crate::platform::{BrowserPlatform, Host};
 
 pub(crate) struct LayoutPlacementPlugin;
 
@@ -117,30 +115,8 @@ struct NativeWindows {
 }
 
 impl NativeWindows {
-    #[cfg(target_os = "macos")]
     fn matches(&self, browsers: &Browsers, owner: Entity, host: Entity) -> bool {
-        WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(host) else {
-                return false;
-            };
-            let Ok(handle) = window.window_handle() else {
-                return false;
-            };
-            let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
-                return false;
-            };
-            let view: &objc2_app_kit::NSView = unsafe { &*handle.ns_view.as_ptr().cast() };
-            let Some(window) = view.window() else {
-                return false;
-            };
-            let identity = (&*window as *const objc2_app_kit::NSWindow) as isize;
-            browsers.windowed_view_matches_window(&owner, identity)
-        })
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    fn matches(&self, browsers: &Browsers, owner: Entity, _: Entity) -> bool {
-        browsers.has_browser(owner) && browsers.is_windowed(&owner) == Some(true)
+        Host::windowed_view_matches_window(browsers, owner, host)
     }
 }
 

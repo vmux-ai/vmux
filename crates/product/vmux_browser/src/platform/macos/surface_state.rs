@@ -1,12 +1,12 @@
+use std::time::{Duration, Instant};
+
 use bevy::prelude::*;
 use vmux_page::{PlatformWebView, SiblingOrder, WryWebView};
 
 use crate::present::{FocusRing, PaneFrame};
 
-pub(super) const SURFACE_SETTLE_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_millis(500);
-pub(super) const SURFACE_SETTLE_RETRY_INTERVAL: std::time::Duration =
-    std::time::Duration::from_millis(16);
+pub(super) const SURFACE_SETTLE_TIMEOUT: Duration = Duration::from_millis(500);
+pub(super) const SURFACE_SETTLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum SurfacePresentation {
@@ -22,6 +22,22 @@ pub(super) enum SurfacePresentation {
 }
 
 impl SurfacePresentation {
+    pub(super) fn frame_matches(frame: PaneFrame, bounds: Option<wry::Rect>) -> bool {
+        let Some(bounds) = bounds else {
+            return false;
+        };
+        let wry::dpi::Position::Logical(position) = bounds.position else {
+            return false;
+        };
+        let wry::dpi::Size::Logical(size) = bounds.size else {
+            return false;
+        };
+        (position.x - frame.left as f64).abs() <= 1.0
+            && (position.y - frame.top as f64).abs() <= 1.0
+            && (size.width - frame.width as f64).abs() <= 1.0
+            && (size.height - frame.height as f64).abs() <= 1.0
+    }
+
     pub(super) fn settle(self, surface: &WryWebView, retain_visible: bool, pending: bool) -> bool {
         match self {
             Self::Hidden => {
@@ -37,13 +53,13 @@ impl SurfacePresentation {
                     size: wry::dpi::LogicalSize::new(frame.width, frame.height).into(),
                 };
                 let native = PlatformWebView(&surface.raw);
-                if !PaneFrameOps(&frame).matches(native.bounds()) {
+                if !Self::frame_matches(frame, native.bounds()) {
                     let _ = surface
                         .raw
                         .set_bounds(bounds)
                         .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
                 }
-                let settled = PaneFrameOps(&frame).matches(native.bounds());
+                let settled = Self::frame_matches(frame, native.bounds());
                 let _ = surface
                     .raw
                     .set_visible(settled || retain_visible)
@@ -91,35 +107,49 @@ impl SurfacePresentation {
     }
 }
 
-pub(super) struct PaneFrameOps<'a>(pub(super) &'a PaneFrame);
-
-impl PaneFrameOps<'_> {
-    pub(super) fn matches(&self, bounds: Option<wry::Rect>) -> bool {
-        let Some(bounds) = bounds else {
-            return false;
-        };
-        let wry::dpi::Position::Logical(position) = bounds.position else {
-            return false;
-        };
-        let wry::dpi::Size::Logical(size) = bounds.size else {
-            return false;
-        };
-        Self::near(position.x, self.0.left)
-            && Self::near(position.y, self.0.top)
-            && Self::near(size.width, self.0.width)
-            && Self::near(size.height, self.0.height)
-    }
-
-    fn near(actual: f64, expected: f32) -> bool {
-        (actual - expected as f64).abs() <= 1.0
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct AppliedSurfacePresentation {
     pub(super) generation: u64,
     pub(super) presentation: SurfacePresentation,
     pub(super) settled: bool,
+}
+
+impl AppliedSurfacePresentation {
+    pub(super) fn apply_next(
+        previous: Option<Self>,
+        surface: &WryWebView,
+        generation: u64,
+        next: SurfacePresentation,
+        same: bool,
+        pending: bool,
+    ) -> Self {
+        let native_settled = match next {
+            SurfacePresentation::Hidden => true,
+            SurfacePresentation::Visible { opacity, .. } => {
+                !pending || PlatformWebView(&surface.raw).presentation_settled(opacity)
+            }
+        };
+        let retain_visible = matches!(
+            previous,
+            Some(Self {
+                generation: current,
+                presentation: SurfacePresentation::Visible { .. },
+                ..
+            }) if current == generation
+        );
+        let settled = if same && previous.is_some_and(|current| current.settled) && native_settled {
+            true
+        } else if same {
+            next.settle(surface, retain_visible, pending)
+        } else {
+            next.apply(surface, retain_visible, pending)
+        };
+        Self {
+            generation,
+            presentation: next,
+            settled,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -148,7 +178,51 @@ impl CachedNativeFrame {
         };
         self.matches_frame(generation, navigation_revision, frame)
             && opacity == 1.0
-            && PaneFrameOps(&frame).matches(bounds)
+            && SurfacePresentation::frame_matches(frame, bounds)
+    }
+
+    pub(super) fn is_remembered(
+        cached: Option<Self>,
+        generation: u64,
+        navigation_revision: u64,
+        presentation: SurfacePresentation,
+    ) -> bool {
+        match presentation {
+            SurfacePresentation::Visible {
+                frame,
+                opacity: 1.0,
+                ..
+            } => cached
+                .is_some_and(|entry| entry.matches_frame(generation, navigation_revision, frame)),
+            _ => true,
+        }
+    }
+
+    pub(super) fn remember(
+        cached: &mut Option<Self>,
+        generation: u64,
+        navigation_revision: u64,
+        presentation: SurfacePresentation,
+        bounds: Option<wry::Rect>,
+        native_settled: bool,
+    ) {
+        let SurfacePresentation::Visible { frame, opacity, .. } = presentation else {
+            return;
+        };
+        if opacity == 1.0
+            && cached
+                .is_some_and(|entry| entry.matches_frame(generation, navigation_revision, frame))
+        {
+            return;
+        }
+        if opacity != 1.0 || !SurfacePresentation::frame_matches(frame, bounds) || !native_settled {
+            return;
+        }
+        *cached = Some(Self {
+            generation,
+            navigation_revision,
+            frame,
+        });
     }
 }
 
@@ -163,92 +237,24 @@ pub(super) struct SurfaceHistory {
 pub(super) struct SurfaceSettleAttempt {
     generation: u64,
     presentation: SurfacePresentation,
-    started: std::time::Instant,
+    started: Instant,
 }
 
-pub(super) struct SurfaceHistoryOps<'a>(pub(super) &'a SurfaceHistory);
-
-impl SurfaceHistoryOps<'_> {
-    pub(super) fn remembered(
-        &self,
+impl SurfaceSettleAttempt {
+    pub(super) fn should_retry(
+        attempt: &mut Option<Self>,
         generation: u64,
-        navigation_revision: u64,
         presentation: SurfacePresentation,
+        now: Instant,
     ) -> bool {
-        match presentation {
-            SurfacePresentation::Visible {
-                frame,
-                opacity: 1.0,
-                ..
-            } => self
-                .0
-                .cached
-                .is_some_and(|cached| cached.matches_frame(generation, navigation_revision, frame)),
-            _ => true,
-        }
-    }
-
-    pub(super) fn matches(&self, generation: u64, presentation: SurfacePresentation) -> bool {
-        self.0.applied.is_some_and(|current| {
-            current.generation == generation && current.presentation == presentation
-        })
-    }
-}
-
-pub(super) struct SurfaceHistoryMut<'a>(pub(super) &'a mut SurfaceHistory);
-
-impl SurfaceHistoryMut<'_> {
-    pub(super) fn record(self, generation: u64, presentation: SurfacePresentation, settled: bool) {
-        self.0.applied = Some(AppliedSurfacePresentation {
-            generation,
-            presentation,
-            settled,
-        });
-    }
-
-    pub(super) fn remember(
-        self,
-        generation: u64,
-        navigation_revision: u64,
-        presentation: SurfacePresentation,
-        bounds: Option<wry::Rect>,
-        native_settled: bool,
-    ) {
-        let SurfacePresentation::Visible { frame, opacity, .. } = presentation else {
-            return;
-        };
-        if opacity == 1.0
-            && self
-                .0
-                .cached
-                .is_some_and(|cached| cached.matches_frame(generation, navigation_revision, frame))
-        {
-            return;
-        }
-        if opacity != 1.0 || !PaneFrameOps(&frame).matches(bounds) || !native_settled {
-            return;
-        }
-        self.0.cached = Some(CachedNativeFrame {
-            generation,
-            navigation_revision,
-            frame,
-        });
-    }
-
-    pub(super) fn retry(
-        self,
-        generation: u64,
-        presentation: SurfacePresentation,
-        now: std::time::Instant,
-    ) -> bool {
-        match self.0.attempt.as_mut() {
-            Some(attempt)
-                if attempt.generation == generation && attempt.presentation == presentation =>
+        match attempt.as_mut() {
+            Some(current)
+                if current.generation == generation && current.presentation == presentation =>
             {
-                now.saturating_duration_since(attempt.started) < SURFACE_SETTLE_TIMEOUT
+                now.saturating_duration_since(current.started) < SURFACE_SETTLE_TIMEOUT
             }
             _ => {
-                self.0.attempt = Some(SurfaceSettleAttempt {
+                *attempt = Some(Self {
                     generation,
                     presentation,
                     started: now,

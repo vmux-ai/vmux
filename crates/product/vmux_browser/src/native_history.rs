@@ -1,10 +1,8 @@
+use std::time::{Duration, Instant};
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::prelude::{
-    App, ChildOf, Commands, Entity, MessageReader, On, Or, Plugin, Query, Remove, Window, With,
-    Without,
-};
-use std::time::{Duration, Instant};
+use vmux_ecs::time::{Clock, ClockOps};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_input::{NativeWheelInput, WheelPhase};
 
@@ -19,6 +17,7 @@ pub(crate) struct NativeHistoryPlugin;
 impl Plugin for NativeHistoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
+            .init_resource::<Clock>()
             .add_message::<NativeWheelInput>()
             .add_systems(
                 Update,
@@ -45,15 +44,13 @@ struct HistoryRegion {
     invalidated_at: Option<Instant>,
 }
 
-struct HistoryRegionOps<'a>(&'a HistoryRegion);
+trait HistoryFrameExt: Sized {
+    fn scaled(frame: &PaneFrame, scale: f32) -> Option<Self>;
 
-impl HistoryRegionOps<'_> {
-    fn contains(&self, window: Entity, position: Vec2) -> bool {
-        self.0.window == window && self.0.frame.contains_position(position)
-    }
+    fn contains_position(self, position: Vec2) -> bool;
 }
 
-impl WindowedFrameRect {
+impl HistoryFrameExt for WindowedFrameRect {
     fn scaled(frame: &PaneFrame, scale: f32) -> Option<Self> {
         let frame = Self {
             left: frame.left * scale,
@@ -159,6 +156,7 @@ pub(crate) struct HistoryClaims<'w, 's> {
     hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
     surfaces: vmux_layout::hosted_page::StackSurface<'w, 's>,
+    clock: Res<'w, Clock>,
     blocked: Query<
         'w,
         's,
@@ -220,7 +218,7 @@ impl HistoryClaims<'_, '_> {
             || region
                 .invalidated_at
                 .is_some_and(|invalidated| gesture.started_at <= invalidated)
-            || !gesture.matches(surface, operation, at, Instant::now())
+            || !gesture.matches(surface, operation, at, ClockOps(&self.clock).now())
         {
             return false;
         }
@@ -299,7 +297,7 @@ fn receive(
                 let mut target = None;
                 let mut ambiguous = false;
                 for (surface, region) in &regions {
-                    if !HistoryRegionOps(region).contains(window, input.position) {
+                    if region.window != window || !region.frame.contains_position(input.position) {
                         continue;
                     }
                     if target.is_some() {
@@ -355,6 +353,7 @@ fn publish(
     hierarchy: vmux_layout::window::WindowHierarchy,
     parents: Query<&ChildOf>,
     surfaces: vmux_layout::hosted_page::StackSurface,
+    clock: Res<Clock>,
     blocked: Query<
         (),
         Or<(
@@ -391,7 +390,7 @@ fn publish(
                 if region.window != window || region.frame != frame {
                     region.window = window;
                     region.frame = frame;
-                    region.invalidated_at = Some(Instant::now());
+                    region.invalidated_at = Some(ClockOps(&clock).now());
                 }
             }
             Err(_) => {

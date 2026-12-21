@@ -11,12 +11,8 @@ use vmux_layout::side_sheet::SideSheet;
 use vmux_layout::stack::FocusedStack;
 
 use crate::Browser;
+use crate::platform::{BrowserPlatform, Host};
 use vmux_flex::prelude::*;
-
-#[cfg(target_os = "macos")]
-mod macos;
-#[cfg(not(target_os = "macos"))]
-mod other;
 
 pub(crate) struct HostFocusPlugin;
 
@@ -37,10 +33,7 @@ impl bevy::prelude::Plugin for HostFocusPlugin {
                     .after(crate::BrowserSystemSet::SyncWindowedCommandBar)
                     .after(crate::BrowserOverlaySet),
             );
-        #[cfg(target_os = "macos")]
-        app.add_plugins(macos::HostFocusPlatformPlugin);
-        #[cfg(not(target_os = "macos"))]
-        app.add_plugins(other::HostFocusPlatformPlugin);
+        Host::install_host_focus(app);
     }
 }
 

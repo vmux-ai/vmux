@@ -13,19 +13,15 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_ui::i18n::Locale;
 use vmux_ui::theme::{ThemePreset, ThemeScheme, ThemeUiState};
 
-pub(crate) struct BrowserLocale(String);
+pub(crate) trait BrowserLocaleExt {
+    fn accept_language_list(&self) -> String;
 
-impl BrowserLocale {
-    pub(crate) fn requested(locale: &str) -> Self {
-        Self(String::from(Locale::requested(Some(locale))))
-    }
+    fn catalog(&self) -> Option<String>;
+}
 
-    pub(crate) fn value(&self) -> &str {
-        &self.0
-    }
-
-    pub(crate) fn accept_language_list(&self) -> String {
-        let locale = self.0.trim();
+impl BrowserLocaleExt for Locale {
+    fn accept_language_list(&self) -> String {
+        let locale = self.as_str().trim();
         let language = locale.split('-').next().unwrap_or(locale);
         if language.eq_ignore_ascii_case("en") {
             if locale.eq_ignore_ascii_case(language) {
@@ -40,13 +36,8 @@ impl BrowserLocale {
     }
 
     fn catalog(&self) -> Option<String> {
-        let directory = vmux_ecs::profile::ProfilePaths::current()
-            .config()
-            .join("locales");
-        crate::driver::appearance::AppearanceIo::read_catalog(
-            &directory,
-            [self.0.as_str(), self.0.split('-').next().unwrap_or(&self.0)],
-        )
+        let tag = self.as_str();
+        crate::driver::AppearanceIo::read_catalog([tag, tag.split('-').next().unwrap_or(tag)])
     }
 }
 
@@ -73,7 +64,7 @@ impl BrowserTheme<'_, '_> {
     }
 
     fn theme(&self) -> ThemeUiState {
-        let locale = BrowserLocale::requested(&self.appearance.locale);
+        let locale = Locale::requested(Some(&self.appearance.locale));
         let resolved = self
             .resolved
             .iter()
@@ -83,7 +74,7 @@ impl BrowserTheme<'_, '_> {
         ThemeUiState {
             radius: self.layout.radius,
             catalog: locale.catalog(),
-            locale: locale.0,
+            locale: String::from(locale),
             scheme: match resolved {
                 ResolvedScheme::Light => ThemeScheme::Light,
                 ResolvedScheme::Dark => ThemeScheme::Dark,
@@ -158,7 +149,7 @@ fn sync_to_cef(
     if scheme.0 != mode {
         scheme.0 = mode;
     }
-    let locale = BrowserLocale::requested(&theme.appearance.locale);
+    let locale = Locale::requested(Some(&theme.appearance.locale));
     let next_accept_language_list = locale.accept_language_list();
     if accept_language_list
         .as_deref()
@@ -179,12 +170,13 @@ fn sync_to_cef(
 
 #[cfg(test)]
 mod appearance_bridge_tests {
-    use super::{BrowserLocale, BrowserTheme};
+    use super::{BrowserLocaleExt, BrowserTheme};
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::*;
     use bevy_cef::prelude::CefColorMode;
     use vmux_ecs::{AppearanceState, ColorScheme, ResolvedColorScheme, ResolvedScheme};
     use vmux_layout::settings::LayoutSettings;
+    use vmux_ui::i18n::Locale;
     use vmux_ui::theme::ThemeScheme;
 
     #[test]
@@ -220,15 +212,15 @@ mod appearance_bridge_tests {
     #[test]
     fn selected_locale_leads_browser_accept_language() {
         assert_eq!(
-            BrowserLocale("ja".to_string()).accept_language_list(),
+            Locale::from("ja").accept_language_list(),
             "ja,en-US;q=0.9,en;q=0.8"
         );
         assert_eq!(
-            BrowserLocale("pt-BR".to_string()).accept_language_list(),
+            Locale::from("pt-BR").accept_language_list(),
             "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"
         );
         assert_eq!(
-            BrowserLocale("en-US".to_string()).accept_language_list(),
+            Locale::from("en-US").accept_language_list(),
             "en-US,en;q=0.9"
         );
     }
