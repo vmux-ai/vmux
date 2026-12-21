@@ -3,7 +3,6 @@ pub mod address;
 #[cfg(feature = "product")]
 pub mod agent_menu;
 pub mod alert_dialog;
-#[cfg(feature = "product")]
 pub mod api_key;
 pub mod avatar;
 pub mod badge;
@@ -13,12 +12,10 @@ pub mod browser;
 pub mod button;
 pub mod card;
 pub mod checkbox;
-#[cfg(feature = "product")]
 pub mod choice;
 pub mod code;
 pub mod combobox;
 pub mod command_palette;
-#[cfg(feature = "product")]
 pub mod composer;
 #[cfg(feature = "product")]
 pub mod composer_bar;
@@ -54,7 +51,6 @@ pub mod markdown_view;
 #[cfg(feature = "product")]
 pub mod mcp_menu;
 pub mod menu_items;
-#[cfg(feature = "product")]
 pub mod message;
 pub mod meter;
 #[cfg(feature = "product")]
@@ -71,12 +67,9 @@ pub mod permission_menu;
 pub mod popover;
 pub mod popup;
 pub mod progress;
-#[cfg(feature = "product")]
 pub mod project_picker;
-#[cfg(feature = "product")]
 pub mod prompt;
 pub mod prompt_box;
-#[cfg(feature = "product")]
 pub mod prompt_media_options;
 pub mod property_form;
 pub mod property_grid;
@@ -94,7 +87,6 @@ pub mod slider;
 pub mod sortable;
 pub mod split_pane;
 pub mod start_hero;
-#[cfg(feature = "product")]
 pub mod starter_prompts;
 pub mod switch;
 pub mod tabs;

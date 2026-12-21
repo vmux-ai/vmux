@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-pub use vmux_api::prompt_media::PromptComposerAttachment;
+pub use vmux_api::media::PromptComposerAttachment;
 
 use crate::cn::cn;
 use crate::components::popup::Dismissal;
@@ -416,8 +416,11 @@ impl PromptFocus {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "product")]
     use crate::components::composer_bar::{ComposerBar, ComposerChip, ComposerMenuKind};
+    #[cfg(feature = "product")]
     use std::io::Write;
+    #[cfg(feature = "product")]
     use std::process::{Command, Stdio};
 
     #[component]
@@ -460,6 +463,7 @@ mod tests {
         assert!(action.contains(&translate("common-continue")));
     }
 
+    #[cfg(feature = "product")]
     #[component]
     fn ComposerFixture(disabled: bool, #[props(default)] attached: bool) -> Element {
         let mut opened = use_signal(|| None::<ComposerMenuKind>);
@@ -502,6 +506,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "product")]
     #[test]
     fn disabling_composer_retains_draft_and_metadata_and_disables_controls() {
         for disabled in [false, true] {
@@ -546,6 +551,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "product")]
     #[test]
     fn attached_notice_remains_outside_the_disabled_composer_and_retains_metadata() {
         let mut dom = VirtualDom::new_with_props(
@@ -573,8 +579,10 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "product")]
     struct ComposerMarkup<'a>(&'a str);
 
+    #[cfg(feature = "product")]
     impl ComposerMarkup<'_> {
         fn navigation_enabled(&self) {
             let script = r#"

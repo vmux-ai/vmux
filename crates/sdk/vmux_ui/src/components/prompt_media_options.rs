@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-pub use vmux_api::prompt_media::PromptMediaOption;
+pub use vmux_api::media::PromptMediaOption;
 
 use crate::i18n::translate;
 

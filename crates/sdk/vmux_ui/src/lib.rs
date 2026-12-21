@@ -1,7 +1,6 @@
 pub use language_icon::LanguageIconPath;
 pub use vmux_i18n as i18n;
 
-#[cfg(feature = "product")]
 pub mod agent_accent;
 pub mod agent_icon;
 pub mod agent_logo;
@@ -14,7 +13,7 @@ pub mod cn;
 pub mod clipboard;
 pub mod demo;
 
-#[cfg(all(ui, feature = "product"))]
+#[cfg(ui)]
 pub mod directory;
 
 pub mod diff;
@@ -30,7 +29,6 @@ pub mod icon;
 pub mod motion;
 
 pub mod ime;
-#[cfg(feature = "product")]
 pub mod matrix_rain;
 
 #[cfg(feature = "nav")]
@@ -39,9 +37,7 @@ pub mod navigation;
 #[cfg(feature = "widgets")]
 pub mod widgets;
 
-#[cfg(feature = "product")]
 pub mod prompt_ghost;
-#[cfg(feature = "product")]
 pub mod prompt_recall;
 
 pub mod theme;
