@@ -10,6 +10,9 @@ use vmux_path::Executable;
 use crate::package_path::{PackageName, PackagePath};
 use crate::platform::{ArtifactPlatform, Host};
 
+const REGISTRY_FILE: &str = "registry.json";
+const RECEIPT_FILE: &str = "vmux-receipt.json";
+
 static LINK_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +64,7 @@ impl PackageStore {
     }
 
     pub fn catalog_path(&self) -> PathBuf {
-        self.registries_dir().join("registry.json")
+        self.registries_dir().join(REGISTRY_FILE)
     }
 
     pub fn package_dir(&self, name: &PackageName) -> PathBuf {
@@ -178,7 +181,7 @@ impl PackageStore {
     }
 
     fn receipt_path(&self, name: &PackageName) -> PathBuf {
-        self.package_dir(name).join("vmux-receipt.json")
+        self.package_dir(name).join(RECEIPT_FILE)
     }
 }
 
@@ -187,7 +190,7 @@ pub struct ReceiptIo;
 impl ReceiptIo {
     pub fn write(receipt: &Receipt, package_dir: &Path) -> io::Result<()> {
         let json = serde_json::to_vec_pretty(receipt)?;
-        vmux_path::AtomicFile::write(package_dir.join("vmux-receipt.json"), &json)
+        vmux_path::AtomicFile::write(package_dir.join(RECEIPT_FILE), &json)
     }
 }
 

@@ -1,12 +1,13 @@
-use std::collections::HashMap;
-use std::ops::Range;
-
-use builder::{DocumentBuilder, DocumentBuilderMut};
+use builder::DocumentBuilder;
+use lines::SourceLines;
+use links::ReferenceDestination;
 use pulldown_cmark::{Alignment, Options, Parser};
 
-use super::frontmatter::FrontmatterMetadata;
+use crate::frontmatter::FrontmatterMetadata;
 
 mod builder;
+mod frames;
+mod lines;
 mod links;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,34 +270,16 @@ impl MarkdownDocument {
     pub fn parse_with_options(source: &str, options: Options) -> Self {
         let frontmatter = FrontmatterMetadata::parse(source);
         let body = source.get(frontmatter.body_offset..).unwrap_or_default();
-        let line_starts = Self::line_start_offsets(source);
+        let lines = SourceLines::new(source);
         let parser = Parser::new_ext(body, options).into_offset_iter();
-        let ref_defs = Self::collect_ref_defs(source, frontmatter.body_offset, &parser);
-        let mut builder = DocumentBuilder::new(source, &line_starts, ref_defs);
+        let ref_defs = ReferenceDestination(source).collect_defs(frontmatter.body_offset, &parser);
+        let mut builder = DocumentBuilder::new(lines, ref_defs);
         for (event, range) in parser {
             let start = frontmatter.body_offset + range.start;
             let end = frontmatter.body_offset + range.end;
-            DocumentBuilderMut(&mut builder).handle_event(event, start, end);
+            builder.handle_event(event, start, end);
         }
         builder.finish(frontmatter)
-    }
-
-    fn collect_ref_defs(
-        source: &str,
-        body_offset: usize,
-        parser: &pulldown_cmark::OffsetIter<'_>,
-    ) -> HashMap<String, Range<usize>> {
-        let mut defs = HashMap::new();
-        for (label, def) in parser.reference_definitions().iter() {
-            let start = body_offset + def.span.start;
-            let end = body_offset + def.span.end;
-            if let Some((dest_start, dest_end)) =
-                DocumentBuilder::find_reference_destination(source, start, end)
-            {
-                defs.insert(label.to_ascii_lowercase(), dest_start..dest_end);
-            }
-        }
-        defs
     }
 
     pub fn internal_links(&self) -> Vec<DocumentLink> {
@@ -343,31 +326,6 @@ impl MarkdownDocument {
             }
             _ => {}
         }
-    }
-
-    pub(crate) fn line_start_offsets(source: &str) -> Vec<usize> {
-        let mut offsets = vec![0];
-        for (index, byte) in source.bytes().enumerate() {
-            if byte == b'\n' {
-                offsets.push(index + 1);
-            }
-        }
-        offsets
-    }
-
-    pub(crate) fn offset_to_line(line_starts: &[usize], byte: usize) -> u32 {
-        match line_starts.binary_search(&byte) {
-            Ok(index) => index as u32,
-            Err(index) => index.saturating_sub(1) as u32,
-        }
-    }
-
-    pub(crate) fn line_text<'a>(source: &'a str, line_starts: &[usize], line: u32) -> &'a str {
-        let idx = line as usize;
-        let start = line_starts.get(idx).copied().unwrap_or(0);
-        let end = line_starts.get(idx + 1).copied().unwrap_or(source.len());
-        let slice = source.get(start..end).unwrap_or("");
-        slice.trim_end_matches(['\r', '\n'])
     }
 }
 

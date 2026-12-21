@@ -3,9 +3,10 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::Component;
 use vmux_job::{BlockingCancellation, Job};
 
-use crate::driver::store::PackageStore;
-use crate::driver::temporary::TemporaryDirectory as Staging;
 use crate::package_path::PackageName;
+
+use super::store::PackageStore;
+use super::temporary::TemporaryDirectory as Staging;
 
 #[derive(Clone)]
 pub struct EnsurePackages {

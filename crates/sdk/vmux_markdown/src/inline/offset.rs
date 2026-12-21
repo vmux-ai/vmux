@@ -2,17 +2,17 @@ use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 
 use crate::MarkdownParser;
 
-use super::InlineSource;
+pub(super) struct RenderedOffset<'a>(pub(super) &'a str);
 
-impl InlineSource<'_> {
-    pub fn rendered_char_offset(self, target: u32) -> u32 {
+impl RenderedOffset<'_> {
+    pub(super) fn char_offset(self, target: u32) -> u32 {
         let mut offset = 0u32;
         let mut source_end = 0usize;
         let mut code_block = false;
         let mut plain_images = Vec::new();
         let mut image_depth = 0usize;
         for (event, range) in
-            Parser::new_ext(self.source, MarkdownParser::document_options()).into_offset_iter()
+            Parser::new_ext(self.0, MarkdownParser::document_options()).into_offset_iter()
         {
             let (text, is_inline_code) = match event {
                 Event::Start(Tag::CodeBlock(_)) => {
@@ -50,21 +50,11 @@ impl InlineSource<'_> {
                 if code_block && matches!(character, '\n' | '\r') {
                     continue;
                 }
-                let matched = Self::find_rendered_char(
-                    self.source,
-                    cursor,
-                    range.end,
-                    character,
-                    is_inline_code,
-                );
+                let matched =
+                    CodeCharScan(self.0).find(cursor, range.end, character, is_inline_code);
                 let position = matched.map_or(cursor, |(pos, _)| pos);
                 if offset == target {
-                    return self
-                        .source
-                        .get(..position)
-                        .unwrap_or_default()
-                        .chars()
-                        .count() as u32;
+                    return self.0.get(..position).unwrap_or_default().chars().count() as u32;
                 }
                 offset = offset.saturating_add(1);
                 if let Some((_, next)) = matched {
@@ -73,24 +63,24 @@ impl InlineSource<'_> {
                 source_end = cursor;
             }
         }
-        self.source
-            .get(..source_end)
-            .unwrap_or_default()
-            .chars()
-            .count() as u32
+        self.0.get(..source_end).unwrap_or_default().chars().count() as u32
     }
+}
 
-    fn find_rendered_char(
-        source: &str,
+struct CodeCharScan<'a>(&'a str);
+
+impl CodeCharScan<'_> {
+    fn find(
+        self,
         cursor: usize,
         end: usize,
         character: char,
         is_inline_code: bool,
     ) -> Option<(usize, usize)> {
-        if cursor >= end || end > source.len() {
+        if cursor >= end || end > self.0.len() {
             return None;
         }
-        let slice = source.get(cursor..end)?;
+        let slice = self.0.get(cursor..end)?;
         if is_inline_code && character == ' ' {
             for (rel, ch) in slice.char_indices() {
                 if ch == ' ' || ch == '\n' {
@@ -113,12 +103,16 @@ impl InlineSource<'_> {
         let pos = cursor + rel;
         Some((pos, pos + character.len_utf8()))
     }
+}
 
-    pub fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
+pub(super) struct ListMarkerPrefix<'a>(pub(super) &'a str);
+
+impl ListMarkerPrefix<'_> {
+    pub(super) fn len(self) -> Option<(usize, usize)> {
         let mut is_list = false;
         let mut has_task = false;
         for (event, _) in
-            Parser::new_ext(line, MarkdownParser::document_options()).into_offset_iter()
+            Parser::new_ext(self.0, MarkdownParser::document_options()).into_offset_iter()
         {
             match event {
                 Event::Start(Tag::Item) => {
@@ -133,7 +127,7 @@ impl InlineSource<'_> {
         if !is_list {
             return None;
         }
-        let chars: Vec<char> = line.chars().collect();
+        let chars: Vec<char> = self.0.chars().collect();
         let indent = chars
             .iter()
             .take_while(|character| character.is_whitespace())
