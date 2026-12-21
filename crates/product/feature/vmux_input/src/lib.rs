@@ -20,11 +20,10 @@ pub use wheel::{
 pub struct Feature;
 
 mod capture;
-#[cfg(target_os = "macos")]
-mod driver;
 #[cfg(all(not(target_os = "ios"), any(target_os = "macos", test)))]
 mod keyboard;
 mod native_key;
+mod platform;
 mod pointer;
 mod settings;
 mod wheel;

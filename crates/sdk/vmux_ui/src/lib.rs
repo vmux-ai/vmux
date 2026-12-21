@@ -17,7 +17,6 @@ pub mod demo;
 pub mod directory;
 
 pub mod diff;
-mod driver;
 pub mod favicon;
 
 pub mod file_icon;

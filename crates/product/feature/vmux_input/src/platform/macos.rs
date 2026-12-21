@@ -1,26 +1,29 @@
-use crate::NativeKey;
-use crate::NativeKeyInput;
-use crate::keyboard::{
-    KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
-    KeyboardStream, KeyboardSuppression,
-};
-use bevy::input::keyboard::KeyCode;
-use bevy::prelude::*;
-use bevy::prelude::{App, Entity, MessageReader, MessageWriter, NonSend, Plugin, Query, Res, With};
-use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
-use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
-use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView};
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+
+use bevy::input::keyboard::KeyCode;
+use bevy::prelude::{
+    App, Entity, IntoScheduleConfigs, Last, MessageReader, MessageWriter, NonSend, Plugin,
+    PreUpdate, Query, Res, Update, With,
+};
+use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
+use objc2::{MainThreadMarker, rc::Retained, runtime::AnyObject};
+use objc2_app_kit::{NSApp, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::UnixMillis;
 
-pub(crate) struct KeyboardNativePlugin;
+use crate::keyboard::{
+    KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
+    KeyboardStream, KeyboardSuppression,
+};
+use crate::{NativeKey, NativeKeyInput};
 
-impl Plugin for KeyboardNativePlugin {
+pub(crate) struct MacosKeyboardPlugin;
+
+impl Plugin for MacosKeyboardPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PreUpdate, drain.after(KeyboardInitializeSet))
             .add_systems(Update, (retire, apply).chain().after(KeyboardRouteSet))
@@ -491,8 +494,11 @@ impl NativeEvent {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::HashSet;
+
+    use bevy::prelude::World;
+
+    use super::*;
 
     struct NativeEvents {
         queue: NativeKeyboardQueue,
@@ -543,7 +549,7 @@ mod tests {
     #[test]
     fn native_retirement_preserves_releases_and_following_unclaimed_input() {
         let mut world = World::new();
-        let stream = world.spawn(crate::keyboard::KeyboardStream).id();
+        let stream = world.spawn(KeyboardStream).id();
         let events = NativeEvents::new(KeyboardSuppression {
             stream,
             keys: HashSet::new(),

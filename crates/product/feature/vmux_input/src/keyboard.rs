@@ -27,9 +27,11 @@ impl Plugin for KeyboardPlugin {
                     .chain()
                     .in_set(KeyboardInitializeSet),
             )
-            .add_plugins((KeyboardGesturesPlugin, KeyboardRoutePlugin));
-        #[cfg(target_os = "macos")]
-        app.add_plugins(crate::driver::KeyboardNativePlugin);
+            .add_plugins((
+                KeyboardGesturesPlugin,
+                KeyboardRoutePlugin,
+                crate::platform::KeyboardPlatformPlugin,
+            ));
     }
 }
 

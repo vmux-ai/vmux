@@ -1,3 +1,6 @@
+#[cfg(feature = "filesystem")]
+use crate::platform::{Host, ProjectPlatform};
+
 pub struct ProjectRoute;
 
 struct ProjectRouteUrl<'a>(&'a str);
@@ -38,7 +41,7 @@ impl ProjectRoute {
         root: &std::path::Path,
         directory: &std::path::Path,
     ) -> Result<String, crate::Error> {
-        crate::driver::FilesystemIo::create_dir_all(root)?;
+        Host::create_dir_all(root)?;
         let root = root
             .canonicalize()
             .map_err(|error| crate::Error::Unavailable(error.to_string()))?;
@@ -52,7 +55,7 @@ impl ProjectRoute {
             return Ok(url);
         }
         let imports = root.join("imported");
-        crate::driver::FilesystemIo::create_dir_all(&imports)?;
+        Host::create_dir_all(&imports)?;
         let name = selected
             .file_name()
             .and_then(|name| name.to_str())
@@ -66,15 +69,10 @@ impl ProjectRoute {
             if candidate.canonicalize().ok().as_deref() == Some(&selected) {
                 return Self::from_path(&root, &candidate).ok_or(crate::Error::InvalidName);
             }
-            if crate::driver::FilesystemIo::exists_symlink_metadata(&candidate) {
+            if Host::exists_symlink_metadata(&candidate) {
                 continue;
             }
-            #[cfg(unix)]
-            crate::driver::FilesystemIo::symlink(&selected, &candidate)?;
-            #[cfg(not(unix))]
-            return Err(crate::Error::Unavailable(
-                "directory attachments are unavailable on this platform".to_string(),
-            ));
+            Host::symlink_dir(&selected, &candidate)?;
             return Self::from_path(&root, &candidate).ok_or(crate::Error::InvalidName);
         }
         Err(crate::Error::Duplicate)
@@ -118,8 +116,8 @@ impl ProjectRoute {
                 return Some(Err(format!("project is unavailable: {error}")));
             }
         };
-        let imported = path.parent() == Some(root.join("imported").as_path())
-            && crate::driver::FilesystemIo::is_symlink(&path);
+        let imported =
+            path.parent() == Some(root.join("imported").as_path()) && Host::is_symlink(&path);
         if (!canonical.starts_with(&root) && !imported) || !path.is_dir() || !canonical.is_dir() {
             return Some(Err("project is unavailable".to_string()));
         }
